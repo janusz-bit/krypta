@@ -16,6 +16,8 @@ pub enum Cover {
     /// Menu otwarte w trakcie gry.
     Menu,
     Ending,
+    /// Autorzy i licencje, których wymagają użyte materiały.
+    Credits,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -50,6 +52,7 @@ pub enum Choice {
     Skip,
     ToggleLog,
     Menu,
+    Credits,
     Begin,
     Resume,
     Restart,
@@ -308,8 +311,17 @@ pub fn decide(
                 desk.redraw = true;
             }
             Choice::Menu => {
-                desk.screen = Screen::Cover(if desk.unopened { Cover::Intro } else { Cover::Menu });
+                let over = desk.view.as_ref().is_some_and(|v| v.outcome != Outcome::Ongoing);
+                desk.screen = Screen::Cover(match (desk.unopened, over) {
+                    (true, _) => Cover::Intro,
+                    (_, true) => Cover::Ending,
+                    _ => Cover::Menu,
+                });
                 desk.changed();
+            }
+            Choice::Credits => {
+                desk.screen = Screen::Cover(Cover::Credits);
+                desk.redraw = true;
             }
             Choice::Begin => begin(&mut desk, &mut playback, &table),
             Choice::Resume => {

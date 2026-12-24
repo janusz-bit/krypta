@@ -530,6 +530,20 @@ fn draw_log(p: &mut Parent, theme: &Theme, desk: &Desk, width: &Width, size: Vec
     });
 }
 
+/// Zdanie o SRD ma narzucone brzmienie, dlatego zostaje po angielsku.
+const CREDITS: &str = "\
+This work includes material from the System Reference Document 5.2.1 (“SRD 5.2.1”) by Wizards of the Coast LLC, \
+available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 \
+International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.
+
+Modele i portrety: KayKit, Kay Lousberg (kaylousberg.com), CC0.
+
+Ikony: Lorc (game-icons.net), CC BY 3.0 (https://creativecommons.org/licenses/by/3.0), zamienione na PNG.
+
+Kroje: Alegreya Sans i Alegreya Sans SC, Juan Pablo del Peral, SIL OFL 1.1.
+
+Kod gry: github.com/janusz-bit/krypta, MIT.";
+
 fn draw_cover(p: &mut Parent, theme: &Theme, table: &Table, view: &View, cover: Cover, width: &Width, size: Vec2) {
     let Some(mission) = table.game.as_ref().map(|g| g.mission()) else { return };
     let (title, text, buttons) = match cover {
@@ -546,7 +560,9 @@ fn draw_cover(p: &mut Parent, theme: &Theme, table: &Table, view: &View, cover: 
         Cover::Ending => {
             ("Drużyna poległa".into(), "Cisza wraca do krypty.".into(), vec![("Zagraj ponownie", Choice::Restart)])
         }
+        Cover::Credits => ("Źródła".into(), CREDITS.into(), vec![("Wróć", Choice::Menu)]),
     };
+    let credits = cover == Cover::Credits;
     let edge = (size.x * 0.055).clamp(20.0, 80.0);
     let node = Node {
         width: percent(100),
@@ -561,8 +577,9 @@ fn draw_cover(p: &mut Parent, theme: &Theme, table: &Table, view: &View, cover: 
     };
     let shade = LinearGradient::to_top(vec![
         ColorStop::new(theme::NIGHT.with_alpha(0.96), percent(8)),
-        ColorStop::new(theme::NIGHT.with_alpha(0.6), percent(48)),
-        ColorStop::new(theme::NIGHT.with_alpha(0.15), percent(100)),
+        // Długi tekst źródeł sięga wysoko, więc potrzebuje prawie pełnego tła.
+        ColorStop::new(theme::NIGHT.with_alpha(if credits { 0.94 } else { 0.6 }), percent(48)),
+        ColorStop::new(theme::NIGHT.with_alpha(if credits { 0.9 } else { 0.15 }), percent(100)),
     ]);
     p.spawn((node, BackgroundGradient::from(shade))).with_children(|p| {
         p.spawn(Node { flex_direction: FlexDirection::Column, max_width: px(620), ..default() }).with_children(|p| {
@@ -571,7 +588,7 @@ fn draw_cover(p: &mut Parent, theme: &Theme, table: &Table, view: &View, cover: 
                 LineHeight::RelativeToFont(1.0),
             ));
             p.spawn((
-                theme.text(text, Face::Regular, 21.0, theme::BONE),
+                theme.text(text, Face::Regular, if credits { 17.0 } else { 21.0 }, theme::BONE),
                 Node { margin: UiRect::vertical(px(20)), ..default() },
             ));
             p.spawn(Node { column_gap: px(10), row_gap: px(10), flex_wrap: FlexWrap::Wrap, ..default() })
@@ -583,8 +600,17 @@ fn draw_cover(p: &mut Parent, theme: &Theme, table: &Table, view: &View, cover: 
                             p.spawn(theme.text(label, Face::Bold, 20.0, ink));
                         });
                     }
+                    if !credits {
+                        let node = Node { padding: UiRect::axes(px(12), px(12)), ..default() };
+                        button(p, Style::Quiet, Choice::Credits, true, false, node, |p, ink| {
+                            p.spawn(theme.text("Źródła", Face::Regular, 19.0, ink));
+                        });
+                    }
                 });
         });
+        if credits {
+            return;
+        }
         let align = if width.stacked { AlignItems::Start } else { AlignItems::End };
         p.spawn(Node { flex_direction: FlexDirection::Column, align_items: align, flex_shrink: 0.0, ..default() })
             .with_children(|p| {

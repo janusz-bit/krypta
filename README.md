@@ -3,6 +3,8 @@
 Taktyczna gra turowa w przeglądarce, na zasadach SRD 5.2.1. Całość jest w Rust, grafika w Bevy (WebAssembly, WebGL2).
 Agent AI widzi ten sam stół co gracz: może grać, prowadzić wrogów, pisać misje i zmieniać je w trakcie.
 
+**[Zagraj w przeglądarce](https://janusz-bit.github.io/krypta/)** (bez agenta; do gry z agentem uruchom serwer u siebie)
+
 ![Walka w krypcie](docs/walka.png)
 
 ## Uruchomienie
@@ -16,6 +18,7 @@ cargo run --release -p krypta-server      # http://localhost:8787
 Zasady liczą obie strony, więc po zmianie w `crates/core` zbuduj na nowo klienta i serwer.
 
 Katalog `dist/` działa też bez serwera, na dowolnym statycznym hostingu, ale wtedy bez agenta.
+Tak działa GitHub Pages: każdy push do `main` uruchamia testy, buduje grę i ją publikuje.
 
 ## Agent
 
@@ -57,8 +60,8 @@ Testy: `cargo test`.
 
 ## Licencje
 
+Kod i misje: [MIT](LICENSE). Zasoby mają własne licencje: [assets/ZRODLA.md](assets/ZRODLA.md).
+
 This work includes material from the System Reference Document 5.2.1 (“SRD 5.2.1”) by Wizards of the Coast LLC,
 available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0
 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.
-
-Modele, ikony i kroje: [assets/ZRODLA.md](assets/ZRODLA.md).
