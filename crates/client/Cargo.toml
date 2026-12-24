@@ -1,0 +1,26 @@
+[package]
+name = "krypta-client"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+krypta-core.workspace = true
+serde_json.workspace = true
+ewebsock = "0.8"
+include_dir = "0.7"
+web-sys = { version = "0.3", features = ["Document", "HtmlElement", "Location", "Performance", "Window"] }
+getrandom = { version = "0.4", default-features = false, features = ["wasm_js"] }
+# Musi być równa wersji wasm-bindgen-cli z shell.nix.
+wasm-bindgen = "=0.2.130"
+
+# Tylko to, z czego gra korzysta: każda zbędna funkcja powiększa plik do pobrania.
+[dependencies.bevy]
+version = "0.20"
+default-features = false
+features = [
+  "std", "default_app", "bevy_winit", "webgl2", "png",
+  "bevy_animation", "bevy_gltf", "gltf_animation", "bevy_world_serialization",
+  "bevy_camera", "bevy_light", "bevy_pbr", "bevy_core_pipeline", "bevy_render",
+  "bevy_text", "bevy_ui", "bevy_ui_render", "ui_picking",
+]

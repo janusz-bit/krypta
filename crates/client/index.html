@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="pl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#11181a" />
+    <title>Krypta</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M6 30V15a10 10 0 0 1 20 0v15z' fill='%23263134'/><path d='M16 9c3 4 4 6 4 8a4 4 0 0 1-8 0c0-2 1-4 4-8z' fill='%23e2a24c'/><path d='M13 22h6v8h-6z' fill='%23eadfc8'/></svg>" />
+    <style>
+      @font-face { font-family: 'Alegreya Sans SC'; font-weight: 800; src: url('./assets/fonts/AlegreyaSansSC-ExtraBold.ttf'); }
+      @font-face { font-family: 'Alegreya Sans'; src: url('./assets/fonts/AlegreyaSans-Regular.ttf'); }
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #11181a; overscroll-behavior: none; }
+      #stage { display: block; outline: none; touch-action: none; }
+      #loading { position: fixed; inset: 0; display: flex; flex-direction: column; justify-content: flex-end; padding: clamp(20px, 5.5vw, 80px); box-sizing: border-box; background: #11181a; color: #eadfc8; font: 21px/1.45 'Alegreya Sans', sans-serif; transition: opacity 400ms, visibility 400ms; }
+      h1 { margin: 0; font: 800 clamp(42px, 6.2vw, 80px)/1 'Alegreya Sans SC', sans-serif; }
+      #status { margin: 20px 0 14px; min-height: 1.45em; }
+      progress { appearance: none; width: min(320px, 100%); height: 6px; border: 0; border-radius: 3px; overflow: hidden; background: #273336; }
+      progress::-webkit-progress-bar { background: #273336; }
+      progress::-webkit-progress-value { background: #e2a24c; }
+      progress::-moz-progress-bar { background: #e2a24c; }
+      body[data-ready] #loading { opacity: 0; visibility: hidden; pointer-events: none; }
+    </style>
+  </head>
+  <body>
+    <canvas id="stage" aria-label="Plansza gry"></canvas>
+    <main id="loading">
+      <h1>Krypta</h1>
+      <p id="status" role="status">Wczytuję grę…</p>
+      <progress id="bar" max="1" value="0" aria-label="Postęp"></progress>
+    </main>
+    <script type="module">
+      const status = document.getElementById('status');
+      const bar = document.getElementById('bar');
+      try {
+        const [{ default: init }, response] = await Promise.all([import('./krypta.js'), fetch('./krypta_bg.wasm')]);
+        if (!response.ok) throw new Error(`serwer odpowiedział ${response.status}`);
+        // Rozmiar po rozpakowaniu wpisuje build-web.sh, bo Content-Length dotyczy danych skompresowanych.
+        const total = Number('%WASM_BYTES%');
+        let done = 0;
+        const counted = response.body.pipeThrough(new TransformStream({
+          transform(chunk, out) {
+            done += chunk.length;
+            bar.value = done / total;
+            out.enqueue(chunk);
+          },
+        }));
+        await init({ module_or_path: new Response(counted, { headers: { 'content-type': 'application/wasm' } }) });
+      } catch (error) {
+        // Bevy przerywa start wyjątkiem, żeby oddać sterowanie przeglądarce. To nie jest błąd.
+        if (!String(error).includes('Using exceptions for control flow')) {
+          console.error(error);
+          status.textContent = `Nie udało się uruchomić gry: ${error.message ?? error}`;
+        }
+      }
+    </script>
+  </body>
+</html>

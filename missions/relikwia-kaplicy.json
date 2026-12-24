@@ -1,0 +1,114 @@
+{
+  "id": "relikwia-kaplicy",
+  "title": "Relikwia pod ołtarzem",
+  "intro": "Mira i Tarn schodzą po skradzioną relikwię. Strażnicy podobno śpią, ale ołtarz nie lubi gości.",
+  "map": [
+    "####################",
+    "#.....#............#",
+    "#.....#.....o......#",
+    "#...........o......#",
+    "#.....#............#",
+    "#.....#..~~........#",
+    "#.....#............#",
+    "####################"
+  ],
+  "heroes": [
+    {
+      "id": "tarn",
+      "kind": "fighter",
+      "name": "Tarn",
+      "at": [
+        2,
+        3
+      ]
+    },
+    {
+      "id": "mira",
+      "kind": "wizard",
+      "name": "Mira",
+      "at": [
+        1,
+        3
+      ]
+    }
+  ],
+  "enemies": [
+    {
+      "id": "wart-1",
+      "kind": "skeleton",
+      "name": "Wartownik",
+      "at": [
+        10,
+        5
+      ]
+    },
+    {
+      "id": "wart-2",
+      "kind": "skeleton_archer",
+      "name": "Łucznik",
+      "at": [
+        16,
+        2
+      ]
+    },
+    {
+      "id": "wart-3",
+      "kind": "skeleton",
+      "name": "Strażnik",
+      "at": [
+        15,
+        5
+      ]
+    }
+  ],
+  "zones": [
+    {
+      "id": "oltarz",
+      "at": [
+        16,
+        3
+      ],
+      "size": [
+        3,
+        3
+      ]
+    }
+  ],
+  "objectives": [
+    {
+      "id": "stroze",
+      "text": "Pokonaj strażników",
+      "goal": {
+        "type": "defeat_all"
+      }
+    }
+  ],
+  "triggers": [
+    {
+      "when": {
+        "type": "round",
+        "round": 3
+      },
+      "effects": [
+        {
+          "type": "say",
+          "speaker": "mira",
+          "text": "Z ołtarza bije chłód. Ktoś jeszcze się budzi!"
+        },
+        {
+          "type": "spawn",
+          "unit": {
+            "id": "mag",
+            "kind": "skeleton_mage",
+            "name": "Strażnik relikwii",
+            "at": [
+              18,
+              5
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "director_budget": 3
+}

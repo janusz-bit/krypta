@@ -1,0 +1,41 @@
+{
+  "id": "krypta-strozow",
+  "title": "Krypta stróżów",
+  "intro": "Pod kaplicą od trzech nocy słychać szuranie. Bran i Ilsa schodzą sprawdzić, kto obudził dawnych stróżów.",
+  "map": [
+    "################",
+    "#......#.......#",
+    "#......#..o....#",
+    "#..oo......o...#",
+    "#......#.......#",
+    "#......#.......#",
+    "####.######.####",
+    "#......#.......#",
+    "#.~~...#..~~...#",
+    "#.~~......~~...#",
+    "#......#.......#",
+    "################"
+  ],
+  "heroes": [
+    { "id": "bran", "kind": "fighter", "name": "Bran", "at": [3, 10] },
+    { "id": "ilsa", "kind": "wizard", "name": "Ilsa", "at": [1, 10] }
+  ],
+  "enemies": [
+    { "id": "stroz-1", "kind": "skeleton", "name": "Stróż bramy", "at": [2, 1] },
+    { "id": "stroz-2", "kind": "skeleton", "name": "Stróż grobu", "at": [13, 10] },
+    { "id": "lucznik", "kind": "skeleton_archer", "name": "Stróż łucznik", "at": [13, 2] }
+  ],
+  "zones": [{ "id": "sala-grobowa", "at": [8, 1], "size": [7, 5] }],
+  "objectives": [{ "id": "stroze", "text": "Pokonaj wszystkich stróżów", "goal": { "type": "defeat_all" } }],
+  "triggers": [
+    {
+      "when": { "type": "mission_start" },
+      "effects": [{ "type": "say", "speaker": "ilsa", "text": "Świeże ślady w pyle. Ktoś tu był przed nami." }]
+    },
+    {
+      "when": { "type": "zone_entered", "zone": "sala-grobowa" },
+      "effects": [{ "type": "say", "speaker": "bran", "text": "Wieko jest odsunięte. Od środka." }]
+    }
+  ],
+  "director_budget": 3
+}
