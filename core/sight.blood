@@ -11,7 +11,7 @@ const NOTICE: i32 = 12
 /// Z tylu pól alarm podrywa następnych.
 const ALARM: i32 = 5
 
-pub fn sees(w: World, s: State, a: Pos, b: Pos) -> bool { w.grids[s.place].sees_past(s.shut_doors(), a, b) }
+pub fn sees(w: World, s: State, a: Pos, b: Pos) -> bool { w.grids[s.place].sees_past(s.barriers(), a, b) }
 
 @derive(Copy)
 priv struct Lamp { at: Pos, reach: i32 }
@@ -42,7 +42,7 @@ pub fn relight(w: World, mut p: Play) {
     let here = p.state.place
     if !w.scenario.places[here].dark { return }
     let g = w.grids[here]
-    let shut = p.state.shut_doors()
+    let shut = p.state.barriers()
     let lit = Vec.filled(g.len(), false)
     for lamp in lamps(w, p.state, .None) {
         for y in (lamp.at.y - lamp.reach)..(lamp.at.y + lamp.reach + 1) {
@@ -83,7 +83,7 @@ priv fn eyes(s: State, side: Side) -> Vec<Pos> {
 }
 
 pub fn party_sees(w: World, s: State, at: Pos) -> bool {
-    eyes_see(w.grids[s.place], s.shut_doors(), s.boards[s.place].lit, eyes(s, .Party), at)
+    eyes_see(w.grids[s.place], s.barriers(), s.boards[s.place].lit, eyes(s, .Party), at)
 }
 
 /// Czy strona znałaby istotę stojącą na `from`, razem ze światłem jej pochodni.
@@ -94,7 +94,7 @@ pub fn spotted_from(w: World, s: State, shut: Vec<Pos>, side: Side, unit: u64, f
 /// Które istoty strona zna teraz: swoje i te, które widzi. Boty, drogi i rachunki nie wiedzą nic więcej.
 pub fn known(w: World, s: State, side: Side) -> Vec<bool> {
     if side == .Party { return [u.side == .Party || u.seen for u in s.units] }
-    let shut = s.shut_doors()
+    let shut = s.barriers()
     let watch = eyes(s, side)
     [u.side != .Party || (u.present && eyes_see(w.grids[s.place], shut, s.boards[s.place].lit, watch, u.at)) for u in s.units]
 }
@@ -104,7 +104,7 @@ pub fn Game.fog(g: Game) -> Vec<Shade> {
     let s = g.state
     let grid = g.world.grids[s.place]
     let board = s.boards[s.place]
-    let shut = s.shut_doors()
+    let shut = s.barriers()
     let watch = eyes(s, .Party)
     let out: Vec<Shade> = []
     for i in 0..grid.len() {
@@ -117,7 +117,7 @@ pub fn Game.fog(g: Game) -> Vec<Shade> {
 pub fn rouse(w: World, mut p: Play, foe: u64) {
     if !p.state.units[foe].up() || p.state.units[foe].side != .Foes || p.state.units[foe].stance == .Alert { return }
     let g = w.grids[p.state.place]
-    let shut = p.state.shut_doors()
+    let shut = p.state.barriers()
     alert(mut p, foe)
     let queue: Vec<u64> = [foe]
     let next: u64 = 0
@@ -148,17 +148,12 @@ priv fn alert(mut p: Play, foe: u64) {
 /// Rozgląda się po każdej zmianie położenia, światła albo drzwi: światło, mgła, ukryte rzeczy,
 /// to, kogo widzi drużyna, a na końcu zauważanie i alarm.
 pub fn look(w: World, mut p: Play) {
-    relight(w, mut p)
+    let party = eyes(p.state, .Party)
+    // Odkryta rzecz przestaje zasłaniać, więc za nią może być następna.
+    while glance(w, mut p, party) {}
     let here = p.state.place
     let g = w.grids[here]
-    let shut = p.state.shut_doors()
-    let party = eyes(p.state, .Party)
-    for i in 0..g.len() {
-        if !p.state.boards[here].explored[i] && eyes_see(g, shut, p.state.boards[here].lit, party, g.pos(i)) {
-            p.state.boards[here].explored[i] = true
-        }
-    }
-    spot(w, mut p)
+    let shut = p.state.barriers()
     for i in 0..p.state.units.len() {
         let u = p.state.units[i]
         // Pokonany znika z planszy razem z `Downed`, a nie dlatego, że drużyna straciła go z oczu.
@@ -183,6 +178,20 @@ pub fn look(w: World, mut p: Play) {
     }
     track(w, mut p)
     for u in mut p.state.units { u.remember() }
+}
+
+/// Światło, mgła i ukryte rzeczy. Zwraca `true`, gdy drużyna coś odkryła i trzeba spojrzeć jeszcze raz.
+priv fn glance(w: World, mut p: Play, party: Vec<Pos>) -> bool {
+    relight(w, mut p)
+    let here = p.state.place
+    let g = w.grids[here]
+    let shut = p.state.barriers()
+    for i in 0..g.len() {
+        if !p.state.boards[here].explored[i] && eyes_see(g, shut, p.state.boards[here].lit, party, g.pos(i)) {
+            p.state.boards[here].explored[i] = true
+        }
+    }
+    spot(w, mut p)
 }
 
 priv fn notices(g: Grid, shut: Vec<Pos>, s: State, party: Vec<Pos>, foe: u64) -> bool {

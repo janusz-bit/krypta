@@ -62,7 +62,7 @@ pub fn foe_action(w: World, s: State, unit: u64) -> Action {
         if ways.stops(i) { return .Move { unit: me.id.clone(), to: g.pos(i) } }
     }
     // Droga jest, tylko na następne pole brakuje ruchu, np. przed gruzem.
-    if me.action && !way.is_empty() && far.cost[way[way.len() - 1]] > me.movement { return .Dash(me.id.clone()) }
+    if me.action && !me.rooted && !way.is_empty() && far.cost[way[way.len() - 1]] > me.movement { return .Dash(me.id.clone()) }
     .EndTurn(me.id.clone())
 }
 
@@ -95,7 +95,7 @@ priv fn best_attack(w: World, s: State, unit: u64, ways: Reach, prey: Vec<u64>, 
     let g = w.grids[s.place]
     let me = s.units[unit]
     let stats = me.kind.stats()
-    let shut = s.shut_doors()
+    let shut = s.barriers()
     let aware = known(w, s, me.side)
     let burning = s.boards[s.place].fire[g.index(me.at)] > 0
     // Najlepsze miejsce dla każdej pary: atak i cel.
@@ -136,7 +136,7 @@ priv fn best_attack(w: World, s: State, unit: u64, ways: Reach, prey: Vec<u64>, 
 priv fn engaged(w: World, s: State, unit: u64, prey: Vec<u64>) -> bool {
     let me = s.units[unit]
     let stats = me.kind.stats()
-    let shut = s.shut_doors()
+    let shut = s.barriers()
     prey.any { t => if stats.distant { in_range(w.grids[s.place], shut, me.at, stats.attacks[0], s.units[t].at) } else { s.units[t].at.dist(me.at) == 1 } }
 }
 
@@ -426,7 +426,7 @@ priv fn knack(w: World, s: State, unit: u64, prey: Vec<u64>, plan: Option<Plan>,
         }
         if best is .Some(t) {
             mind.note(blend_text(READING_KEY, s.units[t].id))
-            return .Some(.Trick { unit: me.id.clone(), talent: .BoneReader, target: s.units[t].id.clone(), spark: s.sparks > 1 })
+            return .Some(.Trick { unit: me.id.clone(), talent: .BoneReader, target: s.units[t].id.clone(), spark: s.sparks > 1 && reading_odds(w, s, unit, t).chance(false) < 80 })
         }
     }
     if me.knows(.Command) {
@@ -454,7 +454,7 @@ priv fn knack(w: World, s: State, unit: u64, prey: Vec<u64>, plan: Option<Plan>,
 priv fn blow_worth(w: World, s: State, unit: u64, target: u64, attack: Attack) -> i32 {
     let aim = Aim { unit, from: s.units[unit].at, target, attack }
     let foe = s.units[target]
-    let damage = expected_damage(s.units[unit], foe, attack, edges(w, s, s.shut_doors(), known(w, s, .Party), aim))
+    let damage = expected_damage(s.units[unit], foe, attack, edges(w, s, s.barriers(), known(w, s, .Party), aim))
     let worth = if damage >= foe.hp { foe.hp + KILL_WORTH } else { damage }
     attack_odds(w, s, aim).chance(false) * worth * 10 + (100 - 100 * foe.hp / foe.max_hp()) * FOCUS
 }
@@ -616,7 +616,7 @@ priv fn best_burst(w: World, s: State, unit: u64, prey: Vec<u64>) -> Option<Pos>
     let .Some(spell) = me.kind.stats().spell else { return best }
     if me.slots <= 0 || prey.len() < 2 { return best }
     let g = w.grids[s.place]
-    let shut = barriers(s, .Party)
+    let shut = s.barriers()
     let most: u64 = 1
     for t in prey {
         let near = s.units[t].at
@@ -770,7 +770,7 @@ priv fn still_offered(w: World, s: State, e: Errand) -> bool {
         // Cel mógł w tym czasie odejść.
         let .Some(t) = s.find(target) else { return false }
         let foe = s.units[t]
-        let reached = s.units[e.unit].kind.stats().attacks.any { a => a.id.key() == attack && in_range(w.grids[s.place], s.shut_doors(), e.from, a, foe.at) }
+        let reached = s.units[e.unit].kind.stats().attacks.any { a => a.id.key() == attack && in_range(w.grids[s.place], s.barriers(), e.from, a, foe.at) }
         return foe.seen && foe.up() && hostile(foe, s.units[e.unit]) && reached
     }
     if e.action is .Use { thing, verb, spark, .. } {
@@ -901,7 +901,7 @@ priv fn ambush(w: World, s: State, party: Vec<u64>, bold: bool) -> Option<Errand
 /// Koszt najtańszego pola, z którego jakikolwiek cios sięga kogoś z listy.
 priv fn first_reach(w: World, s: State, unit: u64, ways: Reach, prey: Vec<u64>) -> i32 {
     let g = w.grids[s.place]
-    let shut = s.shut_doors()
+    let shut = s.barriers()
     let attacks = s.units[unit].kind.stats().attacks
     let best = UNREACHED
     for i in 0..g.len() {

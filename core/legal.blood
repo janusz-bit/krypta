@@ -20,12 +20,11 @@ pub fn Game.blast(g: Game, unit: str, at: Pos) -> Vec<Pos> {
     let s = g.state
     let grid = g.world.grids[s.place]
     let .Some(u) = s.find(unit) else { return [] }
-    let party = s.units[u].side == .Party
-    let shut = barriers(s, s.units[u].side)
+    let shut = s.barriers()
     if !grid.contains(at) || shut.contains(at) || grid.tile(at) == .Wall { return [] }
     let explored = s.boards[s.place].explored
     let spared = [s.units[i].at for i in 0..s.units.len() if s.units[i].stands() && spares(s, u, i)]
-    [grid.pos(i) for i in 0..grid.len() if explored[i] && grid.tile(grid.pos(i)) != .Wall && !(party && secret(s, grid.pos(i))) && !spared.contains(grid.pos(i)) && in_blast(grid, shut, SHATTER, at, grid.pos(i))]
+    [grid.pos(i) for i in 0..grid.len() if explored[i] && grid.tile(grid.pos(i)) != .Wall && !secret(s, grid.pos(i)) && !spared.contains(grid.pos(i)) && in_blast(grid, shut, SHATTER, at, grid.pos(i))]
 }
 
 /// Wszystko, co może teraz zrobić istota. Niedostępna czynność zostaje na liście z powodem, także gdy to
@@ -107,7 +106,7 @@ pub fn preview(who: str, odds: Odds) -> Preview {
 
 /// Rachunek ciosu z szansą na trafienie krytyczne: sama naturalna 20, a z cienia każde trafienie.
 pub fn blow_preview(w: World, s: State, aim: Aim) -> Preview {
-    let shut = s.shut_doors()
+    let shut = s.barriers()
     let aware = known(w, s, s.units[aim.unit].side)
     let all = edges(w, s, shut, aware, aim)
     let sheet = preview(s.units[aim.unit].id, attack_odds(w, s, aim))
@@ -124,7 +123,7 @@ priv fn attacks(w: World, s: State, u: u64, ways: Reach, mut deeds: Vec<Deed>) {
     let me = s.units[u]
     let fight = s.battle is .Some(_)
     let aware = known(w, s, me.side)
-    let shut = s.shut_doors()
+    let shut = s.barriers()
     for attack in me.kind.stats().attacks {
         for t in 0..s.units.len() {
             let target = s.units[t]

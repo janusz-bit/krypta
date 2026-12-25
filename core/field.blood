@@ -30,7 +30,7 @@ pub fn pace(s: State, unit: u64, together: bool) -> i32 {
 priv fn hearers(w: World, s: State, at: Pos, loud: i32) -> Vec<u64> {
     if loud <= 0 { return [] }
     let g = w.grids[s.place]
-    let shut = s.shut_doors()
+    let shut = s.barriers()
     let out: Vec<u64> = []
     for i in 0..s.units.len() {
         let u = s.units[i]
@@ -110,7 +110,7 @@ pub fn throw_stone(w: World, mut p: Play, unit: u64, at: Pos) fails { Refusal } 
 /// Kamyk doleci na poznane pole w linii wzroku, także ciemne.
 priv fn can_throw(w: World, s: State, unit: u64, at: Pos) -> bool {
     let g = w.grids[s.place]
-    s.units[unit].at.dist(at) <= STONE_RANGE && g.tile(at) != .Wall && !secret(s, at) && s.boards[s.place].explored[g.index(at)] && g.sees_past(barriers(s, .Party), s.units[unit].at, at)
+    s.units[unit].at.dist(at) <= STONE_RANGE && g.tile(at) != .Wall && !secret(s, at) && s.boards[s.place].explored[g.index(at)] && g.sees_past(s.barriers(), s.units[unit].at, at)
 }
 
 /// Pola, na które bohater dorzuci kamyk. Wpis w `Legal` jest jeden, a pole wybiera się stąd.

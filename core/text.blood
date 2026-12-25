@@ -16,7 +16,7 @@ priv struct Page { text: str = "", most: u64 = MAX_TEXT }
 
 /// Dopisuje część. Wiersze, które się nie mieszczą, pomija i mówi, ile ich było. Nagłówek też się liczy, a gdy
 /// brakuje miejsca nawet na niego, przepada cała część.
-priv fn Page.add(mut p: Page, title: str, rows: Vec<str>, most: u64) {
+priv fn add_part(mut p: Page, title: str, rows: Vec<str>, most: u64) {
     if rows.is_empty() { return }
     let room = std.num.min(most, p.most - std.num.min(p.text.len(), p.most))
     let head: str = if title.is_empty() { "" } else { "$title\n" }
@@ -40,16 +40,16 @@ pub fn Game.describe(g: Game, perspective: Perspective) -> str {
     let deeds = Page { most: 7500 }
     if v.ending is .None { g.options(v, perspective, mut deeds) }
     let page = Page { most: MAX_TEXT - deeds.text.len() }
-    page.add("", headline(v), 700)
+    add_part(mut page, "", headline(v), 700)
     // Kto gra wrogami, nie wie o lince, tak jak oni.
     let wires: Vec<Pos> = if perspective == .Director && v.enemies == .Agent { [] } else { v.wires.clone() }
-    page.add("", g.chart(v, marks, wires, perspective), 2300)
-    page.add("Istoty:", unit_rows(v, marks), 5200)
-    page.add("Rzeczy:", g.thing_rows(v), 2600)
-    page.add("", ledger(v), 1800)
-    if perspective == .Director { page.add("Tylko mistrz gry:", g.backstage(), 1600) }
-    if v.talk is .Some(t) { page.add("Rozmowa: ${called(v, t.with)}", talk_rows(v, t), 2800) }
-    if v.ending is .Some(e) { page.add("Koniec: ${e.title}", [l.text.clone() for l in e.lines], 1500) }
+    add_part(mut page, "", g.chart(v, marks, wires, perspective), 2300)
+    add_part(mut page, "Istoty:", unit_rows(v, marks), 5200)
+    add_part(mut page, "Rzeczy:", g.thing_rows(v), 2600)
+    add_part(mut page, "", ledger(v), 1800)
+    if perspective == .Director { add_part(mut page, "Tylko mistrz gry:", g.backstage(), 1600) }
+    if v.talk is .Some(t) { add_part(mut page, "Rozmowa: ${called(v, t.with)}", talk_rows(v, t), 2800) }
+    if v.ending is .Some(e) { add_part(mut page, "Koniec: ${e.title}", [l.text.clone() for l in e.lines], 1500) }
     page.text.push(deeds.text)
     page.text
 }
@@ -199,7 +199,7 @@ priv fn unit_rows(v: View, marks: Vec<Mark>) -> Vec<str> {
         if v.dark { notes.push(if u.lit { "w świetle" } else { "w ciemności" }) }
         if u.torch { notes.push("z pochodnią") }
         if u.threat is .Some(t) { notes.push("zapowiada ${t.name}") }
-        if !u.intent.is_empty() { notes.push("rozpoznany (+2), zamiar: ${u.intent}") }
+        if u.read { notes.push("rozpoznany (+2)${if u.intent.is_empty() { "" } else { ", zamiar: ${u.intent}" }}") }
         if hero {
             let known = [t.text().name.clone() for c in u.talents if c.taken is .Some(t)]
             if !known.is_empty() { notes.push("talenty: ${std.text.join(known, ", ")}") }
@@ -321,12 +321,12 @@ priv fn Game.options(g: Game, v: View, perspective: Perspective, mut page: Page)
             if !c.locked.is_empty() { continue }
             rows.push("- odpowiedź ${c.index}: ${action_json(.Choose { choice: c.index, hero: if c.previews.is_empty() { "" } else { c.previews[0].who.clone() } })}")
         }
-        page.add("Czynności dla `act` (`hero` to odpowiadający; `\"spark\":true` wydaje iskrę na próbę):", rows, 2500)
+        add_part(mut page, "Czynności dla `act` (`hero` to odpowiadający; `\"spark\":true` wydaje iskrę na próbę):", rows, 2500)
         return
     }
     let actors = actors_of(v, perspective)
     if actors.is_empty() {
-        page.add("", ["${if perspective == .Party { "To nie jest tura drużyny." } else { "Teraz nie działa nikt, kim grasz." }} Poczekaj przez `wait_for_change`."], 200)
+        add_part(mut page, "", ["${if perspective == .Party { "To nie jest tura drużyny." } else { "Teraz nie działa nikt, kim grasz." }} Poczekaj przez `wait_for_change`."], 200)
         return
     }
     let offers: Vec<Offer> = []
@@ -341,8 +341,8 @@ priv fn Game.options(g: Game, v: View, perspective: Perspective, mut page: Page)
     let who = std.text.join(["${called(v, id)}" for id in actors], ", ")
     let title = "Czynności dla `act`: $who. `\"spark\":true` wydaje iskrę na rzut."
     if actors.len() > 1 { title.push(" Wiersz podaje najlepszego bohatera; `unit` można zmienić.") }
-    page.add(title, [o.row.clone() for o in offers], 6000)
-    page.add("", reasons(blocked), 700)
+    add_part(mut page, title, [o.row.clone() for o in offers], 6000)
+    add_part(mut page, "", reasons(blocked), 700)
 }
 
 /// Bohater albo istota, której trwa tura. Poza walką działa każdy przytomny, a gdy przy stole siedzi agent,
@@ -406,6 +406,8 @@ priv fn Game.offer(g: Game, v: View, id: str, mut offers: Vec<Offer>, mut blocke
             warnings = p.warnings.clone()
             score = p.chance + p.cost_chance
         }
+        // Przy równych szansach lepszy jest ten, kto nie musi podchodzić.
+        score = 2 * score + (if d.from == me.at { 1 } else { 0 })
         if !d.price.is_empty() { words.push(": ${d.price.strip_suffix(".") ?? d.price.clone()}") }
         if d.from != me.at {
             words.push(", ale najpierw dojdź na ${d.from.label()}")
@@ -426,17 +428,19 @@ priv fn put(mut offers: Vec<Offer>, move key: str, move row: str, score: i32) {
 
 /// Pole czaru, które obejmie najwięcej przeciwników i najmniej swoich. Bez przeciwnika w zasięgu nie ma po co rzucać.
 priv fn best_aim(g: Game, v: View, me: UnitView, aims: Vec<Pos>) -> Option<Pos> {
-    // Zimny krąg to kwadrat 3×3, a Roztrzaskanie koło.
+    // Zimny krąg to kwadrat 3×3, a Roztrzaskanie koło, z którego Kształt czaru wyjmuje towarzyszy.
     let circle = me.kind == .SkeletonMage
     let best: Option<Pos> = .None
     let top: i32 = 0
     for at in aims {
+        if !circle && !v.units.any({ u => u.side != me.side && u.hp > 0 && u.at.dist_sq(at) <= SHATTER.radius * SHATTER.radius }) { continue }
+        let area: Vec<Pos> = if circle { [] } else { g.blast(me.id, at) }
         let score: i32 = 0
         for u in v.units {
-            if (if circle { u.at.dist(at) > 1 } else { u.at.dist_sq(at) > SHATTER.radius * SHATTER.radius }) || u.side == .Others || u.hp <= 0 { continue }
+            if !(if circle { u.at.dist(at) <= 1 } else { area.contains(u.at) }) || u.side == .Others || u.hp <= 0 { continue }
             score += if u.side == me.side { -3 } else if u.stance == .Yielded { 0 } else { 2 }
         }
-        if score <= top || (!circle && !g.blast(me.id, at).any({ p => v.units.any { u => u.at == p && u.side != me.side } })) { continue }
+        if score <= top { continue }
         top = score
         best = .Some(at)
     }

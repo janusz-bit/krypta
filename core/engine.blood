@@ -461,7 +461,7 @@ priv fn aim_attack(w: World, mut p: Play, unit: u64, key: str, target: str, spar
     let from = p.state.units[unit].at
     let to = p.state.units[t].at
     if from.dist(to) > attack.long { fail Refusal { why: "Za daleko." } }
-    if !in_range(w.grids[p.state.place], p.state.shut_doors(), from, attack, to) { fail Refusal { why: "Coś zasłania cel." } }
+    if !in_range(w.grids[p.state.place], p.state.barriers(), from, attack, to) { fail Refusal { why: "Coś zasłania cel." } }
     p.state.units[unit].action = false
     let _ = strike(w, mut p, unit, t, attack, if spark { .Spark } else { .Plain })
 }

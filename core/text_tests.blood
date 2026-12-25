@@ -151,7 +151,7 @@ test "istot więcej niż liter: po literach idą cyfry, a potem pary, i żadna n
 /// Ten sam opis dostaje drużyna, gdy na polu [5, 3] jest nieodkryta rzecz, i gdy jest tam ściana.
 test "nieodkryta rzecz, która zajmuje pole, wygląda jak ściana, a po odkryciu jak ona sama" {
     let map = "############\n#....#.....#\n#....#.....#\n#..........#\n#....#.....#\n#....#.....#\n#....#.....#\n############"
-    for kind in [PropKind.Door, .Chest, .Crates] {
+    for kind in [PropKind.Door, .Chest, .Tomb, .Altar] {
         let sc = hall(map, at(3, 3), bran_and_ilsa(), [])
         sc.places[0].props = [PropSpec { id: "sekret", kind, name: "Sekret", at: at(5, 3), hidden: 25 }]
         let walled = sc.clone()
@@ -159,13 +159,13 @@ test "nieodkryta rzecz, która zajmuje pole, wygląda jak ściana, a po odkryciu
         walled.places[0].map[3] = "#....#.....#"
         let (g, _) = fresh(sc, Setup { seed: 1 })
         let (plain, _) = fresh(walled, Setup { seed: 1 })
-        // Skrzynia nie zasłania widoku, więc zdradza to, co za nią, ale nie siebie.
-        if kind == .Door { assert g.describe(.Party) == plain.describe(.Party) }
+        assert g.describe(.Party) == plain.describe(.Party) && g.fog() == plain.fog()
+        for id in ["bran", "ilsa"] { assert g.legal(id) == plain.legal(id) }
         assert row_with(g.describe(.Party), " 3 #").starts_with(" 3 #..AB#") && !g.describe(.Party).contains("Sekret")
         assert g.looks(at(5, 3), .Party) == .Wall && g.looks(at(5, 3), .Director) == .Floor && g.looks(at(4, 3), .Party) == .Floor
         assert g.describe(.Director).contains("`sekret` [5, 3]")
         let _ = run(mut g, .Direct([.Reveal("sekret")]))
-        let sign = match kind { .Door => "+", .Chest => "$$", _ => "o" }
+        let sign = match kind { .Door => "+", .Chest => "$$", .Tomb => "=", _ => "_" }
         assert row_with(g.describe(.Party), " 3 #").starts_with(" 3 #..AB$sign") && g.describe(.Party).contains("`sekret` [5, 3]")
         assert g.looks(at(5, 3), .Party) == .Floor
     }
@@ -305,6 +305,9 @@ test "rozpoznany wróg ma w opisie zamiar, a cios z cienia swoją szansę na kry
     let g = trained("bran", [])
     assert !row_with(g.describe(.Party), "`wit`").contains("zamiar") && !g.describe(.Party).contains("krytyk")
     g.state.units[3].read = true
+    // Premia działa bez względu na to, kto gra wrogami, a zamiar zna tylko bot.
+    let row = row_with(g.describe(.Party), "`wit`")
+    assert row.contains("rozpoznany (+2)") && !row.contains("zamiar")
     let _ = run(mut g, .Control { who: "enemies", by: .Bot })
     assert row_with(g.describe(.Party), "`wit`").contains("rozpoznany (+2), zamiar: ")
     let sleepy = hall(OPEN, at(4, 3), [HeroSpec { id: "mira", kind: .Rogue, name: "Mira" }], [foe("kosc", .Skeleton, 6, 3, .Asleep)])
@@ -423,4 +426,47 @@ test "typowa walka mieści się w 6000 znaków, a największa w 20 000 i mówi, 
         // Czynności stoją na końcu, a i tak nie wypadają.
         assert offers_in(text).len() > 10 && text.contains("\"end_turn\"")
     }
+}
+
+test "z Kształtem czaru Roztrzaskanie zostaje w opisie, choć przy wrogu stoją towarzysze" {
+    for shaped in [false, true] {
+        let g = duel(hall(OPEN, at(6, 1), [hero("ilsa", .Wizard), hero("bran", .Fighter), hero("mira", .Rogue)], [foe("kosc", .Skeleton, 10, 1, .Alert)]), "ilsa")
+        g.state.units[1].at = at(9, 1)
+        g.state.units[2].at = at(10, 2)
+        if shaped { teach(mut g, "ilsa", [.Sculpt]) }
+        let text = g.describe(.Party)
+        assert "$shaped ${text.contains("- Roztrzaskanie")}" == "$shaped $shaped"
+        if shaped {
+            let row = row_with(text, "- Roztrzaskanie")
+            assert row.contains("(obejmie: kosc)")
+            assert_works(mut g, offers_in(row)[0])
+        }
+    }
+}
+
+test "przy równych szansach opis wybiera tego, kto nie musi podchodzić" {
+    let sc = hall(OPEN, at(2, 3), bran_and_ilsa(), [])
+    sc.places[0].props = [PropSpec { id: "z1", kind: .Brazier, at: at(9, 3) }]
+    let (g, _) = fresh(sc, Setup { seed: 1 })
+    let _ = act_now(mut g, .Torch { unit: "bran", lit: true })
+    assert row_with(g.describe(.Party), "- Zapal").contains("najpierw dojdź")
+    teach(mut g, "ilsa", [.Snuffer])
+    let row = row_with(g.describe(.Party), "- Zapal")
+    assert !row.contains("najpierw dojdź") && offers_in(row) == [r#"{"type":"use","unit":"ilsa","thing":"z1","verb":"light"}"#]
+    assert_works(mut g, offers_in(row)[0])
+}
+
+test "część opisu nigdy nie przekracza swojego miejsca, także na styku z wierszem o pominiętych" {
+    let rows = ["wiersz numer $i" for i in 0..12]
+    let whole = "Tytuł:\n${std.text.join(rows, "\n")}\n"
+    let shown: i32 = 0
+    for room in 0..260u64 {
+        let page = Page { most: room }
+        add_part(mut page, "Tytuł:", rows, 1000)
+        assert "$room ${page.text.len() <= room}" == "$room true"
+        // Albo wszystko, albo wiadomo, ile zabrakło, albo nie ma nawet nagłówka.
+        assert "$room ${page.text.is_empty() || page.text == whole || page.text.contains("(Pominięte wiersze: ")}" == "$room true"
+        if page.text.contains("wiersz numer 0") { shown += 1 }
+    }
+    assert shown > 100
 }

@@ -124,3 +124,14 @@ test "bot nie wchodzi w ogień, a stojąc w nim, wychodzi" {
     g.state.boards[0].fire[grid.index(at(6, 1))] = 9
     assert choice(g, "wrog") is .Move { .. }
 }
+
+test "unieruchomiony wróg z akcją kończy turę, zamiast próbować sprintu" {
+    let g = foe_turn(hall(OPEN, at(1, 1), [hero("bran", .Fighter)], [foe("kap", .SkeletonCaptain, 9, 5, .Alert)]), "kap")
+    let i = g.state.find("kap") ?? 0
+    g.state.units[i].movement = 0
+    assert choice(g, "kap") == .Dash("kap")
+    g.state.units[i].rooted = true
+    assert choice(g, "kap") == .EndTurn("kap")
+    let _ = run(mut g, .Control { who: "enemies", by: .Player })
+    let _ = act_now(mut g, choice(g, "kap"))
+}

@@ -382,3 +382,25 @@ test "kto padł już cztery razy, leży do końca walki" {
     g.state.units[1].wounds = 4
     assert !(choice_at(g) is .Help { .. })
 }
+
+test "na Czytanie kości idzie iskra tylko przy słabej szansie, a po dwóch próbach bot przestaje" {
+    let g = drilled("ilsa", .BoneReader, [foe("wit", .SkeletonCaptain, 9, 5, .Alert)])
+    g.state.units[1].slots = 0
+    g.state.sparks = 3
+    let ilsa = g.state.find("ilsa") ?? 0
+    let wit = g.state.find("wit") ?? 0
+    for helped in [false, true] {
+        g.state.units[ilsa].helped = helped
+        let chance = reading_odds(g.world, g.state, ilsa, wit).chance(false)
+        let .Trick { spark, .. } = choice_at(g) else { assert false; return }
+        assert "$chance $spark" == "$chance ${chance < 80}" && (chance >= 80) == helped
+    }
+    let t = table_at(g)
+    let tries: Vec<bool> = []
+    for _ in 0..3 {
+        tries.push(t.next() is .Trick { .. })
+        // Między turami coś się dzieje: w stojącej grze bot tylko kończy turę.
+        t.play.state.units[0].hp -= 1
+    }
+    assert tries == [true, true, false]
+}

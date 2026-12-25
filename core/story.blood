@@ -84,7 +84,11 @@ pub fn affect(w: World, mut p: Play, effect: Effect) {
         .Leave { hero } => leave(w, mut p, hero)
         .Light { prop, lit } => { let _ = set_lit(w, mut p, prop, lit) }
         .Open { prop, open } => { let _ = set_open(w, mut p, prop, open) }
-        .Reveal { prop } => { let _ = reveal(w, mut p, prop) }
+        .Reveal { prop } => {
+            let _ = reveal(w, mut p, prop)
+            // Odkryta rzecz przestaje być murem, więc widać dalej.
+            look(w, mut p)
+        }
         .Ignite { at } => if here.contains(at) { ignite(w, mut p, at) }
         .Noise { at, loud } => if here.contains(at) { noise(w, mut p, at, loud) }
         .Hurt { unit, amount } => hurt_or_heal(w, mut p, unit, amount)

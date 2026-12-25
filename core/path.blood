@@ -36,7 +36,7 @@ pub fn Reach.path(r: Reach, to: u64) -> Vec<u64> {
 }
 
 /// Rzeczy, przy których nie ścina się rogów. Mur sprawdza się osobno.
-priv fn Thing.jams(t: Thing) -> bool { t.covers() || t.shut() }
+pub fn Thing.jams(t: Thing) -> bool { t.covers() || t.shut() || t.secret() }
 
 /// Czy istota zajmuje pole. Pokonany wróg nie zajmuje, leżący bohater tak.
 pub fn Unit.stands(u: Unit) -> bool { u.up() || u.fallen() }
@@ -76,7 +76,7 @@ priv fn ground(w: World, s: State, unit: u64, aware: Vec<bool>) -> Ground {
         if !t.solid() || !g.contains(t.at) { continue }
         let at = g.index(t.at)
         if !(t.unbarred() && opens_doors(me)) { toll[at] = 0 } else if toll[at] > 0 { toll[at] += DOOR_TOLL }
-        if t.jams() || (me.side == .Party && t.hidden > 0) { jam[g.index(t.at)] = true }
+        if t.jams() { jam[g.index(t.at)] = true }
     }
     for i in 0..s.units.len() {
         let other = s.units[i]

@@ -67,6 +67,8 @@ pub struct UnitView {
     pub lit: bool
     pub torch: bool
     pub helped: bool
+    /// Rozpoznany Czytaniem kości: drużyna ma do niego +2 do końca walki.
+    pub read: bool = false
     pub by: Controller
     pub attacks: Vec<AttackView>
     /// Zapowiedziany cios, jeśli drużyna go widzi.

@@ -45,7 +45,7 @@ Typy są gotowe i stanowią kontrakt: `content`, `command`, `state`, `view`, `ta
 | Plik | Odpowiada za | Główne funkcje |
 |---|---|---|
 | `engine` | rozgrywka, kolejność w komendzie, kolejka momentów | `Game.new(move scenario, setup)`, `Game.apply(mut g, command) -> Vec<Record>`, `begin` i `perform` dla symulacji, `trigger(w, mut p, moment)`, `Game.checksum` |
-| `sight` | wzrok, światło, mgła, zauważanie, alarm | `sees(w, s, a, b)`, `known(w, s, side)`, `look(w, mut p)`, `rouse(w, mut p, foe)` |
+| `sight` | wzrok, światło, mgła, zauważanie, alarm; co zasłania poza murem, mówi `State.barriers(s)` | `sees(w, s, a, b)`, `known(w, s, side)`, `look(w, mut p)`, `rouse(w, mut p, foe)` |
 | `path` | zasięg, drogi i jedyny sposób chodzenia | `reach(w, s, unit, budget) -> Reach`, `Reach.stops`, `walk` |
 | `attempt` | próby poza walką: rachunek, pomoc towarzysza, rzut, iskra za porażkę | `attempt_odds`, `attempt` |
 | `battle` | inicjatywa, tury, ciosy, czar, pomoc, odpychanie, zapowiedzi, powalenie, odwrót, zgubiony trop | `attack_odds`, `strike`, `cast`, `hurt`, `shove`, `next_turn`, `withdraw` |

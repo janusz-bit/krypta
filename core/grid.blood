@@ -48,7 +48,7 @@ pub fn Grid.pos(g: Grid, i: u64) -> Pos { Pos { x: i.to_i32() % g.w, y: i.to_i32
 /// Poza mapą są ściany.
 pub fn Grid.tile(g: Grid, p: Pos) -> Tile { if g.contains(p) { g.tiles[g.index(p)] } else { .Wall } }
 
-/// Czy ściany pozwalają widzieć jedno pole z drugiego. Zamknięte drzwi uwzględnia `Grid.sees_past`.
+/// Czy ściany pozwalają widzieć jedno pole z drugiego. Zamknięte drzwi i nieodkryte rzeczy uwzględnia `Grid.sees_past`.
 pub fn Grid.sees(g: Grid, a: Pos, b: Pos) -> bool {
     g.contains(a) && g.contains(b) && g.sight[g.index(a) * g.len() + g.index(b)]
 }
@@ -73,7 +73,7 @@ pub fn Ray.next(mut r: Ray) -> Option<Pos> {
     if r.at == r.to { .None } else { .Some(r.at) }
 }
 
-/// Czy na linii od `from` do `to` stoi mur albo zamknięte drzwi z listy `shut`.
+/// Czy na linii od `from` do `to` stoi mur albo coś z listy `shut`.
 priv fn blocked(g: Grid, shut: Vec<Pos>, from: Pos, to: Pos) -> bool {
     let ray = Ray.between(from, to)
     while ray.next() is .Some(p) {
