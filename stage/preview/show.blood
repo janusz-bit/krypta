@@ -13,6 +13,8 @@ struct Show {
     /// 0 wszystko widać, 1 mgła według wzroku, 2 mgła biegnie w pętli.
     fog: u32
     fire: bool
+    /// Ilu pierwszych bohaterów niesie pochodnię.
+    torches: u64
     opened: bool
     marks: u32
     age: f32
@@ -22,7 +24,7 @@ struct Show {
 
 fn Show.new() -> Show {
     let s = Show {
-        stage: krypta.stage.Stage.new(), w: 0, h: 0, rows: [], things: [], cast: [], dark: false, fog: 0, fire: true
+        stage: krypta.stage.Stage.new(), w: 0, h: 0, rows: [], things: [], cast: [], dark: false, fog: 0, fire: true, torches: 0
         opened: false, marks: 0, age: 0.0, walk: 0.0, walking: false
     }
     s.everything()
@@ -110,8 +112,8 @@ fn Show.battle(mut s: Show) {
     s.open()
     s.enter(.Fighter, .Party, 11, 5, 0.0)
     s.enter(.SkeletonArcher, .Foes, 11, 4, 0.0)
-    s.enter(.Wizard, .Party, 11, 9, 2.6)
-    s.stage.play("wizard", .Death, 50.0)
+    s.stage.enter("wizard", .Wizard, .Party, 11.0, 9.0, 2.6, .Death)
+    s.cast.push(("wizard", cell(11, 9)))
     s.stage.set_acting("fighter")
     s.stage.camera.yaw = 0.42
     s.stage.camera.pitch = 0.88
@@ -187,7 +189,10 @@ fn Show.show_world(mut s: Show) {
             let seen = s.sees(from, c)
             shades.push(if s.fog == 0 || seen { 2 } else if s.w == 16 || x < 17 { 1 } else { 0 })
             let bright: u8 = if s.dark { 0 } else { 255 }
-            if gap(from, c) <= 5 && seen { bright = 255 }
+            for i in 0u64..std.num.min(s.torches, s.cast.len()) {
+                let hero = s.cast[i].1
+                if gap(hero, c) <= 5 && s.sees(hero, c) { bright = 255 }
+            }
             for t in things {
                 let reach: i32 = if t.burning { 4 } else if t.lit { 5 } else { 0 }
                 if reach > 0 && gap(t.at, c) <= reach && s.sees(t.at, c) { bright = 255 }
@@ -197,7 +202,7 @@ fn Show.show_world(mut s: Show) {
     }
     s.stage.set_fog(shades)
     s.stage.set_light(light)
-    s.stage.carry_light(from.x.to_f32(), from.y.to_f32(), 1.0)
+    for i in 0u64..s.cast.len() { s.stage.set_torch(s.cast[i].0, i < s.torches) }
 }
 
 /// Pola zapowiedzi, ruchu i reszty, ułożone tak, żeby każdy obszar miał dziurę, róg albo koniec.
@@ -260,6 +265,8 @@ fn Show.act(mut s: Show, what: str, value: f32) {
         "plansza" => if n == 0 { s.fog = 0; s.everything() } else if n == 1 { s.battle() } else { s.large() },
         "swiatlo" => {
             s.dark = n == 1
+            // W ciemnym miejscu ktoś musi świecić, żeby było co oglądać.
+            s.torches = if s.dark { 1 } else { 0 }
             if s.h == 14 { s.everything() } else if s.h == 12 { let fog = s.fog; s.battle(); s.fog = fog } else { s.large() }
         }
         "mgla" => { s.fog = n; s.show_world() }
@@ -277,7 +284,14 @@ fn Show.act(mut s: Show, what: str, value: f32) {
             let kind: krypta.stage.Shot = match n { 0 => .Arrow, 1 => .Pebble, 2 => .Fire, _ => .Cold }
             let _ = s.stage.shoot(from, cell(from.x + 3, from.y - 2), kind)
         }
-        "fala" => { s.stage.burst(cell(from.x + 2, from.y - 1), 2.5); s.stage.shake(0.8) }
+        "fala" => if n == 0 { s.stage.burst(cell(from.x + 2, from.y - 1), 2.5, .Spell); s.stage.shake(0.8) } else { s.stage.burst(from, 5.0, .Noise) }
+        "pochodnie" => { s.torches = n.to_u64(); s.show_world() }
+        // Jak po wczytaniu zapisu: Ilsa leży od pierwszej klatki.
+        "lezy" => {
+            let at = s.cast[1].1
+            s.stage.enter("wizard", .Wizard, .Party, at.x.to_f32(), at.y.to_f32(), 0.6, if n == 1 { .Death } else { .Idle })
+            s.show_world()
+        }
         "blysk" => { for c in s.cast { s.stage.flash(c.0) }; s.stage.shake(0.5) }
         "marsz" => { s.walking = n == 1 }
         "spokoj" => s.stage.set_calm(n == 1),
@@ -309,5 +323,4 @@ fn Show.advance(mut s: Show, dt: f32) {
         s.cast[0] = (id, now)
         s.show_world()
     }
-    s.stage.carry_light(11.0, y, 1.0)
 }

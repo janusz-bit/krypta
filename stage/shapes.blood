@@ -11,6 +11,8 @@ fn shape(part: u64) -> Shape {
     else if part == PART_JAGGED { plate(mut s, 24, 0.84, 0.7) }
     else if part == PART_SQUARE { plate(mut s, 4, 0.86, 0.86) }
     else if part == PART_ARROW { arrow(mut s) }
+    else if part == PART_STICK { stick(mut s, false) }
+    else if part == PART_DROPPED { stick(mut s, true) }
     else { ball(mut s, 0.13) }
     s
 }
@@ -76,6 +78,17 @@ priv fn rope(mut s: Shape) {
         let y1: f32 = 0.27 + x1 * x1 * 0.14
         quad(mut s, vec3(x0, y0, thick), vec3(x1, y1, thick), vec3(x1, y1 + 2.0 * thick, 0.0), vec3(x0, y0 + 2.0 * thick, 0.0))
         quad(mut s, vec3(x0, y0 + 2.0 * thick, 0.0), vec3(x1, y1 + 2.0 * thick, 0.0), vec3(x1, y1, -thick), vec3(x0, y0, -thick))
+    }
+}
+
+/// Drążek pochodni z owiniętą głownią: stojący od posadzki w górę albo leżący wzdłuż osi Z.
+priv fn stick(mut s: Shape, lying: bool) {
+    if lying {
+        block(mut s, vec3(-0.05, 0.05, -0.75), vec3(0.05, 0.15, 0.0))
+        block(mut s, vec3(-0.09, 0.02, 0.0), vec3(0.09, 0.2, 0.24))
+    } else {
+        block(mut s, vec3(-0.045, 0.0, -0.045), vec3(0.045, 0.72, 0.045))
+        block(mut s, vec3(-0.085, 0.72, -0.085), vec3(0.085, 0.94, 0.085))
     }
 }
 

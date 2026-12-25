@@ -118,7 +118,7 @@ fn Camera.matrix(c: Camera, shake: krypta.models.Vec3) -> krypta.models.Mat4 {
     perspective(SLOPE, c.aspect(), NEAR, FAR, c.shift()).mul(view)
 }
 
-/// Gdzie na ekranie jest punkt sceny. `None`, gdy leży za kamerą i nie ma czego tam rysować.
+/// Gdzie na ekranie jest punkt sceny. `None`, gdy leży za kamerą albo nie da się go policzyć i nie ma czego tam rysować.
 pub fn Camera.project(c: Camera, p: krypta.models.Vec3) -> Option<Spot> {
     let from = p.sub(c.eye)
     let depth = -from.dot(c.back)
@@ -126,7 +126,8 @@ pub fn Camera.project(c: Camera, p: krypta.models.Vec3) -> Option<Spot> {
     let shift = c.shift()
     let x = from.dot(c.right) / (depth * SLOPE * c.aspect()) + shift.x
     let y = from.dot(c.up) / (depth * SLOPE) + shift.y
-    .Some(Spot { x: (x + 1.0) * 0.5 * c.width, y: (1.0 - y) * 0.5 * c.height })
+    let spot = Spot { x: (x + 1.0) * 0.5 * c.width, y: (1.0 - y) * 0.5 * c.height }
+    if std.f32.is_finite(spot.x) && std.f32.is_finite(spot.y) { .Some(spot) } else { .None }
 }
 
 /// Kierunek, w którym patrzy piksel ekranu.

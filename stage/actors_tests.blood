@@ -116,17 +116,22 @@ test "strzala leci lukiem, czar prosto, a kamyk wysoko i laduje na posadzce" {
 test "fala czaru swieci i gasnie, a wstrzas mozna wylaczyc" {
     let s = Stage.new()
     s.open(Board { w: 3, h: 3, tiles: Vec.filled(9, Tile.Floor) }, [])
-    s.burst(Cell { x: 1, y: 1 }, 2.5)
+    s.burst(Cell { x: 1, y: 1 }, 2.5, .Spell)
     assert s.effects.flash() is .Some(_)
     s.shake(1.0)
     assert s.effects.jolt(0.3).len() > 0.01
     for _ in 0..40 { s.advance(0.016) }
     assert s.effects.flash() is .None && s.effects.jolt(0.3).len() == 0.0
+    // Wyłączenie gasi także ten, który trwa.
+    s.shake(1.0)
     s.set_shaking(false)
+    assert s.effects.jolt(0.3).len() == 0.0
     s.shake(1.0)
     assert s.effects.shake == 0.0
     s.set_shaking(true)
+    s.shake(1.0)
     s.set_calm(true)
+    assert s.effects.jolt(0.3).len() == 0.0
     s.shake(1.0)
     assert s.effects.shake == 0.0
 }
@@ -192,4 +197,61 @@ test "klawisze kamery dzialaja, dopoki sa wcisniete" {
     s.let_go()
     s.advance(0.1)
     assert s.camera.target.sub(moved).len() < 0.0001
+}
+
+test "krag halasu rozchodzi sie i znika, ale nie swieci" {
+    let s = Stage.new()
+    s.open(Board { w: 9, h: 9, tiles: Vec.filled(81, Tile.Floor) }, [])
+    s.burst(Cell { x: 4, y: 4 }, 5.0, .Noise)
+    assert s.effects.flash() is .None
+    s.advance(0.05)
+    let early = s.effects.waves[0].reach(false)
+    s.advance(0.1)
+    assert s.effects.waves[0].reach(false) > early
+    // Przy mniejszym ruchu krąg od razu ma pełny zasięg i tylko blednie.
+    assert s.effects.waves[0].reach(true) == 5.0 * TILE
+    s.burst(Cell { x: 4, y: 4 }, 2.5, .Spell)
+    s.burst(Cell { x: 4, y: 4 }, 5.0, .Noise)
+    assert s.effects.flash() is .Some(_)
+    for _ in 0..70 { s.advance(0.016) }
+    assert s.effects.waves.is_empty()
+}
+
+test "kto wchodzi lezac, od razu lezy w pozie koncowej" {
+    provide { std.sys.Host } {
+        let rig = rig_of("fighter")?
+        let fallen = stand(.Fighter)
+        fallen.play(.Death, 1.0)
+        for _ in 0..200 { fallen.update(rig, 0.02) }
+        let a = Actor.new("x", .Fighter, vec3(0.0, 0.0, 0.0), 0.0, .Party, .Death)
+        a.update(rig, 0.0)
+        assert jump_between(fallen.world, a.world) < 0.0001
+        assert a.stands == 0.0
+        // Wstaje normalnie, z przejściem.
+        a.play(.Idle, 1.0)
+        let lying = a.world.clone()
+        a.update(rig, 0.004)
+        assert jump_between(lying, a.world) < 0.12
+    }
+}
+
+test "przy mniejszym ruchu bezczynnosc stoi, a cios gra dalej" {
+    provide { std.sys.Host } {
+        let s = Stage.new()
+        s.open(Board { w: 3, h: 3, tiles: Vec.filled(9, Tile.Floor) }, [])
+        let _ = s.load("fighter", std.sys.Fs.read("assets/models/fighter.kmod")?)?
+        s.enter("x", .Fighter, .Party, 1.0, 1.0, 0.0, .Idle)
+        s.advance(0.1)
+        s.set_calm(true)
+        let clock = s.actors[0].clock
+        let pose = s.actors[0].world.clone()
+        s.advance(0.1)
+        assert s.actors[0].clock == clock && jump_between(pose, s.actors[0].world) == 0.0
+        s.play("x", .Melee, 1.0)
+        s.advance(0.1)
+        s.advance(0.1)
+        assert s.actors[0].clock > 0.15
+        for _ in 0..20 { s.advance(0.1) }
+        assert s.actors[0].motion == .Idle
+    }
 }

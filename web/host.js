@@ -72,6 +72,7 @@ function graphics(canvas, memory, pictures) {
         throw new Error(`shader ${id}: ` + parts.map(p => gl.getShaderInfoLog(p)).join(' ') + gl.getProgramInfoLog(program));
       }
       for (const part of parts) gl.deleteShader(part);
+      gl.deleteProgram(programs[id] ?? null);
       gl.useProgram(program);
       const count = what => gl.getProgramParameter(program, what) ?? 0;
       for (let i = 0; i < count(gl.ACTIVE_UNIFORM_BLOCKS); i++) {
@@ -208,30 +209,38 @@ async function download(urls, progress) {
 
 const PHASES = { pointerdown: 0, pointermove: 1, pointerup: 2, pointercancel: 3 };
 
-/// Przekazuje wskaźnik, kółko i klawisze dalej. Co znaczą, wie moduł.
-function listen(canvas, memory, app) {
+/// Przekazuje wskaźnik, kółko i klawisze dalej. Co znaczą, wie moduł. `on` podpina nasłuch, który znika po błędzie.
+function listen(canvas, memory, app, on) {
   canvas.style.touchAction = 'none';
   for (const [name, phase] of Object.entries(PHASES)) {
-    canvas.addEventListener(name, event => {
-      if (phase === 0) canvas.setPointerCapture(event.pointerId);
+    on(canvas, name, event => {
+      // Wskaźnik mógł zniknąć, zanim zdarzenie do nas doszło.
+      if (phase === 0) try { canvas.setPointerCapture(event.pointerId); } catch {}
       const box = canvas.getBoundingClientRect();
       memory.wasm.app_touch(app, phase, event.pointerId, event.clientX - box.left, event.clientY - box.top,
         Math.max(event.button, 0), event.pointerType === 'mouse' ? 0 : 1);
     });
   }
-  canvas.addEventListener('contextmenu', event => event.preventDefault());
-  canvas.addEventListener('wheel', event => {
+  on(canvas, 'contextmenu', event => event.preventDefault());
+  on(canvas, 'wheel', event => {
+    // Ctrl i kółko, także szczypanie gładzika, powiększa stronę i należy do przeglądarki.
+    if (event.ctrlKey) return;
     event.preventDefault();
     // Przeglądarki liczą kółko w pikselach, wierszach albo stronach.
     memory.wasm.app_wheel(app, event.deltaMode === 0 ? event.deltaY / 100 : event.deltaMode === 1 ? event.deltaY / 3 : event.deltaY);
-  }, { passive: false });
-  const key = down => event => {
+  });
+  const key = (event, down) => memory.lendText(event.code, (at, length) => memory.wasm.app_key(app, down, at, length));
+  on(window, 'keydown', event => {
     if (event.ctrlKey || event.metaKey || event.altKey || event.target.closest?.('input, textarea, select')) return;
-    if (memory.lendText(event.code, (at, length) => memory.wasm.app_key(app, down, at, length))) event.preventDefault();
-  };
-  addEventListener('keydown', key(1));
-  addEventListener('keyup', key(0));
-  addEventListener('blur', () => memory.wasm.app_blur(app));
+    if (key(event, 1)) event.preventDefault();
+  });
+  // Puszczenie dociera zawsze, bo inaczej kamera jechałaby dalej, gdy fokus przejdzie do pola albo dojdzie Ctrl.
+  on(window, 'keyup', event => {
+    key(event, 0);
+    // Na macOS puszczenia klawiszy wciśniętych razem z Meta w ogóle nie przychodzą.
+    if (event.key === 'Meta') memory.wasm.app_blur(app);
+  });
+  on(window, 'blur', () => memory.wasm.app_blur(app));
 }
 
 // --- Rozruch i pętla --------------------------------------------------------------
@@ -240,20 +249,43 @@ function listen(canvas, memory, app) {
 ///
 /// `module` to adres WASM, `files` to `{ nazwa: adres }`: pliki `.png` zostają w przeglądarce jako obrazki,
 /// resztę dostaje moduł. `imports` to dodatkowe funkcje dla modułu, tworzone z jego pamięcią.
-/// `failed` dostaje błąd, po którym pętla stoi.
+/// `failed` dostaje błąd, po którym pętla stoi, a strona przestaje wołać moduł.
 export async function start({ canvas, module, files, imports = () => ({}), progress = () => {}, failed = console.error }) {
   const memory = memoryOf(), pictures = new Map();
   const graphic = graphics(canvas, memory, pictures);
   if (!graphic) throw new Error('webgl2');
+  let app = null, lost = false, request = 0;
+  const quit = new AbortController();
+  const stop = error => {
+    if (quit.signal.aborted) return;
+    quit.abort();
+    cancelAnimationFrame(request);
+    failed(error);
+  };
+  /// Nasłuch, który żyje do pierwszego błędu. Po nim stan modułu jest niepewny i nic już nie może go wołać.
+  const on = (target, name, act) => target.addEventListener(name, event => {
+    try { act(event); } catch (error) { stop(error); }
+  }, { passive: false, signal: quit.signal });
+  // Kontekst może zginąć już w trakcie wczytywania.
+  on(canvas, 'webglcontextlost', event => { event.preventDefault(); lost = true; });
+  on(canvas, 'webglcontextrestored', () => {
+    graphic.forget();
+    if (app !== null) memory.wasm.app_lost(app);
+    lost = false;
+  });
   const names = Object.keys(files);
   const [code, ...blobs] = await download([module, ...names.map(name => files[name])], progress);
   const { instance } = await WebAssembly.instantiate(await code.arrayBuffer(), { env: { ...graphic.calls, ...imports(memory) } });
   memory.wasm = instance.exports;
   memory.wasm.__wasm_call_ctors?.();
-  const app = memory.wasm.app_new();
+  app = memory.wasm.app_new();
 
   const accept = async (name, blob) => {
-    if (name.endsWith('.png')) return pictures.set(name, await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }));
+    if (name.endsWith('.png')) {
+      const picture = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+      pictures.get(name)?.close();
+      return pictures.set(name, picture);
+    }
     const bytes = new Uint8Array(await blob.arrayBuffer());
     const known = memory.lendText(name, (at, length) => memory.lend(bytes, (from, size) => memory.wasm.app_file(app, at, length, from, size)));
     if (!known) throw new Error(`${name}: bad file`);
@@ -262,10 +294,10 @@ export async function start({ canvas, module, files, imports = () => ({}), progr
   const order = names.map((name, i) => [name, blobs[i]]).sort(([a], [b]) => b.endsWith('.png') - a.endsWith('.png'));
   for (const [name, blob] of order) await accept(name, blob);
 
-  let last = 0, lost = false, width = 0, height = 0, ratio = 0, request = 0;
+  let last = 0, width = 0, height = 0, ratio = 0;
   const fit = () => {
     // Ekrany telefonów mają nawet trzy piksele na punkt; dwa wystarczą i nie dławią karty.
-    const now = [canvas.clientWidth, canvas.clientHeight, Math.min(devicePixelRatio, 2)];
+    const now = [canvas.clientWidth, canvas.clientHeight, Math.min(Math.max(devicePixelRatio, 0.25), 2)];
     if (now[0] === width && now[1] === height && now[2] === ratio) return;
     [width, height, ratio] = now;
     canvas.width = Math.max(1, Math.round(width * ratio));
@@ -279,22 +311,14 @@ export async function start({ canvas, module, files, imports = () => ({}), progr
       fit();
       memory.wasm.app_frame(app, last ? (now - last) / 1000 : 0);
       last = now;
-    } catch (error) {
-      cancelAnimationFrame(request);
-      failed(error);
-    }
+    } catch (error) { stop(error); }
   };
-  canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); lost = true; });
-  canvas.addEventListener('webglcontextrestored', () => {
-    graphic.forget();
-    memory.wasm.app_lost(app);
-    lost = false;
-  });
-  listen(canvas, memory, app);
+  listen(canvas, memory, app, on);
   request = requestAnimationFrame(frame);
 
   /// Dokłada pliki w trakcie gry, np. modele następnego miejsca.
   const load = async more => {
+    if (quit.signal.aborted) throw new Error('stopped');
     const list = Object.keys(more), got = await download(list.map(name => more[name]), () => {});
     for (const i of list.keys()) await accept(list[i], got[i]);
   };

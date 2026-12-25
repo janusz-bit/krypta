@@ -4,10 +4,14 @@ namespace krypta.stage
 
 const LAMPS: u64 = 6
 const KEY_NONE: i32 = -1
-/// Światło niesione przez drużynę.
+/// Łagodne światło, które w jasnym miejscu idzie za drużyną.
 const KEY_LANTERN: i32 = -2
 /// Błysk czaru.
 const KEY_BURST: i32 = -3
+/// Od tej liczby w dół: pochodnie figurek, każda pod własnym numerem.
+const KEY_ACTORS: i32 = -10
+/// Tyle razy pewniej o miejsce wśród sześciu świateł walczy pochodnia bohatera niż światło planszy.
+const TORCH_PULL: f32 = 4.0
 
 @derive(Copy)
 struct Lamp {
@@ -26,31 +30,33 @@ fn Lamp.dead() -> Lamp {
 
 struct Lamps {
     slots: Vec<Lamp>
+    /// Światła planszy i figurek tej klatki, z których wybiera się najlepsze.
+    offered: Vec<Source>
     picked: Vec<bool>
-    /// Gdzie i jak mocno świeci drużyna; moc 0 to brak światła.
     lantern: krypta.models.Vec3
     lantern_goal: krypta.models.Vec3
-    power: f32
-    power_goal: f32
+    lantern_on: bool
 }
 
 fn Lamps.new() -> Lamps {
     let zero = krypta.models.Vec3.zero()
-    Lamps { slots: Vec.filled(LAMPS, Lamp.dead()), picked: [], lantern: zero, lantern_goal: zero, power: 0.0, power_goal: 0.0 }
+    Lamps { slots: Vec.filled(LAMPS, Lamp.dead()), offered: [], picked: [], lantern: zero, lantern_goal: zero, lantern_on: false }
 }
-
-/// Nowa lista świateł planszy. Światła z tym samym polem świecą dalej bez przerwy.
-fn Lamps.set_sources(mut l: Lamps, count: u64) { l.picked = Vec.filled(count, false) }
 
 fn Lamps.reset(mut l: Lamps) {
     for i in 0u64..LAMPS { l.slots[i] = Lamp.dead() }
-    l.power = 0.0
+    l.lantern_on = false
 }
 
-fn Lamps.carry(mut l: Lamps, at: krypta.models.Vec3, power: f32) {
-    l.lantern_goal = at.add(vec3(0.0, 3.4, 0.6))
-    if l.power <= 0.0 { l.lantern = l.lantern_goal }
-    l.power_goal = power
+/// Za kim idzie łagodne światło; `None` je gasi.
+fn Lamps.carry(mut l: Lamps, at: Option<krypta.models.Vec3>) {
+    if at is .Some(p) {
+        l.lantern_goal = p.add(vec3(0.0, 3.4, 0.6))
+        if !l.lantern_on { l.lantern = l.lantern_goal }
+        l.lantern_on = true
+    } else {
+        l.lantern_on = false
+    }
 }
 
 /// Migotanie: dwa niewspółmierne rytmy, żeby nie było widać powtórzeń.
@@ -61,43 +67,53 @@ priv fn flicker(time: f32, key: i32) -> f32 {
 
 /// `flash` to błysk czaru, jeśli właśnie trwa. `time` stoi, gdy gracz chce mniej ruchu.
 fn Lamps.update(
-    mut l: Lamps, sources: [Source], veil: Veil, focus: krypta.models.Vec3, flash: Option<Source>, time: f32, dt: f32,
+    mut l: Lamps, sources: [Source], torches: [Source], veil: Veil, focus: krypta.models.Vec3, flash: Option<Source>, time: f32, dt: f32,
 ) {
     l.lantern = l.lantern.lerp(l.lantern_goal, ease(8.0, dt))
-    l.power = toward(l.power, l.power_goal, ease(4.0, dt))
     for i in 0u64..LAMPS { l.slots[i].wanted = false }
-    for p in mut l.picked { p = false }
-    let free: u64 = LAMPS
-    if l.power > 0.02 {
-        l.want(Source { key: KEY_LANTERN, at: l.lantern, color: linear(0xffc27a).scale(10.6), range: 14.0 }, l.power * flicker(time, 0))
-        free -= 1
+    l.offered.clear()
+    l.picked.clear()
+    for s in sources {
+        // Zapamiętane pole samo jest ciemne, więc jego pochodnia nie może gasnąć po raz drugi.
+        let seen = std.f32.min(veil.at(s.key.to_u64()) * 2.8, 1.0)
+        l.offered.push(Source { color: s.color.scale(seen), pull: seen, ..s })
+        l.picked.push(seen <= 0.0)
     }
+    for t in torches {
+        l.offered.push(t)
+        l.picked.push(false)
+    }
+    let free: u64 = LAMPS
     if flash is .Some(s) {
         l.want(s, 1.0)
         free -= 1
     }
+    if l.lantern_on {
+        l.want(Source { key: KEY_LANTERN, at: l.lantern, color: linear(0xffc27a).scale(10.6), range: 14.0 }, flicker(time, 0))
+        free -= 1
+    }
     while free > 0 {
-        let best: u64 = sources.len()
+        let best: u64 = l.offered.len()
         let best_score: f32 = 0.0
-        for i in 0u64..sources.len() {
+        for i in 0u64..l.offered.len() {
             if l.picked[i] { continue }
-            let away = sources[i].at.sub(focus)
-            let score = sources[i].range * veil.at(sources[i].key.to_u64()) / (1.0 + away.dot(away) / 150.0)
+            let o = l.offered[i]
+            let away = o.at.sub(focus)
+            let score = o.range * o.pull / (1.0 + away.dot(away) / 150.0)
             if score > best_score {
                 best = i
                 best_score = score
             }
         }
-        if best == sources.len() { break }
-        let s = sources[best]
-        // Sąsiednie płonące pola świecą jednym, a nie kilkoma światłami.
-        for i in 0u64..sources.len() {
-            let gap = sources[i].at.sub(s.at)
-            if gap.dot(gap) < 3.0 * TILE * TILE { l.picked[i] = true }
-        }
+        if best == l.offered.len() { break }
+        let s = l.offered[best]
         l.picked[best] = true
-        // Zapamiętane pole samo jest ciemne, więc jego pochodnia nie może gasnąć po raz drugi.
-        l.want(s, std.f32.min(veil.at(s.key.to_u64()) * 2.8, 1.0) * flicker(time, s.key))
+        // Sąsiednie płonące pola świecą jednym, a nie kilkoma światłami. Pochodnie zostają osobno, bo się rozchodzą.
+        for i in 0u64..sources.len() {
+            let gap = l.offered[i].at.sub(s.at)
+            if s.key >= 0 && gap.dot(gap) < 3.0 * TILE * TILE { l.picked[i] = true }
+        }
+        l.want(s, flicker(time, s.key))
         free -= 1
     }
     for i in 0u64..LAMPS {

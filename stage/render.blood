@@ -44,8 +44,8 @@ const SHADOW_SIZE: u32 = 2048
 /// Tyle punktów mapy zasłonięcia przypada na bok pola.
 const SHADE_SCALE: u32 = 6
 
-/// Ruchome siatki: podstawki, strzała, kamyk. Każda ma w buforze stałe miejsce na tyle kopii.
-const MOVING_PARTS: u64 = 5
+/// Ruchome siatki: podstawki, strzała, kamyk, pochodnie. Każda ma w buforze stałe miejsce na tyle kopii.
+const MOVING_PARTS: u64 = 7
 const MOVING_ROOM: u64 = 48
 /// Kursor, pierścień tury i fale czaru.
 const LIVE_ROOM: u64 = 12
@@ -71,13 +71,15 @@ struct Card {
     live: Vec<f32>
     /// Liczba indeksów każdej siatki planszy.
     lengths: Vec<u32>
+    /// Skrót ostatniej narysowanej klatki. Trzymany tylko przy mniejszym ruchu, kiedy dwie klatki bywają takie same.
+    shown: Option<u64>
 }
 
 fn Card.new() -> Card {
     Card {
         ready: false, rigs: Vec.filled(CASTS, false), copies: false, size: false, actor_room: 0, mark_room: 0, sprite_room: 0
         frame: [], actors: [], moving: Vec.filled(MOVING_PARTS * MOVING_ROOM * PLACED_FLOATS, 0.0)
-        moving_count: Vec.filled(MOVING_PARTS, 0), live: [], lengths: Vec.filled(PARTS, 0)
+        moving_count: Vec.filled(MOVING_PARTS, 0), live: [], lengths: Vec.filled(PARTS, 0), shown: .None
     }
 }
 
@@ -213,17 +215,50 @@ priv fn upload(mut s: Stage) needs { Gpu } {
         s.card.actor_room = std.num.max(s.actors.len(), 12) * 2
         Gpu.room(BUFFER_ACTORS, BLOCKS, (s.card.actor_room * ACTOR_FLOATS * 4).to_u32())
     }
+    if !s.actors.is_empty() { Gpu.write(BUFFER_ACTORS, s.card.actors) }
+    Gpu.write(BUFFER_MOVING, s.card.moving)
+    if !s.card.live.is_empty() { Gpu.write(BUFFER_LIVE, s.card.live) }
+    Gpu.write(BUFFER_FRAME, s.card.frame)
+}
+
+/// Liczy wszystko, co zmienia się co klatkę, jeszcze bez karty.
+priv fn compose(mut s: Stage) {
     let floats = s.actors.len() * ACTOR_FLOATS
     if s.card.actors.len() != floats { s.card.actors = Vec.filled(floats, 0.0) }
     for i in 0u64..s.actors.len() { s.actors[i].write(mut s.card.actors, i) }
-    if floats > 0 { Gpu.write(BUFFER_ACTORS, s.card.actors) }
-
     gather_moving(mut s)
-    Gpu.write(BUFFER_MOVING, s.card.moving)
     gather_live(mut s)
-    if !s.card.live.is_empty() { Gpu.write(BUFFER_LIVE, s.card.live) }
     fill_frame(mut s)
-    Gpu.write(BUFFER_FRAME, s.card.frame)
+}
+
+/// Czy na kartę ma pójść coś poza liczbami tej klatki.
+priv fn changed(s: Stage) -> bool {
+    if !s.card.ready || !s.card.size || !s.card.copies || s.veil.stale || s.marks.stale { return true }
+    for i in 0u64..CASTS {
+        if !s.card.rigs[i] && s.rigs[i] is .Some(_) { return true }
+    }
+    false
+}
+
+/// Skrót liczb tej klatki.
+priv fn fingerprint(s: Stage) -> u64 {
+    let h: u64 = 0xcbf29ce484222325
+    h = mix(h, s.card.frame)
+    h = mix(h, s.card.actors)
+    h = mix(h, s.card.live)
+    h = mix(h, s.effects.sprites)
+    for i in 0u64..MOVING_PARTS {
+        let from = i * MOVING_ROOM * PLACED_FLOATS
+        h = mix(h, s.card.moving.view_of()[from..from + s.card.moving_count[i].to_u64() * PLACED_FLOATS])
+    }
+    h
+}
+
+@overflow(wrap)
+priv fn mix(from: u64, data: [f32]) -> u64 {
+    let h = (from ^ data.len()) * 0x100000001b3
+    for x in data { h = (h ^ std.f32.to_bits(x).to_u64()) * 0x100000001b3 }
+    h
 }
 
 priv fn put_moving(mut c: Card, p: Placed) {
@@ -238,6 +273,11 @@ priv fn put_moving(mut c: Card, p: Placed) {
 priv fn gather_moving(mut s: Stage) {
     for i in 0u64..MOVING_PARTS { s.card.moving_count[i] = 0 }
     for a in s.actors {
+        if a.torch {
+            let (_, foot) = a.torch_tip()
+            let part: u64 = if a.motion == .Death { PART_DROPPED } else { PART_STICK }
+            put_moving(mut s.card, Placed { part, at: foot, scale: a.scale, turn: a.turn, tint: linear(0x7a4a2a), paint: 0.0 })
+        }
         if a.motion == .Death { continue }
         let acting = a.id == s.acting
         let (part, rgb): (u64, u32) = match a.base {
@@ -269,9 +309,9 @@ priv fn gather_live(mut s: Stage) {
     if s.cursor is .Some(c) { push_mark(mut s.card.live, ground(c.x.to_f32(), c.y.to_f32()), 0.0, STYLE_CURSOR, 0xeadfc8, 1.0) }
     for w in s.effects.waves {
         if s.card.live.len() >= LIVE_ROOM * MARK_FLOATS { break }
-        let t = w.age / WAVE_SECONDS
-        let left = 1.0 - t
-        push_mark(mut s.card.live, w.at, 0.2 + w.radius * (1.0 - left * left * left), STYLE_WAVE, 0xefb364, 0.9 * left)
+        let left = 1.0 - w.age / w.length()
+        let (style, rgb): (f32, u32) = if w.kind == .Spell { (STYLE_WAVE, 0xefb364) } else { (STYLE_RIPPLE, 0xeadfc8) }
+        push_mark(mut s.card.live, w.at, w.reach(s.camera.calm), style, rgb, 0.9 * left)
     }
 }
 
@@ -298,7 +338,7 @@ priv fn fill_frame(mut s: Stage) {
     s.card.frame.clear()
     push_matrix(mut s.card.frame, view)
     push_matrix(mut s.card.frame, sun_view)
-    push4(mut s.card.frame, s.camera.eye.add(shake), s.time)
+    push4(mut s.card.frame, s.camera.eye.add(shake), 0.0)
     push4(mut s.card.frame, s.camera.right, s.flame_time)
     push4(mut s.card.frame, s.camera.up, 0.0)
     push4(mut s.card.frame, sun, 1.0 / SHADOW_SIZE.to_f32())
@@ -356,10 +396,18 @@ priv fn draw_actors(s: Stage, shadow: bool) needs { Gpu } {
 }
 
 fn Stage.draw(mut s: Stage) needs { Gpu } {
+    if s.parts is .None { return }
+    compose(mut s)
+    if s.camera.calm {
+        // Bez ruchu na ekranie zostaje poprzednia klatka, a karta odpoczywa.
+        let now = fingerprint(s)
+        if !changed(s) && s.card.shown == .Some(now) { return }
+        s.card.shown = .Some(now)
+    } else {
+        s.card.shown = .None
+    }
     if s.parts is .Some(m) {
         if !s.card.ready { prepare(mut s.card, m) }
-    } else {
-        return
     }
     upload(mut s)
     let solid = CULL | DEPTH_TEST | DEPTH_WRITE

@@ -41,13 +41,15 @@
   const GROUPS = [
     ['Plansza', 'plansza', 'wybór', ['wszystko', 'walka', '32×32']],
     ['Światło', 'swiatlo', 'wybór', ['jasno', 'ciemno']],
+    ['Pochodnie', 'pochodnie', 'wybór', ['żadna', 'jedna', 'dwie', 'trzy']],
+    ['Ilsa', 'lezy', 'wybór', ['stoi', 'leży']],
     ['Mgła', 'mgla', 'wybór', ['odkryte', 'według wzroku']],
     ['Ogień', 'ogien', 'wybór', ['nie', 'pali się'], 1],
     ['Drzwi', 'drzwi', 'wybór', ['zamknięte', 'otwarte']],
     ['Klip', 'klip', 'raz', ['idle', 'run', 'melee', 'shoot', 'cast', 'hit', 'death', 'spawn']],
     ['Obszar', 'obszar', 'przełącznik', ['zasięg', 'ruch', 'wrogowie', 'czar', 'towarzysz', 'droga', 'zapowiedź', 'płonie', 'zapali się', 'hałas', 'pochodnia', 'kursor']],
     ['Efekt', 'pocisk', 'raz', ['strzała', 'kamyk', 'ogień', 'mróz']],
-    ['Trafienie', 'fala', 'raz', ['fala']],
+    ['Fala', 'fala', 'raz', ['czar', 'hałas']],
     ['', 'blysk', 'raz', ['błysk i wstrząs']],
     ['Marsz', 'marsz', 'wybór', ['stoi', 'idzie']],
     ['Kamera', 'lot', 'raz', ['Bran', 'Ilsa', 'Mira', 'wieśniak', 'kapitan'], 0, [0, 1, 2, 3, 7]],
@@ -86,6 +88,7 @@
     const act = (what, value = 0) => game.memory.lendText(what, (at, length) => game.wasm.app_act(game.app, at, length, value));
     window.podglad = { ...game, act };
     say('');
+    const buttons = {};
     for (const [title, what, kind, labels, chosen = 0, values] of GROUPS) {
       const group = document.createElement('fieldset');
       if (title) group.append(Object.assign(document.createElement('legend'), { textContent: title }));
@@ -98,14 +101,17 @@
           if (kind === 'przełącznik') button.setAttribute('aria-pressed', button.getAttribute('aria-pressed') !== 'true');
           // Nowa plansza zaczyna bez obszarów.
           if (what === 'plansza' || what === 'swiatlo') for (const b of document.querySelectorAll('[data-region]')) b.setAttribute('aria-pressed', false);
+          // W ciemności strona sama zapala jedną pochodnię.
+          if (what === 'swiatlo') buttons.pochodnie.forEach((b, k) => b.setAttribute('aria-pressed', k === i));
         };
         if (what === 'obszar') button.dataset.region = '';
         group.append(button);
+        (buttons[what] ??= []).push(button);
       });
       $('#panel').append(group);
     }
     if (query.get('panel') === '0') { $('#panel').remove(); $('#names').hidden = true; }
-    for (const [name, value] of query) if (name !== 'panel') for (const one of value.split(',')) act(name, +one);
+    for (const [name, value] of query) if (name !== 'panel') for (const one of value.split(',')) if (buttons[name] && name !== 'lot') buttons[name][one].click(); else act(name, +one);
     document.body.dataset.ready = '';
   } catch (error) {
     say(error.message === 'webgl2' ? 'Ta przeglądarka nie obsługuje WebGL2.' : `Nie udało się wczytać sceny: ${error.message}`);

@@ -24,6 +24,9 @@ pub struct Stage {
     priv rigs: Vec<Option<Rig>>
     priv hands: Hands
     priv card: Card
+    /// Ile figurek już weszło; z tego powstają numery ich świateł.
+    priv entered: i32
+    priv torchlights: Vec<Source>
     priv time: f32
     /// Czas płomieni; stoi, gdy gracz chce mniej ruchu.
     priv flame_time: f32
@@ -45,7 +48,7 @@ pub fn Stage.new() -> Stage {
         camera: Camera.new(), board: Board.empty(), things: [], fires: [], torches: [], layout: Layout.new()
         veil: Veil.new(), lamps: Lamps.new(), marks: Marks.new(), effects: Effects.new(), actors: [], acting: ""
         cursor: .None, parts: .None, rigs: move rigs, hands: Hands.new(), card: Card.new()
-        time: 0.0, flame_time: 0.0, dim: 1.0, dim_goal: 1.0, width: 1.0, height: 1.0, ratio: 1.0, rough: true, stale: true
+        entered: 0, torchlights: [], time: 0.0, flame_time: 0.0, dim: 1.0, dim_goal: 1.0, width: 1.0, height: 1.0, ratio: 1.0, rough: true, stale: true
     }
     s.open(Board.empty(), [])
     s
@@ -78,15 +81,24 @@ pub fn Stage.lose_gpu(mut s: Stage) { s.card.forget() }
 pub fn Stage.resize(mut s: Stage, width: f32, height: f32, ratio: f32) {
     s.width = std.f32.max(width, 1.0)
     s.height = std.f32.max(height, 1.0)
-    s.ratio = ratio
+    s.ratio = std.f32.max(ratio, 0.25)
+    // Zmiana rozmiaru czyści płótno, więc klatkę trzeba narysować także wtedy, gdy nic się nie rusza.
+    s.card.shown = .None
     s.camera.set_screen(s.width, s.height)
 }
 
-/// `Mniej ruchu`: kamera przeskakuje, płomienie stoją, nic się nie trzęsie.
-pub fn Stage.set_calm(mut s: Stage, calm: bool) { s.camera.calm = calm }
+/// `Mniej ruchu`: kamera przeskakuje, płomienie i bezczynne figurki stoją, nic się nie trzęsie.
+/// Ruchy, które coś mówią (bieg, cios, upadek), zostają.
+pub fn Stage.set_calm(mut s: Stage, calm: bool) {
+    s.camera.calm = calm
+    if calm { s.effects.shake = 0.0 }
+}
 
 /// Wstrząsy przy trafieniach i czarach, osobny przełącznik.
-pub fn Stage.set_shaking(mut s: Stage, on: bool) { s.rough = on }
+pub fn Stage.set_shaking(mut s: Stage, on: bool) {
+    s.rough = on
+    if !on { s.effects.shake = 0.0 }
+}
 
 /// Przyciemnia scenę, np. do 0,6 na czas rozmowy.
 pub fn Stage.set_dim(mut s: Stage, level: f32) { s.dim_goal = level }
@@ -141,9 +153,6 @@ pub fn Stage.set_light(mut s: Stage, light: [u8]) {
     }
 }
 
-/// Światło idące za drużyną: pole, może ułamkowe, i moc od 0 (brak) do 1 (pochodnia).
-pub fn Stage.carry_light(mut s: Stage, x: f32, y: f32, power: f32) { s.lamps.carry(ground(x, y), power) }
-
 // --- Figurki ---
 
 priv fn find(actors: [Actor], id: str) -> Option<u64> {
@@ -156,10 +165,20 @@ priv fn find(actors: [Actor], id: str) -> Option<u64> {
 /// Kąt, pod którym z `x, y` widać pole `to`.
 pub fn facing(x: f32, y: f32, to: Cell) -> f32 { std.f32.atan2(to.x.to_f32() - x, to.y.to_f32() - y) }
 
-/// Stawia figurkę. Istniejąca o tym `id` wraca w nowe miejsce z nowym wyglądem.
+/// Stawia figurkę bez pochodni. Istniejąca o tym `id` wraca w nowe miejsce z nowym wyglądem.
+/// Z ruchem `Death` od razu leży, np. po wczytaniu zapisu.
 pub fn Stage.enter(mut s: Stage, id: str, cast: Cast, base: Base, x: f32, y: f32, turn: f32, motion: Motion) {
     s.leave(id)
-    s.actors.push(Actor.new(id, cast, ground(x, y), turn, base, motion))
+    let a = Actor.new(id, cast, ground(x, y), turn, base, motion)
+    s.entered += 1
+    a.key = KEY_ACTORS - s.entered
+    s.actors.push(move a)
+}
+
+/// Pochodnia figurki: światło i płomień, które idą za nią i palą się dalej, gdy ona leży.
+/// W jasnym miejscu, dopóki nikt jej nie niesie, za drużyną idzie łagodne światło bez płomienia.
+pub fn Stage.set_torch(mut s: Stage, id: str, lit: bool) {
+    if find(s.actors, id) is .Some(i) { s.actors[i].torch = lit }
 }
 
 pub fn Stage.leave(mut s: Stage, id: str) {
@@ -227,9 +246,9 @@ pub fn Stage.shoot(mut s: Stage, from: Cell, to: Cell, kind: Shot) -> f32 {
     s.effects.shoot(ground(from.x.to_f32(), from.y.to_f32()), ground(to.x.to_f32(), to.y.to_f32()), kind)
 }
 
-/// Fala czaru o promieniu w polach.
-pub fn Stage.burst(mut s: Stage, at: Cell, radius: f32) {
-    s.effects.waves.push(Wave { at: ground(at.x.to_f32(), at.y.to_f32()), radius: radius * TILE, age: 0.0 })
+/// Jednorazowa fala o promieniu w polach: czar albo hałas.
+pub fn Stage.burst(mut s: Stage, at: Cell, radius: f32, kind: Blast) {
+    s.effects.waves.push(Wave { at: ground(at.x.to_f32(), at.y.to_f32()), radius: radius * TILE, age: 0.0, kind })
 }
 
 /// Błysk trafienia.
@@ -271,9 +290,10 @@ pub fn Stage.project(s: Stage, x: f32, y: f32, height: f32) -> Option<Spot> {
     s.camera.project(ground(x, y).add(vec3(0.0, height, 0.0)))
 }
 
-/// Miejsce nad głową figurki na pasek PW, liczby i znaki.
+/// Miejsce nad figurką na pasek PW, liczby i znaki; nad leżącą jest nisko.
 pub fn Stage.head(s: Stage, id: str) -> Option<Spot> {
-    if find(s.actors, id) is .Some(i) { s.camera.project(s.actors[i].at.add(vec3(0.0, 2.9, 0.0))) } else { .None }
+    let .Some(i) = find(s.actors, id) else { return .None }
+    s.camera.project(s.actors[i].at.add(vec3(0.0, toward(1.9, 2.9, s.actors[i].stands), 0.0)))
 }
 
 // --- Wejście ---
@@ -294,22 +314,22 @@ pub fn Stage.let_go(mut s: Stage) { s.hands.let_go() }
 
 // --- Klatka ---
 
-/// Posuwa scenę o `dt` sekund i rysuje ją.
+/// Posuwa scenę o `dt` sekund i rysuje ją. Czas ujemny albo niebędący liczbą nie posuwa niczego.
 pub fn Stage.frame(mut s: Stage, dt: f32) needs { Gpu } {
-    s.advance(std.f32.clamp(dt, 0.0, LONGEST_STEP))
+    s.advance(if std.f32.is_finite(dt) { std.f32.clamp(dt, 0.0, LONGEST_STEP) } else { 0.0 })
     s.draw()
 }
 
 /// Sam upływ czasu, bez rysowania.
 fn Stage.advance(mut s: Stage, dt: f32) {
+    let calm = s.camera.calm
     s.time = std.f32.rem_euclid(s.time + dt, 3600.0)
-    if !s.camera.calm { s.flame_time = std.f32.rem_euclid(s.flame_time + dt, 3600.0) }
+    if !calm { s.flame_time = std.f32.rem_euclid(s.flame_time + dt, 3600.0) }
     s.dim = toward(s.dim, s.dim_goal, ease(8.0, dt))
     s.hands.steer(mut s.camera, dt)
     s.camera.update(dt)
     if s.stale {
         arrange(s.board, s.things, s.fires, s.torches, mut s.layout)
-        s.lamps.set_sources(s.layout.sources.len())
         s.effects.light_up(s.layout.flames)
         s.veil.set_cover(s.layout.cover, s.board)
         s.stale = false
@@ -317,9 +337,40 @@ fn Stage.advance(mut s: Stage, dt: f32) {
     }
     s.veil.update(dt)
     for a in mut s.actors {
+        a.drift(dt)
+        // Bezczynność niczego nie mówi, więc przy mniejszym ruchu stoi; samo przejście do niej trwa.
+        let held = calm && a.motion == .Idle && a.blend >= 1.0 && a.posed
+        if held { continue }
         if s.rigs[a.cast] is .Some(r) { a.update(r, dt) }
     }
     s.effects.update(dt)
-    s.effects.gather(s.camera.calm)
-    s.lamps.update(s.layout.sources, s.veil, s.camera.target, s.effects.flash(), s.flame_time, dt)
+    s.effects.gather(calm)
+    light_torches(mut s)
+    s.lamps.update(s.layout.sources, s.torchlights, s.veil, s.camera.target, s.effects.flash(), s.flame_time, dt)
+}
+
+/// Światła i płomienie pochodni oraz łagodne światło drużyny, gdy nikt pochodni nie niesie.
+priv fn light_torches(mut s: Stage) {
+    s.torchlights.clear()
+    for i in 0u64..s.actors.len() {
+        if !s.actors[i].torch { continue }
+        // Ile pochodni świeci w tym samym miejscu; dalsza liczy się coraz mniej, więc nic nie skacze.
+        let crowd: f32 = 0.0
+        for b in s.actors {
+            if b.torch { crowd += std.f32.max(1.0 - b.at.sub(s.actors[i].at).len() / (4.0 * TILE), 0.0) }
+        }
+        s.torchlights.push(s.actors[i].torchlight(std.f32.pow(crowd, -0.7)))
+        let (tip, _) = s.actors[i].torch_tip()
+        let seed = s.actors[i].key.to_f32() * 0.37
+        push_sprite(mut s.effects.sprites, tip.add(vec3(0.0, 0.15, 0.0)), 1.05, vec3(1.0, 0.45, 0.14), 0.36, SPRITE_HALO, seed)
+        push_sprite(mut s.effects.sprites, tip, 0.3, vec3(1.0, 1.0, 1.0), 1.0, SPRITE_FLAME, seed)
+    }
+    let bearer: Option<krypta.models.Vec3> = .None
+    if !s.board.dark && s.torchlights.is_empty() {
+        for a in s.actors {
+            if a.base != .Party || a.motion == .Death { continue }
+            if bearer is .None || a.id == s.acting { bearer = .Some(a.at) }
+        }
+    }
+    s.lamps.carry(bearer)
 }

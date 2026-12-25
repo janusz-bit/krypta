@@ -80,8 +80,11 @@ const PART_JAGGED: u64 = 28
 const PART_SQUARE: u64 = 29
 const PART_ARROW: u64 = 30
 const PART_PEBBLE: u64 = 31
+/// Pochodnia w ręku i ta sama leżąca na posadzce.
+const PART_STICK: u64 = 32
+const PART_DROPPED: u64 = 33
 const FILE_PARTS: u64 = 26
-const PARTS: u64 = 32
+const PARTS: u64 = 34
 
 const PART_NAMES: [str; 26] = [
     "wall", "wall_core", "floor", "floor_worn", "floor_cracked", "floor_weeds", "rubble",
@@ -136,6 +139,8 @@ struct Source {
     at: krypta.models.Vec3
     color: krypta.models.Vec3
     range: f32
+    /// Pierwszeństwo przy wyborze sześciu świateł.
+    pull: f32 = 1.0
 }
 
 /// Płomień: jego podstawa, wielkość i faza ruchu.

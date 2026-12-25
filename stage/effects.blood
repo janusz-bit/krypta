@@ -7,10 +7,21 @@ pub enum Shot { Arrow, Pebble, Fire, Cold }
 @derive(Copy)
 struct Flight { from: krypta.models.Vec3, to: krypta.models.Vec3, age: f32, length: f32, kind: Shot }
 
-@derive(Copy)
-struct Wave { at: krypta.models.Vec3, radius: f32, age: f32 }
+/// Co się rozchodzi po posadzce: fala czaru, która świeci, albo hałas, który tylko pokazuje swój zasięg.
+@derive(Copy, Eq, Show)
+pub enum Blast { Spell, Noise }
 
-const WAVE_SECONDS: f32 = 0.42
+@derive(Copy)
+struct Wave { at: krypta.models.Vec3, radius: f32, age: f32, kind: Blast }
+
+fn Wave.length(w: Wave) -> f32 { if w.kind == .Spell { 0.42 } else { 0.9 } }
+
+/// Promień w tej chwili. Przy `calm` fala ma od razu pełny zasięg i tylko blednie.
+fn Wave.reach(w: Wave, calm: bool) -> f32 {
+    if calm { return w.radius }
+    let left = 1.0 - w.age / w.length()
+    0.2 + (w.radius - 0.2) * (1.0 - left * left * left)
+}
 const SPRITE_FLOATS: u64 = 12
 /// Rodzaje plamek: poświata, iskra unosząca się nad ogniem, pocisk, płomień.
 const SPRITE_HALO: f32 = 0.0
@@ -58,7 +69,7 @@ fn Effects.update(mut e: Effects, dt: f32) {
     for f in mut e.flights { f.age += dt }
     e.flights.retain { f => f.age < f.length }
     for w in mut e.waves { w.age += dt }
-    e.waves.retain { w => w.age < WAVE_SECONDS }
+    e.waves.retain { w => w.age < w.length() }
     e.shake = std.f32.max(e.shake - dt * 3.2, 0.0)
 }
 
@@ -70,9 +81,10 @@ fn Effects.jolt(e: Effects, time: f32) -> krypta.models.Vec3 {
 
 /// Światło ostatniej fali czaru albo lecącego czaru, jeśli jeszcze trwa.
 fn Effects.flash(e: Effects) -> Option<Source> {
-    let last: Option<Wave> = e.waves.get_cloned(e.waves.len().wrapping_sub(1))
-    if last is .Some(w) {
-        let left = 1.0 - w.age / WAVE_SECONDS
+    for i in 0u64..e.waves.len() {
+        let w = e.waves[e.waves.len() - 1 - i]
+        if w.kind != .Spell { continue }
+        let left = 1.0 - w.age / w.length()
         return .Some(Source { key: KEY_BURST, at: w.at.add(vec3(0.0, 2.4, 0.0)), color: linear(0xffb066).scale(26.0 * left * left), range: 16.0 })
     }
     for f in e.flights {

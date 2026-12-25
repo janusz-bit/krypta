@@ -11,7 +11,7 @@ const FRAME_BLOCK: str = """
     layout(std140) uniform block0 {
       mat4 view_proj;
       mat4 sun_proj;
-      vec4 eye;        // położenie, czas
+      vec4 eye;        // położenie
       vec4 eye_right;  // oś w prawo, czas płomieni
       vec4 eye_up;     // oś w górę
       vec4 sun;        // kierunek do światła głównego, odwrotność rozmiaru mapy cieni
@@ -435,6 +435,10 @@ const INK_FRAGMENT: str = """
           float inside = 1.0 - smoothstep(R - px, R + px, r);
           line = max(smoothstep(R * 0.68, R, r) * 0.55, band(r, R - 0.22, R)) * inside;
           line = max(line, band(r, R * 0.8 - 0.06, R * 0.8) * 0.7);
+        }
+        if (style == 14) { // hałas rozchodzi się: trzy cienkie, kreskowane łuki
+          float dash = stripes(turn * 28.0 / 6.28318, 0.62);
+          line = max(band(r, R - 0.12, R) * dash, max(band(r, R - 0.5, R - 0.43) * 0.6, band(r, R - 0.86, R - 0.81) * 0.35));
         }
         if (style == 13) { line = band(r, R - 0.08, R) * stripes(turn * 3.0 / 6.28318 + eye_right.w * 0.12, 0.74); }
       }
