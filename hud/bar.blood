@@ -79,8 +79,12 @@ priv fn hero(mut h: Html, v: krypta.core.View, u: krypta.core.UnitView, play: kr
     let lead = if v.mode == .Battle { now } else { u.id == play.leader }
     let class = "hero${if now { " now" } else { "" }}${if fallen(u) { " down" } else { "" }}"
     h.button_open(Button { id: "hero-${slug(u.id)}", label: "", decision: .Lead { hero: u.id.clone() }, class, state: .Some(lead) })
+    // Wnęka, płomień i pasek PW stoją razem, żeby pasek trzymał się wnęki bez względu na liczbę wierszy obok.
+    h.raw("<span class=\"fig\">")
     if now { h.raw("<i class=\"flame\" aria-hidden=\"true\"></i>") }
     h.niche(u.kind, u.side, u.name, "")
+    h.health(u.hp, u.max_hp)
+    h.raw("</span>")
     h.el("span", "who", u.name)
     if now {
         h.el("span", "stat", "PW ${std.num.max(u.hp, 0)}/${u.max_hp}")
@@ -90,7 +94,6 @@ priv fn hero(mut h: Html, v: krypta.core.View, u: krypta.core.UnitView, play: kr
     }
     if fallen(u) { h.el("span", "tag", "leży") }
     if u.by == .Agent { h.el("span", "tag", "agent") }
-    h.health(u.hp, u.max_hp)
     if now {
         h.raw("<span class=\"move\"><i class=\"wax\" style=\"--v:${percent(u.movement, u.speed)}%\" aria-hidden=\"true\"></i><b>${u.movement}</b>")
         h.unseen(" pól ruchu")
