@@ -110,8 +110,8 @@ priv fn stock(mut h: Html, id: str, icon: str, count: i32, word: str) {
     h.close("span")
 }
 
-/// Wiersz zamiast czynności, gdy gra agent. Po 8 sekundach `long` dokłada „Przejmij”.
-priv fn waiting(mut h: Html, v: krypta.core.View, who: str, long: bool) {
+/// Wiersz zamiast czynności, gdy gra agent; `slow` dokłada „Przejmij”.
+priv fn waiting(mut h: Html, v: krypta.core.View, who: str, slow: bool) {
     h.raw("<div id=\"wait\" class=\"wait\" role=\"status\">")
     h.raw("<span class=\"wait-niche\"><i class=\"flame\" aria-hidden=\"true\"></i>")
     if who == "enemies" {
@@ -121,9 +121,9 @@ priv fn waiting(mut h: Html, v: krypta.core.View, who: str, long: bool) {
     } else {
         h.niche_of(v, who, who, "")
         h.raw("</span>")
-        h.el("span", "wait-text", "${name_of(v, who)} wybiera…")
+        h.el("span", "wait-text", "${krypta.desk.name_of(v, who)} wybiera…")
     }
-    if long { h.button(Button { id: "wait-take", label: "Przejmij", decision: .Seat { who: who.clone(), by: .Player } }) }
+    if slow { h.button(Button { id: "wait-take", label: "Przejmij", decision: .Seat { who: who.clone(), by: .Player } }) }
     h.raw("</div>")
 }
 
@@ -136,8 +136,9 @@ priv fn bar(f: Frame, v: krypta.core.View, play: krypta.desk.Play) -> str {
     stock(mut h, "stock-sparks", "flame", v.sparks, noun(v.sparks, "iskra", "iskry", "iskier"))
     stock(mut h, "stock-candles", "candle", v.candles, noun(v.candles, "świeca", "świece", "świec"))
     h.raw("</div>")
-    if play.waiting is .For { who, long } {
-        waiting(mut h, v, who, long)
+    let who = awaited(v)
+    if !who.is_empty() {
+        waiting(mut h, v, who, play.slow)
         return h.finish()
     }
     let .Some(li) = hand(f, v, play) else {

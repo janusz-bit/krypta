@@ -27,7 +27,7 @@ priv fn open_title(f: Frame) -> str {
         .Sheet { sheet } => match sheet { .Settings => "Ustawienia", .Credits => "Źródła" }
         .Panel { panel } => match panel {
             .Menu => "Menu", .Journal { .. } => "Dziennik", .Descent => "Zejście"
-            .Talent { hero } => if f.view is .Some(v) { "${name_of(v, hero)} · talenty" } else { "Talenty" }
+            .Talent { hero } => if f.view is .Some(v) { "${krypta.desk.name_of(v, hero)} · talenty" } else { "Talenty" }
         }
     }
 }

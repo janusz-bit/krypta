@@ -55,6 +55,40 @@ pub fn Trial.from_action(a: krypta.core.Action) -> Option<Trial> {
     }
 }
 
+/// Imię istoty z widoku; nieznany identyfikator zostaje sobą.
+pub fn name_of(v: krypta.core.View, id: str) -> str {
+    for u in v.units { if u.id == id { return u.name.clone() } }
+    id.clone()
+}
+
+/// Nazwa ataku tak, jak ją pisze katalog: małą literą.
+pub fn attack_word(v: krypta.core.View, unit: str, attack: str) -> str {
+    for u in v.units {
+        if u.id != unit { continue }
+        for a in u.attacks { if a.key == attack { return a.name.clone() } }
+    }
+    attack.clone()
+}
+
+/// Na czym jest próba: cel ciosu z bronią, rzecz albo treść odpowiedzi.
+pub fn Trial.subject(t: Trial, v: krypta.core.View) -> str {
+    match t {
+        .Attack { unit, attack, target, .. } => "${name_of(v, target)} · ${attack_word(v, unit, attack)}"
+        .Shove { target, .. } => name_of(v, target)
+        .Trick { target, .. } => name_of(v, target)
+        .Use { thing, .. } => {
+            for other in v.things { if other.id == thing { return other.name.clone() } }
+            thing.clone()
+        }
+        .Choose { choice, .. } => {
+            if v.talk is .Some(talk) {
+                for c in talk.choices { if c.index == choice { return c.text.clone() } }
+            }
+            ""
+        }
+    }
+}
+
 /// Na co patrzy gracz.
 @derive(Eq, Show)
 pub enum Aim {
@@ -64,11 +98,13 @@ pub enum Aim {
     Glance { action: krypta.core.Action }
     /// Cel próby wskazany: karta jest otwarta. Czy komenda już poszła, mówi `Desk.sent`.
     Pointed { trial: Trial }
-    /// Wynik rzutu na karcie; `line` to jedno zdanie skutku, to samo co w dzienniku.
-    Resolved { trial: Trial, roll: krypta.core.Roll, line: str }
+    /// Wynik rzutu na karcie. `subject` pochodzi sprzed rzutu (`Trial.subject`), bo pokonanego wroga
+    /// i zużytej rzeczy nie ma już w widoku; `line` to jedno zdanie skutku, to samo co w dzienniku.
+    Resolved { trial: Trial, subject: str, roll: krypta.core.Roll, line: str }
 }
 
 /// „Podejdź i zrób”: czynność czeka, aż bohater dojdzie na pole, z którego da się ją wykonać.
+/// W drodze karta próby jest zamknięta (`aim` pokazuje drogę) i otwiera się dopiero z wynikiem.
 @derive(Eq, Show)
 pub struct Plan { pub action: krypta.core.Action, pub from: krypta.core.Pos }
 
@@ -88,14 +124,6 @@ pub enum Panel {
     Descent
 }
 
-/// Czy gra czeka na ruch agenta. `who` to identyfikator bohatera albo `enemies`.
-/// Po 8 sekundach `long` odsłania przycisk „Przejmij”.
-@derive(Eq, Show)
-pub enum Waiting {
-    Nobody
-    For { who: str, long: bool }
-}
-
 /// Co gracz trzyma w ręku przy stole.
 @derive(Eq, Show)
 pub struct Play {
@@ -109,7 +137,13 @@ pub struct Play {
     pub aim: Aim = .Idle
     pub plan: Option<Plan> = .None
     pub panel: Option<Panel> = .None
-    pub waiting: Waiting = .Nobody
+    /// Agent każe na siebie czekać ponad 8 sekund, więc pasek pokazuje „Przejmij”. Na kogo czeka gra, mówi widok.
+    pub slow: bool = false
+}
+
+/// Ta sama ręka, gdy tura należy do kogoś innego: bez narzędzia, celu i planu.
+pub fn Play.idle(p: Play) -> Play {
+    Play { leader: p.leader.clone(), formation: p.formation, panel: p.panel.clone(), slow: p.slow }
 }
 
 @derive(Eq, Show)

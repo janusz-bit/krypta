@@ -262,17 +262,18 @@ pub fn strike() -> krypta.hud.Frame {
     })
 }
 
-/// Tura Ilsy, którą gra agent: zamiast czynności wiersz czekania.
-pub fn waiting(long: bool) -> krypta.hud.Frame {
+/// Tura istoty, którą gra agent: zamiast czynności wiersz czekania.
+pub fn waiting(who: str, slow: bool) -> krypta.hud.Frame {
     let f = battle()
     if f.view is .Some(v) {
         let turn = v.clone()
-        turn.current = "ilsa"
+        turn.current = who.clone()
+        for u in mut turn.units { if u.id == who { u.by = .Agent } }
         f.view = .Some(move turn)
     }
     f.legal = []
     f.desk.tip = .Quiet
-    with_play(move f, krypta.desk.Play { leader: "bran", waiting: .For { who: "ilsa", long } })
+    with_play(move f, krypta.desk.Play { leader: "bran", slow })
 }
 
 priv fn spoken(who: str, name: str, text: str) -> krypta.core.Spoken {

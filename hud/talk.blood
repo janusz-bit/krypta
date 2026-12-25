@@ -9,13 +9,13 @@ priv fn choice(mut h: Html, v: krypta.core.View, c: krypta.core.ChoiceView, numb
     h.button_open(Button { id: "choice-${c.index}", label: "", decision: move decision, class: "choice", why: c.locked.clone() })
     h.raw("<span class=\"num\">$number</span>")
     h.el("span", "say", c.text)
-    if !c.previews.is_empty() { h.el("span", "try", "${name_of(v, c.previews[0].who)} · ${c.previews[0].chance}%") }
+    if !c.previews.is_empty() { h.el("span", "try", "${krypta.desk.name_of(v, c.previews[0].who)} · ${c.previews[0].chance}%") }
     if !c.stakes.is_empty() {
         h.raw("<span class=\"stakes\">")
         for s in c.stakes {
             h.raw("<span class=\"stake-of\">")
             h.niche_of(v, s.hero, s.hero, "")
-            h.text("${name_of(v, s.hero)} · ${s.value}")
+            h.text("${krypta.desk.name_of(v, s.hero)} · ${s.value}")
             h.raw("</span>")
         }
         h.raw("</span>")
@@ -30,7 +30,7 @@ priv fn talk(v: krypta.core.View) -> str {
     h.raw("<header class=\"talk-head\">")
     h.niche_of(v, t.with, t.with, "")
     h.open_id("h2", "talk-name", "")
-    h.text(name_of(v, t.with))
+    h.text(krypta.desk.name_of(v, t.with))
     h.raw("</h2></header><div id=\"talk-said\" class=\"said\">")
     for s in t.said {
         // Wtrąca się drużyna, ale nie ten, z kim toczy się rozmowa: jego kwestie są główne.

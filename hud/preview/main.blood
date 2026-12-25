@@ -44,15 +44,15 @@ priv fn shots() -> Vec<Shot> {
     let armed = krypta.hud.sample.with_play(krypta.hud.sample.battle(), krypta.desk.Play { leader: "bran", tool: .Some(.Attack { attack: "longsword" }) })
     let sparked = krypta.hud.sample.with_play(krypta.hud.sample.trial(), play(.Pointed { trial: .Use { unit: "mira", thing: "krata", verb: .Unlock, spark: true } }))
     let result = krypta.hud.sample.with_play(krypta.hud.sample.strike(), play(.Resolved {
-        trial: .Attack { unit: "bran", attack: "longsword", target: "straznik-1" }
+        trial: .Attack { unit: "bran", attack: "longsword", target: "straznik-1" }, subject: "Strażnik · długi miecz"
         roll: krypta.core.Roll { dice: [14], kept: 14, total: 19, dc: 14, grade: .Success }, line: "Strażnik rozsypuje się."
     }))
     let rolling = krypta.hud.sample.strike()
     rolling.desk.sent = .Some(.Play { command: .Act { action: .Attack { unit: "bran", attack: "longsword", target: "straznik-1" } } })
-    let theirs = krypta.hud.sample.with_play(krypta.hud.sample.waiting(false), play(.Idle))
+    let theirs = krypta.hud.sample.waiting("straznik-1", false)
     if theirs.view is .Some(v) {
         let turn = v.clone()
-        turn.current = "straznik-1"
+        for u in mut turn.units { if u.id == v.current { u.by = .Bot } }
         theirs.view = .Some(move turn)
     }
     let answer = krypta.hud.sample.with_play(krypta.hud.sample.talk(), play(.Pointed { trial: .Choose { choice: 1, hero: "ilsa" } }))
@@ -64,7 +64,6 @@ priv fn shots() -> Vec<Shot> {
     held.desk.settings = krypta.desk.Settings { hold: true }
     let lost = krypta.hud.sample.battle()
     lost.desk.link = .Lost
-    let foes = krypta.hud.sample.with_play(krypta.hud.sample.waiting(false), krypta.desk.Play { leader: "bran", waiting: .For { who: "enemies", long: false } })
     let missions = krypta.hud.sample.start(true)
     missions.desk.screen = .Missions
     let contrast = krypta.hud.sample.strike()
@@ -86,9 +85,9 @@ priv fn shots() -> Vec<Shot> {
         shot("rzut", "Rzut w toku", move rolling),
         shot("wynik", "Wynik rzutu", move result),
         shot("tura-wroga", "Tura wroga", move theirs),
-        shot("agent", "Czekanie na agenta", krypta.hud.sample.waiting(false)),
-        shot("agent-przejmij", "Czekanie na agenta po 8 s", krypta.hud.sample.waiting(true)),
-        shot("wrogowie", "Wrogowie wybierają", move foes),
+        shot("agent", "Czekanie na agenta", krypta.hud.sample.waiting("ilsa", false)),
+        shot("agent-przejmij", "Czekanie na agenta po 8 s", krypta.hud.sample.waiting("ilsa", true)),
+        shot("wrogowie", "Wrogowie wybierają", krypta.hud.sample.waiting("straznik-1", false)),
         shot("polaczenie", "Utrata połączenia", move lost),
         shot("rozmowa", "Rozmowa", krypta.hud.sample.talk()),
         shot("rozmowa-proba", "Rozmowa: odpowiedź z próbą", move answer),

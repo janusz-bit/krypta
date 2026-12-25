@@ -53,13 +53,9 @@ priv fn takers(f: Frame, v: krypta.core.View, a: krypta.core.Action) -> Vec<Take
     out
 }
 
-priv fn thing_name(v: krypta.core.View, id: str) -> str {
-    if thing_at(v, id) is .Some(i) { v.things[i].name.clone() } else { id.clone() }
-}
-
 /// Kto i co: „Mira otwiera zamek”.
 priv fn title(v: krypta.core.View, a: krypta.core.Action) -> str {
-    let who = name_of(v, actor(a))
+    let who = krypta.desk.name_of(v, actor(a))
     match a {
         .Attack { .. } => "$who atakuje"
         .Shove { .. } => "$who odpycha"
@@ -68,16 +64,6 @@ priv fn title(v: krypta.core.View, a: krypta.core.Action) -> str {
         .Trick { talent, .. } => "$who: ${talent.text().name}"
         .Choose { .. } => "$who odpowiada"
         _ => who
-    }
-}
-
-/// Na czym: cel ciosu z bronią, rzecz albo treść odpowiedzi.
-priv fn subject(v: krypta.core.View, a: krypta.core.Action) -> str {
-    match a {
-        .Attack { unit, attack, target, .. } => "${name_of(v, target)} · ${attack_word(v, unit, attack)}"
-        .Use { thing, .. } => thing_name(v, thing)
-        .Choose { choice, .. } => if choice_at(v, choice) is .Some(c) { c.text.clone() } else { "" }
-        _ => name_of(v, aimed_unit(a))
     }
 }
 
@@ -168,7 +154,8 @@ priv fn grade_key(grade: krypta.core.Grade) -> str {
 }
 
 priv fn card(f: Frame, v: krypta.core.View, play: krypta.desk.Play) -> str {
-    let .Some(a) = carded(play) else { return "" }
+    let .Some(trial) = carded(play) else { return "" }
+    let a = trial.action()
     let strike = a is .Attack { .. }
     let spark = sparked(a)
     let h = Html {}
@@ -176,7 +163,7 @@ priv fn card(f: Frame, v: krypta.core.View, play: krypta.desk.Play) -> str {
     h.open_id("h2", "card-title", "")
     h.text(title(v, a))
     h.close("h2")
-    h.el("p", "card-sub", subject(v, a))
+    h.el("p", "card-sub", if play.aim is .Resolved { subject, .. } { subject.clone() } else { trial.subject(v) })
     h.raw("</div>")
     h.button(Button { id: "card-close", label: "Zamknij", decision: .Cancel, class: "btn close" })
     h.raw("</header>")
@@ -200,7 +187,7 @@ priv fn card(f: Frame, v: krypta.core.View, play: krypta.desk.Play) -> str {
                 state: .Some(t.hero == actor(a))
             })
             h.niche_of(v, t.hero, t.hero, "")
-            h.el("span", "label", "${name_of(v, t.hero)} ${t.chance}%")
+            h.el("span", "label", "${krypta.desk.name_of(v, t.hero)} ${t.chance}%")
             h.close("button")
         }
         h.raw("</div>")

@@ -50,9 +50,19 @@ priv fn sent(move f: Frame, move trial: krypta.desk.Trial) -> Frame {
     with_play(move f, krypta.desk.Play { leader: "bran", aim: .Pointed { trial: move trial } })
 }
 
+/// Wynik śmiertelnego ciosu: pokonanego nie ma już w widoku.
 priv fn resolved() -> Frame {
-    with_play(krypta.hud.sample.strike(), krypta.desk.Play { leader: "bran", aim: .Resolved {
-        trial: .Attack { unit: "bran", attack: "longsword", target: "straznik-1" }
+    let f = krypta.hud.sample.strike()
+    let trial = krypta.desk.Trial.Attack { unit: "bran", attack: "longsword", target: "straznik-1" }
+    let subject = ""
+    if f.view is .Some(v) {
+        subject = trial.subject(v)
+        let after = v.clone()
+        after.units = [u.clone() for u in v.units if u.id != "straznik-1"]
+        f.view = .Some(move after)
+    }
+    with_play(move f, krypta.desk.Play { leader: "bran", aim: .Resolved {
+        trial: move trial, subject: move subject
         roll: krypta.core.Roll { dice: [14], kept: 14, total: 19, dc: 14, grade: .Success }, line: "Strażnik rozsypuje się."
     } })
 }
@@ -76,7 +86,7 @@ priv fn every_frame() -> Vec<Frame> {
     missions.desk.screen = .Missions
     [
         krypta.hud.sample.explore(), krypta.hud.sample.trial(), krypta.hud.sample.battle(), krypta.hud.sample.strike(), move armed,
-        krypta.hud.sample.waiting(false), krypta.hud.sample.waiting(true), krypta.hud.sample.talk(), krypta.hud.sample.chapel(),
+        krypta.hud.sample.waiting("ilsa", false), krypta.hud.sample.waiting("straznik-1", true), krypta.hud.sample.talk(), krypta.hud.sample.chapel(),
         krypta.hud.sample.casting(), krypta.hud.sample.companion(), krypta.hud.sample.long_talk(), resolved(), answering(),
         sent(krypta.hud.sample.trial(), .Use { unit: "mira", thing: "krata", verb: .Unlock, spark: true }),
         krypta.hud.sample.ending(), krypta.hud.sample.start(false), krypta.hud.sample.start(true), move missions, move lost, move said,
@@ -329,14 +339,44 @@ test "mapa zejścia mówi słowami, co wiadomo" {
     assert sheet.contains(doing(.Play { action: .Use { unit: "bran", thing: "schody", verb: .Go } }))
 }
 
+test "karta wyniku nazywa wroga, którego już nie ma w widoku" {
+    let card = part(resolved(), "card")
+    assert card.contains("Strażnik · długi miecz") && !card.contains(">straznik-1")
+}
+
 test "czekanie na agenta zastępuje czynności jednym wierszem" {
-    let short = part(krypta.hud.sample.waiting(false), "bar")
+    let short = part(krypta.hud.sample.waiting("ilsa", false), "bar")
     assert short.contains("Ilsa wybiera…") && !short.contains("Przejmij") && !short.contains("act-")
-    let long = part(krypta.hud.sample.waiting(true), "bar")
+    let long = part(krypta.hud.sample.waiting("ilsa", true), "bar")
     assert long.contains("Przejmij") && long.contains(doing(.Seat { who: "ilsa", by: .Player }))
     assert long.contains(">agent<")
-    let foes = with_play(krypta.hud.sample.waiting(true), krypta.desk.Play { leader: "bran", waiting: .For { who: "enemies", long: false } })
-    assert part(foes, "bar").contains("Strażnicy wybierają…")
+    assert part(krypta.hud.sample.waiting("straznik-1", false), "bar").contains("Strażnicy wybierają…")
+}
+
+test "wrogiem, którego nie widać, gra agent albo nikt nie każe czekać" {
+    for (by, waits) in [(krypta.core.Controller.Bot, false), (.Player, false), (.Agent, true)] {
+        let f = krypta.hud.sample.waiting("ilsa", false)
+        assert f.view is .Some(_)
+        if f.view is .Some(v) {
+            let hidden = v.clone()
+            hidden.current = ""
+            hidden.enemies = by
+            f.view = .Some(move hidden)
+        }
+        assert part(f, "bar").contains("Strażnicy wybierają…") == waits
+    }
+}
+
+test "w turze agenta znika karta i cele z poprzedniej tury gracza" {
+    let play = krypta.desk.Play {
+        leader: "bran", tool: .Some(.Attack { attack: "longsword" }), cursor: .Some(krypta.core.Pos { x: 6, y: 7 })
+        aim: .Pointed { trial: .Attack { unit: "bran", attack: "longsword", target: "straznik-1" } }
+    }
+    let mine = with_play(krypta.hud.sample.battle(), play.clone())
+    assert !part(mine, "card").is_empty() && part(mine, "labels").contains("65%")
+    let theirs = with_play(krypta.hud.sample.waiting("ilsa", false), move play)
+    assert part(theirs, "card").is_empty() && !part(theirs, "labels").contains("65%")
+    assert marks(theirs).any({ m => m.name == "data-card" && m.value.is_none() })
 }
 
 test "utrata połączenia to jedyny pilny komunikat" {

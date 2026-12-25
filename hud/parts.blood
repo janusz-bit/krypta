@@ -82,11 +82,6 @@ priv fn unit_at(v: krypta.core.View, id: str) -> Option<u64> { v.units.find_inde
 
 priv fn thing_at(v: krypta.core.View, id: str) -> Option<u64> { v.things.find_index { t => t.id == id } }
 
-/// Imię istoty z widoku; nieznany identyfikator zostaje sobą.
-priv fn name_of(v: krypta.core.View, id: str) -> str {
-    if unit_at(v, id) is .Some(i) { v.units[i].name.clone() } else { id.clone() }
-}
-
 priv fn fallen(u: krypta.core.UnitView) -> bool { u.side == .Party && u.hp <= 0 }
 
 /// Klucz z kodowania JSON, bez cudzysłowów: nazwa wariantu tak, jak idzie w komendzie.
@@ -146,14 +141,23 @@ priv fn sparked(a: krypta.core.Action) -> bool {
 /// Czy na tę czynność można wydać iskrę.
 priv fn takes_spark(a: krypta.core.Action) -> bool { a is .Attack { .. } | .Shove { .. } | .Use { .. } | .Choose { .. } }
 
-/// Czynność, dla której otwarta jest karta próby.
-priv fn carded(play: krypta.desk.Play) -> Option<krypta.core.Action> {
+/// Próba, dla której otwarta jest karta.
+priv fn carded(play: krypta.desk.Play) -> Option<krypta.desk.Trial> {
     match play.aim {
-        .Pointed { trial } => .Some(trial.action())
-        .Resolved { trial, .. } => .Some(trial.action())
+        .Pointed { trial } => .Some(trial.clone())
+        .Resolved { trial, .. } => .Some(trial.clone())
         .Idle => .None
         .Glance { .. } => .None
     }
+}
+
+/// Na kogo czeka gra: bohater agenta, `enemies` albo nikt (pusty tekst). Wróg, którego drużyna nie widzi,
+/// nie ma w widoku imienia, więc rozstrzyga to, kto gra wrogami.
+priv fn awaited(v: krypta.core.View) -> str {
+    if v.mode != .Battle { return "" }
+    let .Some(i) = unit_at(v, v.current) else { return if v.enemies == .Agent { "enemies" } else { "" } }
+    let u = v.units[i]
+    if u.by != .Agent { "" } else if u.side == .Party { u.id.clone() } else { "enemies" }
 }
 
 /// Czy ta czynność poszła już do serwera i czeka na odpowiedź.

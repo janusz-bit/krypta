@@ -95,7 +95,8 @@ priv fn alert(f: Frame) -> str {
 
 /// Czynność, której szansę pokazuje etykieta nad celem: wskazana na karcie albo pasująca do narzędzia.
 priv fn odds_over(f: Frame, v: krypta.core.View, play: krypta.desk.Play, target: str) -> Option<i32> {
-    if carded(play) is .Some(a) {
+    if carded(play) is .Some(trial) {
+        let a = trial.action()
         if aimed_unit(a) != target { return .None }
         if preview_of(f, v, a) is .Some(p) { return .Some(chance(p, sparked(a))) }
         return .None
@@ -175,7 +176,8 @@ priv fn labels(f: Frame, v: krypta.core.View, play: krypta.desk.Play) -> str {
 
 /// Szansa nad rzeczą, na której otwarta jest karta próby.
 priv fn thing_odds(f: Frame, v: krypta.core.View, play: krypta.desk.Play, thing: str) -> Option<i32> {
-    let .Some(a) = carded(play) else { return .None }
+    let .Some(trial) = carded(play) else { return .None }
+    let a = trial.action()
     if a is .Use { thing: aimed, .. } && aimed == thing {
         if preview_of(f, v, a) is .Some(p) { return .Some(chance(p, sparked(a))) }
     }
@@ -228,10 +230,10 @@ priv fn target_id(a: krypta.core.Action) -> str {
 /// Nazwa celu dla czytnika: „Długi miecz: Szkielet łucznik, 6 pól, 65%”.
 priv fn target_name(v: krypta.core.View, d: krypta.core.Deed) -> str {
     let out = match d.action {
-        .Attack { unit, attack, target, .. } => "${attack_name(v, unit, attack)}: ${name_of(v, target)}${away(v, unit, target)}"
-        .Shove { unit, target, .. } => "Odepchnij: ${name_of(v, target)}${away(v, unit, target)}"
-        .Help { unit, target, .. } => "${help_word(v, target)}: ${name_of(v, target)}${away(v, unit, target)}"
-        .Trick { talent, target, .. } => "${talent.text().name}: ${name_of(v, target)}"
+        .Attack { unit, attack, target, .. } => "${attack_name(v, unit, attack)}: ${krypta.desk.name_of(v, target)}${away(v, unit, target)}"
+        .Shove { unit, target, .. } => "Odepchnij: ${krypta.desk.name_of(v, target)}${away(v, unit, target)}"
+        .Help { unit, target, .. } => "${help_word(v, target)}: ${krypta.desk.name_of(v, target)}${away(v, unit, target)}"
+        .Trick { talent, target, .. } => "${talent.text().name}: ${krypta.desk.name_of(v, target)}"
         .Use { thing, verb, .. } => "${verb_name(verb)}: ${if thing_at(v, thing) is .Some(i) { v.things[i].name.clone() } else { thing.clone() }}"
         _ => d.label.clone()
     }
@@ -239,15 +241,8 @@ priv fn target_name(v: krypta.core.View, d: krypta.core.Deed) -> str {
     out
 }
 
-/// Nazwa ataku tak, jak ją pisze katalog: małą literą.
-priv fn attack_word(v: krypta.core.View, unit: str, attack: str) -> str {
-    if unit_at(v, unit) is .Some(i) {
-        for a in v.units[i].attacks { if a.key == attack { return a.name.clone() } }
-    }
-    attack.clone()
-}
-
-priv fn attack_name(v: krypta.core.View, unit: str, attack: str) -> str { capital(attack_word(v, unit, attack)) }
+/// Nazwa ataku na przycisk.
+priv fn attack_name(v: krypta.core.View, unit: str, attack: str) -> str { capital(krypta.desk.attack_word(v, unit, attack)) }
 
 priv fn help_word(v: krypta.core.View, target: str) -> str {
     if unit_at(v, target) is .Some(i) && fallen(v.units[i]) { "Podnieś" } else { "Pomóż" }
