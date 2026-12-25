@@ -725,7 +725,7 @@ test "linka zatrzymuje także tego, kto przechodzi przez pole, na którym ktoś 
 
 test "Linka wymaga wolnego sąsiedniego pola, a ogień ją przepala" {
     let sc = hall(OPEN, at(3, 3), [hero("mira", .Rogue), hero("bran", .Fighter)], [])
-    sc.places[0].props = [PropSpec { id: "beczka", kind: .Barrel, at: at(2, 2) }, PropSpec { id: "oliwa", kind: .Oil, at: at(1, 2) }]
+    sc.places[0].props = [PropSpec { id: "beczka", kind: .Barrel, at: at(2, 2) }, PropSpec { id: "oliwa", kind: .Oil, at: at(6, 6) }]
     let (g, _) = fresh(sc, Setup { seed: 1 })
     know_all(mut g)
     teach(mut g, "mira", [.Tripwire])
@@ -737,9 +737,13 @@ test "Linka wymaga wolnego sąsiedniego pola, a ogień ją przepala" {
     g.state.units[1].at = at(5, 5)
     let log = act_now(mut g, .Use { unit: "mira", thing: "beczka", verb: .Light })
     assert lines(log).contains("Linka się przepala.") && g.view(.Party).wires.is_empty()
+    // Linka leżąca na oliwie płonie razem z nią.
+    g.state.boards[0].wires = [at(6, 6)]
+    g.state.units[0].at = at(5, 6)
+    assert lines(act_now(mut g, .Use { unit: "mira", thing: "oliwa", verb: .Light })).contains("Linka się przepala.")
     let grid = g.world.grids[0]
-    g.state.boards[0].fire[grid.index(at(4, 4))] = 2
-    assert refusal(mut g, .Trick { unit: "mira", talent: .Tripwire, at: .Some(at(4, 4)) }).contains("sąsiednim")
+    g.state.boards[0].fire[grid.index(at(4, 6))] = 2
+    assert refusal(mut g, .Trick { unit: "mira", talent: .Tripwire, at: .Some(at(4, 6)) }).contains("sąsiednim")
 }
 
 // --- Nauka ------------------------------------------------------------------------
