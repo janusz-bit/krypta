@@ -1,0 +1,178 @@
+/// Wspólny stół: jedna rozgrywka na program. Każda zmiana idzie tą samą drogą: komenda w rdzeniu,
+/// zapis na dysk, wiadomość do kart.
+namespace krypta.server
+
+/// Tyle komend mieści jedna rozgrywka. Dłuższej zapis i odtwarzanie nie byłyby już tanie.
+pub const HISTORY_LIMIT: u64 = 20_000
+
+/// Tyle ostatnich zdarzeń pamięta stół dla `wait_for_change`.
+const RECENT: u64 = 2_000
+
+pub const TOO_LONG: str = "Ta rozgrywka jest za długa. Zacznijcie nową."
+pub const NO_GAME: str = "Nie ma rozpoczętej gry. Wybierz scenariusz przez `list_missions` i wywołaj `start_mission`."
+
+/// Kanał `SseHub` z kartami przy stole.
+pub const CARDS: str = "table"
+
+/// Zdarzenie i wersja stołu, w której zaszło.
+pub struct Past { pub version: u64, pub record: krypta.core.Record }
+
+pub struct Table {
+    pub game: Option<krypta.core.Game> = .None
+    /// Rośnie o 1 z każdą zmianą stołu.
+    pub version: u64 = 1
+    pub setup: krypta.core.Setup = krypta.core.Setup { seed: 0 }
+    pub commands: Vec<krypta.core.Command> = []
+    /// Od najstarszego.
+    pub past: Vec<Past> = []
+    /// Zdarzenia po tej wersji są w `past` w komplecie.
+    pub complete_since: u64 = 1
+}
+
+/// Zaczyna nową rozgrywkę. Po odmowie stół zostaje bez zmian.
+pub fn Table.start(mut t: Table, move scenario: krypta.core.Scenario, setup: krypta.core.Setup) -> Vec<krypta.core.Record> fails { krypta.core.Refusal } {
+    let world = world_of(move scenario)?
+    let krypta.core.Play { state, log: records } = krypta.core.begin(world, setup)?
+    t.game = .Some(krypta.core.Game { world: move world, state: move state })
+    t.setup = setup
+    t.commands = []
+    t.version += 1
+    t.past = []
+    t.complete_since = t.version - 1
+    t.remember(records)
+    move records
+}
+
+pub fn Table.apply(mut t: Table, command: krypta.core.Command) -> Vec<krypta.core.Record> fails { krypta.core.Refusal } {
+    if t.commands.len() >= HISTORY_LIMIT { fail krypta.core.Refusal { why: TOO_LONG.clone() } }
+    let .Some(game) = std.mem.take(mut t.game) else { fail krypta.core.Refusal { why: NO_GAME.clone() } }
+    let outcome = try game.apply(command)
+    t.game = .Some(move game)
+    let records = match move outcome {
+        .Ok(records) => records
+        .Err(refusal) => fail refusal
+    }
+    t.commands.push(command.clone())
+    t.version += 1
+    t.remember(records)
+    move records
+}
+
+priv fn Table.remember(mut t: Table, records: Vec<krypta.core.Record>) {
+    for r in records { t.past.push(Past { version: t.version, record: r.clone() }) }
+    if t.past.len() <= RECENT { return }
+    let drop = t.past.len() - RECENT
+    t.complete_since = t.past[drop - 1].version
+    t.past.drop_front(drop)
+}
+
+/// Cała rozgrywka: to samo dostaje nowa karta i to samo trafia na dysk.
+pub fn Table.session(t: Table) -> Option<krypta.core.Session> {
+    match t.game {
+        .Some(g) => .Some(krypta.core.Session {
+            scenario: g.world.scenario.clone()
+            setup: t.setup
+            commands: t.commands.clone()
+            checksum: g.checksum()
+        })
+        .None => .None
+    }
+}
+
+/// Wiadomość `table` dla kart, gdy jest gra.
+pub fn Table.frame(t: Table) -> Option<str> {
+    match t.session() {
+        .Some(session) => .Some(std.json.encode(krypta.core.ToBrowser.Table { version: t.version, session: move session }))
+        .None => .None
+    }
+}
+
+pub fn publish(version: u64, move data: str) needs { http.SseHub } {
+    let _ = http.SseHub.publish(CARDS, http.SseFrame { id: "$version", data: move data })
+}
+
+/// Komenda z przeglądarki albo od agenta. Zapis idzie przed wiadomością, żeby nic, co widział gracz,
+/// nie zginęło razem z procesem.
+pub fn play(mut t: Table, root: str, command: krypta.core.Command) -> Vec<krypta.core.Record> needs { Disk, http.SseHub, std.sys.Stdio } fails { krypta.core.Refusal } {
+    let records = t.apply(command)?
+    persist(t, root)
+    if t.game is .Some(g) {
+        publish(t.version, std.json.encode(krypta.core.ToBrowser.Played { version: t.version, command: command.clone(), checksum: g.checksum() }))
+    }
+    move records
+}
+
+/// Nowa gra na stole: zapisana i rozesłana w całości.
+pub fn start(mut t: Table, root: str, move scenario: krypta.core.Scenario, setup: krypta.core.Setup) -> Vec<krypta.core.Record> needs { Disk, http.SseHub, std.sys.Stdio } fails { krypta.core.Refusal } {
+    let records = t.start(move scenario, setup)?
+    persist(t, root)
+    if t.frame() is .Some(data) { publish(t.version, data.clone()) }
+    move records
+}
+
+priv fn save_path(root: str) -> str { "$root/saves/stol.json" }
+
+/// Nieudany zapis nie zatrzymuje gry, ale musi być widać go w dzienniku.
+priv fn persist(t: Table, root: str) needs { Disk, std.sys.Stdio } {
+    let .Some(session) = t.session() else { return }
+    try {
+        save_atomic(save_path(root), std.json.encode(session))?
+    } catch {
+        DiskError { why } => std.sys.Stdio.eprintln("Nie zapisano gry: $why")
+    }
+}
+
+/// Stół po starcie programu. Zapis, którego nie da się wiernie odtworzyć, odkłada pod nową nazwą.
+pub fn restore(root: str) -> Table needs { Disk, std.sys.Stdio } {
+    let path = save_path(root)
+    try {
+        match Disk.read(path)? {
+            .Some(text) => try {
+                replay(text)?
+            } catch {
+                krypta.core.Refusal { why } => {
+                    set_aside(root, why)
+                    Table {}
+                }
+            }
+            .None => Table {}
+        }
+    } catch {
+        DiskError { why } => {
+            set_aside(root, why)
+            Table {}
+        }
+    }
+}
+
+priv fn replay(text: str) -> Table fails { krypta.core.Refusal } {
+    let session: krypta.core.Session = try {
+        std.json.decode(text)?
+    } catch {
+        std.json.Bad { .. } => fail krypta.core.Refusal { why: "to nie jest zapis rozgrywki" }
+    }
+    let krypta.core.Session { scenario, setup, commands, checksum } = move session
+    if commands.len() > HISTORY_LIMIT { fail krypta.core.Refusal { why: "za dużo komend" } }
+    let t = Table {}
+    let _ = t.start(move scenario, setup)?
+    for command in commands { let _ = t.apply(command)? }
+    let same = match t.game { .Some(g) => g.checksum() == checksum, .None => false }
+    if !same { fail krypta.core.Refusal { why: "skrót stanu się nie zgadza" } }
+    // Zdarzeń sprzed restartu nikt już nie dostanie: dla agentów historia zaczyna się od teraz.
+    t.past = []
+    t.complete_since = t.version
+    t
+}
+
+priv fn set_aside(root: str, why: str) needs { Disk, std.sys.Stdio } {
+    let taken = Disk.names("$root/saves")
+    let n: u64 = 1
+    while taken.contains("stol.uszkodzony-$n.json") { n += 1 }
+    let spare = "$root/saves/stol.uszkodzony-$n.json"
+    try {
+        Disk.rename(save_path(root), spare)?
+        std.sys.Stdio.eprintln("Zapis gry jest uszkodzony ($why). Odłożony do $spare.")
+    } catch {
+        DiskError { why: move_why } => std.sys.Stdio.eprintln("Zapis gry jest uszkodzony ($why) i nie da się go odłożyć: $move_why")
+    }
+}

@@ -1,0 +1,13 @@
+/// Wspólny stół na `127.0.0.1`: strona gry, wypychanie zmian do kart i narzędzia MCP dla agenta.
+Package {
+    name: "krypta.server"
+    version: "0.1.0"
+    entry: "krypta.server.main"
+    deps: [
+        Dep { name: "krypta.core", source: .Path { path: "../core" } }
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "mcp", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "6458f632c8ed307cf847e7b504cfc53e0417abd7", path: "pkg/mcp" } }
+    ]
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
+    test_caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
+}

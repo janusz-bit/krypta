@@ -1,0 +1,405 @@
+/// HTTP przy stole: strona z `dist/`, zdarzenia `/events`, prośby `/ask` i agent pod `/mcp`.
+/// Wszystko dzieje się w jednym reaktorze, więc żadna obsługa nie może blokować.
+namespace krypta.server
+
+/// Tyle kart i tyle czekających wywołań agenta naraz.
+pub const MAX_CARDS: u64 = 32
+pub const MAX_PARKED: u64 = 32
+/// Miejsce w kolejce karty ponad to, co dostaje na powitanie. Karta, która tyle zalega, jest odcinana.
+const CARD_QUEUE: u64 = 1_048_576
+const MAX_FILE: u64 = 67_108_864
+
+const UNBUILT: str = """
+    <!doctype html><html lang="pl"><meta charset="utf-8"><title>Krypta</title>
+    <p>Gra nie jest jeszcze zbudowana. Uruchom <code>./build-gry.sh</code> w katalogu projektu i odśwież stronę.</p>
+    """
+
+pub struct Config { pub port: u16, pub root: str }
+
+/// Budzi reaktor, żeby liczone po kawałku zadanie dostało następny obrót od razu, a nie dopiero
+/// po `tick_ms`. Inne połączenia są w tym czasie obsługiwane między krokami.
+pub service Nudge { fn wake(); }
+
+pub layer Nudge.None: Nudge { fn wake() {} }
+
+priv fn let_go(move handle: http.ServerHandle) { handle.release() }
+
+pub layer Nudge.Server(move handle: http.ServerHandle): Nudge {
+    defer let_go(move handle)
+    fn wake() { handle.wake() }
+}
+
+/// Otwarte wywołanie narzędzia. Sesja MCP idzie z nim, bo tylko ona umie na nie odpowiedzieć.
+struct Parked { session: mcp.Session, call: mcp.CallId, job: Job }
+
+struct Room {
+    table: Table
+    parked: Map<u64, Parked>
+    /// Kontrole scenariuszy w kolejności przyjścia. Posuwa się tylko pierwsza, więc dziesięć naraz nie
+    /// sumuje się w jedną długą przerwę, a w pamięci powstaje jeden świat.
+    checks: Vec<u64> = []
+    /// Pierwsza właśnie zeszła z kolejki, a następna mogłaby ruszyć jeszcze w tym samym obrocie.
+    handover: bool = false
+}
+
+priv fn furnish(move table: Table) -> std.sync.Shared<std.sync.Mutex<Room>> {
+    std.sync.Shared.new_mutex<Room>(Room { table: move table, parked: Map.new() })
+}
+
+@derive(std.Json)
+struct Peek { method: str = "" }
+
+/// Nowy protokół niesie wersję w każdej treści i nie potrzebuje powitania.
+@derive(std.Json)
+struct Versioned { params: Option<Params> = .None }
+
+@derive(std.Json)
+struct Params { @std.Json(rename: "_meta") meta: Option<Meta> = .None }
+
+@derive(std.Json)
+struct Meta { @std.Json(rename: "io.modelcontextprotocol/protocolVersion") version: Option<str> = .None }
+
+pub layer Web(move config: Config, move table: Table): http.Exchange needs { Disk, http.SseHub, Nudge, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    let room: std.sync.Shared<std.sync.Mutex<Room>> = furnish(move table)
+
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(.Get, "/", 0)?
+        b.add(.Get, "/*path", 1)?
+        b.add(.Get, "/events", 2)?
+        b.add(.Post, "/ask", 3)?
+        b.add(.Post, "/mcp", 4)?
+    }
+
+    fn handle(meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        let path = std.text.from_utf8_lossy(req.path())
+        if refused(req, path, config.port) is .Some(answer) { return .Reply(move answer) }
+        // Sesji ani strumienia nie ma, więc na `/mcp` jest tylko `POST`.
+        if path == "/mcp" && !(req.method() is .Post) { return .Reply(http.Response.wrong_method("POST")) }
+        if http.unmatched_response(req) is .Some(answer) { return .Reply(move answer) }
+        match req.route_id {
+            2 => std.sync.Shared.with_mutex(room, { mut r => join(r.table, config, meta.conn_id) })
+            3 => .Reply(std.sync.Shared.with_mutex(room, { mut r => ask(mut r.table, config, req.body_bytes()) }))
+            4 => {
+                let version: str = (req.header("mcp-protocol-version") ?? "2025-03-26").clone()
+                std.sync.Shared.with_mutex(room, { mut r => agent(mut r, config, meta.request_id, version, req.body_bytes()) })
+            }
+            _ => .Reply(static_file(config, req, path))
+        }
+    }
+
+    /// Po każdym obrocie reaktora pyta zaparkowane wywołania, czy mają już odpowiedź.
+    fn pull(_meta: http.RequestMeta, flight: http.FlightId, mut out: std.bytes.Bytes) -> http.PullStep {
+        std.sync.Shared.with_mutex(room, { mut r => resume(mut r, config, flight.raw(), mut out) })
+    }
+
+    fn on_close(meta: http.RequestMeta, _reason: http.StreamCloseReason) {
+        std.sync.Shared.with_mutex(room, { mut r =>
+            let _ = r.parked.remove(meta.request_id)
+            r.dequeue(meta.request_id)
+        })
+    }
+}
+
+// --- Kto może pytać -------------------------------------------------------------
+
+/// Nagłówek, od którego zależy, kto może pytać. Podwojony albo nieczytelny to nie to samo co brak:
+/// bez pewności odpowiedzią jest odmowa.
+priv enum Claim { Absent, Value(str), Doubtful }
+
+/// `req.header` daje pierwsze wystąpienie, za nieczytelne nic, a `Host` potrafi podmienić adresem
+/// z pierwszego wiersza, więc wiersze nagłówków czyta się tutaj.
+priv fn claim(req: http.Request, name: str) -> Claim {
+    let from = req.head.headers.off.to_u64()
+    let to = from + req.head.headers.len.to_u64()
+    let rx: [u8] = req.rx.view_of()
+    let found: u64 = 0
+    let value: Claim = .Absent
+    let start = from
+    for i in from..to {
+        if rx[i] != '\n' { continue }
+        if i - start > name.len() && rx[start + name.len()] == ':' && same_name(rx, start, name) {
+            found += 1
+            value = match try std.bytes.to_str(rx[start + name.len() + 1..i]) {
+                .Ok(text) => .Value(text.trim())
+                .Err(_) => .Doubtful
+            }
+        }
+        start = i + 1
+    }
+    if found > 1 { .Doubtful } else { value }
+}
+
+priv fn same_name(rx: [u8], at: u64, name: str) -> bool {
+    for i in 0..name.len() {
+        if lower(rx[at + i]) != lower(name.byte(i)) { return false }
+    }
+    true
+}
+
+priv fn lower(c: u8) -> u8 { if c >= 'A' && c <= 'Z' { c + 32 } else { c } }
+
+/// Odpowiedź odmowna albo nic. Obca strona otwarta w tej samej przeglądarce nie może ani grać, ani
+/// czytać stołu, także po przekierowaniu nazwy na `127.0.0.1`.
+priv fn refused(req: http.Request, path: str, port: u16) -> Option<http.Response> {
+    let .Value(host) = claim(req, "host") else { return .Some(forbidden()) }
+    if host != "127.0.0.1:$port" && host != "localhost:$port" { return .Some(forbidden()) }
+    // Pełny adres w pierwszym wierszu przesłania dla reszty serwera nagłówek `Host`, więc oba muszą
+    // mówić to samo.
+    if (req.header("host") ?? "") != host { return .Some(forbidden()) }
+    let post = req.method() is .Post
+    match claim(req, "origin") {
+        .Value(origin) => if origin != "http://$host" { return .Some(forbidden()) }
+        // Przeglądarka nie wysyła `Origin` przy czytaniu własnej strony. Zmiany przyjmuje bez niego
+        // tylko `/mcp`, a kanału kart obca strona nie otworzy, bo zdradzi ją `Sec-Fetch-Site`.
+        .Absent => {
+            if post && path != "/mcp" { return .Some(forbidden()) }
+            if path == "/events" {
+                match claim(req, "sec-fetch-site") {
+                    .Absent => {}
+                    .Value(site) => if site != "same-origin" && site != "none" { return .Some(forbidden()) }
+                    .Doubtful => return .Some(forbidden())
+                }
+            }
+        }
+        .Doubtful => return .Some(forbidden())
+    }
+    if post && !is_json(req) { return .Some(http.Response.text(415, "Wyślij application/json.\n")) }
+    .None
+}
+
+priv fn forbidden() -> http.Response { http.Response.text(403, "Zły Host albo Origin.\n") }
+
+priv fn is_json(req: http.Request) -> bool {
+    let kind: str = (req.header("content-type") ?? "").clone()
+    kind.split(";")[0].trim().eq_ignore_ascii_case("application/json")
+}
+
+// --- Strona ---------------------------------------------------------------------
+
+/// Pliki z `dist/`. Gotowy `.gz` obok oryginału idzie do przeglądarki, która go przyjmuje.
+priv fn static_file(config: Config, req: http.Request, path: str) -> http.Response needs { std.sys.Fs } {
+    if hidden(path) { return http.Response.status(404) }
+    let dist = "${config.root}/dist"
+    let wanted = if path.ends_with("/") { "${path}index.html" } else { path.clone() }
+    if wanted == "/index.html" && !(try { std.sys.Fs.exists(dist)? } catch { std.sys.IoError { .. } => false }) {
+        return unframed(http.Response.text(200, UNBUILT.clone()).with_content_type("text/html; charset=utf-8").with_header("Cache-Control", "no-cache"))
+    }
+    let root = std.path.OsPath.from_str(dist)
+    let kind = content_type(wanted)
+    let accepted: str = (req.header("accept-encoding") ?? "").clone()
+    if accepts_gzip(accepted) && req.header("range") is .None {
+        let packed = http.serve_file(root, "${wanted}.gz", req, file_options())
+        if packed.status == 200 { return represented(packed.with_content_type(kind).with_header("Content-Encoding", "gzip"), kind) }
+        if packed.status == 304 { return represented(packed, kind) }
+    }
+    // Katalog bez ukośnika obsłuży sama `serve_file`, przekierowaniem.
+    let plain = http.serve_file(root, path, req, file_options())
+    if plain.status == 200 || plain.status == 206 { return represented(plain.with_content_type(kind), kind) }
+    if plain.status == 304 { return represented(plain, kind) }
+    plain
+}
+
+/// Nagłówki pliku, który klient dostaje albo już ma (200, 206, 304): zawsze te same, bo pamięć
+/// podręczna przeglądarki bierze je z ostatniej odpowiedzi.
+priv fn represented(move response: http.Response, kind: str) -> http.Response {
+    guarded(response.with_header("Vary", "Accept-Encoding"), kind)
+}
+
+/// Czy `Accept-Encoding` dopuszcza gzip: nazwany z niezerową wagą albo przez `*`.
+priv fn accepts_gzip(header: str) -> bool {
+    let named: Option<bool> = .None
+    let any = false
+    for offer in header.split(",") {
+        let fields = offer.split(";")
+        let coding = fields[0].trim()
+        let wanted = true
+        for i in 1..fields.len() {
+            let weight = fields[i].trim()
+            if weight.starts_with("q=") || weight.starts_with("Q=") { wanted = !zero(weight) }
+        }
+        if coding.eq_ignore_ascii_case("gzip") { named = .Some(wanted) }
+        if coding == "*" { any = wanted }
+    }
+    named ?? any
+}
+
+/// Waga `q=0`, `q=0.` albo `q=0.000`.
+priv fn zero(weight: str) -> bool {
+    for i in 2..weight.len() {
+        if !(weight.byte(i) is '0' | '.') { return false }
+    }
+    weight.len() > 2
+}
+
+/// Strony gry nie da się osadzić w cudzej ramce i podsunąć pod nią kliknięć.
+priv fn guarded(move response: http.Response, kind: str) -> http.Response {
+    if kind.starts_with("text/html") { unframed(move response) } else { response }
+}
+
+priv fn unframed(move response: http.Response) -> http.Response {
+    response.with_header("X-Frame-Options", "DENY").with_header("Content-Security-Policy", "frame-ancestors 'none'")
+}
+
+/// Plik albo katalog z kropką na początku to nie część gry, np. `.env`. Kropka może przyjść jako `%2e`.
+priv fn hidden(path: str) -> bool {
+    for segment in path.split("/") {
+        let name: str = ""
+        try { std.url.decode_segment(segment, mut name)? } catch { std.Malformed { .. } => return true }
+        if name.starts_with(".") { return true }
+    }
+    false
+}
+
+/// Typ po rozszerzeniu; tekst zawsze jest u nas w UTF-8 i przeglądarka ma to wiedzieć.
+priv fn content_type(path: str) -> str {
+    let kind: str = std.mime.from_path(path) ?? "application/octet-stream"
+    if kind.starts_with("text/") && !kind.contains("charset") { "$kind; charset=utf-8" } else { kind }
+}
+
+priv fn file_options() -> http.FileOptions {
+    http.FileOptions { symlinks: .WithinRoot, cache_control: .Some("no-cache"), max_buffered_bytes: MAX_FILE }
+}
+
+// --- Karty ----------------------------------------------------------------------
+
+/// Nowa karta dostaje menu i całą rozgrywkę, a potem już tylko zmiany.
+priv fn join(t: Table, config: Config, card: http.ConnId) -> http.Outcome needs { Disk, http.SseHub, std.sys.Stdio } {
+    if http.SseHub.subscriber_count(CARDS) >= MAX_CARDS {
+        return .Reply(http.Response.text(429, "Za dużo otwartych kart.\n"))
+    }
+    let frames: Vec<str> = [library_frame(config.root)]
+    if t.frame() is .Some(data) { frames.push(data.clone()) }
+    if !http.SseHub.subscribe(card, CARDS) { return .Reply(http.Response.text(503, "Spróbuj za chwilę.\n")) }
+    let queue = CARD_QUEUE
+    for data in frames {
+        queue += data.len()
+        let _ = http.SseHub.push_to(card, http.SseFrame { id: "${t.version}", data: data.clone() })
+    }
+    .Sse { head: http.ResponseHead.sse(), config: http.SseConfig { max_queue_bytes: queue, heartbeat_ms: 15_000, write_timeout_ms: 10_000 } }
+}
+
+priv fn ask(mut t: Table, config: Config, body: [u8]) -> http.Response needs { Disk, http.SseHub, std.sys.Stdio } {
+    let request: krypta.core.Ask = try {
+        std.json.decode_bytes(body)?
+    } catch {
+        e => return http.Response.text(400, e.format_in(body))
+    }
+    let reply: krypta.core.Reply = try {
+        match request {
+            .Play { command } => { let _ = play(mut t, config.root, command)? }
+            .Start { scenario, setup } => {
+                let mission = load(config.root, scenario)?
+                let _ = start(mut t, config.root, move mission, setup)?
+            }
+        }
+        .Done { version: t.version }
+    } catch {
+        krypta.core.Refusal { why } => .Refused { why: why.clone() }
+    }
+    http.Response.json(200, reply)
+}
+
+// --- Agent ----------------------------------------------------------------------
+
+/// Streamable HTTP bez sesji: każde żądanie dostaje świeżą sesję MCP, której powitanie serwer
+/// odtwarza sam, chyba że treść sama mówi, w jakiej jest wersji.
+priv fn open_session(version: str, body: [u8]) -> mcp.Session fails { mcp.Error } {
+    let setup = mcp.Session.Config.new("krypta", "0.1.0")
+    setup.instructions = .Some(INSTRUCTIONS.clone())
+    let session = mcp.Session.new(move setup, catalog()?)?
+    if method_of(body) != "initialize" && !versioned(body) {
+        let hello = "{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"protocolVersion\":${std.json.encode(version.clone())},\"capabilities\":{},\"clientInfo\":{\"name\":\"replay\",\"version\":\"0\"}}}"
+        let _ = session.feed(std.bytes.of_str(hello))
+        let _ = session.feed(std.bytes.of_str(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#))
+        let _ = session.take_outbound()
+    }
+    session
+}
+
+/// Sama nazwa metody. Treść, której nie da się odczytać, i tak odrzuci sesja, z kodem JSON-RPC.
+priv fn method_of(body: [u8]) -> str {
+    match try std.json.decode_bytes<Peek>(body) {
+        .Ok(peek) => peek.method.clone()
+        .Err(_) => ""
+    }
+}
+
+priv fn versioned(body: [u8]) -> bool {
+    match try std.json.decode_bytes<Versioned>(body) {
+        .Ok(request) => request.params is .Some(params) && params.meta is .Some(meta) && meta.version is .Some(_)
+        .Err(_) => false
+    }
+}
+
+priv fn frames(mut session: mcp.Session) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for message in session.take_outbound() { out.push_bytes(message.bytes.view_of()) }
+    out
+}
+
+priv fn agent(mut r: Room, config: Config, request: u64, version: str, body: [u8]) -> http.Outcome needs { Disk, http.SseHub, std.sys.Stdio, std.sys.Clock } {
+    try {
+        let session = open_session(version, body)?
+        let event = session.feed(body)
+        if move event is .Some(.CallTool { call }) {
+            match run_tool(mut r.table, config.root, call) {
+                .Answer(result) => { let _ = session.reply_tool(call.id, move result) }
+                .Later(job) => {
+                    if r.parked.len() >= MAX_PARKED { return .Reply(http.Response.text(429, "Za dużo wywołań naraz.\n")) }
+                    if job is .Check { .. } { r.checks.push(request) }
+                    r.parked.insert(request, Parked { session: move session, call: call.id, job: move job })
+                    let head = http.ResponseHead.new(200)
+                    head.headers.set("Content-Type", "application/json") ?? ()
+                    return .Pull { head: move head, flight: http.FlightId.new(request) }
+                }
+            }
+        }
+        let out = frames(mut session)
+        if out.is_empty() { return .Reply(http.Response.empty(202)) }
+        .Reply(http.Response.bytes(200, move out).with_content_type("application/json"))
+    } catch {
+        mcp.Error { message, .. } => .Reply(http.Response.text(500, message.clone()))
+    }
+}
+
+priv fn Room.dequeue(mut r: Room, request: u64) {
+    let .Some(at) = r.checks.find_index({ id => id == request }) else { return }
+    r.checks = [r.checks[i] for i in 0..r.checks.len() if i != at]
+    if at == 0 { r.handover = !r.checks.is_empty() }
+}
+
+/// Czy zadanie może w tym obrocie zrobić krok. Czekanie na zmianę zawsze, kontrola tylko pierwsza.
+priv fn may_step(mut r: Room, request: u64, job: Job) -> bool needs { Nudge } {
+    if !(job is .Check { .. }) { return true }
+    if r.checks[0] != request { return false }
+    if !r.handover { return true }
+    r.handover = false
+    Nudge.wake()
+    false
+}
+
+priv fn resume(mut r: Room, config: Config, request: u64, mut out: std.bytes.Bytes) -> http.PullStep needs { Disk, http.SseHub, Nudge, std.sys.Stdio, std.sys.Clock } {
+    let .Some(parked) = r.parked.remove(request) else { return .Abort }
+    let Parked { session, call, job } = move parked
+    if !may_step(mut r, request, job) {
+        r.parked.insert(request, Parked { session: move session, call, job: move job })
+        return .Wait
+    }
+    let checking = job is .Check { .. }
+    match advance(move job, mut r.table, config.root) {
+        .Answer(result) => {
+            let _ = session.reply_tool(call, move result)
+            out.push_bytes(frames(mut session).view_of())
+            if checking {
+                r.dequeue(request)
+                Nudge.wake()
+            }
+            .Done
+        }
+        .Later(next) => {
+            if checking { Nudge.wake() }
+            r.parked.insert(request, Parked { session: move session, call, job: move next })
+            .Wait
+        }
+    }
+}
