@@ -1,0 +1,22 @@
+namespace krypta.hud.preview
+
+priv const TEMPLATE: str = "<html lang=\"pl\"><title>x</title><body><p id=\"alert\"></p><p id=\"place\"></p><p id=\"tools\"></p><p id=\"order\"></p><p id=\"labels\"></p><p id=\"targets\"></p><p id=\"talk\"></p><p id=\"camp\"></p><p id=\"card\"></p><p id=\"bubble\"></p><p id=\"tip\"></p><p id=\"bar\"></p><p id=\"cover\"></p><p id=\"sheet\"></p></body></html>"
+
+test "strona podglądu wkłada obszary w szablon i opisuje ekran" {
+    let html = page(TEMPLATE, krypta.hud.sample.battle())?
+    assert html.contains("<html lang=\"pl\" data-screen=\"table\" data-mode=\"battle\"")
+    assert html.contains("<body data-ready>") && html.contains("<p id=\"bar\"><div class=\"party\"")
+    assert html.contains("<p id=\"cover\"></p>")
+}
+
+test "brak obszaru w szablonie jest błędem z nazwą" {
+    let broken = TEMPLATE.replace("<p id=\"bar\"></p>", "")
+    let what = try { page(broken, krypta.hud.sample.battle())?; "" } catch { Missing { what } => what }
+    assert what == " id=\"bar\">"
+}
+
+test "każdy ekran podglądu ma własną nazwę pliku" {
+    let names: Set<str> = []
+    for s in shots() { assert names.insert(s.name.clone()) }
+    assert names.len() > 25
+}

@@ -88,7 +88,7 @@ priv fn hero(mut h: Html, v: krypta.core.View, u: krypta.core.UnitView, play: kr
     } else {
         h.el("span", "stat", "${std.num.max(u.hp, 0)}/${u.max_hp}")
     }
-    if fallen(u) { h.el("span", "tag", "powalony") }
+    if fallen(u) { h.el("span", "tag", "leży") }
     if u.by == .Agent { h.el("span", "tag", "agent") }
     h.health(u.hp, u.max_hp)
     if now {
@@ -127,10 +127,10 @@ priv fn waiting(mut h: Html, v: krypta.core.View, who: str, long: bool) {
 priv fn bar(f: Frame, v: krypta.core.View, play: krypta.desk.Play) -> str {
     if v.mode == .Talk || v.mode == .Over || camping(v) { return "" }
     let h = Html {}
-    h.raw("<div class=\"party\" role=\"group\" aria-label=\"Drużyna\">")
+    h.raw("<div class=\"crew\" role=\"group\" aria-label=\"Drużyna\">")
     for u in v.units { if u.side == .Party { hero(mut h, v, u, play) } }
     h.raw("</div><div class=\"stocks\">")
-    stock(mut h, "stock-sparks", "spark", v.sparks, " iskry")
+    stock(mut h, "stock-sparks", "flame", v.sparks, " iskry")
     stock(mut h, "stock-candles", "candle", v.candles, " świece")
     h.raw("</div>")
     if f.desk.waiting is .For { who, long } {

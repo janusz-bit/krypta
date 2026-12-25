@@ -91,10 +91,10 @@ priv fn toggle(mut h: Html, id: str, name: str, on: bool, change: krypta.desk.Ch
 priv fn seat(mut h: Html, who: str, name: str, by: krypta.core.Controller, bot: bool) {
     let id = slug(who)
     row_open(mut h, "seat-$id", name)
-    h.button(Button { id: "seat-$id-player", label: "Ty", decision: .Seat { who: who.clone(), by: .Player }, class: "btn seg", state: .Some(by == .Player) })
-    h.button(Button { id: "seat-$id-agent", label: "Agent", decision: .Seat { who: who.clone(), by: .Agent }, class: "btn seg", state: .Some(by == .Agent) })
+    h.button(Button { id: "seat-$id-player", label: "Ty", decision: .Seat { who: who.clone(), by: .Player }, class: "btn opt", state: .Some(by == .Player) })
+    h.button(Button { id: "seat-$id-agent", label: "Agent", decision: .Seat { who: who.clone(), by: .Agent }, class: "btn opt", state: .Some(by == .Agent) })
     if bot {
-        h.button(Button { id: "seat-$id-bot", label: "Bot", decision: .Seat { who: who.clone(), by: .Bot }, class: "btn seg", state: .Some(by == .Bot) })
+        h.button(Button { id: "seat-$id-bot", label: "Bot", decision: .Seat { who: who.clone(), by: .Bot }, class: "btn opt", state: .Some(by == .Bot) })
     }
     h.raw("</span></div>")
 }
@@ -106,7 +106,7 @@ priv fn settings_sheet(mut h: Html, f: Frame) {
     let scales: [krypta.desk.Scale; 3] = [.Normal, .Large, .Largest]
     for scale in scales {
         h.button(Button {
-            id: "set-text-${scale.percent()}", label: "${scale.percent()}%", decision: .Set { change: .Text { scale } }, class: "btn seg"
+            id: "set-text-${scale.percent()}", label: "${scale.percent()}%", decision: .Set { change: .Text { scale } }, class: "btn opt"
             state: .Some(s.text == scale)
         })
     }
@@ -115,13 +115,13 @@ priv fn settings_sheet(mut h: Html, f: Frame) {
     toggle(mut h, "set-contrast", "Wysoki kontrast", s.contrast, .Contrast { on: !s.contrast })
     toggle(mut h, "set-hold", "Dymki czekają na kliknięcie", s.hold, .Hold { on: !s.hold })
     row_open(mut h, "set-pace", "Tempo animacji")
-    h.button(Button { id: "set-pace-1", label: "1×", decision: .Set { change: .Speed { pace: .Single } }, class: "btn seg", state: .Some(s.pace == .Single) })
-    h.button(Button { id: "set-pace-2", label: "2×", decision: .Set { change: .Speed { pace: .Double } }, class: "btn seg", state: .Some(s.pace == .Double) })
+    h.button(Button { id: "set-pace-1", label: "1×", decision: .Set { change: .Speed { pace: .Single } }, class: "btn opt", state: .Some(s.pace == .Single) })
+    h.button(Button { id: "set-pace-2", label: "2×", decision: .Set { change: .Speed { pace: .Double } }, class: "btn opt", state: .Some(s.pace == .Double) })
     h.raw("</span></div>")
     row_open(mut h, "set-volume", "Głośność")
     for level in 0..=krypta.desk.MAX_VOLUME {
         h.button(Button {
-            id: "set-volume-$level", label: "$level", decision: .Set { change: .Volume { level } }, class: "btn seg"
+            id: "set-volume-$level", label: "$level", decision: .Set { change: .Volume { level } }, class: "btn opt"
             state: .Some(s.volume == level)
         })
     }

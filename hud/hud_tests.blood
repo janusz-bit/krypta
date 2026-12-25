@@ -115,8 +115,8 @@ test "niedostępna czynność zostaje na pasku z powodem i bez decyzji" {
     let bar = part(krypta.hud.sample.battle(), "bar")
     let javelin = ""
     for b in buttons(bar) { if b.contains(" id=\"act-attack-javelin\"") { javelin = b.clone() } }
-    assert javelin.contains(" aria-disabled=\"true\"") && javelin.contains(" data-why=\"Bran już atakował.\"")
-    assert plain(javelin).contains("Oszczep") && plain(javelin).contains("Bran już atakował.")
+    assert javelin.contains(" aria-disabled=\"true\"") && javelin.contains(" data-why=\"Akcja w tej turze jest już zużyta.\"")
+    assert plain(javelin).contains("Oszczep") && plain(javelin).contains("Akcja w tej turze jest już zużyta.")
     assert !javelin.contains(" disabled") || javelin.contains(" aria-disabled")
     assert !javelin.contains("<button disabled")
 }
@@ -138,7 +138,7 @@ test "wybrana czynność i włączona pochodnia mają aria-pressed" {
 test "pasek walki ma ataki, czar z komórkami i jeden przycisk na czynność" {
     let f = krypta.hud.sample.battle()
     let bar = part(f, "bar")
-    for word in ["Długi miecz", "Oszczep", "Sprint", "Odepchnij", "Podnieś", "Kamyk", "Rozkaz", "Zakończ turę", "powalony", "18/28", "KP 18"] {
+    for word in ["Długi miecz", "Oszczep", "Sprint", "Odepchnij", "Podnieś", "Kamyk", "Rozkaz", "Zakończ turę", "leży", "18/28", "KP 18"] {
         assert bar.contains(word)
     }
     assert bar.count(" id=\"act-attack-longsword\"") == 1
@@ -327,7 +327,7 @@ test "etykiety nad figurkami mówią stan słowem" {
     }
     assert labels.count("usłyszy") == 1 && !labels.contains("%<")
     let battle = part(krypta.hud.sample.strike(), "labels")
-    assert battle.contains("65%") && battle.contains("Zimny krąg") && battle.contains("powalony")
+    assert battle.contains("65%") && battle.contains("Zimny krąg") && battle.contains("leży")
     assert battle.contains("--x:58.0%")
 }
 

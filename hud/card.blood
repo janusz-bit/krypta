@@ -145,7 +145,7 @@ priv fn circumstances(mut h: Html, p: krypta.core.Preview) {
     for m in p.modifiers {
         if shown == 4 { break }
         shown += 1
-        h.open("li", "mod")
+        h.open("li", if m.by > 0 { "mod more" } else if m.by < 0 { "mod less" } else { "mod" })
         h.text(if m.by > 0 { "▲ ${m.text} ${signed(m.by)}" } else if m.by < 0 { "▼ ${m.text} ${signed(m.by)}" } else { m.text.clone() })
         h.close("li")
     }
@@ -170,13 +170,14 @@ priv fn card(f: Frame, v: krypta.core.View, play: krypta.desk.Play) -> str {
     let strike = a is .Attack { .. }
     let spark = sparked(a)
     let h = Html {}
-    h.raw("<section id=\"card-box\" class=\"card\" aria-labelledby=\"card-title\"><header class=\"card-head\">")
+    h.raw("<section id=\"card-box\" class=\"card\" aria-labelledby=\"card-title\"><header class=\"card-head\"><div class=\"card-what\">")
     h.open_id("h2", "card-title", "")
     h.text(title(v, a))
     h.close("h2")
+    h.el("p", "card-sub", subject(v, a))
+    h.raw("</div>")
     h.button(Button { id: "card-close", label: "Zamknij", decision: .Cancel, class: "btn close" })
     h.raw("</header>")
-    h.el("p", "card-sub", subject(v, a))
     if play.aim is .Resolved { roll, line, .. } {
         h.raw("<div id=\"card-result\" class=\"result ${grade_key(roll.grade)}\" role=\"status\"><span class=\"die\">${roll.kept}</span>")
         h.el("p", "sum", "${roll.total} na próg ${roll.dc}")

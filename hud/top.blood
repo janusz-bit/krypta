@@ -51,7 +51,7 @@ priv fn order(v: krypta.core.View) -> str {
         if now { h.raw("<i class=\"flame\" aria-hidden=\"true\"></i>") }
         h.niche(u.kind, u.side, u.name, "")
         h.health(u.hp, u.max_hp)
-        let said = "${u.name}, ${side_word(u.side)}, ${u.hp} z ${u.max_hp} PW${if fallen(u) { ", powalony" } else { "" }}${if now { ", teraz" } else { "" }}"
+        let said = "${u.name}, ${side_word(u.side)}, ${u.hp} z ${u.max_hp} PW${if fallen(u) { ", leży" } else { "" }}${if now { ", teraz" } else { "" }}"
         h.unseen(said)
         h.close("li")
     }
@@ -112,27 +112,27 @@ priv fn labels(f: Frame, v: krypta.core.View, play: krypta.desk.Play) -> str {
         let u = v.units[i]
         h.raw("<div")
         h.attr("id", "label-${slug(u.id)}")
-        h.attr("class", "label ${side_key(u.side)}")
+        h.attr("class", "over ${side_key(u.side)}")
         h.attr("style", "--x:${share(s.at.x)};--y:${share(s.at.y)}")
         h.raw(">")
-        h.el("b", "label-name", u.name)
-        h.el("span", "label-hp", "${std.num.max(u.hp, 0)}/${u.max_hp}")
+        h.el("b", "over-name", u.name)
+        h.el("span", "over-hp", "${std.num.max(u.hp, 0)}/${u.max_hp}")
         if fallen(u) {
-            h.el("span", "label-tag", "powalony")
+            h.el("span", "over-tag", "leży")
         } else if u.side == .Party && v.dark {
-            h.open("span", "label-state")
+            h.open("span", "over-state")
             h.icon(if u.lit { "flame" } else { "hood" })
             h.text(if u.lit { "w świetle" } else { "w cieniu" })
             h.close("span")
         } else if !stance_word(u.stance).is_empty() {
-            h.open("span", "label-state")
+            h.open("span", "over-state")
             h.icon(stance_icon(u.stance))
             h.text(stance_word(u.stance))
             h.close("span")
         }
-        if f.heard.contains(u.id) { h.el("span", "label-hear", "usłyszy") }
-        if u.threat is .Some(t) { h.el("span", "label-threat", t.name) }
-        if odds_over(f, v, play, u.id) is .Some(n) { h.el("b", "label-odds", "$n%") }
+        if f.heard.contains(u.id) { h.el("span", "over-hear", "usłyszy") }
+        if u.threat is .Some(t) { h.el("span", "over-threat", t.name) }
+        if odds_over(f, v, play, u.id) is .Some(n) { h.el("b", "over-odds", "$n%") }
         h.raw("</div>")
     }
     h.finish()

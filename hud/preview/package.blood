@@ -1,0 +1,7 @@
+/// Podgląd ekranów bez serwera i bez sceny 3D: zapisuje strony HTML każdego ekranu do wskazanego katalogu.
+Package {
+    name: "krypta.hud.preview"
+    entry: "krypta.hud.preview.main"
+    caps: [.Fs, .Env, .Stdio]
+    deps: [Dep { name: "krypta.core" }, Dep { name: "krypta.desk" }, Dep { name: "krypta.hud" }]
+}

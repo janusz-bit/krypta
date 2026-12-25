@@ -201,7 +201,7 @@ priv fn battle_deeds() -> krypta.core.Legal {
         deeds: [
             tried(.Attack { unit: "bran", attack: "longsword", target: "straznik-1" }, "Długi miecz", strike_preview()),
             refused(.Attack { unit: "bran", attack: "longsword", target: "lucznik" }, "Długi miecz", "Za daleko."),
-            refused(.Attack { unit: "bran", attack: "javelin", target: "lucznik" }, "Oszczep", "Bran już atakował."),
+            refused(.Attack { unit: "bran", attack: "javelin", target: "lucznik" }, "Oszczep", "Akcja w tej turze jest już zużyta."),
             deed(.Dash { unit: "bran" }, "Sprint"),
             tried(.Shove { unit: "bran", target: "straznik-1" }, "Odepchnij", krypta.core.Preview {
                 who: "bran", chance: 70, spark_chance: 91, need: 7, modifiers: [], warnings: ["Za strażnikiem płonie oliwa."]
