@@ -52,6 +52,10 @@ pub fn Edges.modifiers(e: Edges) -> Vec<Modifier> {
     [Modifier { text: EDGES[i].text(), by: EDGES[i].by() } for i in 0..9u64 if e.on[i]]
 }
 
+/// Czy od wpisu `since` scena zabrała drużynę, także na inne wejście tego samego miejsca, albo skończyła
+/// opowieść. Reszta ciosu albo czaru wtedy przepada: wrogowie wrócili już na posterunki.
+priv fn Play.moved_on(p: Play, place: u64, since: u64) -> bool { p.left(place) || p.travelled(since) }
+
 /// Cios do rozpatrzenia: kto, skąd, kogo i czym.
 @derive(Copy)
 pub struct Aim { pub unit: u64, pub from: Pos, pub target: u64, pub attack: Attack }
@@ -155,16 +159,17 @@ pub fn strike(w: World, mut p: Play, unit: u64, aimed: u64, attack: Attack, swin
     let loud = if attack.ranged { SHOT_NOISE } else { MELEE_NOISE }
     let from = me.at
     let place = p.state.place
+    let since = p.log.len()
     let event = Event.Attacked {
         unit: if seen { me.tag() } else { me.id.clone() }, target: foe.id.clone(), attack: attack.id, reaction: swing == .Reaction
         roll: move roll, crit, damage, hp: std.num.max(foe.hp - damage, 0)
     }
     p.emit(move event, seen, move line)
     hurt(w, mut p, target, damage)
-    if p.left(place) { return damage > 0 }
+    if p.moved_on(place, since) { return damage > 0 }
     // Okazyjny atak i rozkaz padają w cudzej turze, więc ani Szarża, ani Znikam ich nie liczą.
     if damage > 0 && charges(p.state, unit, attack, 0) { charge(w, mut p, unit, target) }
-    if p.left(place) { return damage > 0 }
+    if p.moved_on(place, since) { return damage > 0 }
     slip(mut p, unit)
     // Pudło też zdradza, że ktoś atakuje.
     rouse(w, mut p, target)
@@ -257,8 +262,9 @@ pub fn cast(w: World, mut p: Play, unit: u64, spell: Spell, at: Pos) {
         if !things[i].gone && things[i].kind is .Crates | .Barrel | .Brazier | .Door && in_blast(g, shut, spell, at, things[i].at) { broken.push(i) }
     }
     let echoes = p.state.units[unit].knows(.Echo)
+    let since = p.log.len()
     blast(w, mut p, unit, "Roztrzaskanie", at, inside, spell.dice, spell.dc, echoes)
-    if p.left(place) { return }
+    if p.moved_on(place, since) { return }
     for i in broken { smash(w, mut p, i) }
     look(w, mut p)
     noise(w, mut p, at, spell.loud)
@@ -289,9 +295,10 @@ priv fn blast(w: World, mut p: Play, unit: u64, name: str, at: Pos, inside: Vec<
     }
     p.emit(.Cast { unit: p.state.units[unit].tag(), at, hits: move open }, true, move line)
     let place = p.state.place
-    for i in 0..inside.len() { if !p.left(place) { hurt(w, mut p, inside[i], owed[i]) } }
+    let since = p.log.len()
+    for i in 0..inside.len() { if !p.moved_on(place, since) { hurt(w, mut p, inside[i], owed[i]) } }
     // Poza walką, której nikt nie zacznie, nie ma następnej tury.
-    if !echoes || p.left(place) || (p.state.battle is .None && !p.state.units.any({ u => u.fighting() })) { return }
+    if !echoes || p.moved_on(place, since) || (p.state.battle is .None && !p.state.units.any({ u => u.fighting() })) { return }
     for i in failed { if p.state.units[i].up() { echo(mut p, i) } }
 }
 
@@ -344,15 +351,16 @@ priv fn push(w: World, mut p: Play, target: u64, room: Option<Pos>) {
     break_threat(mut p, target)
     if room is .Some(to) {
         let from = p.state.units[target].at
+        let since = p.log.len()
         p.state.units[target].at = to
         // Zepchnięty nie idzie we własnej turze, więc linka zabiera mu ruch z następnej.
         if trip(mut p, target) { p.state.units[target].stalled = true }
         let place = p.state.place
         burn(w, mut p, target)
-        if p.left(place) { return }
+        if p.moved_on(place, since) { return }
         look(w, mut p)
         enter_zones(w, mut p, target, from)
-        if p.left(place) { return }
+        if p.moved_on(place, since) { return }
     } else {
         p.state.units[target].reaction = false
     }

@@ -63,7 +63,7 @@ Funkcje rdzenia dostają świat do odczytu i komendę w toku do zmiany: `fn stri
 
 Trzy pułapki, o których silnik nie przypomni:
 
-- Każde `hurt` i `trigger` może uruchomić scenę, a ta przenieść drużynę. Zapamiętaj miejsce i zaraz potem zapytaj `p.left(place)`: w nowym miejscu numery istot i rzeczy znaczą co innego.
+- Każde `hurt` i `trigger` może uruchomić scenę, a ta przenieść drużynę, także na inne wejście tego samego miejsca. Zapamiętaj miejsce i długość dziennika, a zaraz potem zapytaj `p.left(place)` i `p.travelled(since)`: po podróży reszta czynności przepada, a w nowym miejscu numery istot i rzeczy znaczą co innego.
 - Scen szuka się przez `trigger`, nigdy wprost przez `happen`: w trakcie rozmowy moment ma poczekać w `State.due`.
 - Istoty nie usuwa się z listy w trakcie walki, bo kolejka trzyma numery. Służy do tego `present: false`. Podróż zeruje `battle`.
 

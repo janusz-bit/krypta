@@ -420,6 +420,62 @@ test "Echo przytrzymuje towarzysza w zapowiedzianym kręgu" {
     }
 }
 
+// --- Podróż w środku ciosu ---------------------------------------------------------
+
+/// Śmierć szkieleta przenosi drużynę na drugie wejście tej samej sali, do izby, której z niej nie widać.
+priv fn ferry_hall() -> Scenario {
+    let map = "############\n#..........#\n#..........#\n#..........#\n#####......#\n#...#......#\n#...#......#\n############"
+    let sc = hall(map, at(5, 3), [hero("bran", .Fighter), hero("ilsa", .Wizard)], [foe("a", .Skeleton, 6, 3, .Alert), foe("b", .SkeletonCaptain, 8, 3, .Alert)])
+    sc.places[0].entries = [Entry { id: "wejscie", at: at(5, 3) }, Entry { id: "drugie", at: at(1, 6) }]
+    sc.scenes = [Scene { id: "prom", on: .Down("a"), effects: [.Travel { place: "sala", entry: "drugie" }] }]
+    sc
+}
+
+/// Czy po podróży ktoś jeszcze hałasował, oberwał albo zaczął walkę.
+priv fn stirred(log: Vec<Record>) -> Vec<str> {
+    let out: Vec<str> = []
+    let gone = false
+    for r in log {
+        if r.event is .Travelled(_) { gone = true; continue }
+        if gone && r.event is .Noise { .. } | .BattleStarted | .Hurt { .. } | .Downed(_) { out.push("${std.text.show(r.event)}") }
+    }
+    out
+}
+
+test "podróż na inne wejście przerywa czar: reszty nie rani i nie zaczyna walki od nowa" {
+    let g = duel(ferry_hall(), "ilsa")
+    g.state.units[2].hp = 1
+    let log = act_now(mut g, .Cast { unit: "ilsa", at: at(7, 3) })
+    assert log.any({ r => r.event is .Travelled(_) }) && someone(g, "b").hp == 34
+    assert stirred(log).is_empty() && g.view(.Party).mode == .Explore
+}
+
+test "podróż na inne wejście przerywa cios i szarżę" {
+    let struck: u64 = 0
+    let charged: u64 = 0
+    for seed in 0..120u32 {
+        let g = fight(ferry_hall(), "bran", seed) ?? continue
+        g.state.units[2].hp = 1
+        let log = act_now(mut g, swing("bran", "longsword", "a"))
+        if log.any({ r => r.event is .Travelled(_) }) {
+            struck += 1
+            assert stirred(log).is_empty() && g.view(.Party).mode == .Explore
+        }
+        // Szarża: cios zostawia przy życiu, a dopiero ogień za celem zabija i przenosi.
+        let h = fight(ferry_hall(), "bran", seed) ?? continue
+        teach(mut h, "bran", [.Charge])
+        h.state.units[0].walked = 3
+        h.state.units[2].hp = 12
+        h.state.boards[0].fire[h.world.grids[0].index(at(7, 3))] = 2
+        let pushed = act_now(mut h, swing("bran", "longsword", "a"))
+        if pushed.any({ r => r.event is .Charged { .. } }) && pushed.any({ r => r.event is .Travelled(_) }) {
+            charged += 1
+            assert stirred(pushed).is_empty() && h.view(.Party).mode == .Explore
+        }
+    }
+    assert struck > 0 && charged > 0
+}
+
 // --- Zimny płomień ----------------------------------------------------------------
 
 priv fn snuff_hall() -> Scenario {
