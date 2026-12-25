@@ -188,3 +188,24 @@ test "drugie dotknięcie w cel z listy zatwierdza, choć samo pole prowadziłoby
     let got = sends(mut b)
     assert got.len() == 1 && got[0] == .Attack { unit: "ilsa", attack: "fire_bolt", target: "oliwa-5-2" }
 }
+
+test "Esc przy narzędziu i karcie: najpierw karta, potem narzędzie, potem kursor" {
+    let b = duel("bran")
+    click(mut b, "act-attack-longsword", .Some(.Mouse))
+    hover(mut b, unit_pos(b, "straznik-1"))
+    keyboard(mut b, .Escape)
+    assert shown(b, "card").is_empty() && play_of(b).tool.is_some()
+    keyboard(mut b, .Escape)
+    assert play_of(b).tool.is_none() && play_of(b).cursor.is_some()
+    keyboard(mut b, .Escape)
+    assert play_of(b).cursor.is_none()
+}
+
+test "cyfra po ostatniej czynności nie kończy tury" {
+    let b = duel("bran")
+    let now = scene(b)
+    let count = krypta.desk.bar(view(b), now.legal, "bran").len().to_u32()
+    take(mut b)
+    keyboard(mut b, .Digit(count))
+    assert sends(mut b).is_empty() && view(b).current == "bran"
+}
