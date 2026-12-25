@@ -177,9 +177,12 @@ pub fn free_near(w: World, s: State, at: Pos) -> Option<Pos> {
 
 /// Czy na polu da się stanąć, pomijając istoty.
 pub fn walkable(w: World, s: State, at: Pos) -> bool {
-    let g = w.grids[s.place]
-    let board = s.boards[s.place]
-    g.tile(at) != .Wall && board.fire[g.index(at)] == 0 && !board.things.any({ t => t.at == at && t.solid() })
+    open_ground(w, s, at) && s.boards[s.place].fire[w.grids[s.place].index(at)] == 0
+}
+
+/// Czy pola nie zajmuje mur ani rzecz. Może płonąć.
+pub fn open_ground(w: World, s: State, at: Pos) -> bool {
+    w.grids[s.place].tile(at) != .Wall && !s.boards[s.place].things.any({ t => t.at == at && t.solid() })
 }
 
 /// Czy da się zrobić krok na sąsiednie pole, pomijając istoty i ogień. Rogów się nie ścina.

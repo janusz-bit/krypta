@@ -445,6 +445,7 @@ pub fn fire_spreads(w: World, mut p: Play) {
     let g = w.grids[place]
     let old = [i for i in 0..g.len() if p.state.boards[place].fire[i] > 0]
     if old.is_empty() { return }
+    let since = p.log.len()
     let next: Vec<Pos> = []
     for i in old {
         for by in [AROUND[0], AROUND[1], AROUND[2], AROUND[3]] {
@@ -453,13 +454,15 @@ pub fn fire_spreads(w: World, mut p: Play) {
         }
     }
     kindle(w, mut p, move next)
+    // Świeży płomień oświetla tych, których zaraz sparzy: drużyna ma widzieć, kto ginie.
+    look(w, mut p)
     let fight = p.state.battle is .Some(_)
     for i in 0..p.state.units.len() {
         // Śmierć w ogniu mogła zabrać drużynę albo zacząć rozmowę: wtedy reszta chwili przepada.
-        if p.left(place) || p.state.talk is .Some(_) { return }
+        if p.left(place) || p.travelled(since) || p.state.talk is .Some(_) { return }
         if !fight || !ready(p.state.units[i]) { burn(w, mut p, i) }
     }
-    if p.left(place) || p.state.talk is .Some(_) { return }
+    if p.left(place) || p.travelled(since) || p.state.talk is .Some(_) { return }
     for i in old {
         if p.state.boards[place].fire[i] == 0 { continue }
         p.state.boards[place].fire[i] -= 1
@@ -557,8 +560,9 @@ pub fn reveal(w: World, mut p: Play, id: str) -> bool {
 /// gdy zacznie rozmowę albo walkę, drużyna zostaje i schodów trzeba użyć jeszcze raz.
 priv fn climb(w: World, mut p: Play, unit: u64, t: Thing) {
     let place = p.state.place
+    let since = p.log.len()
     trigger(w, mut p, .Use(t.id.clone()))
-    if p.left(place) || p.state.talk is .Some(_) || !p.state.units[unit].up() { return }
+    if p.left(place) || p.travelled(since) || p.state.talk is .Some(_) || !p.state.units[unit].up() { return }
     if p.state.battle is .Some(_) {
         if left_behind(w, p.state, unit, p.state.units[unit].at) is .None { withdraw(w, mut p, unit, t) }
     } else if !p.state.units.any({ u => u.fighting() }) { let _ = travel(w, mut p, t.to, t.entry) }

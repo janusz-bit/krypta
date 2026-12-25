@@ -261,8 +261,10 @@ priv fn act(w: World, mut p: Play, action: Action) fails { Refusal } {
         _ => deed(w, mut p, action)?
     }
     // Kroki liczą się osobno, co szósty, a rozmowa, podróż i czynność, która zaczęła walkę, nie zużywają chwili.
+    // Gdy nikt z drużyny nie stoi, zaraz przyjdzie klęska.
     let counts = !(action is .Move { .. } | .March { .. } | .Talk { .. })
-    if counts && !fight && !p.left(place) && !p.travelled(since) && p.state.talk is .None && !p.state.units.any({ u => u.fighting() }) { moment_passes(w, mut p) }
+    let standing = p.state.units.any({ u => u.side == .Party && u.up() })
+    if counts && !fight && standing && !p.left(place) && !p.travelled(since) && p.state.talk is .None && !p.state.units.any({ u => u.fighting() }) { moment_passes(w, mut p) }
 }
 
 /// Czynność jednej istoty.

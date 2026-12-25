@@ -67,7 +67,7 @@ Hałas rzeczy powstaje na jej polu, a skrzyń tam, dokąd wjechały. Samotny pro
 - Kto wejdzie na płonące pole albo zacznie na nim turę, dostaje 1k6 od ognia. Nikt nie wchodzi w ogień z własnej woli; wpycha się tam innych. Kto już stoi w ogniu, może z niego wyjść. Kto nie ma własnej tury (poza walką każdy, w walce śpiący, nasłuchujący i postronny), płonie co chwilę, zanim ubędzie jej ogniowi.
 - Płonącej rzeczy nie da się użyć, a pola pod własnymi nogami podpalić ani pochodnią, ani pociskiem.
 
-**Chwila** to runda walki, a poza walką każda czynność oraz każde 6 kroków. Kroki liczy się osobno dla każdego bohatera i sumuje między ruchami, więc krótki ruch nie jest ani czynnością, ani darmowy. Rozmowa, podróż (także na inne wejście tego samego miejsca) i czynność, która zaczęła walkę, nie zużywają chwili. Gdy w jej trakcie zacznie się rozmowa albo drużyna opuści miejsce, reszta chwili przepada.
+**Chwila** to runda walki, a poza walką każda czynność oraz każde 6 kroków. Kroki liczy się osobno dla każdego bohatera i sumuje między ruchami, więc krótki ruch nie jest ani czynnością, ani darmowy. Rozmowa, podróż (także na inne wejście tego samego miejsca) i czynność, która zaczęła walkę, nie zużywają chwili. Gdy w jej trakcie zacznie się rozmowa albo podróż, reszta chwili przepada. Nie mija też, gdy nikt z drużyny już nie stoi.
 
 ## 5. Eksploracja
 
@@ -114,7 +114,7 @@ Hałas rzeczy powstaje na jej polu, a skrzyń tam, dokąd wjechały. Samotny pro
 | -2 | osłona: na linii strzału stoją skrzynie albo beczka |
 | -2 | za tarczą: cel stoi obok walczącego kapitana |
 
-Liczą się tylko istoty, które zna strona atakującego: niewidziany kapitan nie osłania, a podpowiedź go nie zdradza. Poddanych, postronnych i leżących się nie atakuje.
+Podpowiedź liczona z pola, na które bohater dopiero dojdzie, nie uwzględnia kapitana, którego odsłoni po drodze jego własna pochodnia. Liczą się tylko istoty, które zna strona atakującego: niewidziany kapitan nie osłania, a podpowiedź go nie zdradza. Poddanych, postronnych i leżących się nie atakuje.
 
 **Obrażenia.** Trafienie krytyczne podwaja kości. Wrażliwość podwaja wynik. **Cios Miry** (każdego łotrzyka): raz na turę +2k6, gdy cel jest osaczony albo się nie spodziewa.
 
@@ -134,7 +134,7 @@ Liczą się tylko istoty, które zna strona atakującego: niewidziany kapitan ni
 
 **Zgubiony trop.** Walczący dzielą się wiedzą, więc gubią drużynę razem. Gdy przez dwie pełne rundy żaden nie zobaczy nikogo z niej, przestają walczyć, nasłuchują tam, gdzie widzieli ją ostatnio, a potem wracają na posterunki. To koniec walki bez zwycięstwa: `Zgubili wasz trop.`, bez momentu `battle_won`.
 
-**Odwrót.** W walce bohater obok schodów może wyjść; nie prowokuje to ataków. Leżący towarzysze obok niego wychodzą razem z nim. Ostatni przytomny na mapie nie wyjdzie, dopóki ktoś inny na niej leży: „Bran leży. Nikogo nie zostawicie.” Kto wyszedł, czeka za progiem i nie ma go na mapie. Gdy wyjdą wszyscy, idą razem tam, dokąd prowadzą schody ostatniego; miejsce zapamiętuje swój stan, a wrogowie wracają na posterunki. Gdy walka skończy się wcześniej, czekający wracają na pola obok schodów. Gdy na mapie nie stoi już nikt, jest klęska całej drużyny, także tych zza progu.
+**Odwrót.** W walce bohater obok schodów może wyjść; nie prowokuje to ataków. Leżący towarzysze obok niego wychodzą razem z nim. Ostatni przytomny na mapie nie wyjdzie, dopóki ktoś inny na niej leży: „Bran leży. Nikogo nie zostawicie.” Kto wyszedł, czeka za progiem i nie ma go na mapie. Gdy wyjdą wszyscy, idą razem tam, dokąd prowadzą schody ostatniego; miejsce zapamiętuje swój stan, a wrogowie wracają na posterunki. Gdy walka skończy się wcześniej, czekający wracają na pola obok schodów, a gdy te są zajęte albo odcięte, na najbliższe wolne. Gdy na mapie nie stoi już nikt, jest klęska całej drużyny, także tych zza progu.
 
 **Klęska.** Gdy nie ma przytomnego bohatera (inne istoty się nie liczą), uruchamiają się sceny `party_down`. Potem, jeśli scena sama nie przeniosła drużyny, budzi się ona w ostatnim bezpiecznym miejscu: każdy ma 1 PW i nową ranę, przepada jedna świeca, wrogowie tamtego miejsca wracają na posterunki. Bez bezpiecznego miejsca scenariusz kończy się zakończeniem `defeat`.
 

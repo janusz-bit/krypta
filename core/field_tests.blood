@@ -540,3 +540,25 @@ test "wróg stojący na wejściu zostaje, a drużyna staje obok" {
     assert someone(g, "kosc").at == at(5, 3)
     assert_sane(g)
 }
+
+test "leżący na oczach wrogów nie podtrzymuje tropu" {
+    let g = duel(hall(SPLIT, at(1, 1), [hero("bran", .Fighter), hero("ilsa", .Wizard)], [foe("wrog", .SkeletonCaptain, 10, 1, .Alert)]), "bran")
+    g.state.units[1].at = at(9, 3)
+    g.state.units[1].hp = 0
+    let lost = false
+    for _ in 0..8 {
+        if lost { break }
+        let now = g.view(.Director).current
+        lost = act_now(mut g, .EndTurn(move now)).any { r => r.event is .TrailLost }
+    }
+    assert lost
+}
+
+test "kto za otwieranymi drzwiami zobaczył drużynę, nie robi już kroku" {
+    let sc = hall(CORRIDOR, at(1, 1), [hero("bran", .Fighter)], [foe("straz", .SkeletonCaptain, 9, 1, .Asleep)])
+    sc.places[0].props = [PropSpec { id: "krata", kind: .Door, at: at(8, 1) }]
+    let g = game_of(sc)
+    let _ = run(mut g, .Control { who: "enemies", by: .Agent })
+    let _ = act_now(mut g, .Throw { unit: "bran", at: at(7, 1) })
+    assert g.state.boards[0].things[0].open && someone(g, "straz").stance == .Alert && someone(g, "straz").at == at(9, 1)
+}

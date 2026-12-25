@@ -178,10 +178,11 @@ priv fn follow(w: World, mut p: Play, unit: u64, leader: u64, goal: Option<Pos>)
 /// czynności poza walką, co 6 kroków bohatera i na początku każdej rundy oprócz pierwszej.
 pub fn moment_passes(w: World, mut p: Play) {
     let place = p.state.place
+    let since = p.log.len()
     fire_spreads(w, mut p)
     for i in 0..p.state.units.len() {
         // Rozmowa wstrzymuje świat, a w nowym miejscu numery znaczą co innego.
-        if p.left(place) || p.state.talk is .Some(_) { return }
+        if p.left(place) || p.travelled(since) || p.state.talk is .Some(_) { return }
         if p.state.units[i].up() && p.state.units[i].side == .Foes && p.state.units[i].stance == .Wary { prowl(w, mut p, i) }
     }
 }
@@ -190,6 +191,7 @@ pub fn moment_passes(w: World, mut p: Play) {
 /// bliżej, czeka jedną chwilę i wraca, a na posterunku znowu czuwa.
 priv fn prowl(w: World, mut p: Play, foe: u64) {
     let place = p.state.place
+    let since = p.log.len()
     let g = w.grids[place]
     let start = p.state.units[foe].at
     let target = p.state.units[foe].lure ?? p.state.units[foe].post
@@ -211,7 +213,7 @@ priv fn prowl(w: World, mut p: Play, foe: u64) {
         if !walk(w, mut p, foe, leg, 0) { break }
         leg.clear()
     }
-    if p.left(place) { return }
+    if p.left(place) || p.travelled(since) { return }
     if fight { p.state.units[foe].movement = 0 }
     // Po drodze mógł zauważyć drużynę albo zginąć od okazyjnego ataku.
     if !p.state.units[foe].up() || p.state.units[foe].stance != .Wary { return }

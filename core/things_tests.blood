@@ -861,3 +861,155 @@ test "ogień parzy walczącego raz na rundę" {
     }
     assert burned == 3
 }
+
+// --- Przypadki brzegowe z drugiej rundy ----------------------------------------------
+
+/// Bran i Ilsa wyszli schodami, a Mira została sama z wrogiem i ma turę. Mapa i pola są testu.
+priv fn waiting_out(map: str, stairs: Pos, bran: Pos, ilsa: Pos, mira: Pos, wrog: Pos) -> Game {
+    let sc = descent_tale([foe("wrog", .SkeletonCaptain, wrog.x, wrog.y, .Alert)])
+    sc.heroes.push(hero("mira", .Rogue))
+    sc.places[0].map = map.lines()
+    sc.places[0].entries[0].at = mira
+    sc.places[0].props[0].at = stairs
+    let g = duel(sc, "bran")
+    know_all(mut g)
+    g.state.units[0].at = bran
+    g.state.units[1].at = ilsa
+    g.state.units[1].hp = 0
+    g.state.units[2].at = mira
+    let _ = act_now(mut g, .Use { unit: "bran", thing: "w-gore", verb: .Go })
+    assert g.view(.Party).waiting == ["bran", "ilsa"]
+    until(mut g, "mira")
+    g
+}
+
+/// Walka kończy się w turze Miry. Zwraca pola Brana i Ilsy po powrocie.
+priv fn come_back(mut g: Game) -> Vec<Pos> {
+    g.state.units[3].hp = 0
+    let log = act_now(mut g, .EndTurn("mira"))
+    assert log.any { r => r.event is .BattleWon }
+    [someone(g, "bran").at, someone(g, "ilsa").at]
+}
+
+test "gdy schody odcięto, wracający stają na najbliższych wolnych polach, a nie razem ani w ogniu" {
+    let nook = "############\n#..........#\n############"
+    let door = Thing { id: "wrota", kind: .Door, name: "Wrota", at: at(2, 1) }
+    let g = waiting_out(nook, at(1, 1), at(2, 1), at(1, 1), at(3, 1), at(10, 1))
+    // Mira zamknęła za nimi drzwi: przy schodach jest miejsce tylko dla jednego.
+    g.state.boards[0].things.push(door.clone())
+    assert come_back(mut g) == [at(1, 1), at(4, 1)]
+    let h = waiting_out(nook, at(1, 1), at(2, 1), at(1, 1), at(3, 1), at(10, 1))
+    h.state.boards[0].things.push(door.clone())
+    h.state.boards[0].fire[h.world.grids[0].index(at(1, 1))] = 9
+    assert come_back(mut h) == [at(4, 1), at(5, 1)]
+    // Gdy płonie wszystko, liczy się już tylko to, żeby nikt nie stanął na nikim.
+    let k = waiting_out(nook, at(1, 1), at(2, 1), at(1, 1), at(3, 1), at(10, 1))
+    k.state.boards[0].things.push(door.clone())
+    k.state.boards[0].fire = Vec.filled(k.world.grids[0].len(), 9u8)
+    assert come_back(mut k) == [at(1, 1), at(4, 1)]
+}
+
+test "wracający nie przeskakuje rogu przy schodach" {
+    let map = "########\n#.#....#\n#......#\n########"
+    let g = waiting_out(map, at(1, 1), at(1, 2), at(2, 2), at(5, 2), at(6, 1))
+    assert come_back(mut g) == [at(1, 2), at(1, 1)]
+}
+
+test "z tym, kto wyszedł, znika światło jego pochodni i to, co widział, a wraca razem z nim" {
+    let sc = descent_tale([foe("wrog", .SkeletonCaptain, 6, 1, .Alert)])
+    sc.places[0].dark = true
+    let g = duel(sc, "bran")
+    let _ = act_now(mut g, .Torch { unit: "bran", lit: true })
+    assert g.view(.Party).units.any { u => u.id == "wrog" }
+    let _ = act_now(mut g, .Use { unit: "bran", thing: "w-gore", verb: .Go })
+    assert !g.view(.Party).units.any({ u => u.id == "wrog" }) && !someone(g, "ilsa").lit
+    until(mut g, "ilsa")
+    g.state.units[2].hp = 0
+    let _ = act_now(mut g, .EndTurn("ilsa"))
+    assert g.view(.Party).mode == .Explore && someone(g, "bran").lit && someone(g, "ilsa").lit
+}
+
+/// Sala z drugim wejściem i sceną, która na dany moment przenosi tam drużynę.
+priv fn whisked(on: Moment, units: Vec<Spawn>) -> Scenario {
+    let sc = descent_tale(units)
+    sc.places[0].entries.push(Entry { id: "kat", at: at(9, 6) })
+    sc.scenes = [Scene { id: "porwanie", on: on.clone(), effects: [.Travel { place: "sala", entry: "kat" }] }]
+    sc
+}
+
+test "scena, która na schodach przenosi na inne wejście, zatrzymuje schodzących" {
+    let (g, _) = fresh(whisked(.Use("w-gore"), []), Setup { seed: 1 })
+    let _ = act_now(mut g, .Use { unit: "bran", thing: "w-gore", verb: .Go })
+    assert g.view(.Party).place == "sala" && someone(g, "bran").at == at(9, 6)
+}
+
+test "podróż na inne wejście w środku chwili ucina jej resztę" {
+    let units: Vec<Spawn> = [foe("kosc", .Skeleton, 6, 6, .Asleep), foe("straz", .SkeletonCaptain, 6, 1, .Asleep)]
+    // Raz po kości jest jeszcze kogo parzyć, a raz ginie ona jako ostatnia na liście.
+    for dead in [0u64, 1] {
+        let sc = whisked(.Down("kosc"), [units[dead].clone(), units[1 - dead].clone()])
+        if dead == 0 { sc.places[0].units.push(foe("maciej", .Villager, 9, 1, .Watching)) }
+        sc.places[0].map[2] = "############"
+        sc.places[0].map[4] = "############"
+        sc.places[0].props[0].at = at(1, 1)
+        let (g, _) = fresh(sc, Setup { seed: 1 })
+        let grid = g.world.grids[0]
+        let p = Play { state: g.state.clone() }
+        for spot in [at(6, 6), at(9, 1)] { p.state.boards[0].fire[grid.index(spot)] = 9 }
+        p.state.units[2 + dead].hp = 1
+        p.state.units[3 - dead].at = at(6, 3)
+        p.state.units[3 - dead].stance = .Wary
+        p.state.units[3 - dead].lure = .Some(at(1, 3))
+        moment_passes(g.world, mut p)
+        assert p.log.any({ r => r.event is .Travelled(_) }) && p.state.units[0].at == at(9, 6)
+        assert p.state.boards[0].fire[grid.index(at(6, 6))] == 9 && !p.log.any { r => r.event is .Step { .. } | .FireDied(_) }
+        assert p.log.count({ r => r.event is .Burned { .. } }) == 1
+    }
+}
+
+test "czynność, która powaliła ostatniego, nie zużywa chwili przed klęską" {
+    let tried = false
+    for seed in 0..40u32 {
+        let g = locked(seed, false)
+        g.state.units[0].hp = 1
+        let i = g.world.grids[0].index(at(13, 1))
+        g.state.boards[0].fire[i] = 9
+        let log = act_now(mut g, .Use { unit: "bran", thing: "krata", verb: .Bash })
+        if rolled(log).grade != .Cost { continue }
+        tried = true
+        assert g.view(.Party).mode == .Over && g.state.boards[0].fire[i] == 9
+    }
+    assert tried
+}
+
+test "drużyna widzi, kto ginie w świeżym ogniu, który właśnie go oświetlił" {
+    let sc = hall(CORRIDOR, at(1, 1), [hero("bran", .Fighter)], [foe("kosc", .Skeleton, 11, 1, .Asleep)])
+    sc.places[0].dark = true
+    sc.places[0].props = [PropSpec { id: "beczka-$i", kind: .Barrel, at: at(6 + i.to_i32(), 1) } for i in 0..5u64]
+    let (g, _) = fresh(sc, Setup { seed: 1 })
+    g.state.units[1].hp = 1
+    g.state.boards[0].fire[g.world.grids[0].index(at(5, 1))] = 9
+    let log = act_now(mut g, .Throw { unit: "bran", at: at(1, 1) })
+    let seen: Vec<bool> = [r.seen for r in log if r.event is .Burned { .. } | .Downed(_)]
+    assert seen == [true, true]
+}
+
+test "o ogniu, którego nie widać, podpowiedź przy skrzyniach milczy" {
+    let map = "############\n#..........#\n##########.#\n#..o.......#\n############"
+    let (g, _) = fresh(hall(map, at(1, 1), [hero("bran", .Fighter)], []), Setup { seed: 1 })
+    know_all(mut g)
+    g.state.boards[0].fire[g.world.grids[0].index(at(2, 3))] = 9
+    let deed = offer(g, "bran", "Przepchnij: Skrzynie")
+    assert deed.reason == "" && deed.from == at(4, 3)
+}
+
+test "mistrz gry nie liczy na mapie schodów, których już nie ma" {
+    let sc = descent_tale([])
+    sc.places[0].props.push(PropSpec { id: "skrot", kind: .Stairs, at: at(9, 6), to: "krypta" })
+    let (g, _) = fresh(sc, Setup { seed: 1 })
+    let deep = g.view(.Director).stops.find { s => s.place == "krypta" }
+    assert deep is .Some(s) && s.depth == 1
+    g.state.boards[0].things[1].gone = true
+    let after = g.view(.Director).stops.find { s => s.place == "krypta" }
+    assert after is .Some(s) && s.depth == 2
+}

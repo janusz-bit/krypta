@@ -535,13 +535,26 @@ priv fn regroup(w: World, mut p: Play) {
     look(w, mut p)
 }
 
-/// Wolne pole obok schodów, a gdy ich otoczenie jest zajęte, najbliższe wolne.
+/// Wolne pole obok schodów, a gdy ich otoczenie jest zajęte, najbliższe wolne. Gdy schody odcięto, liczy się
+/// cała mapa, a na końcu nawet pole w ogniu: nikt nie może stanąć na kimś.
 priv fn beside_stairs(w: World, s: State, stairs: Pos) -> Pos {
     for by in AROUND {
         let at = stairs.step(by)
         if can_step(w, s, stairs, at) && walkable(w, s, at) && !taken(s, at) { return at }
     }
-    free_near(w, s, stairs) ?? stairs
+    if free_near(w, s, stairs) is .Some(at) { return at }
+    let g = w.grids[s.place]
+    for burning in [false, true] {
+        let best: Option<Pos> = .None
+        for i in 0..g.len() {
+            let at = g.pos(i)
+            if taken(s, at) || !(if burning { open_ground(w, s, at) } else { walkable(w, s, at) }) { continue }
+            if best is .Some(old) && old.dist(stairs) <= at.dist(stairs) { continue }
+            best = .Some(at)
+        }
+        if best is .Some(at) { return at }
+    }
+    stairs
 }
 
 /// Kto leżałby na mapie sam, gdyby bohater wyszedł z niej z pola `from`. Dopóki stoi ktoś przytomny, jest

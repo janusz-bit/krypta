@@ -641,3 +641,13 @@ test "kto zaczyna turę w ogniu, płonie, ale może z niego wyjść" {
     let _ = act_now(mut g, .Move { unit: "bran", to: at(4, 3) })
     assert someone(g, "bran").at == at(4, 3)
 }
+
+test "odpychanie i pomoc ostrzegają o okazyjnych atakach po drodze" {
+    let foes: Vec<Spawn> = [foe("blisko", .SkeletonCaptain, 5, 2, .Alert), foe("daleko", .SkeletonCaptain, 9, 3, .Alert)]
+    let g = duel(hall(OPEN, at(5, 3), [hero("bran", .Fighter), hero("ilsa", .Wizard)], move foes), "bran")
+    g.state.units[1].at = at(9, 6)
+    for label in ["Odepchnij: daleko", "Pomóż: ilsa"] { assert warnings(offer(g, "bran", label)) == ["Okazyjne ataki po drodze: 1."] }
+    assert warnings(offer(g, "bran", "Odepchnij: blisko")).is_empty()
+    assert offer(g, "bran", "Pomóż: ilsa").preview is .Some(p) && p.chance == 100
+    assert offer(g, "bran", "Odepchnij: daleko").preview is .Some(p) && p.chance < 100
+}
