@@ -115,11 +115,11 @@
         {"id": "tablica-ogien", "kind": "inscription", "name": "Tablica „Ogień”", "at": [3, 1]},
         {"id": "znicz-wejscie", "kind": "brazier", "name": "Znicz przy tablicy", "at": [5, 1]},
         {"id": "oliwa-1", "kind": "oil", "name": "Pierwsza oliwa", "at": [8, 2]},
-        {"id": "oliwa-2", "kind": "oil", "at": [9, 2]},
-        {"id": "oliwa-3", "kind": "oil", "at": [10, 2]},
-        {"id": "oliwa-4", "kind": "oil", "at": [11, 2]},
-        {"id": "skrzynie-ogien", "kind": "crates", "at": [12, 2]},
-        {"id": "beczka-ogien", "kind": "barrel", "at": [13, 2]},
+        {"id": "oliwa-2", "kind": "oil", "name": "Druga oliwa", "at": [9, 2]},
+        {"id": "oliwa-3", "kind": "oil", "name": "Trzecia oliwa", "at": [10, 2]},
+        {"id": "oliwa-4", "kind": "oil", "name": "Czwarta oliwa", "at": [11, 2]},
+        {"id": "skrzynie-ogien", "kind": "crates", "name": "Skrzynie za oliwą", "at": [12, 2]},
+        {"id": "beczka-ogien", "kind": "barrel", "name": "Beczka za skrzyniami", "at": [13, 2]},
         {"id": "pajeczyna-ogien", "kind": "web", "at": [14, 5]},
         {"id": "oliwa-spiocha", "kind": "oil", "name": "Oliwa przy śpiącym", "at": [11, 8]}
       ],
@@ -172,8 +172,8 @@
         {"id": "drzwi-wsi", "kind": "door", "name": "Drzwi wieśniaków", "at": [2, 9]},
         {"id": "drzwi-trojki", "kind": "door", "name": "Drzwi trójki", "at": [7, 9]},
         {"id": "cela", "kind": "door", "name": "Drzwi celi", "at": [10, 13], "lock": 25},
-        {"id": "oslona", "kind": "crates", "at": [3, 2]},
-        {"id": "beczka-trojki", "kind": "barrel", "at": [8, 11]}
+        {"id": "oslona", "kind": "crates", "name": "Skrzynie na linii strzału", "at": [3, 2]},
+        {"id": "beczka-trojki", "kind": "barrel", "name": "Beczka przy trójce", "at": [8, 11]}
       ],
       "units": [
         {"id": "straznik", "kind": "skeleton", "name": "Strażnik", "at": [1, 1], "stance": "asleep"},
@@ -212,7 +212,7 @@
         {"id": "zapomnienie", "kind": "lever", "name": "Dźwignia (rozmowa od nowa)", "at": [10, 6]}
       ],
       "units": [
-        {"id": "kowal", "kind": "villager", "name": "Kowal Wit", "at": [7, 3], "side": "others"}
+        {"id": "kowal", "kind": "villager", "name": "Kowal Wit", "at": [7, 3]}
       ]
     },
     {
@@ -368,9 +368,6 @@
         {"id": "z-cienia", "kind": "inscription", "name": "Z cienia", "at": [3, 7]},
         {"id": "z-lekkie-stopy", "kind": "inscription", "name": "Lekkie stopy", "at": [1, 7]},
         {"id": "z-plomien", "kind": "inscription", "name": "Zimny płomień", "at": [10, 7]},
-        {"id": "skrzynie-talenty", "kind": "crates", "at": [10, 10]},
-        {"id": "skrzynie-talenty-2", "kind": "crates", "at": [10, 11]},
-        {"id": "skrzynie-talenty-3", "kind": "crates", "at": [10, 9]},
         {"id": "znicz-daleki", "kind": "brazier", "name": "Daleki znicz", "at": [13, 10]},
         {"id": "znicz-dalszy", "kind": "brazier", "name": "Dalszy znicz", "at": [14, 11], "lit": true}
       ],
@@ -577,7 +574,7 @@
       "id": "koniec-walki",
       "on": {"type": "battle_won", "place": "walka"},
       "again": true,
-      "do": [{"type": "add", "fact": "wygrane"}, {"type": "say", "who": "Narrator", "text": "Cisza. Sala jest wasza, można zrobić postój przy świecy."}]
+      "do": [{"type": "say", "who": "Narrator", "text": "Cisza. Sala jest wasza, można zrobić postój przy świecy."}]
     },
     {"id": "poczatek-walki", "on": {"type": "battle_started", "place": "walka"}, "again": true, "do": [{"type": "say", "who": "Narrator", "text": "Kości ruszają."}]},
     {
@@ -782,7 +779,7 @@
     {"id": "l-zapasy-zabierz", "on": {"type": "use", "prop": "l-zapasy-zabierz"}, "again": true, "do": [{"type": "supply", "candles": -1, "sparks": -1}]},
     {"id": "l-dolacz", "on": {"type": "use", "prop": "l-dolacz"}, "again": true, "do": [{"type": "join", "hero": "janko"}]},
     {"id": "l-odejdz", "on": {"type": "use", "prop": "l-odejdz"}, "again": true, "do": [{"type": "leave", "hero": "janko"}]},
-    {"id": "l-gosc", "on": {"type": "use", "prop": "l-gosc"}, "do": [{"type": "spawn", "unit": {"id": "gosc", "kind": "villager", "name": "Gość", "at": [7, 9], "side": "others"}}]},
+    {"id": "l-gosc", "on": {"type": "use", "prop": "l-gosc"}, "do": [{"type": "spawn", "unit": {"id": "gosc", "kind": "villager", "name": "Gość", "at": [7, 9]}}]},
     {"id": "l-gosc-odeslij", "on": {"type": "use", "prop": "l-gosc-odeslij"}, "again": true, "do": [{"type": "remove", "unit": "gosc"}]},
     {
       "id": "l-wrog",
@@ -1083,20 +1080,15 @@
       "again": true,
       "do": [{"type": "say", "who": "Narrator", "text": "Mira rozciąga linkę na drodze wroga. Pierwszy, który na nią wejdzie, staje i w tej turze dalej nie pójdzie."}]
     },
-    {
-      "id": "gong",
-      "on": {"type": "use", "prop": "gong"},
-      "again": true,
-      "do": [{"type": "spawn", "unit": {"id": "przeciwnik", "kind": "skeleton", "name": "Przeciwnik", "at": [12, 5], "stance": "alert"}}]
-    },
+    {"id": "gong", "on": {"type": "use", "prop": "gong"}, "again": true, "do": [{"type": "spawn", "unit": {"id": "przeciwnik", "kind": "skeleton", "name": "Przeciwnik", "at": [12, 5]}}]},
     {
       "id": "gong-trojki",
       "on": {"type": "use", "prop": "gong-trojki"},
       "again": true,
       "do": [
-        {"type": "spawn", "unit": {"id": "trojak-1", "kind": "skeleton", "name": "Trojak z lewej", "at": [12, 5], "stance": "alert"}},
-        {"type": "spawn", "unit": {"id": "trojak-2", "kind": "skeleton", "name": "Trojak ze środka", "at": [13, 5], "stance": "alert"}},
-        {"type": "spawn", "unit": {"id": "trojak-3", "kind": "skeleton", "name": "Trojak z prawej", "at": [13, 6], "stance": "alert"}}
+        {"type": "spawn", "unit": {"id": "trojak-1", "kind": "skeleton", "name": "Trojak z lewej", "at": [12, 5]}},
+        {"type": "spawn", "unit": {"id": "trojak-2", "kind": "skeleton", "name": "Trojak ze środka", "at": [13, 5]}},
+        {"type": "spawn", "unit": {"id": "trojak-3", "kind": "skeleton", "name": "Trojak z prawej", "at": [13, 6]}}
       ]
     },
     {
@@ -1128,7 +1120,7 @@
       "id": "z-plomien",
       "on": {"type": "use", "prop": "z-plomien"},
       "again": true,
-      "do": [{"type": "say", "who": "Narrator", "text": "Ilsa zapala i gasi znicze za skrzyniami, nie ruszając się z miejsca. Bez talentu są za daleko."}]
+      "do": [{"type": "say", "who": "Narrator", "text": "Ilsa zapala i gasi dalekie znicze w dolnej sali, nie ruszając się z miejsca. Bez talentu musiałaby podejść."}]
     },
     {
       "id": "tablica-konce",

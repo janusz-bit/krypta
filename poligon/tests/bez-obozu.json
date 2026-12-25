@@ -5,6 +5,8 @@
     {"do": {"type": "act", "action": {"type": "choose", "choice": 0}}, "unless": [{"type": "with", "hero": "bran"}], "log": ["Strop siada", "Bran pada", "Pył opada", "Koniec: Klęska"]}
   ], "ending": "defeat"},
   {"name": "bez-obozu-wyjscie", "setup": {"seed": 1, "challenge": "journey"}, "steps": [
+    {"do": {"type": "act", "action": {"type": "use", "unit": "bran", "thing": "tablica", "verb": "read"}}, "log": ["klęska od razu zakończy opowieść"]},
+    {"do": {"type": "act", "action": {"type": "use", "unit": "bran", "thing": "tablica", "verb": "search"}}, "refused": "Można: Przeczytaj"},
     {"do": {"type": "act", "action": {"type": "rest", "long": true}}, "refused": "Nocuje się tylko w bezpiecznym miejscu"},
     {"do": {"type": "act", "action": {"type": "move", "unit": "bran", "to": [7, 3]}}},
     {"do": {"type": "act", "action": {"type": "use", "unit": "bran", "thing": "wyjscie", "verb": "open"}}, "log": ["Cel spełniony: Wyjdźcie", "Koniec: Na powierzchni"]}

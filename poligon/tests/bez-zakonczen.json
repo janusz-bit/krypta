@@ -1,5 +1,6 @@
 [
   {"name": "bez-zakonczen-cele", "setup": {"seed": 1, "challenge": "journey"}, "steps": [
+    {"do": {"type": "act", "action": {"type": "use", "unit": "bran", "thing": "tablica", "verb": "read"}}, "log": ["wygracie bez osobnego zakończenia"]},
     {"do": {"type": "act", "action": {"type": "torch", "unit": "bran", "lit": true}}},
     {"do": {"type": "act", "action": {"type": "move", "unit": "bran", "to": [4, 2]}}},
     {"do": {"type": "act", "action": {"type": "use", "unit": "bran", "thing": "znicz", "verb": "light"}}, "log": ["Cel spełniony: Zapalcie znicz"]},

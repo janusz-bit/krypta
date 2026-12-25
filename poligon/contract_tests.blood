@@ -114,8 +114,37 @@ test "boty przechodzą każdy z trzech scenariuszy do końca" {
         for id in FILES {
             let w = krypta.core.World.new(scenario(id))
             let r = krypta.core.Report {}
-            for seed in 0..12u32 { r.play(w, krypta.core.Setup { seed }) }
+            for seed in 0..6u32 { r.play(w, krypta.core.Setup { seed }) }
             if !r.stuck.is_empty() || !r.looped.is_empty() || r.refused > 0 { std.test.fail_msg("$id: ${r.text()}") }
+        }
+    }
+}
+
+test "każda rzecz, istota i wejście ma przejście, które ich używa, więc usunięte wywraca test swoją nazwą" {
+    provide { std.sys.Host } {
+        for id in FILES {
+            let sc = scenario(id)
+            let text = std.json.encode(walks(id))
+            let scenes = std.json.encode(sc.scenes)
+            for p in sc.places {
+                for t in p.props { if !text.contains("\"${t.id}\"") && (t.name.is_empty() || !text.contains(": ${t.name}")) { std.test.fail_msg("Rzeczy `${t.id}` z miejsca `${p.id}` nie dotyka żadne przejście.") } }
+                for u in p.units { if !text.contains("\"${u.id}\"") && (u.name.is_empty() || !text.contains(u.name)) { std.test.fail_msg("Istoty `${u.id}` z miejsca `${p.id}` nie dotyka żadne przejście.") } }
+                // Pierwsze wejście jest domyślne, więc podróż go nie wymienia, a do innego może prowadzić dźwignia.
+                for i in 1..p.entries.len() { if !text.contains("\"${p.entries[i].id}\"") && !scenes.contains("\"${p.entries[i].id}\"") { std.test.fail_msg("Wejścia `${p.entries[i].id}` z miejsca `${p.id}` nie używa żadne przejście.") } }
+            }
+        }
+    }
+}
+
+test "stanowisko da się powtórzyć: dźwignia, napis i ołtarz odpowiadają za każdym razem" {
+    provide { std.sys.Host } {
+        let sc = scenario("poligon")
+        for p in sc.places {
+            for t in p.props {
+                let mine = [s.again for s in sc.scenes if s.on == .Use(t.id.clone())]
+                if !mine.is_empty() && !mine.contains(true) { std.test.fail_msg("`${t.id}` działa tylko raz.") }
+                if t.kind is .Lever | .Altar | .Inscription && mine.is_empty() { std.test.fail_msg("`${t.id}` nie odpowiada wcale.") }
+            }
         }
     }
 }

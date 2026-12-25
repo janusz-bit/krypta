@@ -23,6 +23,8 @@ Scenariusz to jeden plik JSON. Silnik daje zasady, scenę 3D, dźwięk, zapis, b
 
 Edytor ze szkicami, podglądem miejsc i nagranymi przejściami opisuje `docs/edytor.md`. Dopóki `mission_guide` nie wymienia tematu `editor`, tych narzędzi jeszcze nie ma.
 
+Działający przykład każdej funkcji silnika, z nagranym przejściem, które ją sprawdza, jest w `poligon/poligon.json` i `poligon/tests/poligon.json`: szukaj po nazwie typu, np. `"type": "stand_down"`.
+
 Zasady i liczby: `docs/zasady.md`. Wzory: `EXAMPLE` w `server/guide.blood` (jedno miejsce), `core/tale_tests.blood` (mała opowieść z rozmową i pamięcią) i kampania w `scenarios/`.
 
 ## 1. Pomysł: pięć zdań, zanim powstanie JSON
