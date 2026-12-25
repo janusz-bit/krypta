@@ -507,7 +507,7 @@ pub fn choose(w: World, mut p: Play, choice: i32, hero: str, spark: bool) fails 
         if spark { fail Refusal { why: NO_ROLL } }
         hush(mut p)
         remember_all(mut p, picked)
-        return follow(w, mut p, picked.then)
+        return bear_out(w, mut p, picked.then)
     }
     let unit = p.state.hero(if hero.is_empty() { listed[k].previews[0].who } else { hero }) ?? 0
     can_spark(p.state, unit, spark)?
@@ -520,7 +520,7 @@ pub fn choose(w: World, mut p: Play, choice: i32, hero: str, spark: bool) fails 
         .Cost => picked.cost.clone()
         .Failure => picked.failed.clone()
     }
-    follow(w, mut p, result ?? Outcome {})
+    bear_out(w, mut p, result ?? Outcome {})
 }
 
 const NO_ROLL: str = "Tu nie ma rzutu."
@@ -535,7 +535,7 @@ priv fn hush(mut p: Play) {
 priv fn remember_all(mut p: Play, choice: Choice) { for k in choice.stakes { remember_choice(mut p, k.hero, k.honoured, k.text) } }
 
 /// Co wynika z odpowiedzi: kwestie, skutki i następny węzeł.
-priv fn follow(w: World, mut p: Play, outcome: Outcome) {
+priv fn bear_out(w: World, mut p: Play, outcome: Outcome) {
     say_all(w, mut p, outcome.say)
     affect_all(w, mut p, outcome.effects)
     if p.state.ending.is_empty() { advance(w, mut p, outcome.next) }
