@@ -29,7 +29,17 @@
         "#............#",
         "##############"
       ],
-      "entries": [{"id": "srodek", "at": [6, 4]}],
+      "entries": [
+        {"id": "srodek", "at": [6, 4]},
+        {"id": "od-rzeczy", "at": [2, 2]},
+        {"id": "od-ognia", "at": [5, 2]},
+        {"id": "od-walki", "at": [8, 2]},
+        {"id": "od-rozmowy", "at": [11, 2]},
+        {"id": "od-skutkow", "at": [2, 6]},
+        {"id": "od-warunkow", "at": [5, 6]},
+        {"id": "od-talentow", "at": [8, 6]},
+        {"id": "od-konca", "at": [11, 6]}
+      ],
       "props": [
         {"id": "tablica-plac", "kind": "inscription", "name": "Tablica „Plac”", "at": [6, 2]},
         {"id": "kamien", "kind": "altar", "name": "Kamień milowy", "at": [2, 4]},
@@ -62,7 +72,7 @@
       ],
       "entries": [{"id": "wejscie", "at": [2, 2]}, {"id": "przy-drzwiach", "at": [6, 6]}, {"id": "przy-kufrach", "at": [7, 4]}],
       "props": [
-        {"id": "na-plac", "kind": "stairs", "name": "Schody na plac", "at": [1, 1], "to": "plac", "entry": "srodek"},
+        {"id": "na-plac", "kind": "stairs", "name": "Schody na plac", "at": [1, 1], "to": "plac", "entry": "od-rzeczy"},
         {"id": "tablica-rzeczy", "kind": "inscription", "name": "Tablica „Rzeczy”", "at": [3, 1]},
         {"id": "znicz-palacy", "kind": "brazier", "name": "Znicz z lewej", "at": [5, 1], "lit": true},
         {"id": "znicz-zgaszony", "kind": "brazier", "name": "Znicz z prawej", "at": [7, 1]},
@@ -111,7 +121,7 @@
       ],
       "entries": [{"id": "wejscie", "at": [3, 3]}, {"id": "przy-oliwie", "at": [8, 4]}, {"id": "przy-spiochu", "at": [4, 8]}, {"id": "na-dole", "at": [10, 11]}],
       "props": [
-        {"id": "na-plac", "kind": "stairs", "name": "Schody na plac", "at": [1, 1], "to": "plac", "entry": "srodek"},
+        {"id": "na-plac", "kind": "stairs", "name": "Schody na plac", "at": [1, 1], "to": "plac", "entry": "od-ognia"},
         {"id": "tablica-ogien", "kind": "inscription", "name": "Tablica „Ogień”", "at": [3, 1]},
         {"id": "znicz-wejscie", "kind": "brazier", "name": "Znicz przy tablicy", "at": [5, 1]},
         {"id": "oliwa-1", "kind": "oil", "name": "Pierwsza oliwa", "at": [8, 2]},
@@ -158,7 +168,7 @@
         {"id": "u-trojki", "at": [7, 10]}
       ],
       "props": [
-        {"id": "na-plac", "kind": "stairs", "name": "Schody na plac", "at": [1, 6], "to": "plac", "entry": "srodek"},
+        {"id": "na-plac", "kind": "stairs", "name": "Schody na plac", "at": [1, 6], "to": "plac", "entry": "od-walki"},
         {"id": "tablica-walka", "kind": "inscription", "name": "Tablica „Walka”", "at": [5, 7]},
         {"id": "napis-straznik", "kind": "inscription", "name": "Napis (strażnik i łucznik)", "at": [3, 5]},
         {"id": "napis-mag", "kind": "inscription", "name": "Napis (mag)", "at": [8, 5]},
@@ -205,7 +215,7 @@
       ],
       "entries": [{"id": "wejscie", "at": [4, 5]}, {"id": "przy-kowalu", "at": [6, 4]}],
       "props": [
-        {"id": "na-plac", "kind": "stairs", "name": "Schody na plac", "at": [1, 1], "to": "plac", "entry": "srodek"},
+        {"id": "na-plac", "kind": "stairs", "name": "Schody na plac", "at": [1, 1], "to": "plac", "entry": "od-rozmowy"},
         {"id": "tablica-rozmowa", "kind": "inscription", "name": "Tablica „Rozmowa”", "at": [3, 6]},
         {"id": "kowadlo", "kind": "altar", "name": "Kowadło", "at": [8, 2]},
         {"id": "haslo", "kind": "inscription", "name": "Tabliczka za kowadłem", "at": [10, 1]},
@@ -236,7 +246,7 @@
       ],
       "entries": [{"id": "wejscie", "at": [3, 2]}, {"id": "przy-klatce", "at": [12, 9]}],
       "props": [
-        {"id": "na-plac", "kind": "stairs", "name": "Schody na plac", "at": [1, 1], "to": "plac", "entry": "srodek"},
+        {"id": "na-plac", "kind": "stairs", "name": "Schody na plac", "at": [1, 1], "to": "plac", "entry": "od-skutkow"},
         {"id": "tablica-skutki", "kind": "inscription", "name": "Tablica „Skutki”", "at": [4, 1]},
         {"id": "licznik", "kind": "inscription", "name": "Licznik", "at": [6, 1]},
         {"id": "znicz-skutki", "kind": "brazier", "name": "Znicz do dźwigni", "at": [8, 1]},
@@ -299,7 +309,7 @@
       ],
       "entries": [{"id": "wejscie", "at": [3, 5]}, {"id": "przy-spiacym", "at": [4, 8]}, {"id": "przy-kregu", "at": [12, 7]}],
       "props": [
-        {"id": "na-plac", "kind": "stairs", "name": "Schody na plac", "at": [1, 1], "to": "plac", "entry": "srodek"},
+        {"id": "na-plac", "kind": "stairs", "name": "Schody na plac", "at": [1, 1], "to": "plac", "entry": "od-warunkow"},
         {"id": "tablica-warunki", "kind": "inscription", "name": "Tablica „Warunki”", "at": [3, 6]},
         {"id": "napis-licznik", "kind": "inscription", "name": "Napis (czy ciężarków jest dwa albo trzy)", "at": [2, 2]},
         {"id": "napis-swiece", "kind": "inscription", "name": "Napis (czy macie dwie świece)", "at": [4, 2]},
@@ -349,7 +359,7 @@
       ],
       "entries": [{"id": "wejscie", "at": [3, 5]}, {"id": "na-arenie", "at": [7, 5]}, {"id": "przy-spiacym", "at": [4, 11]}, {"id": "przy-zniczach", "at": [7, 10]}],
       "props": [
-        {"id": "na-plac", "kind": "stairs", "name": "Schody na plac", "at": [1, 1], "to": "plac", "entry": "srodek"},
+        {"id": "na-plac", "kind": "stairs", "name": "Schody na plac", "at": [1, 1], "to": "plac", "entry": "od-talentow"},
         {"id": "tablica-talenty", "kind": "inscription", "name": "Tablica „Talenty”", "at": [3, 6]},
         {"id": "kamien", "kind": "altar", "name": "Kamień milowy", "at": [1, 6]},
         {"id": "z-zaslona", "kind": "inscription", "name": "Zasłona", "at": [3, 1]},
@@ -390,7 +400,7 @@
       ],
       "entries": [{"id": "wejscie", "at": [4, 5]}],
       "props": [
-        {"id": "na-plac", "kind": "stairs", "name": "Schody na plac", "at": [1, 1], "to": "plac", "entry": "srodek"},
+        {"id": "na-plac", "kind": "stairs", "name": "Schody na plac", "at": [1, 1], "to": "plac", "entry": "od-konca"},
         {"id": "tablica-konce", "kind": "inscription", "name": "Tablica „Zakończenia”", "at": [4, 4]},
         {"id": "ksiega", "kind": "altar", "name": "Księga prób", "at": [4, 2]},
         {"id": "k-zgoda", "kind": "lever", "name": "Dźwignia (drużyna w zgodzie)", "at": [7, 2]},

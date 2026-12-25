@@ -134,6 +134,7 @@ test "kwestia z warunkiem pada tylko wtedy, gdy on zachodzi, a z `unless` tylko 
 
 test "temat rozmowy z kowalem zmienia się po pierwszej, a przy stawce widać wartości" {
     provide { std.sys.Host } {
+        assert begun(krypta.core.Setup { seed: 1 }).legal("mira").deeds.any { d => d.label == "Porozmawiaj: o ćwiczeniach" }
         let start: Vec<krypta.core.Effect> = [.Travel { place: "rozmowa", entry: "przy-kowalu" }]
         for (fact, topic) in [("nic", "Porozmawiaj: o pogodzie"), ("znajomy", "Porozmawiaj: o próbach")] {
             let effects = start.clone()
@@ -143,7 +144,21 @@ test "temat rozmowy z kowalem zmienia się po pierwszej, a przy stawce widać wa
             if fact == "nic" { continue }
             try { let _ = g.apply(.Act(.Talk { unit: "bran", to: "kowal" }))? } catch { krypta.core.Refusal { why } => std.test.fail_msg(why) }
             let .Some(t) = g.view(.Party).talk else { std.test.fail_msg("Kowal milczy."); return }
+            assert [u.value.clone() for u in g.view(.Party).units if u.side == .Party] == ["przysięga", "prawda", "wolność"]
             assert ["${k.hero}: ${k.value}" for k in t.choices[6].stakes] == ["bran: przysięga", "ilsa: prawda"]
+        }
+    }
+}
+
+test "drużyna budzi się raz: przy zwykłym powrocie na plac nikt nie mówi o klęsce" {
+    provide { std.sys.Host } {
+        let world = krypta.core.World.new(scenario("poligon"))
+        for t in walks("poligon") {
+            let wanted = match t.name { "plac-kleska" | "talenty-kleska" => 1u64, "plac-poczatek" | "rzeczy-droga" => 0, _ => continue }
+            let got = t.play(world)
+            let woken: u64 = 0
+            for rows in got.journal { woken += rows.count { row => row.contains("Budzicie się") } }
+            assert "${t.name} $woken" == "${t.name} $wanted"
         }
     }
 }

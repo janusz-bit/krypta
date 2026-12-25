@@ -7,7 +7,10 @@
     {"do": {"type": "act", "action": {"type": "use", "unit": "bran", "thing": "na-plac", "verb": "go"}}, "expect": [{"type": "at", "place": "plac"}], "log": ["Wchodzicie: Plac."]}
   ]},
   {"name": "plac-kleska", "setup": {"seed": 1, "challenge": "journey", "start": [{"type": "travel", "place": "rzeczy"}, {"type": "hurt", "amount": 99}]}, "steps": [
-    {"do": {"type": "act", "action": {"type": "rest", "long": true}}, "expect": [{"type": "at", "place": "plac"}, {"type": "candles", "at_least": 4}, {"type": "with", "hero": "bran"}], "log": ["Bran pada i czeka na pomoc", "Ciemnieje wam w oczach", "Bran przeżywa z nową raną", "Przepada jedna świeca", "Budzicie się na placu", "Nocleg: Plac", "Bran odzyskuje 27 PW", "Mija noc"], "events": ["downed", "raised", "healed", "rested", "supplied"]}
+    {"do": {"type": "act", "action": {"type": "move", "unit": "bran", "to": [6, 3]}}, "expect": [{"type": "at", "place": "plac"}, {"type": "with", "hero": "bran"}, {"type": "candles", "at_least": 3}], "unless": [{"type": "candles", "at_least": 4}], "log": ["Bran pada i czeka na pomoc", "Ciemnieje wam w oczach", "Bran przeżywa z nową raną", "Przepada jedna świeca", "Budzicie się na placu"], "events": ["downed", "raised", "supplied", "hurt"]},
+    {"do": {"type": "act", "action": {"type": "rest", "long": true}}, "expect": [{"type": "candles", "at_least": 4}], "log": ["Nocleg: Plac", "Bran odzyskuje 27 PW", "Mija noc"], "events": ["healed", "rested", "supplied"]},
+    {"do": {"type": "act", "action": {"type": "use", "unit": "bran", "thing": "do-rzeczy", "verb": "go"}}},
+    {"do": {"type": "act", "action": {"type": "use", "unit": "bran", "thing": "na-plac", "verb": "go"}}, "expect": [{"type": "at", "place": "plac"}]}
   ]},
   {"name": "plac-proba-noclegu", "setup": {"seed": 1, "challenge": "trial", "start": [{"type": "travel", "place": "rzeczy"}, {"type": "hurt", "amount": 99}]}, "steps": [
     {"do": {"type": "act", "action": {"type": "use", "unit": "bran", "thing": "do-skutkow", "verb": "go"}}, "log": ["Bran przeżywa z nową raną"]},
@@ -42,7 +45,8 @@
     {"do": {"type": "act", "action": {"type": "talk", "unit": "mira", "to": "ilsa"}}, "refused": "nie ma wam teraz nic do powiedzenia"}
   ]},
   {"name": "plac-rozmowa-po-klesce", "setup": {"seed": 1, "challenge": "journey", "start": [{"type": "hurt", "amount": 99}]}, "steps": [
-    {"do": {"type": "act", "action": {"type": "talk", "unit": "mira", "to": "bran"}}, "log": ["Teraz wiem, jak się pada"]}
+    {"do": {"type": "act", "action": {"type": "talk", "unit": "mira", "to": "bran"}}, "log": ["Teraz wiem, jak się pada"]},
+    {"do": {"type": "act", "action": {"type": "choose", "choice": 1}}, "log": ["Dobrze. Od początku"]}
   ]},
   {"name": "skutki-tablica", "setup": {"seed": 1, "challenge": "journey", "start": [{"type": "travel", "place": "skutki"}]}, "steps": [
     {"do": {"type": "act", "action": {"type": "use", "unit": "bran", "thing": "tablica-skutki", "verb": "read"}}, "log": ["Dźwignia z zakończeniem pyta"]}
@@ -148,7 +152,8 @@
   {"name": "skutki-droga", "setup": {"seed": 1, "challenge": "journey"}, "steps": [
     {"do": {"type": "act", "action": {"type": "use", "unit": "bran", "thing": "do-skutkow", "verb": "go"}}, "expect": [{"type": "at", "place": "skutki"}], "log": ["Wchodzicie: Skutki."]},
     {"do": {"type": "act", "action": {"type": "march", "unit": "bran", "to": [2, 1]}}},
-    {"do": {"type": "act", "action": {"type": "use", "unit": "bran", "thing": "na-plac", "verb": "go"}}, "expect": [{"type": "at", "place": "plac"}], "log": ["Wchodzicie: Plac."]}
+    {"do": {"type": "act", "action": {"type": "use", "unit": "bran", "thing": "na-plac", "verb": "go"}}, "expect": [{"type": "at", "place": "plac"}], "log": ["Wchodzicie: Plac."]},
+    {"do": {"type": "act", "action": {"type": "move", "unit": "bran", "to": [2, 6]}}, "refused": "Bran już tam stoi"}
   ]},
   {"name": "rzeczy-kufer", "setup": {"seed": 1, "challenge": "journey", "start": [{"type": "travel", "place": "rzeczy", "entry": "przy-kufrach"}]}, "steps": [
     {"do": {"type": "act", "action": {"type": "move", "unit": "bran", "to": [5, 4]}}},
@@ -171,6 +176,9 @@
   {"name": "rzeczy-zamek", "setup": {"seed": 1, "challenge": "journey", "start": [{"type": "travel", "place": "rzeczy", "entry": "przy-drzwiach"}]}, "steps": [
     {"do": {"type": "act", "action": {"type": "use", "unit": "mira", "thing": "krata", "verb": "open"}}, "refused": "Można: Otwórz zamek: Krata"},
     {"do": {"type": "act", "action": {"type": "use", "unit": "mira", "thing": "krata", "verb": "unlock"}}, "log": ["Mira otwiera zamek", "udane", "Otwarte: Krata"], "events": ["checked"]},
+    {"do": {"type": "act", "action": {"type": "move", "unit": "ilsa", "to": [6, 8]}}},
+    {"do": {"type": "act", "action": {"type": "use", "unit": "ilsa", "thing": "skrytka", "verb": "open"}}, "refused": "Nie widać rzeczy `skrytka`"},
+    {"do": {"type": "act", "action": {"type": "move", "unit": "ilsa", "to": [7, 9]}}},
     {"do": {"type": "act", "action": {"type": "move", "unit": "mira", "to": [6, 8]}}, "log": ["Odkryte: Skrytka"]},
     {"do": {"type": "act", "action": {"type": "use", "unit": "mira", "thing": "skrytka", "verb": "open"}}, "log": ["Otwarte: Skrytka"]}
   ]},
@@ -216,9 +224,11 @@
     {"do": {"type": "act", "action": {"type": "use", "unit": "ilsa", "thing": "znicz-palacy", "verb": "light"}}, "log": ["Zapalone: Znicz z lewej"]},
     {"do": {"type": "act", "action": {"type": "torch", "unit": "bran", "lit": false}}, "log": ["Bran gasi pochodnię"]}
   ]},
-  {"name": "rzeczy-ukryte", "setup": {"seed": 1, "challenge": "journey", "start": [{"type": "travel", "place": "rzeczy", "entry": "przy-drzwiach"}, {"type": "open", "prop": "wrota"}]}, "steps": [
-    {"do": {"type": "act", "action": {"type": "use", "unit": "bran", "thing": "tajne-drzwi", "verb": "open"}}, "refused": "Nie widać rzeczy `tajne-drzwi`"},
-    {"do": {"type": "act", "action": {"type": "move", "unit": "mira", "to": [11, 6]}}, "log": ["Odkryte: Przejście w murze"]},
+  {"name": "rzeczy-ukryte", "setup": {"seed": 1, "challenge": "journey", "start": [{"type": "travel", "place": "rzeczy"}, {"type": "open", "prop": "wrota"}]}, "steps": [
+    {"do": {"type": "act", "action": {"type": "move", "unit": "mira", "to": [7, 4]}}},
+    {"do": {"type": "act", "action": {"type": "use", "unit": "mira", "thing": "tajne-drzwi", "verb": "open"}}, "refused": "Nie widać rzeczy `tajne-drzwi`"},
+    {"do": {"type": "act", "action": {"type": "move", "unit": "mira", "to": [8, 4]}}, "log": ["Odkryte: Przejście w murze"]},
+    {"do": {"type": "act", "action": {"type": "move", "unit": "mira", "to": [10, 6]}}},
     {"do": {"type": "act", "action": {"type": "move", "unit": "mira", "to": [9, 8]}}},
     {"do": {"type": "act", "action": {"type": "use", "unit": "mira", "thing": "skryta-dzwignia", "verb": "pull"}}, "refused": "Nie widać rzeczy `skryta-dzwignia`"},
     {"do": {"type": "act", "action": {"type": "move", "unit": "bran", "to": [9, 2]}}},
@@ -254,7 +264,8 @@
   ]},
   {"name": "rzeczy-droga", "setup": {"seed": 1, "challenge": "journey"}, "steps": [
     {"do": {"type": "act", "action": {"type": "use", "unit": "bran", "thing": "do-rzeczy", "verb": "go"}}, "expect": [{"type": "at", "place": "rzeczy"}], "log": ["Wchodzicie: Rzeczy."]},
-    {"do": {"type": "act", "action": {"type": "use", "unit": "bran", "thing": "na-plac", "verb": "go"}}, "expect": [{"type": "at", "place": "plac"}], "log": ["Wchodzicie: Plac."]}
+    {"do": {"type": "act", "action": {"type": "use", "unit": "bran", "thing": "na-plac", "verb": "go"}}, "expect": [{"type": "at", "place": "plac"}], "log": ["Wchodzicie: Plac."]},
+    {"do": {"type": "act", "action": {"type": "move", "unit": "bran", "to": [2, 2]}}, "refused": "Bran już tam stoi"}
   ]},
   {"name": "walka-zasadzka", "setup": {"seed": 1, "challenge": "journey", "start": [{"type": "travel", "place": "walka", "entry": "u-straznika"}]}, "steps": [
     {"do": {"type": "act", "action": {"type": "attack", "unit": "ilsa", "attack": "fire_bolt", "target": "straznik"}}, "unless": [{"type": "no_foes"}], "log": ["Ilsa → Strażnik (ognisty pocisk)", "zaskoczenie +4", "Strażnik rusza do walki", "Łucznik rusza do walki", "Zaczyna się walka", "Kości ruszają", "Runda 1"], "events": ["battle_started", "round_started", "turn_started", "sensed"]}
@@ -385,7 +396,8 @@
   {"name": "ogien-droga", "setup": {"seed": 1, "challenge": "journey"}, "steps": [
     {"do": {"type": "act", "action": {"type": "use", "unit": "bran", "thing": "do-ognia", "verb": "go"}}, "expect": [{"type": "at", "place": "ogien"}], "log": ["Wchodzicie: Ogień."]},
     {"do": {"type": "act", "action": {"type": "march", "unit": "bran", "to": [2, 2]}}},
-    {"do": {"type": "act", "action": {"type": "use", "unit": "bran", "thing": "na-plac", "verb": "go"}}, "expect": [{"type": "at", "place": "plac"}], "log": ["Wchodzicie: Plac."]}
+    {"do": {"type": "act", "action": {"type": "use", "unit": "bran", "thing": "na-plac", "verb": "go"}}, "expect": [{"type": "at", "place": "plac"}], "log": ["Wchodzicie: Plac."]},
+    {"do": {"type": "act", "action": {"type": "move", "unit": "bran", "to": [5, 2]}}, "refused": "Bran już tam stoi"}
   ]},
   {"name": "walka-osaczenie", "setup": {"seed": 18, "challenge": "journey", "start": [{"type": "travel", "place": "walka", "entry": "u-straznika"}]}, "steps": [
     {"do": {"type": "control", "who": "enemies", "by": "agent"}},
@@ -574,7 +586,8 @@
   {"name": "walka-droga", "setup": {"seed": 1, "challenge": "journey"}, "steps": [
     {"do": {"type": "act", "action": {"type": "use", "unit": "bran", "thing": "do-walki", "verb": "go"}}, "expect": [{"type": "at", "place": "walka"}], "log": ["Wchodzicie: Walka."]},
     {"do": {"type": "act", "action": {"type": "march", "unit": "bran", "to": [2, 6]}}},
-    {"do": {"type": "act", "action": {"type": "use", "unit": "bran", "thing": "na-plac", "verb": "go"}}, "expect": [{"type": "at", "place": "plac"}], "log": ["Wchodzicie: Plac."]}
+    {"do": {"type": "act", "action": {"type": "use", "unit": "bran", "thing": "na-plac", "verb": "go"}}, "expect": [{"type": "at", "place": "plac"}], "log": ["Wchodzicie: Plac."]},
+    {"do": {"type": "act", "action": {"type": "move", "unit": "bran", "to": [8, 2]}}, "refused": "Bran już tam stoi"}
   ]},
   {"name": "rozmowa-tematy", "setup": {"seed": 1, "challenge": "journey", "start": [{"type": "travel", "place": "rozmowa"}]}, "steps": [
     {"do": {"type": "act", "action": {"type": "talk", "unit": "mira", "to": "kowal"}}, "refused": "Za daleko"},
@@ -710,7 +723,8 @@
   {"name": "rozmowa-droga", "setup": {"seed": 1, "challenge": "journey"}, "steps": [
     {"do": {"type": "act", "action": {"type": "use", "unit": "bran", "thing": "do-rozmowy", "verb": "go"}}, "expect": [{"type": "at", "place": "rozmowa"}], "log": ["Wchodzicie: Rozmowa."]},
     {"do": {"type": "act", "action": {"type": "march", "unit": "bran", "to": [2, 2]}}},
-    {"do": {"type": "act", "action": {"type": "use", "unit": "bran", "thing": "na-plac", "verb": "go"}}, "expect": [{"type": "at", "place": "plac"}], "log": ["Wchodzicie: Plac."]}
+    {"do": {"type": "act", "action": {"type": "use", "unit": "bran", "thing": "na-plac", "verb": "go"}}, "expect": [{"type": "at", "place": "plac"}], "log": ["Wchodzicie: Plac."]},
+    {"do": {"type": "act", "action": {"type": "move", "unit": "bran", "to": [11, 2]}}, "refused": "Bran już tam stoi"}
   ]},
   {"name": "warunki-tablica", "setup": {"seed": 1, "challenge": "journey", "start": [{"type": "travel", "place": "warunki"}]}, "steps": [
     {"do": {"type": "act", "action": {"type": "use", "unit": "bran", "thing": "tablica-warunki", "verb": "read"}}, "log": ["Odpowiedź ma się zmienić"]}
@@ -756,9 +770,9 @@
     {"do": {"type": "act", "action": {"type": "use", "unit": "bran", "thing": "napis-szacunek", "verb": "read"}}, "unless": [{"type": "honoured", "hero": "bran", "times": 2}], "log": ["NIE: "]},
     {"do": {"type": "act", "action": {"type": "use", "unit": "bran", "thing": "napis-zawod", "verb": "read"}}, "unless": [{"type": "wronged", "hero": "ilsa", "times": 2}], "log": ["NIE: "]},
     {"do": {"type": "act", "action": {"type": "use", "unit": "bran", "thing": "w-szacunek", "verb": "pull"}}},
-    {"do": {"type": "act", "action": {"type": "use", "unit": "bran", "thing": "napis-szacunek", "verb": "read"}}, "expect": [{"type": "honoured", "hero": "bran", "times": 2}], "log": ["TAK: "]},
+    {"do": {"type": "act", "action": {"type": "use", "unit": "bran", "thing": "napis-szacunek", "verb": "read"}}, "expect": [{"type": "honoured", "hero": "bran", "times": 3}], "log": ["TAK: "]},
     {"do": {"type": "act", "action": {"type": "use", "unit": "bran", "thing": "w-zawod", "verb": "pull"}}},
-    {"do": {"type": "act", "action": {"type": "use", "unit": "bran", "thing": "napis-zawod", "verb": "read"}}, "expect": [{"type": "wronged", "hero": "ilsa", "times": 2}], "log": ["TAK: "]}
+    {"do": {"type": "act", "action": {"type": "use", "unit": "bran", "thing": "napis-zawod", "verb": "read"}}, "expect": [{"type": "wronged", "hero": "ilsa", "times": 3}], "log": ["TAK: "]}
   ]},
   {"name": "warunki-krag", "setup": {"seed": 1, "challenge": "journey", "start": [{"type": "travel", "place": "warunki", "entry": "przy-kregu"}]}, "steps": [
     {"do": {"type": "act", "action": {"type": "use", "unit": "bran", "thing": "napis-krag", "verb": "read"}}, "expect": [{"type": "party_in", "zone": "krag"}], "log": ["TAK: "]},
@@ -795,7 +809,8 @@
   {"name": "warunki-droga", "setup": {"seed": 1, "challenge": "journey"}, "steps": [
     {"do": {"type": "act", "action": {"type": "use", "unit": "bran", "thing": "do-warunkow", "verb": "go"}}, "expect": [{"type": "at", "place": "warunki"}], "log": ["Wchodzicie: Warunki."]},
     {"do": {"type": "act", "action": {"type": "march", "unit": "bran", "to": [2, 2]}}},
-    {"do": {"type": "act", "action": {"type": "use", "unit": "bran", "thing": "na-plac", "verb": "go"}}, "expect": [{"type": "at", "place": "plac"}], "log": ["Wchodzicie: Plac."]}
+    {"do": {"type": "act", "action": {"type": "use", "unit": "bran", "thing": "na-plac", "verb": "go"}}, "expect": [{"type": "at", "place": "plac"}], "log": ["Wchodzicie: Plac."]},
+    {"do": {"type": "act", "action": {"type": "move", "unit": "bran", "to": [5, 6]}}, "refused": "Bran już tam stoi"}
   ]},
   {"name": "talenty-zaslona", "setup": {"seed": 4, "challenge": "journey", "start": [{"type": "travel", "place": "talenty", "entry": "na-arenie"}, {"type": "milestone"}, {"type": "milestone"}]}, "steps": [
     {"do": {"type": "act", "action": {"type": "learn", "hero": "bran", "talent": "guard"}}},
@@ -908,11 +923,13 @@
     {"do": {"type": "act", "action": {"type": "end_turn", "unit": "ilsa"}}},
     {"do": {"type": "act", "action": {"type": "end_turn", "unit": "bran"}}},
     {"do": {"type": "act", "action": {"type": "end_turn", "unit": "przeciwnik"}}},
-    {"do": {"type": "act", "action": {"type": "use", "unit": "mira", "thing": "odwolanie", "verb": "pull"}}, "expect": [{"type": "no_foes"}, {"type": "down", "unit": "przeciwnik"}], "log": ["Przeciwnik odstępuje od walki", "Arena jest pusta"]},
+    {"do": {"type": "act", "action": {"type": "use", "unit": "mira", "thing": "odwolanie", "verb": "pull"}}, "expect": [{"type": "no_foes"}, {"type": "down", "unit": "przeciwnik"}], "log": ["Przeciwnik odstępuje od walki", "Arena jest pusta"], "events": ["vanished"]},
     {"do": {"type": "act", "action": {"type": "use", "unit": "mira", "thing": "gong-trojki", "verb": "pull"}}, "unless": [{"type": "no_foes"}]}
   ]},
   {"name": "talenty-kleska", "setup": {"seed": 1, "challenge": "journey", "start": [{"type": "travel", "place": "talenty"}, {"type": "hurt", "amount": 99}]}, "steps": [
-    {"do": {"type": "act", "action": {"type": "rest", "long": true}}, "expect": [{"type": "at", "place": "talenty"}], "log": ["Budzicie się obok areny", "Nocleg: Talenty"]}
+    {"do": {"type": "act", "action": {"type": "rest", "long": true}}, "expect": [{"type": "at", "place": "talenty"}], "log": ["Budzicie się obok areny", "Nocleg: Talenty"]},
+    {"do": {"type": "act", "action": {"type": "use", "unit": "bran", "thing": "na-plac", "verb": "go"}}},
+    {"do": {"type": "act", "action": {"type": "use", "unit": "bran", "thing": "do-talentow", "verb": "go"}}, "expect": [{"type": "at", "place": "talenty"}]}
   ]},
   {"name": "talenty-z-cienia", "setup": {"seed": 1, "challenge": "journey", "start": [{"type": "travel", "place": "talenty", "entry": "przy-spiacym"}, {"type": "milestone"}, {"type": "milestone"}]}, "steps": [
     {"do": {"type": "act", "action": {"type": "learn", "hero": "mira", "talent": "ambush"}}},
@@ -932,7 +949,8 @@
   ]},
   {"name": "talenty-droga", "setup": {"seed": 1, "challenge": "journey"}, "steps": [
     {"do": {"type": "act", "action": {"type": "use", "unit": "bran", "thing": "do-talentow", "verb": "go"}}, "expect": [{"type": "at", "place": "talenty"}], "log": ["Wchodzicie: Talenty."]},
-    {"do": {"type": "act", "action": {"type": "use", "unit": "bran", "thing": "na-plac", "verb": "go"}}, "expect": [{"type": "at", "place": "plac"}], "log": ["Wchodzicie: Plac."]}
+    {"do": {"type": "act", "action": {"type": "use", "unit": "bran", "thing": "na-plac", "verb": "go"}}, "expect": [{"type": "at", "place": "plac"}], "log": ["Wchodzicie: Plac."]},
+    {"do": {"type": "act", "action": {"type": "move", "unit": "bran", "to": [8, 6]}}, "refused": "Bran już tam stoi"}
   ]},
   {"name": "konce-zgoda", "setup": {"seed": 1, "challenge": "journey", "start": [{"type": "travel", "place": "konce"}]}, "steps": [
     {"do": {"type": "act", "action": {"type": "move", "unit": "bran", "to": [6, 3]}}, "log": ["jest tylko księga"]},
@@ -968,6 +986,7 @@
   {"name": "konce-droga", "setup": {"seed": 1, "challenge": "journey"}, "steps": [
     {"do": {"type": "act", "action": {"type": "use", "unit": "bran", "thing": "do-konca", "verb": "go"}}, "expect": [{"type": "at", "place": "konce"}], "log": ["Wchodzicie: Zakończenia."]},
     {"do": {"type": "act", "action": {"type": "march", "unit": "bran", "to": [2, 2]}}},
-    {"do": {"type": "act", "action": {"type": "use", "unit": "bran", "thing": "na-plac", "verb": "go"}}, "expect": [{"type": "at", "place": "plac"}], "log": ["Wchodzicie: Plac."]}
+    {"do": {"type": "act", "action": {"type": "use", "unit": "bran", "thing": "na-plac", "verb": "go"}}, "expect": [{"type": "at", "place": "plac"}], "log": ["Wchodzicie: Plac."]},
+    {"do": {"type": "act", "action": {"type": "move", "unit": "bran", "to": [11, 6]}}, "refused": "Bran już tam stoi"}
   ]}
 ]

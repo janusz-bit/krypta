@@ -125,12 +125,13 @@ test "każda rzecz, istota i wejście ma przejście, które ich używa, więc us
         for id in FILES {
             let sc = scenario(id)
             let text = std.json.encode(walks(id))
-            let scenes = std.json.encode(sc.scenes)
+            // Do dalszych wejść prowadzą też schody i dźwignie, a te mają własne przejścia.
+            let whole = std.json.encode(sc)
             for p in sc.places {
                 for t in p.props { if !text.contains("\"${t.id}\"") && (t.name.is_empty() || !text.contains(": ${t.name}")) { std.test.fail_msg("Rzeczy `${t.id}` z miejsca `${p.id}` nie dotyka żadne przejście.") } }
                 for u in p.units { if !text.contains("\"${u.id}\"") && (u.name.is_empty() || !text.contains(u.name)) { std.test.fail_msg("Istoty `${u.id}` z miejsca `${p.id}` nie dotyka żadne przejście.") } }
-                // Pierwsze wejście jest domyślne, więc podróż go nie wymienia, a do innego może prowadzić dźwignia.
-                for i in 1..p.entries.len() { if !text.contains("\"${p.entries[i].id}\"") && !scenes.contains("\"${p.entries[i].id}\"") { std.test.fail_msg("Wejścia `${p.entries[i].id}` z miejsca `${p.id}` nie używa żadne przejście.") } }
+                // Pierwsze wejście jest domyślne, więc nikt go nie wymienia.
+                for i in 1..p.entries.len() { if !text.contains("\"${p.entries[i].id}\"") && !whole.contains("\"entry\":\"${p.entries[i].id}\"") { std.test.fail_msg("Wejścia `${p.entries[i].id}` z miejsca `${p.id}` nie używa żadne przejście.") } }
             }
         }
     }
