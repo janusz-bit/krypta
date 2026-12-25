@@ -1,0 +1,95 @@
+# Architektura
+
+## Zasada
+
+Rdzeń zna zasady i nic poza nimi. Reszta pyta go o widok i wysyła komendy. Klient i serwer uruchamiają ten sam rdzeń, więc przez sieć idą tylko komendy i skróty stanu.
+
+```
+scenariusz (JSON) + Setup + komendy
+        │
+      core ── View, Legal ──► desk ──► komendy
+        │                      │
+        └── zdarzenia ──► client ──► stage (obraz), hud (HTML), sound
+                               │
+                      server ◄─┴─► agent AI (MCP)
+```
+
+## Pakiety
+
+Każdy katalog to osobny pakiet Blood z własnym `package.blood` i osobny zakres pracy.
+
+| Katalog | Przestrzeń nazw | Rola | Zależy od | `caps` |
+|---|---|---|---|---|
+| `core/` | `krypta.core` | zasady, stan, opowieść, boty, kontrola scenariuszy, opis dla agentów | – | brak |
+| `models/` | `krypta.models` | binarny format figurek i planszy (`bind.Pack`) | – | brak |
+| `stage/` | `krypta.stage` | scena 3D: plansza, światło, figurki, efekty, kamera; nie zna zasad | `models`, `math` | brak |
+| `desk/` | `krypta.desk` | co gracz wybrał i co z tego wynika; wejście → komenda, wskazówki, ustawienia | `core` | brak |
+| `hud/` | `krypta.hud` | `View` + stan `desk` → HTML; bez skutków ubocznych | `core`, `desk` | brak |
+| `sound/` | `krypta.sound` | synteza efektów i tła | `audio` | jak `audio` |
+| `client/` | `krypta.client` | moduł WASM: łączy powyższe, odtwarza zdarzenia, łączy się z serwerem albo gra lokalnie | wszystkie | brak, `ffi` |
+| `server/` | `krypta.server` | wspólny stół na `127.0.0.1`: strona, wypychanie zmian, MCP | `core`, `http`, `mcp` | sieć, pliki, zegar |
+| `tools/` | `krypta.tools` | przygotowanie modeli z KayKit, kontrola i wyważanie scenariuszy z wiersza poleceń | `core`, `models`, `image` | pliki |
+| `web/` | – | `index.html`, `style.css`, `host.js` | – | – |
+| `scenarios/` | – | scenariusze JSON w nowym formacie | – | – |
+
+**JavaScript** istnieje tylko w `web/host.js` i robi to, czego WASM nie umie: wczytuje moduł z postępem, wykonuje wywołania WebGL2, łata DOM gotowym HTML-em z `hud`, przekazuje wejście, gra próbki, zapisuje w `localStorage`, otwiera połączenie. Bez zasad gry, tekstów dla gracza i bibliotek. Cel: poniżej 500 wierszy.
+
+## Rdzeń: moduły
+
+Typy są gotowe i stanowią kontrakt: `content`, `command`, `state`, `view`, `talents`, `catalog`, `check`, `grid`, `rng`, `engine`. Zmiana typu to zmiana kontraktu: opisz ją w PR-ze.
+
+| Plik | Odpowiada za | Główne funkcje |
+|---|---|---|
+| `engine` | rozgrywka, kolejność w komendzie | `Game.new(move scenario, setup)`, `Game.apply(mut g, command) -> Vec<Record> fails { Refusal }`, `Game.checksum` |
+| `sight` | wzrok, światło, mgła, zauważanie, alarm | `sees(w, s, a, b)`, `relight(w, mut p)`, `look(w, mut p) -> bool` |
+| `path` | zasięg i drogi | `reach(w, s, unit, budget) -> Reach`, `can_stop` |
+| `battle` | inicjatywa, tury, ciosy, czar, pomoc, odpychanie, zapowiedzi, powalenie | `attack_odds`, `strike`, `cast`, `hurt`, `shove`, `next_turn` |
+| `field` | marsz, chwila, hałas, nasłuchujący | `march`, `moment_passes`, `noise` |
+| `things` | czasowniki rzeczy, ogień, schody | `verbs`, `use_thing`, `ignite`, `burn` |
+| `story` | warunki, skutki, sceny, rozmowy, cele, zegary, zakończenia | `holds`, `affect`, `happen(w, mut p, moment)`, `choose` |
+| `camp` | postój, nocleg, talenty, klęska | `rest`, `learn`, `defeat` |
+| `director` | skutki mistrza gry i ich granice | `direct` |
+| `bot` | wrogowie i drużyna w symulacji | `foe_action`, `party_command` |
+| `legal`, `sheet` | czynności z rachunkiem, widok | `Game.legal(g, unit)`, `Game.path(g, unit, to)`, `Game.view(g, perspective)` |
+| `text` | opis dla agentów i dziennik | `Game.describe(g, perspective)`, `summarize(records)` |
+| `review`, `sim` | kontrola i symulacja scenariusza | `review(scenario) -> Vec<str>`, `simulate(world, setup, games) -> Report` |
+
+Funkcje rdzenia dostają świat do odczytu i komendę w toku do zmiany: `fn strike(w: World, mut p: Play, …)`. `Game.apply` pracuje na kopii stanu i podmienia ją po sukcesie.
+
+## Scena, stół i pasek
+
+- `stage` nie zna `core`. Dostaje pola, wysokości, jasność 0-255, figurki (`id`, model, animacja, położenie, obrót, barwa podstawki) i obszary do podświetlenia. Oddaje pole pod kursorem i położenie punktu na ekranie. Grafikę woła przez usługę `Gpu`; testy podstawiają warstwę, która zapisuje wywołania.
+- `desk` jest maszyną stanów bez grafiki i sieci. Test wygląda tak: widok, dozwolone czynności, ciąg zdarzeń wejścia, oczekiwana komenda i stan karty próby.
+- `hud` zwraca HTML dla kilku stałych obszarów. Elementy mają stałe `id`, a przyciski `data-do` z gotową decyzją dla `desk`.
+- `client` odtwarza zdarzenia po kolei. Dopóki trwa odtwarzanie, `hud` pokazuje stan sprzed zdarzenia, a po nim wyrównuje się ze stanem rdzenia.
+
+## Serwer i agent
+
+Typy wiadomości: `core/protocol.blood`. Wzorce do przeniesienia, sprawdzone na 0.0.22: `~/.cache/krypta-blood-wzorce/{srv,mcpsrv,e2e}`.
+
+**Przeglądarka.** Zmiany płyną przez SSE (`GET /events`, `ToBrowser`), a prośby przez `POST /ask` (`Ask` → `Reply`). Po każdym połączeniu serwer wysyła `library` i pełne `table`, dalej tylko `played`. Klient, któremu nie zgadza się skrót albo numer wersji, łączy się od nowa i dostaje całość. Wszystko dzieje się w jednym reaktorze `pkg/http`: `SseHub.Memory` rozsyła, pilnuje kolejek i odcina kartę, która nie czyta.
+
+- WebSocket odpada: w `pkg/http` trzeba by samemu napisać zbiór klientów, ping i kontrolę przepływu.
+- Przeglądarka trzyma najwyżej 6 połączeń do jednego adresu, dlatego ukryta karta zamyka `/events`, a po powrocie łączy się od nowa.
+
+**Agent.** `POST /mcp`, Streamable HTTP bez sesji. `pkg/mcp` powstał po wersji 0.0.22, więc jest przypięty do commita `6458f632c8ed307cf847e7b504cfc53e0417abd7`; warstwa HTTP jest nasza. `wait_for_change` parkuje żądanie przez `Outcome.Pull` i nie zajmuje wątku. Kontrola scenariusza liczy się po kawałku na tym samym mechanizmie albo w osobnym wątku, nigdy w reaktorze.
+
+**Granice.** Nasłuch tylko na `127.0.0.1`. `Host` i `Origin` muszą zgadzać się z adresem serwera co do portu; żądanie bez `Origin` przechodzi tylko na `/mcp`. `POST` wymaga `application/json` i mieści się w 256 KB. Pliki `.gz` obok oryginału są wysyłane, gdy przeglądarka je przyjmuje.
+
+**Zapis.** Serwer po każdej komendzie zapisuje `Session` do `saves/`, a klient bez serwera do `localStorage`. Wczytanie odtwarza komendy.
+
+## Budżety
+
+| Co | Cel |
+|---|---|
+| `client.wasm` po gzip | do 700 KB |
+| modele i tekstury na pierwszą scenę | do 2,5 MB |
+| klatka na zintegrowanej karcie, 1440×900 | do 8 ms |
+| 200 symulowanych gier kampanii, `--release` | do 60 s na jednym rdzeniu |
+
+## Testy
+
+- **Rdzeń:** zachowanie przez `Game.apply`, własności na losowych wejściach (`seed`, `std.Tape`), symulacje.
+- **Zgodność:** ta sama lista komend w natywnym programie i w WASM daje ten sam skrót.
+- **Obraz i pasek:** zapis wywołań GPU, HTML z widoku, zrzuty w Chromium.
+- **Całość:** Chromium bez okna przechodzi pierwszą scenę na zbudowanym `dist/`, z serwerem i bez.

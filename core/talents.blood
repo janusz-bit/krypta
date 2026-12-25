@@ -1,0 +1,42 @@
+/// Talenty zmieniają reguły, nie liczby. Każdy próg daje bohaterowi wybór jednego z dwóch;
+/// w bezpiecznym miejscu wybór można zmienić za darmo.
+namespace krypta.core
+
+@derive(std.Json, Copy, Eq, Show, bind.Pack)
+@std.Json(rename_all: "snake_case")
+pub enum Talent { Guard, Charge, Hold, Command, Sculpt, Snuffer, Echo, BoneReader, Ambush, LightFeet, Vanish, Tripwire }
+
+@derive(Eq, Show)
+pub struct TalentText { pub name: str, pub rule: str }
+
+pub fn Talent.text(t: Talent) -> TalentText {
+    match t {
+        .Guard => TalentText { name: "Zasłona", rule: "Reakcją przyjmujesz na siebie cios wymierzony w towarzysza, który stoi obok." }
+        .Charge => TalentText { name: "Szarża", rule: "Trafienie wręcz po przejściu co najmniej 3 pól odpycha cel o pole." }
+        .Hold => TalentText { name: "Nie przejdą", rule: "Wróg trafiony twoim okazyjnym atakiem kończy ruch." }
+        .Command => TalentText { name: "Rozkaz", rule: "Zamiast atakować każesz uderzyć towarzyszowi; zużywa to jego reakcję." }
+        .Sculpt => TalentText { name: "Kształt czaru", rule: "Roztrzaskanie omija towarzyszy." }
+        .Snuffer => TalentText { name: "Zimny płomień", rule: "Zapalasz i gasisz znicze oraz ogień z odległości 12 pól." }
+        .Echo => TalentText { name: "Echo", rule: "Kto nie obroni się przed Roztrzaskaniem, traci reakcję i nie ruszy się w następnej turze." }
+        .BoneReader => TalentText { name: "Czytanie kości", rule: "Akcją rozpoznajesz wroga: drużyna ma +2 do ataków na niego i widzi jego zamiar." }
+        .Ambush => TalentText { name: "Z cienia", rule: "Trafienie wroga, który cię nie widzi, jest zawsze krytyczne." }
+        .LightFeet => TalentText { name: "Lekkie stopy", rule: "Twoje kroki nie robią hałasu i nie prowokują okazyjnych ataków." }
+        .Vanish => TalentText { name: "Znikam", rule: "Po ataku możesz przejść jeszcze 3 pola." }
+        .Tripwire => TalentText { name: "Linka", rule: "Rozciągasz linkę na sąsiednim polu: pierwszy wróg, który tam wejdzie, kończy ruch." }
+    }
+}
+
+/// Dwa talenty do wyboru na progu 1 albo 2. Inne istoty i progi nie mają wyboru.
+pub fn Kind.talents(k: Kind, tier: i32) -> Option<[Talent; 2]> {
+    match k {
+        .Fighter if tier == 1 => .Some([.Guard, .Charge])
+        .Fighter if tier == 2 => .Some([.Hold, .Command])
+        .Wizard if tier == 1 => .Some([.Sculpt, .Snuffer])
+        .Wizard if tier == 2 => .Some([.Echo, .BoneReader])
+        .Rogue if tier == 1 => .Some([.Ambush, .LightFeet])
+        .Rogue if tier == 2 => .Some([.Vanish, .Tripwire])
+        _ => .None
+    }
+}
+
+pub const MAX_LEVEL: i32 = 2

@@ -1,0 +1,381 @@
+/// Scenariusz to dane, nie kod. Pisze go człowiek albo agent, a sprawdza `krypta.core.review`.
+/// Warunki (`Cond`) i skutki (`Effect`) są wspólne dla scen, rozmów, celów i mistrza gry.
+namespace krypta.core
+
+/// Pole mapy: kolumna i wiersz od lewego górnego rogu, liczone od 0. W JSON-ie para `[x, y]`.
+@derive(Copy, Eq, Ord, Hash, Show, bind.Pack)
+pub struct Pos { pub x: i32, pub y: i32 }
+
+impl std.Json for Pos {
+    fn to_json(p: Pos, mut out: [u8], mut at: u64) {
+        let pair: Vec<i32> = [p.x, p.y]
+        std.Json.to_json(pair, mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Pos fails { std.json.Bad } {
+        let start = at
+        let pair: Vec<i32> = std.Json.from_json(bytes, mut at)?
+        if pair.len() != 2 { fail std.json.Bad { at: start, field: .None, expected: "[x, y]", found: .Other } }
+        Pos { x: pair[0], y: pair[1] }
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> Pos fails { std.json.Bad } {
+        std.Json.from_json(bytes, mut at)?
+    }
+    fn absent() -> Pos fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "[x, y]", found: .Missing }
+    }
+}
+
+@derive(std.Json, Copy, Eq, Show, bind.Pack)
+@std.Json(rename_all: "snake_case")
+pub enum Side { Party, Foes, Others }
+
+/// Rodzaj istoty; statystyki trzyma katalog.
+@derive(std.Json, Copy, Eq, Show, bind.Pack)
+@std.Json(rename_all: "snake_case")
+pub enum Kind { Fighter, Wizard, Rogue, Villager, Skeleton, SkeletonArcher, SkeletonMage, SkeletonCaptain }
+
+/// Pięć cech. Każda działa w walce, w terenie i w rozmowie.
+@derive(std.Json, Copy, Eq, Show)
+@std.Json(rename_all: "snake_case")
+pub enum Skill { Might, Agility, Lore, Voice, Wits }
+
+/// Co istota wie o drużynie.
+@derive(std.Json, Copy, Eq, Show, bind.Pack)
+@std.Json(rename_all: "snake_case")
+pub enum Stance {
+    /// Śpi: nie widzi, budzi ją hałas.
+    Asleep
+    /// Czuwa: zauważy drużynę w świetle.
+    Watching
+    /// Idzie sprawdzić hałas.
+    Wary
+    /// Walczy.
+    Alert
+    /// Poddał się albo odstąpił; już nie walczy.
+    Yielded
+}
+
+@derive(std.Json, Copy, Eq, Show, bind.Pack)
+@std.Json(rename_all: "snake_case")
+pub enum PropKind { Crates, Barrel, Oil, Web, Door, Brazier, Chest, Tomb, Lever, Altar, Inscription, Stairs }
+
+/// Rzecz na polu. Zachowanie wynika z rodzaju i tych pól, nigdy z konkretnej sceny.
+@derive(std.Json, Eq, Show)
+@std.Json(deny_unknown_fields)
+pub struct PropSpec {
+    pub id: str
+    pub kind: PropKind
+    pub at: Pos
+    /// Nazwa dla gracza; pusta oznacza domyślną dla rodzaju.
+    @std.Json(omit_empty) pub name: str = ""
+    /// Znicz pali się od początku.
+    pub lit: bool = false
+    pub open: bool = false
+    /// Próg testu zamka; 0 oznacza brak zamka.
+    pub lock: i32 = 0
+    /// Próg biernej czujności, od którego widać rzecz; 0 oznacza jawną.
+    pub hidden: i32 = 0
+    /// Schody: miejsce i wejście, do którego prowadzą.
+    @std.Json(omit_empty) pub to: str = ""
+    @std.Json(omit_empty) pub entry: str = ""
+}
+
+@derive(std.Json, Eq, Show)
+@std.Json(deny_unknown_fields)
+pub struct Spawn {
+    pub id: str
+    pub kind: Kind
+    @std.Json(omit_empty) pub name: str = ""
+    pub at: Pos
+    pub stance: Stance = .Watching
+    /// Pusta strona oznacza domyślną dla rodzaju, np. szkielet to wróg.
+    @std.Json(omit_empty) pub side: Option<Side> = .None
+}
+
+/// Prostokąt pól, do którego odwołują się warunki i sceny.
+@derive(std.Json, Eq, Show)
+@std.Json(deny_unknown_fields)
+pub struct Zone { pub id: str, pub at: Pos, pub size: Pos }
+
+pub fn Zone.contains(z: Zone, p: Pos) -> bool {
+    p.x >= z.at.x && p.x < z.at.x + z.size.x && p.y >= z.at.y && p.y < z.at.y + z.size.y
+}
+
+/// Pole, wokół którego staje drużyna po wejściu.
+@derive(std.Json, Eq, Show)
+@std.Json(deny_unknown_fields)
+pub struct Entry { pub id: str, pub at: Pos }
+
+@derive(std.Json, Eq, Show)
+@std.Json(deny_unknown_fields)
+pub struct Place {
+    pub id: str
+    pub name: str
+    /// Wiersze od góry, wszystkie tej samej długości, 8-32 na 8-32:
+    /// `#` ściana, `.` podłoga, `~` gruz, `o` skrzynie, `%` oliwa, `+` drzwi, `*` palący się znicz.
+    pub map: Vec<str>
+    /// Kaplica, obóz: tu się nocuje i wybiera talenty.
+    pub safe: bool = false
+    /// Bez pochodni widać tylko to, co oświetlają znicze i ogień.
+    pub dark: bool = false
+    /// Pierwsze wejście jest domyślne.
+    pub entries: Vec<Entry>
+    @std.Json(omit_empty) pub props: Vec<PropSpec> = []
+    @std.Json(omit_empty) pub units: Vec<Spawn> = []
+    @std.Json(omit_empty) pub zones: Vec<Zone> = []
+}
+
+/// Wartość, o którą toczy się spór w drużynie, np. przysięga.
+@derive(std.Json, Eq, Show)
+@std.Json(deny_unknown_fields)
+pub struct Value { pub id: str, pub name: str }
+
+@derive(std.Json, Eq, Show)
+@std.Json(deny_unknown_fields)
+pub struct HeroSpec {
+    pub id: str
+    pub kind: Kind
+    pub name: str
+    /// Wartość, której ten bohater broni; pusta w misjach bez sporu.
+    @std.Json(omit_empty) pub value: str = ""
+    /// Jedno zdanie, które mówi, kim jest.
+    @std.Json(omit_empty) pub about: str = ""
+    /// Czy jest w drużynie od początku; inaczej dołącza skutkiem `join`.
+    pub present: bool = true
+}
+
+/// Warunek prawdziwy teraz. Lista warunków znaczy „wszystkie naraz”.
+@derive(std.Json, Eq, Show, bind.Pack)
+@std.Json(tag: "type", rename_all: "snake_case", deny_unknown_fields)
+pub enum Cond {
+    /// Fakt ma wartość w podanym zakresie; bez zakresu wystarczy, że jest różny od zera.
+    Fact { id: str, @std.Json(omit_empty) at_least: Option<i32> = .None, @std.Json(omit_empty) at_most: Option<i32> = .None }
+    /// Istota pokonana, poddana albo usunięta.
+    Down { unit: str }
+    /// W tym miejscu nikt już nie walczy z drużyną ani jej nie szuka.
+    NoFoes
+    /// Wszyscy przytomni bohaterowie stoją w strefie.
+    PartyIn { zone: str }
+    /// Bohater jest w drużynie i przytomny.
+    With { hero: str }
+    /// Tyle razy decyzje drużyny uszanowały wartość bohatera.
+    Honoured { hero: str, times: i32 = 1 }
+    /// Tyle razy decyzje drużyny ją złamały.
+    Wronged { hero: str, times: i32 = 1 }
+    GoalDone { goal: str }
+    At { place: str }
+    Round { at_least: i32 }
+    Candles { at_least: i32 }
+}
+
+/// Zmiana w świecie.
+@derive(std.Json, Eq, Show)
+@std.Json(tag: "type", rename_all: "snake_case", deny_unknown_fields)
+pub enum Effect {
+    /// Kwestia bez wyborów. `who` to identyfikator istoty albo dowolna nazwa, np. `Narrator`.
+    Say { who: str, text: str }
+    Set { fact: str, value: i32 = 1 }
+    Add { fact: str, by: i32 = 1 }
+    /// Przesuwa jawny zegar; pełny zegar uruchamia sceny `clock`.
+    Tick { clock: str, by: i32 = 1 }
+    /// Bohater zapamiętuje decyzję. `text` widać w obozie na liście „Pamięta”.
+    Remember { hero: str, honoured: bool, text: str }
+    /// Nowa istota w bieżącym miejscu. Wróg od razu wie o drużynie.
+    Spawn { unit: Spawn }
+    Remove { unit: str }
+    /// Wróg odstępuje od walki; pusty `unit` oznacza wszystkich w miejscu.
+    StandDown { @std.Json(omit_empty) unit: str = "" }
+    /// Podrywa wroga do walki; pusty `unit` oznacza wszystkich w miejscu.
+    Rouse { @std.Json(omit_empty) unit: str = "" }
+    AddGoal { goal: Goal }
+    FinishGoal { goal: str }
+    DropGoal { goal: str }
+    /// Dodaje albo zabiera zapasy drużyny.
+    Supply { candles: i32 = 0, sparks: i32 = 0 }
+    Join { hero: str }
+    Leave { hero: str }
+    Light { prop: str, lit: bool = true }
+    Open { prop: str, open: bool = true }
+    Reveal { prop: str }
+    Ignite { at: Pos }
+    Noise { at: Pos, loud: i32 }
+    /// Rani albo leczy (ujemna wartość) istotę; pusty `unit` oznacza całą drużynę.
+    Hurt { @std.Json(omit_empty) unit: str = "", amount: i32 }
+    /// Kamień milowy: drużyna może w obozie wybrać talenty kolejnego progu.
+    Milestone
+    Travel { place: str, @std.Json(omit_empty) entry: str = "" }
+    /// Uruchamia inną scenę, nawet jeśli nie nastąpił jej moment.
+    Play { scene: str }
+    Finish { ending: str }
+}
+
+/// Chwila, w której gra szuka pasującej sceny.
+@derive(std.Json, Eq, Show)
+@std.Json(tag: "type", rename_all: "snake_case", deny_unknown_fields)
+pub enum Moment {
+    Start
+    Enter { place: str }
+    /// Dowolny bohater wszedł do strefy.
+    Zone { zone: str }
+    /// Gracz zaczyna rozmowę z istotą albo z bohaterem w obozie.
+    Talk { unit: str }
+    /// Gracz użył rzeczy, a ewentualny test się powiódł.
+    Use { prop: str }
+    Down { unit: str }
+    BattleStarted { place: str }
+    BattleWon { place: str }
+    Round { round: i32 }
+    /// Drużyna przenocowała w bezpiecznym miejscu.
+    Rested
+    GoalDone { goal: str }
+    /// Zegar się wypełnił.
+    Clock { clock: str }
+    /// Wszyscy bohaterowie leżą. Bez pasującej sceny drużyna budzi się w ostatnim bezpiecznym miejscu.
+    PartyDown
+}
+
+@derive(std.Json, Eq, Show)
+@std.Json(deny_unknown_fields)
+pub struct Line {
+    pub who: str
+    pub text: str
+    @std.Json(rename: "if", omit_empty) pub needs: Vec<Cond> = []
+    @std.Json(omit_empty) pub unless: Vec<Cond> = []
+}
+
+/// Okoliczność testu w rozmowie albo przy rzeczy, np. „znasz jego imię” +2.
+@derive(std.Json, Eq, Show)
+@std.Json(deny_unknown_fields)
+pub struct Factor {
+    pub text: str
+    pub by: i32
+    @std.Json(rename: "if", omit_empty) pub needs: Vec<Cond> = []
+    @std.Json(omit_empty) pub unless: Vec<Cond> = []
+}
+
+@derive(std.Json, Eq, Show)
+@std.Json(deny_unknown_fields)
+pub struct CheckSpec {
+    pub skill: Skill
+    /// 8 łatwy, 12 zwykły, 15 trudny, 18 bardzo trudny.
+    pub dc: i32
+    @std.Json(omit_empty) pub factors: Vec<Factor> = []
+}
+
+/// Czyja wartość waży przy wyborze. Gracz przed decyzją widzi osobę i wartość, bez kierunku.
+@derive(std.Json, Eq, Show)
+@std.Json(deny_unknown_fields)
+pub struct Stake { pub hero: str, pub honoured: bool, pub text: str }
+
+/// Co następuje po wyborze: kwestie, skutki i następny węzeł (pusty kończy rozmowę).
+@derive(std.Json, Eq, Show)
+@std.Json(deny_unknown_fields)
+pub struct Outcome {
+    @std.Json(omit_empty) pub say: Vec<Line> = []
+    @std.Json(rename: "do", omit_empty) pub effects: Vec<Effect> = []
+    @std.Json(omit_empty) pub next: str = ""
+}
+
+@derive(std.Json, Eq, Show)
+@std.Json(deny_unknown_fields)
+pub struct Choice {
+    pub text: str
+    /// Tylko ten bohater może to powiedzieć lub zrobić; puste oznacza dowolnego.
+    @std.Json(omit_empty) pub who: str = ""
+    @std.Json(rename: "if", omit_empty) pub needs: Vec<Cond> = []
+    @std.Json(omit_empty) pub unless: Vec<Cond> = []
+    /// Powód widoczny przy niedostępnej odpowiedzi; bez niego odpowiedź jest ukryta.
+    @std.Json(omit_empty) pub locked: str = ""
+    @std.Json(omit_empty) pub stakes: Vec<Stake> = []
+    @std.Json(omit_empty) pub check: Option<CheckSpec> = .None
+    /// Wynik wyboru bez testu albo udanego testu.
+    pub then: Outcome
+    /// Zabrakło najwyżej 5: udaje się, ale coś kosztuje. Bez tego pola liczy się jako porażka.
+    @std.Json(omit_empty) pub cost: Option<Outcome> = .None
+    /// Porażka popycha sprawę naprzód; wymagana, gdy wybór ma test.
+    @std.Json(rename: "fail", omit_empty) pub failed: Option<Outcome> = .None
+}
+
+@derive(std.Json, Eq, Show)
+@std.Json(deny_unknown_fields)
+pub struct Node {
+    pub id: str
+    pub say: Vec<Line>
+    /// Bez odpowiedzi rozmowa przechodzi do `next` albo się kończy.
+    @std.Json(omit_empty) pub choices: Vec<Choice> = []
+    @std.Json(rename: "do", omit_empty) pub effects: Vec<Effect> = []
+    @std.Json(omit_empty) pub next: str = ""
+}
+
+/// Scena aktywowana stanem świata: moment, warunki, skutki i opcjonalna rozmowa.
+@derive(std.Json, Eq, Show)
+@std.Json(deny_unknown_fields)
+pub struct Scene {
+    pub id: str
+    pub on: Moment
+    @std.Json(rename: "if", omit_empty) pub needs: Vec<Cond> = []
+    @std.Json(omit_empty) pub unless: Vec<Cond> = []
+    /// Bez tego scena odegra się najwyżej raz.
+    pub again: bool = false
+    /// Temat rozmowy na przycisku, np. „o odźwiernym”.
+    @std.Json(omit_empty) pub topic: str = ""
+    @std.Json(rename: "do", omit_empty) pub effects: Vec<Effect> = []
+    /// Rozmowa zaczyna się od pierwszego węzła.
+    @std.Json(omit_empty) pub nodes: Vec<Node> = []
+}
+
+@derive(std.Json, Eq, Show, bind.Pack)
+@std.Json(deny_unknown_fields)
+pub struct Goal {
+    pub id: str
+    pub text: str
+    /// Cel spełnia się sam, gdy zajdą te warunki; pusta lista czeka na `finish_goal`.
+    @std.Json(omit_empty) pub done: Vec<Cond> = []
+}
+
+/// Jawny licznik, który gracz widzi przez cały czas, np. noce do zawalenia muru.
+@derive(std.Json, Eq, Show)
+@std.Json(deny_unknown_fields)
+pub struct Clock { pub id: str, pub name: str, pub size: i32 }
+
+/// Zdanie epilogu; z `hero` stoi przy portrecie bohatera.
+@derive(std.Json, Eq, Show)
+@std.Json(deny_unknown_fields)
+pub struct Epilogue {
+    pub text: str
+    @std.Json(omit_empty) pub hero: str = ""
+    @std.Json(rename: "if", omit_empty) pub needs: Vec<Cond> = []
+    @std.Json(omit_empty) pub unless: Vec<Cond> = []
+}
+
+@derive(std.Json, Eq, Show)
+@std.Json(deny_unknown_fields)
+pub struct Ending {
+    pub id: str
+    pub title: str
+    pub lines: Vec<Epilogue>
+}
+
+@derive(std.Json, Eq, Show)
+@std.Json(deny_unknown_fields)
+pub struct Scenario {
+    /// Nazwa pliku bez `.json`: a-z, 0-9 i myślniki.
+    pub id: str
+    pub title: str
+    /// Wprowadzenie przed startem, 1-3 zdania.
+    pub intro: str
+    @std.Json(omit_empty) pub values: Vec<Value> = []
+    pub heroes: Vec<HeroSpec>
+    /// Gra zaczyna się w pierwszym miejscu.
+    pub places: Vec<Place>
+    @std.Json(omit_empty) pub scenes: Vec<Scene> = []
+    @std.Json(omit_empty) pub goals: Vec<Goal> = []
+    @std.Json(omit_empty) pub clocks: Vec<Clock> = []
+    /// Bez zakończeń scenariusz wygrywa się spełnieniem wszystkich celów.
+    @std.Json(omit_empty) pub endings: Vec<Ending> = []
+    /// Świece na wyprawę: krótki postój spala jedną.
+    pub candles: i32 = 3
+    pub sparks: i32 = 1
+    /// Suma zagrożenia wrogów, których mistrz gry może dodać na żywo.
+    pub director_budget: i32 = 0
+}

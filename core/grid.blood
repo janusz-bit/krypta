@@ -1,0 +1,106 @@
+/// Geometria mapy: odległości, linie, wzrok przez ściany i kroki.
+namespace krypta.core
+
+/// Odległość w polach; skos liczy się jak jedno pole.
+pub fn Pos.dist(a: Pos, b: Pos) -> i32 { std.num.max((a.x - b.x).abs(), (a.y - b.y).abs()) }
+
+pub fn Pos.dist_sq(a: Pos, b: Pos) -> i32 {
+    let dx = a.x - b.x
+    let dy = a.y - b.y
+    dx * dx + dy * dy
+}
+
+pub fn Pos.step(p: Pos, by: Pos) -> Pos { Pos { x: p.x + by.x, y: p.y + by.y } }
+
+/// Tak pola podaje agent i dziennik.
+pub fn Pos.label(p: Pos) -> str { "[${p.x}, ${p.y}]" }
+
+/// Kierunki wokół pola, najpierw proste: przy równym koszcie ścieżka wychodzi prostsza.
+pub const AROUND: [Pos; 8] = [
+    Pos { x: 1, y: 0 }, Pos { x: -1, y: 0 }, Pos { x: 0, y: 1 }, Pos { x: 0, y: -1 },
+    Pos { x: 1, y: 1 }, Pos { x: 1, y: -1 }, Pos { x: -1, y: 1 }, Pos { x: -1, y: -1 },
+]
+
+@derive(Copy, Eq, Show)
+pub enum Tile { Wall, Floor, Rubble }
+
+/// Tyle ruchu kosztuje wejście na pole.
+pub fn Tile.cost(t: Tile) -> i32 { if t == .Rubble { 2 } else { 1 } }
+
+/// Niezmienna część mapy. Skrzynie, drzwi i ogień są w stanie gry, bo się zmieniają.
+pub struct Grid {
+    pub w: i32
+    pub h: i32
+    priv tiles: Vec<Tile>
+    /// Wzrok pole × pole policzony raz, bo boty pytają o niego bez przerwy.
+    priv sight: Vec<bool>
+}
+
+pub fn Grid.len(g: Grid) -> u64 { g.tiles.len() }
+
+pub fn Grid.contains(g: Grid, p: Pos) -> bool { p.x >= 0 && p.x < g.w && p.y >= 0 && p.y < g.h }
+
+/// Numer pola leżącego na mapie.
+pub fn Grid.index(g: Grid, p: Pos) -> u64 { (p.y * g.w + p.x).to_u64() }
+
+pub fn Grid.pos(g: Grid, i: u64) -> Pos { Pos { x: i.to_i32() % g.w, y: i.to_i32() / g.w } }
+
+/// Poza mapą są ściany.
+pub fn Grid.tile(g: Grid, p: Pos) -> Tile { if g.contains(p) { g.tiles[g.index(p)] } else { .Wall } }
+
+/// Czy ściany pozwalają widzieć jedno pole z drugiego. Drzwi i światło sprawdza `krypta.core.sees`.
+pub fn Grid.sees(g: Grid, a: Pos, b: Pos) -> bool {
+    g.contains(a) && g.contains(b) && g.sight[g.index(a) * g.len() + g.index(b)]
+}
+
+/// Pola między `from` i `to` bez obu końców (algorytm Bresenhama).
+@derive(Copy)
+pub struct Ray { priv at: Pos, priv to: Pos, priv dx: i32, priv dy: i32, priv sx: i32, priv sy: i32, priv err: i32 }
+
+priv fn sign(n: i32) -> i32 { if n > 0 { 1 } else if n < 0 { -1 } else { 0 } }
+
+pub fn Ray.between(from: Pos, to: Pos) -> Ray {
+    let dx = (to.x - from.x).abs()
+    let dy = -(to.y - from.y).abs()
+    Ray { at: from, to, dx, dy, sx: sign(to.x - from.x), sy: sign(to.y - from.y), err: dx + dy }
+}
+
+pub fn Ray.next(mut r: Ray) -> Option<Pos> {
+    if r.at == r.to { return .None }
+    let e2 = 2 * r.err
+    if e2 >= r.dy { r.err += r.dy; r.at.x += r.sx }
+    if e2 <= r.dx { r.err += r.dx; r.at.y += r.sy }
+    if r.at == r.to { .None } else { .Some(r.at) }
+}
+
+priv fn walls_apart(g: Grid, from: Pos, to: Pos) -> bool {
+    let ray = Ray.between(from, to)
+    while ray.next() is .Some(p) {
+        if g.tile(p) == .Wall { return true }
+    }
+    false
+}
+
+/// Linia, którą naprawdę biegnie wzrok: tam i z powrotem Bresenham może iść innymi polami.
+/// Osłonę liczy się na tej samej linii, inaczej strzał omijałby skrzynie albo szedł przez mur.
+pub fn Grid.line_of_sight(g: Grid, from: Pos, to: Pos) -> Ray {
+    if walls_apart(g, from, to) { Ray.between(to, from) } else { Ray.between(from, to) }
+}
+
+pub fn Grid.new(w: i32, h: i32, move tiles: Vec<Tile>) -> Grid requires w > 0 && h > 0 {
+    let g = Grid { w, h, tiles: move tiles, sight: [] }
+    let n = g.len()
+    let sight = Vec.filled(n * n, false)
+    for a in 0..n {
+        for b in a..n {
+            let p = g.pos(a)
+            let q = g.pos(b)
+            if !walls_apart(g, p, q) || !walls_apart(g, q, p) {
+                sight[a * n + b] = true
+                sight[b * n + a] = true
+            }
+        }
+    }
+    g.sight = move sight
+    g
+}

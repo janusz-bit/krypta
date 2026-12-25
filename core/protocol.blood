@@ -1,0 +1,46 @@
+/// Wiadomości między serwerem a przeglądarką oraz zapis gry. Wspólne typy pilnują zgodności obu stron.
+namespace krypta.core
+
+@derive(std.Json, Eq, Show)
+pub struct ScenarioInfo { pub id: str, pub title: str, pub intro: str }
+
+pub fn Scenario.info(s: Scenario) -> ScenarioInfo {
+    ScenarioInfo { id: s.id.clone(), title: s.title.clone(), intro: s.intro.clone() }
+}
+
+/// Cała rozgrywka. Z tych czterech pól każda strona odtwarza ten sam stan; tak samo wygląda zapis gry.
+@derive(std.Json, Eq, Show)
+@std.Json(deny_unknown_fields)
+pub struct Session {
+    pub scenario: Scenario
+    pub setup: Setup
+    pub commands: Vec<Command>
+    /// Skrót stanu po ostatniej komendzie.
+    pub checksum: str
+}
+
+/// Serwer → przeglądarka, zdarzenia SSE z `/events`. `version` rośnie o 1 z każdą zmianą stołu.
+@derive(std.Json, Eq, Show)
+@std.Json(tag: "type", rename_all: "snake_case")
+pub enum ToBrowser {
+    /// Po połączeniu, po rozpoczęciu gry i po restarcie serwera.
+    Table { version: u64, session: Session }
+    Played { version: u64, command: Command, checksum: str }
+    Library { scenarios: Vec<ScenarioInfo> }
+}
+
+/// Przeglądarka → serwer, `POST /ask`.
+@derive(std.Json, Eq, Show)
+@std.Json(tag: "type", rename_all: "snake_case", deny_unknown_fields)
+pub enum Ask {
+    Play { command: Command }
+    Start { scenario: str, setup: Setup }
+}
+
+/// Odpowiedź na `Ask`. Sama zmiana przychodzi przez `/events`, tak jak do pozostałych kart.
+@derive(std.Json, Eq, Show)
+@std.Json(tag: "type", rename_all: "snake_case")
+pub enum Reply {
+    Done { version: u64 }
+    Refused { why: str }
+}

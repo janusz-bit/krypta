@@ -1,0 +1,161 @@
+/// Odczyt stanu dla interfejsu i agentów. Niczego nie zmienia i niczego nie zdradza:
+/// z perspektywy drużyny nie ma tu istot, rzeczy ani pól, których nie widziała.
+namespace krypta.core
+
+@derive(Copy, Eq, Show)
+pub enum Perspective {
+    /// Tylko to, co wie drużyna.
+    Party
+    /// Wszystko: dla mistrza gry i agenta, który gra wrogami.
+    Director
+}
+
+@derive(Copy, Eq, Show)
+pub enum Mode { Explore, Battle, Talk, Over }
+
+/// Rachunek pokazywany przed rzutem: jeden wzór dla ataku, zamka i perswazji.
+@derive(Eq, Show)
+pub struct Preview {
+    /// Kto rzuca.
+    pub who: str
+    /// Szansa na pełny sukces w procentach, bez iskry i z iskrą.
+    pub chance: i32
+    pub spark_chance: i32
+    /// Szansa na sukces z kosztem, bez iskry i z iskrą.
+    pub cost_chance: i32 = 0
+    pub spark_cost_chance: i32 = 0
+    /// Najmniejszy wystarczający wynik na k20.
+    pub need: i32
+    pub modifiers: Vec<Modifier>
+    /// Średnie obrażenia ataku; 0, gdy to nie atak.
+    pub damage: i32 = 0
+    /// Skutki uboczne znane przed rzutem, np. „Hałas obudzi strażnika przy bramie.”
+    pub warnings: Vec<str> = []
+}
+
+@derive(Eq, Show)
+pub struct AttackView { pub key: str, pub name: str, pub ranged: bool, pub range: i32, pub long: i32, pub dice: Dice }
+
+@derive(Eq, Show)
+pub struct TalentChoice { pub tier: i32, pub options: Vec<Talent>, pub taken: Option<Talent> }
+
+@derive(Eq, Show)
+pub struct UnitView {
+    pub id: str
+    pub kind: Kind
+    pub name: str
+    pub side: Side
+    pub at: Pos
+    pub hp: i32
+    pub max_hp: i32
+    pub wounds: i32
+    pub ac: i32
+    pub movement: i32
+    pub speed: i32
+    pub action: bool
+    pub reaction: bool
+    pub slots: i32
+    pub max_slots: i32
+    pub stance: Stance
+    /// Stoi w świetle.
+    pub lit: bool
+    pub torch: bool
+    pub helped: bool
+    pub by: Controller
+    pub attacks: Vec<AttackView>
+    /// Zapowiedziany cios, jeśli drużyna go widzi.
+    pub threat: Option<Threat>
+    /// Tylko u bohaterów: czego broni, kim jest i co zapamiętał.
+    pub value: str = ""
+    pub about: str = ""
+    pub memories: Vec<Memory> = []
+    pub talents: Vec<TalentChoice> = []
+}
+
+@derive(Eq, Show)
+pub struct ThingView { pub id: str, pub kind: PropKind, pub name: str, pub at: Pos, pub lit: bool, pub open: bool, pub locked: bool, pub burning: bool }
+
+@derive(Eq, Show)
+pub struct GoalView { pub id: str, pub text: str, pub done: bool }
+
+@derive(Eq, Show)
+pub struct ClockView { pub id: str, pub name: str, pub value: i32, pub size: i32 }
+
+/// Bohater, którego wartość waży przy odpowiedzi. Kierunku gracz nie zna.
+@derive(Eq, Show)
+pub struct StakeView { pub hero: str, pub value: str }
+
+@derive(Eq, Show)
+pub struct ChoiceView {
+    /// Numer do `Action.Choose`.
+    pub index: i32
+    pub text: str
+    /// Powód niedostępności; pusty, gdy odpowiedź można wybrać.
+    pub locked: str
+    pub stakes: Vec<StakeView>
+    /// Rachunek dla każdego bohatera, który może to zrobić, od najlepszego. Pusty bez testu.
+    pub previews: Vec<Preview>
+}
+
+@derive(Eq, Show)
+pub struct TalkView { pub with: str, pub said: Vec<Spoken>, pub choices: Vec<ChoiceView> }
+
+@derive(Eq, Show)
+pub struct EpilogueLine { pub hero: str, pub text: str }
+
+@derive(Eq, Show)
+pub struct EndingView { pub id: str, pub title: str, pub lines: Vec<EpilogueLine> }
+
+@derive(Eq, Show)
+pub struct View {
+    pub scenario: str
+    pub title: str
+    pub place: str
+    pub place_name: str
+    pub safe: bool
+    pub dark: bool
+    pub mode: Mode
+    pub round: i32
+    /// Istota, której trwa tura; pusta poza walką i gdy drużyna jej nie widzi.
+    pub current: str
+    pub order: Vec<str>
+    pub units: Vec<UnitView>
+    pub things: Vec<ThingView>
+    pub goals: Vec<GoalView>
+    pub clocks: Vec<ClockView>
+    pub candles: i32
+    pub sparks: i32
+    pub level: i32
+    pub budget: i32
+    pub enemies: Controller
+    pub talk: Option<TalkView>
+    pub ending: Option<EndingView>
+}
+
+@derive(Copy, Eq, Show)
+pub struct MoveOption { pub to: Pos, pub cost: i32, pub provokes: i32 }
+
+/// Czynność gotowa do wysłania. Z `from` innego niż pole istoty najpierw trzeba tam dojść.
+@derive(Eq, Show)
+pub struct Deed {
+    pub action: Action
+    pub label: str
+    pub from: Pos
+    /// Powód niedostępności; pusty, gdy czynność jest dozwolona.
+    pub reason: str = ""
+    pub preview: Option<Preview> = .None
+}
+
+/// Wszystko, co może teraz zrobić jedna istota.
+@derive(Eq, Show)
+pub struct Legal {
+    pub unit: str
+    pub moves: Vec<MoveOption>
+    /// Środki, na które można rzucić Roztrzaskanie.
+    pub aims: Vec<Pos>
+    pub deeds: Vec<Deed>
+}
+
+/// Co drużyna wie o polu mapy.
+@derive(Copy, Eq, Show)
+pub enum Shade { Unknown, Remembered, Visible }

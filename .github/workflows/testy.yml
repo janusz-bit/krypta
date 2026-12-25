@@ -1,0 +1,30 @@
+name: Testy
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testy-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  blood:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v32
+      # Bez pobranych pakietów `blood check` nie ruszy, a bez package.lock nie ma czego pobierać.
+      - name: Pakiety
+        run: nix-shell --run 'if [ -f package.lock ]; then blood pkg fetch; fi'
+      - name: Kontrola typów i własności
+        run: nix-shell --run 'blood check'
+      - name: Linter
+        run: nix-shell --run 'blood lint'
+      - name: Testy
+        run: nix-shell --run 'blood test'

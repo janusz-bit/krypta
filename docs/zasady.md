@@ -1,0 +1,169 @@
+# Zasady
+
+Specyfikacja rdzenia (`core/`). Gdy kod i ten dokument się różnią, popraw jedno z nich w tym samym PR-ze.
+Odległości są w polach, a skos liczy się jak jedno pole. Reguły działają tak samo na drużynę i na wrogów, chyba że napisano inaczej.
+
+## 1. Rozstrzyganie
+
+`k20 + premia + okoliczności ≥ próg`. Naturalna 1 zawsze przegrywa, naturalna 20 zawsze wygrywa. Kod: `core/check.blood`.
+
+- **Okoliczności** to liczby z nazwą: ±2 zwykła, ±4 mocna. Sumują się. Ta sama lista zasila rzut i podpowiedź przed rzutem.
+- **Sukces z kosztem:** zabrakło najwyżej 5 i sytuacja przewiduje cenę (rozmowa z polem `cost`, zamek, wyważanie). Ciosy nie mają kosztu.
+- **Iskra:** dwa rzuty, liczy się lepszy. Wydaje się ją przed rzutem. Drużyna ma najwyżej 3. Porażka w próbie poza walką daje iskrę.
+- **Cechy** działają w każdym filarze:
+
+| Cecha | Walka | Teren | Rozmowa |
+|---|---|---|---|
+| krzepa | odpychanie, obrona przed czarem | wyważanie, płyty grobowców | postawienie się, groźba |
+| zwinność | unikanie odepchnięcia | zamki, linki, szczeliny | zręczna sztuczka przy rozmówcy |
+| wiedza | rozpoznanie wroga | inskrypcje, pieczęcie | rozmowa z umarłymi, kronika |
+| słowo | rozkaz, wezwanie do odstąpienia (sceny) | uspokojenie osoby pod opieką | przekonywanie, kłamstwo |
+| czujność | inicjatywa | ukryte rzeczy, ślady | rozpoznanie intencji |
+
+- **Pomoc w próbie poza walką:** towarzysz z najwyższą premią w tej cesze (co najmniej +2) daje rzucającemu +2, jeśli jest przytomny i w pobliżu (do 6 pól; w bezpiecznym miejscu zawsze). Nie pomaga bohater, którego wartość złamano więcej razy, niż uszanowano; podpowiedź mówi wtedy „Bran nie pomaga: ” i treść wspomnienia.
+
+## 2. Światło i wzrok
+
+- Wzrok blokują ściany i zamknięte drzwi. Skrzynie, beczki i ogień go nie blokują.
+- Źródła światła: pochodnia bohatera 5, znicz 5, ogień 4, wszystkie w linii wzroku. W miejscu bez `dark` jasno jest wszędzie.
+- Pole **widać**, gdy bohater ma je w linii wzroku i jest oświetlone albo leży najwyżej 2 pola od niego. Pole raz widziane zostaje zapamiętane.
+- Istotę widać na tych samych warunkach. Drużyna zna tylko istoty, które widzi.
+- **Czuwający** i **nasłuchujący** wróg zauważa bohatera w linii wzroku do 12 pól, jeśli bohater stoi w świetle, a do 2 pól zawsze. **Śpiący** nie widzi nic.
+- Kto zauważy drużynę, podnosi alarm: wrogowie do 5 pól w jego linii wzroku też ruszają do walki, śpiący również. Alarm przechodzi dalej łańcuchem.
+- Zauważenie przez drużynę nowej wrogiej istoty przerywa ruch na pierwszym polu, na którym można stanąć. Niewykorzystany ruch zostaje.
+- Rzeczy z `hidden` odsłaniają się same, gdy przytomny bohater ma je w linii wzroku do 5 pól i `10 + czujność ≥ hidden`.
+
+## 3. Hałas
+
+Hałas ma miejsce i siłę. Wróg słyszy go, gdy `odległość + 3 (jeśli dzieli ich ściana albo zamknięte drzwi) ≤ siła`.
+
+| Źródło | Siła |
+|---|---|
+| krok jednego bohatera / drużyny razem (dwoje i więcej) | 1 / 3 |
+| krok po gruzie | +2 |
+| otwarcie drzwi, pociągnięcie dźwigni | 2 |
+| nieudany albo okupiony zamek | 4 |
+| kamyk, przepchnięcie skrzyń | 5 |
+| cios wręcz / strzał | 6 / 3 |
+| wyważanie | 8 |
+| Roztrzaskanie | 12 |
+
+Śpiący i czuwający, którzy usłyszą, zaczynają **nasłuchiwać** i idą w stronę hałasu. Po dojściu czekają jedną chwilę, wracają na posterunek i czuwają. Nowy hałas zmienia cel. Walczących i poddanych hałas nie obchodzi.
+
+## 4. Ogień
+
+- Palne są: oliwa, pajęczyna, skrzynie, beczka i drzwi. Podpala je ognisty pocisk, pochodnia bohatera obok, płonący sąsiad i skutek `ignite`. Ognistym pociskiem można celować w rzecz: trafia zawsze i zapala też znicz.
+- Płonie się: pajęczyna 1 chwilę, oliwa 2, skrzynie i drzwi 3. Potem rzecz znika. Beczka zapala od razu wszystkie sąsiednie pola na 1 chwilę.
+- Co chwilę ogień przechodzi na palne rzeczy stojące obok w linii prostej (nie na skos). Najpierw rozchodzi się ogień istniejący, potem ubywa czasu.
+- Kto wejdzie na płonące pole albo zacznie na nim turę, dostaje 1k6 od ognia. Nikt nie wchodzi w ogień z własnej woli; wpycha się tam innych. Kto już stoi w ogniu, może z niego wyjść.
+
+**Chwila** to runda walki, a poza walką każda czynność oraz każde 6 kroków marszu.
+
+## 5. Eksploracja
+
+- Bez inicjatywy i limitu ruchu. Droga prowadzi tylko przez poznane pola.
+- `march`: bohater prowadzi, reszta idzie gęsiego i staje najbliżej. `move`: idzie jeden, ciszej.
+- Rzeczy używa się z sąsiedniego pola. Drzwi i schody bez zamka nie wymagają próby.
+
+| Rzecz | Czasowniki |
+|---|---|
+| drzwi, skrzynia | otwórz, zamknij; z zamkiem: otwórz zamek (zwinność ≥ `lock`; koszt i porażka: hałas 4), wyważ (krzepa ≥ `lock`; zawsze hałas 8; koszt: 1k4 obrażeń) |
+| grobowiec | odsuń (krzepa ≥ `lock`; hałas 5) |
+| skrzynie, beczka | przepchnij o pole od siebie, jeśli jest wolne (hałas 5) |
+| znicz | zapal (z pochodnią albo jako Ilsa), zgaś |
+| oliwa, pajęczyna | podpal (z pochodnią albo jako Ilsa) |
+| dźwignia, ołtarz, inskrypcja | pociągnij, przeszukaj, przeczytaj |
+| schody | przejdź: cała drużyna zmienia miejsce |
+
+- Próba zamka i wyważania z porażką nie blokuje rzeczy, ale hałas zostaje. Udane użycie uruchamia sceny `use`.
+- Po każdej chwili nasłuchujący idą do 3 pól w stronę hałasu.
+- Atak albo czar na wroga, który nie walczy, to **zasadzka**: rozstrzyga się od razu, a dopiero potem zaczyna się walka. Bohater, który zaatakował, nie ma akcji w pierwszej turze.
+
+## 6. Walka
+
+**Początek.** Gdy pierwszy wróg zacznie walczyć: k20 + czujność dla przytomnych bohaterów i walczących wrogów, od najwyższej; przy remisie pierwszeństwo ma istota dodana wcześniej (bohaterowie są na początku listy). Kto dołącza w trakcie, rzuca wtedy i wchodzi na swoje miejsce, ale nie odbiera trwającej tury. Początek walki to hałas 8.
+
+**Tura.** Ruch równy szybkości, jedna akcja, reakcja odnawiana na początku tury. Gruz kosztuje 2, pole towarzysza też 2 i nie można na nim stanąć. Rogów nie ścina się przy ścianach, skrzyniach, beczkach ani zamkniętych drzwiach. Przez pole wroga się nie przechodzi. Leżącego bohatera można minąć, ale nie stanąć na nim.
+
+**Okoliczności ciosu**
+
+| | |
+|---|---|
+| +4 | cel się nie spodziewa (śpi, czuwa, nasłuchuje) |
+| +4 | ktoś pomógł (`help`), jednorazowo |
+| +2 | osaczony: przy celu stoi inny przytomny towarzysz atakującego; tylko wręcz |
+| +2 | cel rozpoznany (Czytanie kości) |
+| -4 | ciemno: cel nie stoi w świetle i jest dalej niż 1 pole |
+| -4 | strzał, gdy walczący przeciwnik stoi tuż obok strzelca |
+| -4 | strzał dalej niż `range` |
+| -2 | osłona: na linii strzału stoją skrzynie albo beczka |
+| -2 | za tarczą: cel stoi obok przytomnego kapitana |
+
+**Obrażenia.** Trafienie krytyczne podwaja kości. Wrażliwość podwaja wynik. **Cios Miry:** raz na turę +2k6, gdy cel jest osaczony albo się nie spodziewa.
+
+**Czynności.** Atak, Roztrzaskanie, sprint (ruch + szybkość), pomoc, odpychanie, rzecz, kamyk, czynność z talentu. Bez akcji: ruch, drzwi bez zamka, pochodnia, schody, koniec tury.
+
+- **Pomoc:** leżący sąsiad wstaje z 1 PW i raną, bez ruchu w tej turze. Stojący sąsiad ma +4 do następnego rzutu.
+- **Odpychanie:** krzepa przeciw progowi 10 + wyższa z krzepy i zwinności celu. Sukces przesuwa sąsiada o pole od siebie. Gdy pole jest zajęte albo to ściana, cel zostaje i traci reakcję. Odepchnięcie nie prowokuje ataków, ale wpycha w ogień.
+- **Okazyjny atak:** reakcja walczącego wręcz, gdy przeciwnik wychodzi z jego zasięgu. Każdy ma jedną reakcję, więc droga z kilkoma wyjściami z zasięgu tego samego wroga prowokuje raz.
+- **Roztrzaskanie:** 3k8 w promieniu 2 (kwadrat odległości ≤ 4) w linii wzroku środka; krzepa ≥ 13 zmniejsza o połowę. Rani też swoich, rozbija skrzynie, beczki, znicze i drzwi. Jeden rzut obrażeń na czar, potem obrony w kolejności listy istot.
+- **Każdy cios, także chybiony, i każdy zraniony wróg** podrywa cel do walki.
+
+**Zapowiedzi.** Szkielet mag, który widzi co najmniej dwóch bohaterów w kwadracie 3×3 i ostatnio nie zapowiadał, zamiast ataku zapowiada „Zimny krąg” na te 9 pól. Na początku jego następnej tury każdy w kręgu dostaje 3k6 (krzepa ≥ 12 to połowa). Dowolne obrażenia albo odepchnięcie maga przerywają zapowiedź. Gracz widzi pola od razu.
+
+**Powalenie.** Bohater z 0 PW leży. Wrogowie go nie atakują. Inna istota z 0 PW ginie. Po walce leżący wstają z 1 PW i raną. Rana to -3 do maksimum PW aż do noclegu.
+
+**Koniec walki.** Gdy nikt już nie walczy. Znikają pomoc, rozpoznanie i zapowiedzi, a nasłuchujący dalej szukają.
+
+**Odwrót.** W walce bohater obok schodów może wyjść. Leżący towarzysz obok niego wychodzi razem z nim. Ostatni przytomny nie wyjdzie, dopóki na mapie ktoś leży: „Bran leży. Nie zostawicie go.” Po wyjściu wszystkich miejsce zapamiętuje swój stan, a wrogowie wracają na posterunki.
+
+**Klęska.** Gdy nie ma przytomnego bohatera, uruchamiają się sceny `party_down`. Potem, jeśli scena sama nie przeniosła drużyny, budzi się ona w ostatnim bezpiecznym miejscu: każdy ma 1 PW i nową ranę, przepada jedna świeca, wrogowie tamtego miejsca wracają na posterunki. Bez bezpiecznego miejsca scenariusz kończy się zakończeniem `defeat`.
+
+## 7. Zapasy i odpoczynek
+
+- **Krótki postój** (poza walką, gdy nikt nie nasłuchuje): spala świecę, leczy połowę maksimum PW w górę i oddaje Ilsie komórkę.
+- **Nocleg** (bezpieczne miejsce): pełne PW, komórki i świece do stanu początkowego, rany znikają. Potem sceny `rested`; to one przesuwają zegar.
+- Na poziomie „Próba” nocleg leczy jedną ranę. Na poziomie „Opowieść” drużyna zaczyna z dwiema iskrami więcej.
+
+## 8. Rozwój
+
+Skutek `milestone` podnosi poziom drużyny (najwyżej 2). W bezpiecznym miejscu każdy bohater wybiera talent progu i może go tam zmienić za darmo. Treść reguł: `core/talents.blood`. Doświadczenie nie zależy od liczby zabitych.
+
+## 9. Opowieść
+
+Schemat danych: `core/content.blood`.
+
+- **Kiedy gra szuka scen.** Przy każdej chwili z `Moment` sprawdza sceny w kolejności z pliku. Scena rusza, gdy zgadza się moment, wszystkie `if` i żaden `unless`. Skutki `do` wykonują się od razu, a rozmowa (`nodes`) czeka, aż skończy się trwająca. Scena bez `again` rusza raz i jest oznaczana jako odegrana, zanim wykonają się jej skutki.
+- **`talk` i `use`** wybierają tylko pierwszą pasującą scenę. `topic` jest napisem na przycisku.
+- **Rozmowa** wstrzymuje turę i świat. Węzeł bez odpowiedzi czeka na `choose` z numerem 0, czyli „Dalej”, i przechodzi do `next` albo się kończy.
+- **Odpowiedzi** z niespełnionym warunkiem i polem `locked` widać z powodem, bez niego są ukryte. Numer odpowiedzi to miejsce na liście w pliku.
+- **Kto odpowiada:** bohater z `who`, wskazany w komendzie albo ten z najlepszą szansą.
+- **`stakes`** zapisują wspomnienia od razu po wyborze, bez względu na wynik próby.
+- **Kolejność skutków odpowiedzi:** wspomnienia, próba, kwestie, `do`, przejście do `next`.
+- **Cele** sprawdzają się po każdej komendzie i na początku rundy, w pętli, aż nic się nie zmieni: spełniony cel może dodać następny. Bez `endings` scenariusz wygrywa się zakończeniem `victory`, gdy wszystkie cele są spełnione.
+
+## 10. Mistrz gry
+
+`direct` wykonuje skutki po kolei; błąd w jednym cofa wszystkie.
+
+- Wolno: `say` (do 400 znaków), `spawn`, `stand_down`, `rouse`, `add_goal`, `finish_goal`, `drop_goal`, `set`, `add`, `tick`, `supply` (świece i iskry od -1 do 2), `light`, `open`, `reveal`, `noise`, `play`.
+- Nie wolno: `finish`, `travel`, `hurt`, `ignite`, `remove`, `remember`, `milestone`, `join`, `leave`. Mistrz gry nie rozstrzyga za gracza.
+- `spawn` kosztuje `threat` z budżetu, wymaga wolnego pola poza wzrokiem drużyny, z którego da się do niej dojść, i identyfikatora, którego nie używa ani żadna istota, ani scenariusz.
+- Ostatniego niespełnionego celu nie można usunąć.
+
+## 11. Boty
+
+- Deterministyczne: ten sam stan daje tę samą czynność. Nie znają niczego, czego nie widzi ich strona.
+- Wróg wybiera z ruchów i ciosów ten o najlepszym wyniku: szansa × obrażenia (z wrażliwością, nie więcej niż PW celu), premia za powalenie, kara za okazyjne ataki i drogę, dla strzelców premia za dystans, dla walczących wręcz za osaczenie. Omija ogień i światło go nie dziwi.
+- Na poziomie „Opowieść” wybiera drugi najlepszy cios, jeśli jest. Na poziomie „Próba” dolicza osaczenie i skupia ataki na jednym celu.
+- Bot drużyny gra cały scenariusz: walczy, zwiedza, używa rzeczy, rozmawia (losuje odpowiedzi z ziarna), odpoczywa, gdy PW spadną poniżej połowy, i wybiera talenty.
+
+## 12. Kontrakty, których łatwo nie dotrzymać
+
+1. Ten sam scenariusz, `Setup` i lista komend dają identyczny skrót stanu natywnie i w WASM.
+2. Odrzucona komenda nie zmienia niczego, nawet generatora liczb losowych.
+3. Kolejność rzutów jest częścią zasad: k20 (przy iskrze dwa), potem obrażenia tylko po trafieniu; inicjatywa w kolejności listy istot.
+4. `seen` w zdarzeniu mówi, czy drużyna je widziała. Klient, dziennik gracza i agent drużyny nie dostają reszty.
+5. Każdy krok marszu po kolei: kolizja, okazyjne ataki, przesunięcie, ogień, światło i wzrok, strefy, przerwanie.
+6. Przybysz z wyższą inicjatywą nie odbiera nikomu trwającej tury.
+7. Dwa skutki z jednej komendy mogą zależeć od siebie: `[spawn b, add_goal „pokonaj b”]` jest poprawne.

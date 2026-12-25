@@ -1,3 +1,4 @@
 /target
+/.blood
 /dist
 node_modules

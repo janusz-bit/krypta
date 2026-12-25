@@ -1,0 +1,164 @@
+/// Stan gry. Zmieniają go tylko komendy, więc klient i serwer liczą to samo.
+namespace krypta.core
+
+/// Zapowiedziany cios: spadnie na te pola na początku następnej tury istoty.
+@derive(Eq, Show, bind.Pack)
+pub struct Threat { pub name: str, pub tiles: Vec<Pos>, pub dice: Dice }
+
+@derive(Eq, Show, bind.Pack)
+pub struct Unit {
+    pub id: str
+    pub kind: Kind
+    pub name: str
+    pub side: Side
+    pub at: Pos
+    pub hp: i32
+    /// Każda rana odejmuje 3 od maksimum PW do noclegu.
+    pub wounds: i32 = 0
+    pub stance: Stance
+    /// Stoi na mapie. Bohater, który nie dołączył, odszedł albo wycofał się z walki, nie stoi.
+    pub present: bool = true
+    /// Drużyna widzi tę istotę.
+    pub seen: bool = false
+    pub movement: i32 = 0
+    pub action: bool = false
+    pub reaction: bool = true
+    pub slots: i32 = 0
+    pub initiative: i32 = 0
+    pub torch: bool = false
+    /// Ktoś pomógł: +4 do następnego rzutu.
+    pub helped: bool = false
+    /// Drużyna rozpoznała słabości: +2 do ataków na tę istotę.
+    pub read: bool = false
+    /// Pola przebyte w tej turze.
+    pub walked: i32 = 0
+    pub talents: Vec<Talent> = []
+    /// Posterunek, na który wraca po sprawdzeniu hałasu.
+    pub post: Pos
+    pub lure: Option<Pos> = .None
+    pub threat: Option<Threat> = .None
+    pub by: Controller = .Bot
+}
+
+pub fn Unit.max_hp(u: Unit) -> i32 { std.num.max(u.kind.stats().hp - 3 * u.wounds, 1) }
+
+/// Przytomna istota na mapie.
+pub fn Unit.up(u: Unit) -> bool { u.present && u.hp > 0 }
+
+/// Bohater, który leży i czeka na pomoc.
+pub fn Unit.fallen(u: Unit) -> bool { u.present && u.hp <= 0 && u.side == .Party }
+
+/// Wróg, który walczy z drużyną.
+pub fn Unit.fighting(u: Unit) -> bool { u.up() && u.side == .Foes && u.stance == .Alert }
+
+pub fn Unit.knows(u: Unit, t: Talent) -> bool { u.talents.contains(t) }
+
+/// Rzecz na mapie. Skrzynie, oliwa, drzwi i znicze ze znaków mapy też są rzeczami, np. `drzwi-3-4`.
+@derive(Eq, Show, bind.Pack)
+pub struct Thing {
+    pub id: str
+    pub kind: PropKind
+    pub name: str
+    pub at: Pos
+    pub lit: bool = false
+    pub open: bool = false
+    pub lock: i32 = 0
+    pub hidden: i32 = 0
+    /// Spalona, rozbita albo zużyta; nie działa i nie widać jej.
+    pub gone: bool = false
+    pub to: str = ""
+    pub entry: str = ""
+}
+
+/// Zapamiętany stan jednego miejsca.
+@derive(Eq, Show, bind.Pack)
+pub struct Board {
+    pub explored: Vec<bool>
+    /// Ile rund pole będzie jeszcze płonąć; 0 oznacza brak ognia.
+    pub fire: Vec<u8>
+    /// Pole oświetlone teraz. Liczone z rzeczy, ognia i pochodni po każdej zmianie.
+    pub lit: Vec<bool>
+    pub things: Vec<Thing>
+    /// Linki rozciągnięte przez drużynę.
+    pub wires: Vec<Pos> = []
+    /// Istoty miejsca, gdy drużyny w nim nie ma.
+    pub away: Vec<Unit> = []
+    pub visited: bool = false
+}
+
+@derive(Eq, Show, bind.Pack)
+pub struct Battle {
+    /// Numery istot w `State.units`, malejąco według inicjatywy.
+    pub order: Vec<u64>
+    pub turn: u64 = 0
+    pub round: i32 = 1
+    /// Trwa tura istoty `order[turn]`.
+    pub acting: bool = false
+}
+
+@derive(Eq, Show, bind.Pack)
+pub struct Spoken { pub who: str, pub name: str, pub text: str }
+
+/// Trwająca rozmowa. `said` to kwestie na ekranie: skutek poprzedniej odpowiedzi i bieżący węzeł.
+@derive(Eq, Show, bind.Pack)
+pub struct Talk { pub scene: u64, pub node: u64, pub with: str = "", pub said: Vec<Spoken> = [] }
+
+@derive(Eq, Show, bind.Pack)
+pub struct Fact { pub id: str, pub value: i32 }
+
+@derive(Eq, Show, bind.Pack)
+pub struct Memory { pub hero: str, pub honoured: bool, pub text: str }
+
+@derive(Eq, Show, bind.Pack)
+pub struct Quest { pub goal: Goal, pub done: bool = false }
+
+@derive(Eq, Show, bind.Pack)
+pub struct State {
+    pub rng: Rng
+    pub challenge: Challenge = .Journey
+    /// Numer bieżącego miejsca w scenariuszu.
+    pub place: u64 = 0
+    /// Ostatnie bezpieczne miejsce: tu drużyna budzi się po klęsce.
+    pub refuge: u64 = 0
+    pub boards: Vec<Board> = []
+    /// Bohaterowie (zawsze na początku, w kolejności scenariusza) i istoty bieżącego miejsca.
+    pub units: Vec<Unit> = []
+    pub battle: Option<Battle> = .None
+    pub talk: Option<Talk> = .None
+    /// Pusty, dopóki gra trwa.
+    pub ending: str = ""
+    pub facts: Vec<Fact> = []
+    pub clocks: Vec<i32> = []
+    pub memories: Vec<Memory> = []
+    pub quests: Vec<Quest> = []
+    /// Sceny już odegrane, w kolejności scenariusza.
+    pub played: Vec<bool> = []
+    /// Rozmowy czekające, aż skończy się bieżąca.
+    pub waiting: Vec<u64> = []
+    pub candles: i32 = 0
+    pub sparks: i32 = 0
+    pub level: i32 = 0
+    pub budget: i32 = 0
+    pub enemies: Controller = .Bot
+}
+
+pub fn State.find(s: State, id: str) -> Option<u64> { s.units.find_index { u => u.id == id } }
+
+pub fn State.fact(s: State, id: str) -> i32 {
+    for f in s.facts { if f.id == id { return f.value } }
+    0
+}
+
+pub fn State.set_fact(mut s: State, id: str, value: i32) {
+    for i in 0..s.facts.len() {
+        if s.facts[i].id == id { s.facts[i].value = value; return }
+    }
+    s.facts.push(Fact { id: id.clone(), value })
+}
+
+/// Ile razy drużyna uszanowała albo złamała to, w co bohater wierzy.
+pub fn State.remembered(s: State, hero: str, honoured: bool) -> i32 {
+    let n: i32 = 0
+    for m in s.memories { if m.hero == hero && m.honoured == honoured { n += 1 } }
+    n
+}
