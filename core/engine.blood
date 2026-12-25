@@ -125,7 +125,7 @@ priv fn launch(w: World, setup: Setup, traced: bool) -> Play fails { Refusal } {
         let place = p.state.place
         trigger(w, mut p, .Start)
         // Po podróży w pierwszej scenie, także na inne wejście, drużyna ma je już za sobą.
-        if !p.left(place) && !p.travelled(0) { trigger(w, mut p, .Enter(w.scenario.places[place].id.clone())) }
+        if !p.left(place) && !p.travelled(0) { arrive_awake(w, mut p) }
     } else {
         prologue(w, mut p, setup.start)
     }
@@ -163,7 +163,12 @@ priv fn prologue(w: World, mut p: Play, start: Vec<Effect>) {
     affect_all(w, mut p, start)
     p.depth -= 1
     p.opening = false
-    trigger(w, mut p, .Enter(w.scenario.places[p.state.place].id.clone()))
+    arrive_awake(w, mut p)
+}
+
+/// Pierwsze wejście. Powalonej drużynie zawoła je dopiero przebudzenie, bo klęska idzie przed momentami (rozdz. 9).
+priv fn arrive_awake(w: World, mut p: Play) {
+    if p.state.standing(w) { trigger(w, mut p, .Enter(w.scenario.places[p.state.place].id.clone())) }
 }
 
 priv fn opening(w: World, setup: Setup) -> State {
@@ -378,7 +383,6 @@ priv fn deed(w: World, mut p: Play, action: Action) fails { Refusal } {
         }
         .Use { unit, thing, verb, spark } => {
             let u = actor(p.state, unit)?
-            can_spark(p.state, u, spark)?
             let .Some(t) = known_thing(w, p.state, u, thing) else { fail Refusal { why: "Nie widać rzeczy `$thing`." } }
             use_thing(w, mut p, u, t, verb, spark)?
         }
@@ -478,7 +482,6 @@ priv fn route(w: World, s: State, unit: u64, to: Pos) -> Vec<Pos> fails { Refusa
 
 priv fn aim_attack(w: World, mut p: Play, unit: u64, key: str, target: str, spark: bool) fails { Refusal } {
     can_act(p.state, unit)?
-    can_spark(p.state, unit, spark)?
     let attacks = p.state.units[unit].kind.stats().attacks
     let chosen: Option<Attack> = .None
     for a in attacks { if a.id.key() == key { chosen = .Some(a) } }
@@ -487,13 +490,14 @@ priv fn aim_attack(w: World, mut p: Play, unit: u64, key: str, target: str, spar
     }
     if known_thing(w, p.state, unit, target) is .Some(thing) {
         p.state.units[unit].action = false
-        return shoot_thing(w, mut p, unit, attack, thing)?
+        return shoot_thing(w, mut p, unit, attack, thing, spark)?
     }
     let t = opponent(w, p.state, unit, target)?
     let from = p.state.units[unit].at
     let to = p.state.units[t].at
     if from.dist(to) > attack.long { fail Refusal { why: "Za daleko." } }
     if !in_range(w.grids[p.state.place], p.state.barriers(), from, attack, to) { fail Refusal { why: "Coś zasłania cel." } }
+    can_spark(p.state, unit, spark)?
     p.state.units[unit].action = false
     let _ = strike(w, mut p, unit, t, attack, if spark { .Spark } else { .Plain })
 }

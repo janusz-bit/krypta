@@ -181,6 +181,19 @@ test "tekst wyniku mówi, który krok, które oczekiwanie i co było zamiast teg
     assert f.text(e) == "Przejście `proba`: opowieść miała skończyć się zakończeniem `koniec` (`ending`), a trwa dalej"
 }
 
+test "z długiego dziennika tekst pokazuje dwadzieścia ostatnich wierszy i mówi, ile pominął" {
+    let sc = lever_tale()
+    sc.scenes[4].effects = [.Say { who: "Narrator", text: "Wiersz $i." } for i in 1..=20]
+    let t = walk_of([Step { command: pull(), log: ["Cisza."] }])
+    t.setup.start = [.Set { fact: "x" }]
+    let rows = t.play(World.new(sc)).stumble ?? Stumble { step: .None, unmet: [] }
+    // Wejście, dźwignia i dwadzieścia kwestii.
+    assert rows.journal.len() == 22
+    let shown = rows.text(t).lines()
+    let from = shown.find_index({ row => row == "  (pominięte wcześniejsze wiersze: 2)" }) ?? 0
+    assert from > 0 && shown[from + 1] == "  Narrator: „Wiersz 1.”" && shown[from + 20] == "  Narrator: „Wiersz 20.”" && shown[from + 21].starts_with("Zdarzenia kroku:")
+}
+
 // --- Kontrola bez grania ----------------------------------------------------------------
 
 priv fn walk_notes(t: Walkthrough) -> Vec<str> { review_walks(lever_tale(), [t.clone()]) }
@@ -222,6 +235,34 @@ test "nazwa wprowadzona po drodze jest znana, także druga istota o tym samym im
     assert walk_notes(t) == [] && played(t).stumble.is_none()
     t.steps = [Step { command: pull(), unless: [.Down("nikt-2")] }]
     assert walk_notes(t).len() == 1
+}
+
+test "mistrz gry zna drugą istotę tak samo jak gracz, a lista do wyboru nie powtarza nazw" {
+    let t = walk_of([Step { command: .Direct([.Rouse("stroz-2"), .Say { who: "stroz-2", text: "Kto tam?" }, .AddGoal(Goal { id: "drugi", text: "Drugi", done: [.Down("stroz-2")] })]), events: ["goal_added"] }])
+    t.setup.start = [.Spawn(foe("stroz", .Skeleton, 9, 6, .Asleep)), .Spawn(foe("stroz", .Skeleton, 8, 5, .Asleep))]
+    assert walk_notes(t) == [] && played(t).stumble.is_none()
+    t.steps[0].command = .Direct([.Rouse("nikt-2")])
+    assert walk_notes(t)[0] == "Przejście `proba`, krok 1: nieznana istota `nikt-2`. Do wyboru: `kosc`, `stroz`."
+}
+
+test "komenda mistrza gry, której gra i tak odmówi, ma uwagę bez grania" {
+    let many: Vec<Effect> = [.Set { fact: "x" } for _ in 0..11]
+    let wrong: Vec<(Vec<Effect>, str)> = [([], "0 skutków, a może mieć od 1 do 10"), (move many, "11 skutków, a może mieć od 1 do 10")]
+    let banned: Vec<Effect> = [
+        .Finish("koniec"), .Travel { place: "obok" }, .Hurt { amount: 1 }, .Ignite(at(2, 2)), .Remove("kosc"), .Remember { hero: "bran", honoured: true, text: "x" }, .Milestone, .Join("mira"), .Leave("ilsa")
+    ]
+    for effect in banned { wrong.push(([.Set { fact: "x" }, effect.clone()], "skutek 2, `${effect.tag()}`: Mistrz gry nie rozstrzyga za gracza. Wolno: say, spawn")) }
+    for (effects, part) in wrong {
+        let t = walk_of([step(.Direct(effects.clone()))])
+        let notes = [n.clone() for n in walk_notes(t) if !n.starts_with("Uwaga: ")]
+        assert "$part ${notes.len()} ${notes[0].starts_with("Przejście `proba`, krok 1: ") && notes[0].contains(part)}" == "$part 1 true"
+        assert played(t).stumble is .Some(s) && s.unmet[0] is .Refused(_)
+        // Gdy krok czeka na odmowę, właśnie o nią w nim chodzi.
+        t.steps[0].refused = .Some("od 1 do 10")
+        assert walk_notes(t) == []
+    }
+    let ten: Vec<Effect> = [.Set { fact: "x" } for _ in 0..10]
+    assert walk_notes(walk_of([Step { command: .Direct(move ten), expect: [.Fact { id: "x" }] }])) == []
 }
 
 test "nazwy przejść są różne, zakończenie znane, a start sprawdzony" {

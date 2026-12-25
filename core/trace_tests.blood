@@ -171,6 +171,23 @@ test "moment liczy się, gdy ruszyła na niego scena, a skutek, gdy coś zmieni�
     assert !traces_of(g, .Use { unit: "bran", thing: "d", verb: .Pull }).contains("Effect.set")
 }
 
+test "to samo dwa razy w jednym kroku stoi w zapisie raz" {
+    let (g, _) = fresh(stations([]), Setup { seed: 1 })
+    let (p, _) = attempted(g, g.state, .Direct([.Set { fact: "x" }, .Set { fact: "x", value: 2 }, .Set { fact: "y" }]), true)
+    assert p.marks == ["Effect.set", "Command.direct"]
+}
+
+test "zdarzenie, o którym dziennik w tym samym kroku mówi i milczy, nie musi stać w events" {
+    // Beczka wybucha z wierszem w dzienniku, a ogień na polach obok jest już bez słowa.
+    let sc = hall(OPEN, at(1, 1), [hero("bran", .Fighter)], [])
+    sc.places[0].props = [PropSpec { id: "beczka", kind: .Barrel, at: at(5, 3) }]
+    let t = walk_of([Step { command: .Act(.Rest(false)), expect: [.NoFoes] }])
+    t.setup.start = [.Ignite(at(5, 3))]
+    let got = t.play(World.new(sc.clone()))
+    assert got.trace.steps[0].marks.contains("Event.fire_spread") && !got.trace.steps[0].silent.contains("Event.fire_spread")
+    assert !silent(gaps_of(sc, [t])).contains("Event.fire_spread")
+}
+
 // --- Braki --------------------------------------------------------------------------
 
 priv fn gaps_of(sc: Scenario, walks: Vec<Walkthrough>) -> Gaps {
@@ -189,6 +206,8 @@ test "w plikach brakuje wariantów i pól, których nikt nie użył, a zakazana 
     assert !absent.contains("Side.party") && absent.contains("Side.foes") && absent.contains("Side.others")
     // Pól wariantu, którego nie ma, lista już nie powtarza.
     assert !absent.contains("Effect.light.lit") && absent.contains("Effect.travel")
+    // Ani pól rekordu, którego nikt nie napisał: brakuje samej próby, a nie jej cechy i progu.
+    assert absent.contains("Choice.check") == false && !absent.contains("CheckSpec.skill") && absent.contains("Node.choices") == false
     sc.places[0].dark = true
     sc.places[0].props[1].lock = 12
     sc.scenes[0].effects.push(.Light { prop: "znicz" })

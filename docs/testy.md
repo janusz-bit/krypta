@@ -45,7 +45,7 @@ Jeden test ma na CI limit 30 s, a CI jest 2-3 razy wolniejsze: test powyżej 8 s
 
 `poligon/poligon.json` to scenariusz, który używa **wszystkiego**, co potrafi silnik. Gra się w niego jak w zwykłą misję, więc ten sam świat służy testom, człowiekowi, który chce coś obejrzeć, i agentowi, który szuka działającego przykładu.
 
-Środek to bezpieczny plac, z którego schody prowadzą do stanowisk. Stanowisko to jedno miejsce i jeden temat, a napis przy wejściu mówi, co zrobić i co ma się stać.
+Środek to bezpieczny plac, z którego schody prowadzą do stanowisk. Stanowisko to jedno miejsce i jeden temat, a tablica przy wejściu mówi, co zrobić i co ma się stać, najwyżej w trzech zdaniach. Dalsze napisy stoją przy poszczególnych ćwiczeniach. Pilnuje tego `poligon/contract_tests.blood`.
 
 | Miejsce | Co sprawdza |
 |---|---|
@@ -56,10 +56,14 @@ Jeden test ma na CI limit 30 s, a CI jest 2-3 razy wolniejsze: test powyżej 8 s
 | `rozmowa` | każde pole węzła, kwestii i odpowiedzi, trzy wyniki próby, stawki, tematy, odpowiedź zamknięta z powodem |
 | `skutki` | dźwignia na każdy skutek; komendy mistrza gry (`direct`) i oddanie postaci (`control`) |
 | `warunki` | napis na każdy warunek: raz prawdziwy, raz fałszywy; do `round` i `no_foes` jeden śpiący wróg, którego da się obudzić |
-| `talenty` | zadanie na każdy talent |
+| `talenty` | zadanie na każdy talent; miejsce jest bezpieczne, więc talenty wybiera się i zmienia od razu, a przeciwnika wzywa gong na arenie za drzwiami |
 | `konce` | zakończenia, każde z epilogiem zależnym od faktów |
 
-Dwóch rzeczy nie da się mieć w jednym pliku, więc dostają małe pliki obok: scenariusz bez zakończeń (wygrywa się celami) i scenariusz bez bezpiecznego miejsca (klęska kończy opowieść).
+Dwóch rzeczy nie da się mieć w jednym pliku, więc dostają małe pliki obok: `bez-zakonczen.json` (wygrywa się celami) i `bez-obozu.json` (klęska kończy opowieść).
+
+**Gdzie dopisać nową funkcję.** Skutek dostaje dźwignię w `skutki`, warunek napis w `warunki` z odpowiedzią TAK i NIE, talent napis w `talenty`, rodzaj rzeczy miejsce w `rzeczy`, a istota salę w `walka` z własnym wejściem. Z pierwszego wejścia nie może być widać żadnego wroga, choćby drzwi zostały otwarte: inaczej kto wraca z placu albo budzi się po klęsce, od razu wpada w walkę. Pilnuje tego test umowy. Pole miejsca, np. nastrój, dostaje to stanowisko, na którym widać różnicę. Test sam podaje nazwę tego, czego jeszcze brakuje.
+
+**Nazwa przejścia poligonu zaczyna się od stanowiska:** `ogien-lancuch`, `walka-oslona`, `talenty-linka`. To umowa: test w przeglądarce robi z niej zrzut każdego stanowiska. Przejście zaczyna się od `start` z podróżą na stanowisko, często na wejście tuż przy ćwiczeniu, i mówi o regule, a nie o wyniku kości. Sam wiersz dziennika to za mało, gdy reguła coś zmienia: następny krok pokazuje skutek (odmowa ruchu, zwolnione pole, `down`), a czego krokiem nie widać, np. zużytej reakcji, tego pilnuje tabela w `coverage_tests.blood`. W walce, której przebieg ma znaczenie, wrogami gra samo przejście (`control`, `enemies`, `agent`), a dopiero potem ktoś ich budzi. Kolejność w pliku też coś znaczy: najpierw stoi przejście, które funkcję sprawdza, a potem te, które jej tylko używają. Dlatego skutki idą przed stanowiskami, które mają je w `start`.
 
 **Przejścia** (`poligon/tests/poligon.json`, lista elementów typu `krypta.core.Walkthrough`) to nagrane gry: `name`, `setup`, `steps` i na końcu ewentualnie `ending`. `setup` ma oprócz ziarna i wyzwania listę `start`: skutki, od których zaczyna się gra, np. podróż do stanowiska i potrzebne fakty. Wykonują się zamiast momentu `start`, a `enter` nadchodzi raz, w miejscu, w którym drużyna po nich stoi. `start` jest częścią `Setup`, więc działa tak samo w przejściu, na wspólnym stole, w zapisie i w przeglądarce.
 
@@ -101,11 +105,11 @@ Test wymaga trzech rzeczy i wymienia braki po nazwie:
 2. każdy moment, skutek, czasownik, czynność, komenda, talent i zdarzenie naprawdę zaszły w którymś przejściu, a każdy warunek był raz prawdziwy i raz fałszywy;
 3. krok, w którym coś zaszło po raz pierwszy, ma oczekiwanie, a pierwsze wystąpienie zdarzenia, którego dziennik nie opisuje, stoi w `events`. Pierwszeństwo wynika z kolejności przejść w pliku. Przewidziana odmowa nie jest tu oczekiwaniem, a zakończenie jest oczekiwaniem ostatniego kroku.
 
-Trzeci warunek pilnuje, że ktoś na to spojrzał, a nie że spojrzał dobrze. Tego, czy oczekiwania coś łapią, pilnują nocne mutacje.
+Test to `poligon/coverage_tests.blood`; każde stanowisko ma w nim też własny test, żeby zepsuta reguła wskazała miejsce. Trzeci warunek pilnuje, że ktoś na to spojrzał, a nie że spojrzał dobrze. Tego, czy oczekiwania coś łapią, pilnują nocne mutacje.
 
 **W przeglądarce** ten sam poligon przechodzi `testy/`: sterownik zaczyna przejścia przez `start_mission` z `start` i odgrywa je przez MCP przy otwartej karcie, robi zrzut każdego stanowiska i sprawdza, że żadne zdarzenie widziane przez drużynę nie przeszło bez obsługi, a w konsoli nie ma błędów.
 
-**Żeby zagrać samemu:** `KRYPTA_SHELF=poligon blood run --release krypta.server.main` bierze scenariusze z tego katalogu zamiast ze `scenarios/`.
+**Żeby zagrać samemu:** `KRYPTA_SHELF=poligon blood run --release krypta.server.main` bierze scenariusze z tego katalogu zamiast ze `scenarios/`. Agent zaczyna od razu na stanowisku: `start_mission` z `id: poligon` i `start: [{"type": "travel", "place": "ogien"}]`.
 
 ## Nocne sprawdzenia
 

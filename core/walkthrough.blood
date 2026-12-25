@@ -98,14 +98,17 @@ priv fn fragment(mut out: Vec<str>, what: str, part: str) {
     short(mut out, what, part, MAX_FRAGMENT)
 }
 
-/// Nazwy w komendzie. O tym, które pola nimi są, mówi księga.
+/// Nazwy w komendzie i to, czego gra odmówi bez względu na stan. O tym, które pola są nazwami, mówi księga.
 priv fn review_command(book: Book, sc: Scenario, mut n: Names, command: Command, spot: str, mut out: Vec<str>) {
+    let all = book.unfold("Command", std.json.encode(command)) catch { std.json.Bad { .. } => [] }
     if command is .Direct(effects) {
+        if effects.is_empty() || effects.len() > MAX_EFFECTS { out.push("$spot: `direct` ma ${effects.len()} skutków, a może mieć od 1 do $MAX_EFFECTS.") }
+        for i in 0..effects.len() { if effects[i].overrules() { out.push("$spot: skutek ${i + 1}, `${effects[i].tag()}`: $OVERRULED") } }
+        for it in all { for f in book.fields(it.owner, it.tag) { if f.refers != .Nothing { n.admit(member_text(it.value, f.key)) } } }
         // Miejsca, w którym stoi drużyna, nie widać z samych kroków.
         let here: Option<u64> = .None
         return check_effects(sc, n, effects, spot, mut here, mut out)
     }
-    let all = book.unfold("Command", std.json.encode(command)) catch { std.json.Bad { .. } => [] }
     for it in all {
         for f in book.fields(it.owner, it.tag) {
             let id = member_text(it.value, f.key)
@@ -134,7 +137,9 @@ priv fn Names.admit(mut n: Names, id: str) {
     while end > 0 && id.byte(end - 1) >= '0' && id.byte(end - 1) <= '9' { end -= 1 }
     if end < 2 || end == id.len() || id.byte(end - 1) != '-' { return }
     let first: str = id[0..end - 1].clone()
-    if n.cast.contains(first) { n.cast.push(id.clone()) }
+    if !n.cast.contains(first) { return }
+    n.cast.push(id.clone())
+    if n.foes.contains(first) { n.foes.push(id.clone()) }
 }
 
 // --- Granie -------------------------------------------------------------------------------

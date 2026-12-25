@@ -425,8 +425,11 @@ priv fn outcomes(c: Choice) -> Vec<Outcome> {
 priv fn known_as(mut out: Vec<str>, spot: str, what: str, id: str, known: Vec<str>) {
     if known.contains(id) { return }
     if known.is_empty() { out.push("$spot: $what `${clipped(id)}`. Scenariusz nie ma żadnych do wyboru."); return }
-    let shown = ["`${known[i]}`" for i in 0..std.num.min(known.len(), MAX_LISTED)]
-    out.push("$spot: $what `${clipped(id)}`. Do wyboru: ${std.text.join(shown, ", ")}${if known.len() > MAX_LISTED { " i inne" } else { "" }}.")
+    // Ta sama nazwa bywa na liście kilka razy: fakt ustawia wiele scen, a `spawn` stawia dwie istoty o jednej nazwie.
+    let names: Vec<str> = []
+    for name in known { add_once(mut names, name) }
+    let shown = ["`${names[i]}`" for i in 0..std.num.min(names.len(), MAX_LISTED)]
+    out.push("$spot: $what `${clipped(id)}`. Do wyboru: ${std.text.join(shown, ", ")}${if names.len() > MAX_LISTED { " i inne" } else { "" }}.")
 }
 
 const NO_UNIT: str = "nieznana istota"

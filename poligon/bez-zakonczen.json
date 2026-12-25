@@ -1,0 +1,45 @@
+{
+  "id": "bez-zakonczen",
+  "title": "Poligon: wygrana celami",
+  "intro": "Jedna izba bez spisanego zakończenia. Wygrywa komplet spełnionych celów.",
+  "heroes": [
+    {"id": "bran", "kind": "fighter", "name": "Bran"},
+    {"id": "ilsa", "kind": "wizard", "name": "Ilsa"}
+  ],
+  "places": [
+    {
+      "id": "izba",
+      "name": "Izba z dwoma celami",
+      "dark": true,
+      "map": [
+        "##########",
+        "#........#",
+        "#........#",
+        "#........#",
+        "#........#",
+        "#........#",
+        "#........#",
+        "##########"
+      ],
+      "entries": [{"id": "wejscie", "at": [2, 3]}],
+      "props": [
+        {"id": "tablica", "kind": "inscription", "name": "Tablica „Izba z dwoma celami”", "at": [2, 2]},
+        {"id": "znicz", "kind": "brazier", "name": "Znicz", "at": [5, 2]}
+      ],
+      "zones": [{"id": "prog", "at": [7, 1], "size": [2, 6]}]
+    }
+  ],
+  "scenes": [
+    {
+      "id": "tablica",
+      "on": {"type": "use", "prop": "tablica"},
+      "again": true,
+      "do": [{"type": "say", "who": "Narrator", "text": "Zapalcie pochodnię, a od niej znicz, i stańcie razem przy wschodniej ścianie. Gdy oba cele będą spełnione, wygracie bez osobnego zakończenia."}]
+    },
+    {"id": "znicz", "on": {"type": "use", "prop": "znicz"}, "again": true, "do": [{"type": "set", "fact": "jasno"}]}
+  ],
+  "goals": [
+    {"id": "swiatlo", "text": "Zapalcie znicz.", "done": [{"type": "fact", "id": "jasno"}]},
+    {"id": "prog", "text": "Stańcie razem przy wschodnim progu.", "done": [{"type": "party_in", "zone": "prog"}]}
+  ]
+}

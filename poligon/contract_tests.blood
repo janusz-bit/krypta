@@ -1,0 +1,196 @@
+/// Umowa poligonu z `docs/testy.md`: miejsca, tablice i nazwy przejść. Test w przeglądarce robi z niej zrzuty stanowisk.
+namespace krypta.poligon
+
+const STATIONS: [str; 9] = ["plac", "rzeczy", "ogien", "walka", "rozmowa", "skutki", "warunki", "talenty", "konce"]
+
+/// Z tylu pól od wejścia widać tablicę bez światła i bez szukania.
+const NEAR_ENTRY: i32 = 2
+
+/// Wywraca test z całą listą braków, każdy po nazwie: sama asercja jej nie wypisze.
+priv fn nothing_missing(missing: Vec<str>) needs { std.test.Asserts } {
+    if !missing.is_empty() { std.test.fail_msg(std.text.join(missing, "\n")) }
+    assert missing.is_empty()
+}
+
+/// Co mówi rzecz, gdy jej użyć: kwestie ze skutków sceny i z jej rozmowy.
+priv fn told(sc: krypta.core.Scenario, prop: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for scene in sc.scenes {
+        if !(scene.on is .Use(id) && id == prop) { continue }
+        for e in scene.effects { if e is .Say { text, .. } { out.push(text.clone()) } }
+        for n in scene.nodes { for l in n.say { out.push(l.text.clone()) } }
+    }
+    out
+}
+
+/// Ile zdań ma tekst.
+priv fn sentences(text: str) -> u64 {
+    let n: u64 = 0
+    for i in 0..text.len() { if text.byte(i) is '.' | '!' | '?' && (i + 1 == text.len() || text.byte(i + 1) == ' ') { n += 1 } }
+    n
+}
+
+test "kontrola nie ma do trzech scenariuszy uwag, a do przejść też nie" {
+    provide { std.sys.Host } {
+        for id in FILES {
+            let sc = scenario(id)
+            assert sc.id == id && std.text.join(krypta.core.review(sc), "\n") == ""
+            assert std.text.join(krypta.core.review_walks(sc, walks(id)), "\n") == ""
+        }
+    }
+}
+
+test "jest dziewięć stanowisk, a z bezpiecznego placu schody prowadzą na każde i z powrotem" {
+    provide { std.sys.Host } {
+        let sc = scenario("poligon")
+        assert [p.id.clone() for p in sc.places] == [id.clone() for id in STATIONS]
+        assert sc.places[0].safe
+        for i in 1..STATIONS.len() {
+            let there = STATIONS[i]
+            assert sc.places[0].props.any { t => t.kind == .Stairs && t.to == there }
+            assert sc.places[i].props.any { t => t.kind == .Stairs && t.to == "plac" }
+        }
+    }
+}
+
+test "przy wejściu na każde stanowisko stoi tablica: co zrobić i co ma się stać, najwyżej w trzech zdaniach" {
+    provide { std.sys.Host } {
+        let sc = scenario("poligon")
+        for p in sc.places {
+            let .Some(i) = p.props.find_index({ t => t.id == "tablica-${p.id}" }) else { std.test.fail_msg("`${p.id}` nie ma tablicy."); continue }
+            let board = p.props[i]
+            assert board.kind == .Inscription && board.name == "Tablica „${p.name}”" && board.at.dist(p.entries[0].at) <= NEAR_ENTRY
+        }
+        // Każda inskrypcja coś mówi, i to krótko.
+        for p in sc.places {
+            for t in p.props {
+                if t.kind != .Inscription { continue }
+                let texts = told(sc, t.id)
+                if texts.is_empty() { std.test.fail_msg("Napis `${t.id}` milczy.") }
+                for text in texts { if sentences(text) == 0 || sentences(text) > 3 { std.test.fail_msg("Napis `${t.id}` ma ${sentences(text)} zdań: $text") } }
+            }
+        }
+    }
+}
+
+test "każde przejście poligonu nazywa się od stanowiska, a pierwsze kroki robi na nim" {
+    provide { std.sys.Host } {
+        let sc = scenario("poligon")
+        let all = walks("poligon")
+        for t in all {
+            let .Some(i) = STATIONS.find_index({ id => t.name.starts_with("$id-") }) else { std.test.fail_msg("Przejście `${t.name}` nie zaczyna się od nazwy stanowiska."); continue }
+            // Ogień z linką zaczyna na placu, bo tylko tam wybiera się talent.
+            let stops: Vec<bool> = [i == 0]
+            for e in t.setup.start { if e is .Travel { place, .. } { stops.push(place == STATIONS[i]) } }
+            for s in t.steps { if s.command is .Act(.Use { thing, verb: .Go, .. }) { stops.push(sc.places[0].props.any { x => x.id == thing && x.to == STATIONS[i] }) } }
+            if !stops.contains(true) { std.test.fail_msg("Przejście `${t.name}` nie trafia na swoje stanowisko.") }
+        }
+        for id in STATIONS { assert all.any { t => t.name.starts_with("$id-") } }
+    }
+}
+
+test "dźwignie, napisy i zadania są kompletne: skutek na dźwigni, warunek na napisie, talent w zadaniu" {
+    provide { std.sys.Host } {
+        let missing: Vec<str> = []
+        let sc = scenario("poligon")
+        let pulled: Vec<str> = []
+        let asked: Vec<str> = []
+        for scene in sc.scenes {
+            let .Use(prop) = scene.on else { continue }
+            if sc.places[5].props.any({ t => t.id == prop && t.kind == .Lever }) {
+                let all = scene.effects.clone()
+                for n in scene.nodes { for c in n.choices { all.append_move(c.then.effects.clone()) } }
+                for e in all { pulled.push(e.tag().clone()) }
+            }
+            if sc.places[6].props.any({ t => t.id == prop && t.kind == .Inscription }) {
+                for c in scene.needs { asked.push("${c.tag()} tak") }
+                for c in scene.unless { asked.push("${c.tag()} nie") }
+            }
+        }
+        for tag in krypta.core.Effect.tags() { if !pulled.contains(tag) { missing.push("Na stanowisku `skutki` nie ma dźwigni na skutek `$tag`.") } }
+        for tag in krypta.core.Cond.tags() { for way in ["tak", "nie"] { if !asked.contains("$tag $way") { missing.push("Na stanowisku `warunki` nie ma napisu na warunek `$tag` ($way).") } } }
+        for tag in krypta.core.Talent.tags() {
+            let shown = walks("poligon").any { t => t.name.starts_with("talenty-") && t.steps.any { s => s.command is .Act(.Learn { talent, .. }) && talent.tag() == tag } }
+            if !shown { missing.push("Na stanowisku `talenty` nie ma przejścia z talentem `$tag`.") }
+        }
+        nothing_missing(missing)
+    }
+}
+
+/// Nocne sprawdzenia grają botami tysiące razy, tu wystarczy próbka: nikt nie utknął, sceny się nie zapętliły, a bot nie dostał odmowy.
+test "boty przechodzą każdy z trzech scenariuszy do końca" {
+    provide { std.sys.Host } {
+        for id in FILES {
+            let w = krypta.core.World.new(scenario(id))
+            let r = krypta.core.Report {}
+            for seed in 0..6u32 { r.play(w, krypta.core.Setup { seed }) }
+            nothing_missing(if r.stuck.is_empty() && r.looped.is_empty() && r.refused == 0 { [] } else { ["$id: ${r.text()}"] })
+        }
+    }
+}
+
+test "każda rzecz, istota i wejście ma przejście, które ich używa, więc usunięte wywraca test swoją nazwą" {
+    provide { std.sys.Host } {
+        let missing: Vec<str> = []
+        for id in FILES {
+            let sc = scenario(id)
+            let text = std.json.encode(walks(id))
+            // Do dalszych wejść prowadzą też schody i dźwignie, a te mają własne przejścia.
+            let whole = std.json.encode(sc)
+            for p in sc.places {
+                for t in p.props { if !text.contains("\"${t.id}\"") && (t.name.is_empty() || !text.contains(": ${t.name}")) { missing.push("Rzeczy `${t.id}` z miejsca `${p.id}` nie dotyka żadne przejście.") } }
+                for u in p.units { if !text.contains("\"${u.id}\"") && (u.name.is_empty() || !text.contains(u.name)) { missing.push("Istoty `${u.id}` z miejsca `${p.id}` nie dotyka żadne przejście.") } }
+                // Pierwsze wejście jest domyślne, więc nikt go nie wymienia.
+                for i in 1..p.entries.len() { if !text.contains("\"${p.entries[i].id}\"") && !whole.contains("\"entry\":\"${p.entries[i].id}\"") { missing.push("Wejścia `${p.entries[i].id}` z miejsca `${p.id}` nie używa żadne przejście.") } }
+            }
+        }
+        nothing_missing(missing)
+    }
+}
+
+test "stanowisko da się powtórzyć: dźwignia, napis i ołtarz odpowiadają za każdym razem" {
+    provide { std.sys.Host } {
+        let missing: Vec<str> = []
+        let sc = scenario("poligon")
+        for p in sc.places {
+            for t in p.props {
+                let mine = [s.again for s in sc.scenes if s.on == .Use(t.id.clone())]
+                if !mine.is_empty() && !mine.contains(true) { missing.push("`${t.id}` działa tylko raz.") }
+                if t.kind is .Lever | .Altar | .Inscription && mine.is_empty() { missing.push("`${t.id}` nie odpowiada wcale.") }
+            }
+        }
+        nothing_missing(missing)
+    }
+}
+
+/// Gra, w której na stanowisku otwarto wszystkie drzwi, wezwano i obudzono wszystkich, a potem stało się `after`.
+priv fn stirred(world: krypta.core.World, place: krypta.core.Place, after: Vec<krypta.core.Effect>) -> krypta.core.Game needs { std.test.Asserts } {
+    let start: Vec<krypta.core.Effect> = [.Travel { place: place.id.clone() }]
+    for t in place.props { if t.kind == .Door { start.push(.Open { prop: t.id.clone() }) } }
+    for s in world.scenario.scenes {
+        let here = s.on is .Use(prop) && place.props.any { t => t.id == prop }
+        if here && s.effects.any({ e => e is .Spawn(_) }) { start.push(.Play(s.id.clone())) }
+    }
+    start.push(.Rouse {})
+    start.append_move(after.clone())
+    try { krypta.core.Game.new(world.scenario.clone(), krypta.core.Setup { seed: 1, start: move start })?.0 } catch {
+        krypta.core.Refusal { why } => {
+            std.test.fail_msg(why)
+            krypta.core.Game { world: world.clone(), state: krypta.core.State { rng: krypta.core.Rng.new(0) } }
+        }
+    }
+}
+
+test "na każde stanowisko wraca się spokojnie, a po klęsce można odpocząć, choćby wszyscy byli obudzeni i drzwi otwarte" {
+    provide { std.sys.Host } {
+        let world = krypta.core.World.new(scenario("poligon"))
+        let missing: Vec<str> = []
+        for place in world.scenario.places {
+            let back = stirred(world, place, [.Travel { place: "plac" }, .Travel { place: place.id.clone() }])
+            if back.view(.Party).mode != .Explore { missing.push("Powrót na `${place.id}` od razu zaczyna walkę.") }
+            let woken = stirred(world, place, [.Hurt { amount: 99 }])
+            try { let _ = woken.apply(.Act(.Rest(true)))? } catch { krypta.core.Refusal { why } => missing.push("Po klęsce na `${place.id}` nie da się przenocować: $why") }
+        }
+        nothing_missing(missing)
+    }
+}

@@ -360,7 +360,7 @@ pub fn Game.snares(g: Game, unit: str) -> Vec<Pos> {
 /// Drużyna ma w miejscu najwyżej jedną linkę, więc nowa zdejmuje starą.
 priv fn rig(w: World, mut p: Play, unit: u64, spot: Option<Pos>, spark: bool) fails { Refusal } {
     if p.state.battle is .Some(_) { can_act(p.state, unit)? }
-    if spark { fail Refusal { why: "Tu nie ma rzutu." } }
+    if spark { fail Refusal { why: NO_ROLL } }
     let .Some(at) = spot else { fail Refusal { why: NEIGHBOUR } }
     if !snares(w, p.state, unit).contains(at) { fail Refusal { why: NEIGHBOUR } }
     if p.state.battle is .Some(_) { p.state.units[unit].action = false }

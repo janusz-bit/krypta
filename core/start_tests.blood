@@ -87,6 +87,31 @@ test "momenty z samych skutków start ruszają, a powalona nimi drużyna przegry
     assert begun(sc, [.Hurt { amount: 99 }]).0.state.ending == "defeat"
 }
 
+test "gdy skutki otwarcia powalą całą drużynę, klęska idzie przed wejściem" {
+    // Bezpieczne miejsce: drużyna budzi się w nim i dopiero tam nadchodzi jedno `enter`.
+    let sc = stations([says("kleska", .PartyDown)])
+    sc.places[0].safe = true
+    let (g, log) = begun(sc, [.Travel { place: "obok" }, .Hurt { amount: 99 }])
+    assert said(log) == ["kleska", "wejscie-sala"] && g.world.scenario.places[g.state.place].id == "sala"
+    assert said(begun(sc, [.Hurt { amount: 99 }]).1) == ["kleska", "wejscie-sala"]
+    // Bez `start` tak samo: powala scena z momentem `start`.
+    sc.scenes[0].effects.push(.Hurt { amount: 99 })
+    assert said(begun(sc, []).1) == ["poczatek", "kleska", "wejscie-sala"]
+    // Bez bezpiecznego miejsca opowieść się kończy, a rozmowa z wejścia nie ma już z kim się zacząć.
+    let hard = stations([])
+    hard.scenes = [asks("rozmowa", .Enter("sala"))]
+    let (over, last) = begun(hard, [.Hurt { amount: 99 }])
+    assert over.state.ending == "defeat" && over.state.talk is .None && said(last).is_empty()
+    hard.scenes.push(Scene { id: "cios", on: .Start, effects: [.Hurt { amount: 99 }] })
+    assert begun(hard, []).0.state.ending == "defeat"
+}
+
+test "scena wejścia po start może przenieść drużynę dalej, a tam też nadchodzi wejście" {
+    let sc = stations([])
+    for scene in mut sc.scenes { if scene.id == "wejscie-obok" { scene.effects.push(.Travel { place: "dalej" }) } }
+    assert said(begun(sc, [.Travel { place: "obok" }]).1) == ["wejscie-obok", "wejscie-dalej"]
+}
+
 test "gra zaczęta w środku walki od razu ma turę, a boty grają nią do końca" {
     let sc = stations([Scene { id: "final", on: .Down("kosc"), effects: [.Finish("koniec")] }])
     let start: Vec<Effect> = [.Travel { place: "obok" }, .Rouse {}]

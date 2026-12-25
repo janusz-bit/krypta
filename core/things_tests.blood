@@ -275,6 +275,30 @@ test "iskra przy zamku to dwa rzuty, a znany wróg, który usłyszy, stoi w ostr
     assert rolled(log).dice.len() == 2
 }
 
+test "iskra przy rzeczy bez rzutu to odmowa, bez względu na to, ile ich zostało" {
+    let sc = stocked([
+        PropSpec { id: "napis", kind: .Inscription, at: at(2, 1) }, PropSpec { id: "oliwa", kind: .Oil, at: at(5, 1) }, PropSpec { id: "kufer", kind: .Chest, at: at(1, 2), lock: 12 }
+        PropSpec { id: "schowek", kind: .Chest, at: at(2, 2), hidden: 30 }, PropSpec { id: "plyta", kind: .Tomb, at: at(1, 3) }
+    ])
+    sc.heroes = [hero("ilsa", .Wizard)]
+    sc.places[0].entries[0].at = at(1, 1)
+    let read = Action.Use { unit: "ilsa", thing: "napis", verb: .Read, spark: true }
+    let shot = Action.Attack { unit: "ilsa", attack: "fire_bolt", target: "oliwa", spark: true }
+    for sparks in [0i32, 2] {
+        sc.sparks = sparks
+        let (g, _) = fresh(sc, Setup { seed: 1 })
+        assert refusal(mut g, read) == "Tu nie ma rzutu." && refusal(mut g, shot) == "Tu nie ma rzutu."
+        // To, co przeszkadza bardziej, ma pierwszeństwo, a o ukrytej rzeczy odmowa mówi tyle, co o nieistniejącej.
+        assert refusal(mut g, .Use { unit: "ilsa", thing: "schowek", verb: .Open, spark: true }) == "Nie widać rzeczy `schowek`."
+        assert refusal(mut g, .Use { unit: "ilsa", thing: "nic", verb: .Open, spark: true }) == "Nie widać rzeczy `nic`."
+        assert refusal(mut g, .Use { unit: "ilsa", thing: "plyta", verb: .Push, spark: true }) == "Za daleko."
+        assert refusal(mut g, .Attack { unit: "ilsa", attack: "quarterstaff", target: "oliwa", spark: true }) == "W rzeczy celuje się tylko ogniem."
+        let unlock = Action.Use { unit: "ilsa", thing: "kufer", verb: .Unlock, spark: true }
+        if sparks == 0 { assert refusal(mut g, unlock) == "Nie macie iskier." } else { assert rolled(act_now(mut g, unlock)).dice.len() == 2 }
+        assert !act_now(mut g, .Use { unit: "ilsa", thing: "napis", verb: .Read }).is_empty()
+    }
+}
+
 test "podpowiedź z daleka liczy pomoc przy rzeczy, a nie tam, gdzie bohater stoi teraz" {
     let sc = hall("####################\n#..................#\n####################", at(2, 1), [hero("bran", .Fighter), hero("mira", .Rogue)], [])
     sc.places[0].props = [PropSpec { id: "kufer", kind: .Chest, name: "Kufer", at: at(18, 1), lock: 12 }]

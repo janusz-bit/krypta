@@ -1,0 +1,214 @@
+/// Poligon używa wszystkiego, co potrafi silnik, i ktoś na to patrzy. Listy pochodzą z typów (`krypta.core.Book.gaps`),
+/// więc nowy wariant albo pole samo wywraca test i podaje swoją nazwę.
+namespace krypta.poligon
+
+/// Scenariusze poligonu. Każdy ma swoje przejścia w `poligon/tests/<id>.json`.
+const FILES: [str; 3] = ["poligon", "bez-zakonczen", "bez-obozu"]
+
+priv fn read(path: str) -> str needs { std.sys.Fs, std.test.Asserts } {
+    std.sys.Fs.read_text(path) catch {
+        _ => {
+            std.test.fail_msg("Nie da się przeczytać pliku $path. Testy działają z katalogu repozytorium.")
+            ""
+        }
+    }
+}
+
+priv fn scenario(id: str) -> krypta.core.Scenario needs { std.sys.Fs, std.test.Asserts } {
+    let text = read("poligon/$id.json")
+    std.json.decode<krypta.core.Scenario>(text) catch {
+        e => {
+            std.test.fail_msg("poligon/$id.json: ${e.format_in(text)}")
+            krypta.core.Scenario { id: "", title: "", intro: "", heroes: [], places: [] }
+        }
+    }
+}
+
+priv fn walks(id: str) -> Vec<krypta.core.Walkthrough> needs { std.sys.Fs, std.test.Asserts } {
+    let text = read("poligon/tests/$id.json")
+    std.json.decode<Vec<krypta.core.Walkthrough>>(text) catch {
+        e => {
+            std.test.fail_msg("poligon/tests/$id.json: ${e.format_in(text)}")
+            []
+        }
+    }
+}
+
+/// Gra przejścia o podanym początku nazwy. Zepsute wywraca test i mówi, na którym kroku i dlaczego. `scenes` zaznacza te, które ruszyły.
+priv fn played(world: krypta.core.World, id: str, prefix: str, mut scenes: Vec<bool>) -> Vec<krypta.core.Trace> needs { std.sys.Fs, std.test.Asserts } {
+    let out: Vec<krypta.core.Trace> = []
+    for t in walks(id) {
+        if !t.name.starts_with(prefix) { continue }
+        let got = t.play(world)
+        if got.stumble is .Some(s) { std.test.fail_msg(s.text(t)) }
+        if got.state is .Some(state) { for i in 0..scenes.len() { scenes[i] = scenes[i] || state.played[i] } }
+        out.push(got.trace.clone())
+    }
+    out
+}
+
+test "każda funkcja silnika jest w plikach, zaszła w którymś przejściu i ktoś jej tam oczekuje" {
+    provide { std.sys.Host } {
+        let files: Vec<krypta.core.Scenario> = []
+        let runs: Vec<krypta.core.Trace> = []
+        for id in FILES {
+            let world = krypta.core.World.new(scenario(id))
+            let scenes = [false for _ in world.scenario.scenes]
+            runs.append_move(played(world, id, "", mut scenes))
+            let idle = ["`${world.scenario.scenes[i].id}`" for i in 0..scenes.len() if !scenes[i]]
+            if !idle.is_empty() { std.test.fail_msg("Sceny, które nie ruszyły w żadnym przejściu `$id`: ${std.text.join(idle, ", ")}.") }
+            files.push(world.scenario.clone())
+        }
+        let gaps = krypta.core.Book.game().gaps(files, runs)
+        if !gaps.is_empty() { std.test.fail_msg(gaps.text()) }
+    }
+}
+
+// Przejścia każdego stanowiska osobno: zepsuta reguła wywraca test, który nazywa stanowisko.
+test "Plac: nocleg, talenty, rozmowa z towarzyszem i powrót po klęsce" { provide { std.sys.Host } { station("plac", 7) } }
+test "Rzeczy: każdy rodzaj, zamki, wyważanie i to, co ukryte" { provide { std.sys.Host } { station("rzeczy", 10) } }
+test "Ogień: światło, łańcuch, wybuch, linka i hałas" { provide { std.sys.Host } { station("ogien", 8) } }
+test "Walka: zasadzka, osłona, krąg, odwrót, trop i poddanie" { provide { std.sys.Host } { station("walka", 20) } }
+test "Rozmowa: tematy, próby na trzy sposoby, stawki i zamknięte odpowiedzi" { provide { std.sys.Host } { station("rozmowa", 9) } }
+test "Skutki: dźwignie, mistrz gry i zmiana grającego" { provide { std.sys.Host } { station("skutki", 20) } }
+test "Warunki: każdy napis raz mówi TAK, a raz NIE" { provide { std.sys.Host } { station("warunki", 8) } }
+test "Talenty: dwanaście zadań" { provide { std.sys.Host } { station("talenty", 12) } }
+test "Zakończenia: każda droga dochodzi do wpisu w księdze" { provide { std.sys.Host } { station("konce", 4) } }
+
+test "małe pliki: wygrana samymi celami i klęska, która kończy opowieść" {
+    provide { std.sys.Host } {
+        for id in ["bez-zakonczen", "bez-obozu"] {
+            let scenes: Vec<bool> = []
+            assert played(krypta.core.World.new(scenario(id)), id, "$id-", mut scenes).len() == walks(id).len() && !walks(id).is_empty()
+        }
+    }
+}
+
+/// Stan po `steps` krokach przejścia o podanej nazwie, tak jak widzi go gracz. Dziennik nie zna ani epilogu, ani tego, czego nie
+/// powiedziano, więc samo przejście by tego nie sprawdziło.
+priv fn seen_after(world: krypta.core.World, all: Vec<krypta.core.Walkthrough>, name: str, steps: Option<u64>) -> krypta.core.View needs { std.test.Asserts } {
+    let game = krypta.core.Game { world: world.clone(), state: krypta.core.State { rng: krypta.core.Rng.new(0) } }
+    for t in all {
+        if t.name != name { continue }
+        let part = krypta.core.Walkthrough { steps: t.steps.slice(0, steps ?? t.steps.len()), ending: "", ..t.clone() }
+        if part.play(world).state is .Some(state) { return krypta.core.Game { world: world.clone(), state: state.clone() }.view(.Party) }
+    }
+    std.test.fail_msg("Nie ma przejścia `$name`.")
+    game.view(.Party)
+}
+
+/// Co po `steps` krokach przejścia widać u istoty albo na planszy, słowami z tabeli niżej.
+priv fn trait_of(v: krypta.core.View, what: str, id: str) -> str {
+    if what == "linki" { return "${v.wires.len()}" }
+    if what == "zapowiedzi" { return "${v.threats.len() + v.units.count({ u => u.threat is .Some(_) })}" }
+    let .Some(i) = v.units.find_index({ u => u.id == id }) else { return "nie widać" }
+    let u = v.units[i]
+    match what {
+        "reakcja" => if u.reaction { "ma" } else { "nie ma" }
+        "gra" => match u.by { .Player => "człowiek", .Agent => "agent", .Bot => "bot" }
+        "ranny" => if u.hp < u.max_hp { "tak" } else { "nie" }
+        "zamiar" => if u.intent.is_empty() { "nieznany" } else { "znany" }
+        _ => "nie wiem, co to: $what"
+    }
+}
+
+test "skutek reguły widać w stanie, a nie tylko w dzienniku" {
+    provide { std.sys.Host } {
+        let world = krypta.core.World.new(scenario("poligon"))
+        let all = walks("poligon")
+        // Przejście, krok, istota, cecha i jej wartość: przed działaniem reguły i po nim.
+        for (name, step, id, what, wanted) in [
+            ("skutki-kto-gra", 1u64, "bran", "gra", "agent"), ("skutki-kto-gra", 4, "bran", "gra", "człowiek"), ("skutki-kto-gra", 4, "ilsa", "gra", "człowiek")
+            ("walka-odpychanie-na-mur", 3, "straznik", "reakcja", "ma"), ("walka-odpychanie-na-mur", 4, "straznik", "reakcja", "nie ma")
+            ("talenty-rozkaz", 4, "mira", "reakcja", "ma"), ("talenty-rozkaz", 5, "mira", "reakcja", "nie ma")
+            ("talenty-zaslona", 5, "bran", "reakcja", "ma"), ("talenty-zaslona", 6, "bran", "reakcja", "nie ma")
+            ("talenty-echo", 5, "trojak-3", "reakcja", "nie ma"), ("talenty-czytanie", 3, "przeciwnik", "zamiar", "nieznany"), ("talenty-czytanie", 4, "przeciwnik", "zamiar", "znany")
+            ("walka-krag", 3, "", "zapowiedzi", "1"), ("walka-krag-przerwany", 6, "", "zapowiedzi", "0"), ("walka-krag", 6, "bran", "ranny", "nie"), ("walka-krag", 7, "bran", "ranny", "tak")
+            ("walka-czar", 1, "bran", "ranny", "tak"), ("ogien-linka", 6, "", "linki", "1"), ("ogien-linka", 7, "", "linki", "0")
+        ] {
+            assert "$name, krok $step, $what $id: ${trait_of(seen_after(world, all, name, .Some(step)), what, id)}" == "$name, krok $step, $what $id: $wanted"
+        }
+    }
+}
+
+test "epilog mówi o tym, co naprawdę się stało" {
+    provide { std.sys.Host } {
+        let world = krypta.core.World.new(scenario("poligon"))
+        let all = walks("poligon")
+        for (name, text) in [
+            ("konce-zgoda", "Straż przyjęła księgę bez jednego pytania. Bran podpisał się pierwszy. Janko dopisał na marginesie, że on też tam był.")
+            ("konce-niezgoda", "Straż przyjęła księgę bez jednego pytania. Podpisy stoją daleko od siebie.")
+            ("konce-do-poprawy", "Poligon zamknięto do wiosny. W rubryce „straty” jest zero. Ilsa zrobiła z tego osobny rozdział.")
+            ("konce-po-klesce", "Poligon zamknięto do wiosny. W rubryce „straty” wpisano, ile razy trzeba było was zbierać z posadzki. Ilsa zrobiła z tego osobny rozdział.")
+            ("skutki-koniec", "Ktoś pociągnął za dźwignię, zanim reszta skończyła.")
+            ("skutki-koniec-z-jankiem", "Ktoś pociągnął za dźwignię, zanim reszta skończyła. Janko twierdzi, że to nie on.")
+        ] {
+            let end = seen_after(world, all, name, .None).ending ?? krypta.core.EndingView { id: "", title: "", lines: [] }
+            assert "$name: ${std.text.join([l.text.clone() for l in end.lines], " ")}" == "$name: $text"
+        }
+    }
+}
+
+test "kwestia z warunkiem pada tylko wtedy, gdy on zachodzi, a z `unless` tylko wtedy, gdy nie" {
+    provide { std.sys.Host } {
+        let world = krypta.core.World.new(scenario("poligon"))
+        let all = walks("poligon")
+        for (name, step, text) in [
+            ("skutki-licznik", 1u64, "Licznik ma od jednego do dziewięciu."), ("skutki-licznik", 4, "Licznik ma dziesięć albo więcej."), ("skutki-licznik", 6, "Licznik stoi na zerze.")
+            ("rozmowa-krzepa", 2, "Stoi w górze. Możecie je już odstawić. Wybierajcie. Każda próba bierze inną cechę.")
+            ("rozmowa-krzepa-porazka", 2, "Ani drgnęło. Nie wy pierwsi. Raz już się nie udało. Tym bardziej wybierajcie.")
+            ("plac-rozmowa", 1, "Na bramie nikt nie ćwiczył. Myśleliśmy, że wystarczy stać.")
+            ("plac-rozmowa-po-klesce", 1, "Na bramie nikt nie ćwiczył. Myśleliśmy, że wystarczy stać. Teraz wiem, jak się pada. Też nauka.")
+        ] {
+            let said: Vec<str> = match seen_after(world, all, name, .Some(step)).talk { .Some(t) => [l.text.clone() for l in t.said], .None => [] }
+            assert "$name: ${std.text.join(said, " ")}" == "$name: $text"
+        }
+    }
+}
+
+test "temat rozmowy z kowalem zmienia się po pierwszej, a przy stawce widać wartości" {
+    provide { std.sys.Host } {
+        assert begun(krypta.core.Setup { seed: 1 }).legal("mira").deeds.any { d => d.label == "Porozmawiaj: o ćwiczeniach" }
+        let start: Vec<krypta.core.Effect> = [.Travel { place: "rozmowa", entry: "przy-kowalu" }]
+        for (fact, topic) in [("nic", "Porozmawiaj: o pogodzie"), ("znajomy", "Porozmawiaj: o próbach")] {
+            let effects = start.clone()
+            effects.push(.Set { fact: fact.clone() })
+            let g = begun(krypta.core.Setup { seed: 1, start: move effects })
+            assert g.legal("bran").deeds.any { d => d.label == topic }
+            if fact == "nic" { continue }
+            try { let _ = g.apply(.Act(.Talk { unit: "bran", to: "kowal" }))? } catch { krypta.core.Refusal { why } => std.test.fail_msg(why) }
+            let .Some(t) = g.view(.Party).talk else { std.test.fail_msg("Kowal milczy."); return }
+            assert [u.value.clone() for u in g.view(.Party).units if u.side == .Party] == ["przysięga", "prawda", "wolność"]
+            assert ["${k.hero}: ${k.value}" for k in t.choices[6].stakes] == ["bran: przysięga", "ilsa: prawda"]
+        }
+    }
+}
+
+test "drużyna budzi się raz: przy zwykłym powrocie na plac nikt nie mówi o klęsce" {
+    provide { std.sys.Host } {
+        let world = krypta.core.World.new(scenario("poligon"))
+        for t in walks("poligon") {
+            let wanted = match t.name { "plac-kleska" | "talenty-kleska" => 1u64, "plac-poczatek" | "rzeczy-droga" => 0, _ => continue }
+            let got = t.play(world)
+            let woken: u64 = 0
+            for rows in got.journal { woken += rows.count { row => row.contains("Budzicie się") } }
+            assert "${t.name} $woken" == "${t.name} $wanted"
+        }
+    }
+}
+
+priv fn begun(setup: krypta.core.Setup) -> krypta.core.Game needs { std.sys.Fs, std.test.Asserts } {
+    try { krypta.core.Game.new(scenario("poligon"), setup)?.0 } catch {
+        krypta.core.Refusal { why } => {
+            std.test.fail_msg(why)
+            krypta.core.Game { world: krypta.core.World.new(scenario("poligon")), state: krypta.core.State { rng: krypta.core.Rng.new(0) } }
+        }
+    }
+}
+
+/// Gra przejścia stanowiska. `least` pilnuje, żeby test nie przeszedł, bo nie znalazł żadnego.
+priv fn station(id: str, least: u64) needs { std.sys.Fs, std.test.Asserts } {
+    let scenes: Vec<bool> = []
+    let n = played(krypta.core.World.new(scenario("poligon")), "poligon", "$id-", mut scenes).len()
+    if n < least { std.test.fail_msg("Stanowisko `$id` ma $n przejść, a miało co najmniej $least.") }
+}

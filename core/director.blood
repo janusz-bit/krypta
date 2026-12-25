@@ -15,6 +15,17 @@ const MAX_LOUD: i32 = 12
 /// Tyle propozycji mieści się w odmowie.
 const MAX_LISTED: u64 = 12
 
+/// Skutki, których mistrz gry nie wykona nigdy: rozstrzygałyby za gracza. Pyta o nie też kontrola przejść.
+pub fn Effect.overrules(e: Effect) -> bool {
+    match e {
+        .Finish(_) | .Travel { .. } | .Hurt { .. } | .Ignite(_) | .Remove(_) | .Remember { .. } | .Milestone | .Join(_) | .Leave(_) => true
+        .Say { .. } | .Set { .. } | .Add { .. } | .Tick { .. } | .Spawn(_) | .StandDown(_) | .Rouse(_) | .AddGoal(_) | .FinishGoal(_) | .DropGoal(_) => false
+        .Supply { .. } | .Light { .. } | .Open { .. } | .Reveal(_) | .Noise { .. } | .Play(_) => false
+    }
+}
+
+const OVERRULED: str = "Mistrz gry nie rozstrzyga za gracza. Wolno: say, spawn, stand_down, rouse, add_goal, finish_goal, drop_goal, set, add, tick, supply, light, open, reveal, noise, play."
+
 /// Wykonuje skutki po kolei. Błąd w jednym cofa wszystkie: silnik odrzuca wtedy całą kopię stanu.
 pub fn direct(w: World, mut p: Play, effects: Vec<Effect>) fails { Refusal } {
     if effects.is_empty() || effects.len() > MAX_EFFECTS { fail Refusal { why: "Podaj od 1 do $MAX_EFFECTS skutków." } }
@@ -28,6 +39,7 @@ pub fn direct(w: World, mut p: Play, effects: Vec<Effect>) fails { Refusal } {
 
 /// Sprawdza skutek w stanie, który zostawiły poprzednie, i wykonuje go.
 priv fn bestow(w: World, mut p: Play, effect: Effect) fails { Refusal } {
+    if effect.overrules() { fail Refusal { why: OVERRULED } }
     let s = p.state
     let things = s.boards[s.place].things
     match effect {
@@ -87,9 +99,8 @@ priv fn bestow(w: World, mut p: Play, effect: Effect) fails { Refusal } {
                 fail Refusal { why: if known { "Scena `$scene` nie może teraz ruszyć: już była albo jej warunki nie zachodzą." } else { why } }
             } }
         }
-        .Finish { .. } | .Travel { .. } | .Hurt { .. } | .Ignite { .. } | .Remove { .. } | .Remember { .. } | .Milestone | .Join { .. } | .Leave { .. } => {
-            fail Refusal { why: "Mistrz gry nie rozstrzyga za gracza. Wolno: say, spawn, stand_down, rouse, add_goal, finish_goal, drop_goal, set, add, tick, supply, light, open, reveal, noise, play." }
-        }
+        // Odrzucone wyżej.
+        .Finish { .. } | .Travel { .. } | .Hurt { .. } | .Ignite { .. } | .Remove { .. } | .Remember { .. } | .Milestone | .Join { .. } | .Leave { .. } => {}
     }
     affect(w, mut p, effect)
 }
