@@ -346,7 +346,7 @@ test "plan z iskrą przeżywa dojście, a zasadzka na kogoś, kto odszedł, nie"
     assert go is .Move { .. } && t.make(go) == ""
     assert t.next() == .Use { unit: "bran", thing: "kufer", verb: .Unlock, spark: true }
     let den = Table.of(hall(SPLIT, at(1, 1), [hero("mira", .Rogue)], [foe("kosc", .Skeleton, 3, 1, .Asleep)]), 2)
-    for (x, there) in [(3, true), (9, false)] {
+    for (x, there) in [(3i32, true), (9, false)] {
         den.play.state.units[1].at = at(x, 1)
         den.play.state.units[1].seen = true
         assert still_offered(den.world, den.play.state, Errand { action: swing("mira", "thrown_knife", "kosc"), unit: 0, from: at(1, 1), key: 1, rank: 1, cost: 0 }) == there

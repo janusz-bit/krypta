@@ -30,21 +30,45 @@ async function until(what, ready, ms = 30000) {
 
 // --- Scenariusz i pliki -----------------------------------------------------------
 
-const scenario = (id, about = 'Strażnik.') => ({
+const scenario = (id, scenes = []) => ({
   id, title: `Próba ${id}`, intro: 'Krótka sala.',
-  heroes: [{ id: 'bran', kind: 'fighter', name: 'Bran', about }, { id: 'ilsa', kind: 'wizard', name: 'Ilsa' }],
+  heroes: [{ id: 'bran', kind: 'fighter', name: 'Bran' }, { id: 'ilsa', kind: 'wizard', name: 'Ilsa' }],
   places: [{
     id: 'sala', name: 'Sala',
     map: ['########', '#......#', '#......#', '#......#', '#......#', '#......#', '#......#', '########'],
     entries: [{ id: 'a', at: [2, 2] }], zones: [{ id: 'kat', at: [5, 5], size: [2, 2] }],
   }],
   goals: [{ id: 'kat', text: 'Stańcie razem w kącie.', done: [{ type: 'party_in', zone: 'kat' }] }],
+  scenes,
 });
+
+// Setki kilobajtów w granicach kontroli: sceny, które czekają na klęskę.
+const say = text => ({ type: 'say', who: 'Narrator', text });
+const bulk = Array.from({ length: 150 }, (_, i) => ({ id: `tlo-${i}`, on: { type: 'party_down' }, do: [1, 2, 3].map(() => say('słowo '.repeat(66))) }));
+
+// Najcięższa kontrola z recenzji: wielka sala, czworo bohaterów, szesnastu śpiących łuczników i 48 dźwigni.
+const heavy = id => {
+  const hall = Array(32).fill('.'.repeat(32));
+  const levers = Array.from({ length: 48 }, (_, i) => ({ id: `d${i}`, kind: 'lever', at: [2 + (i % 16) * 2 - (i % 16 === 15 ? 1 : 0), 6 + Math.floor(i / 16) * 6] }));
+  return {
+    ...scenario(id, levers.map((lever, i) => ({ id: `s${i}`, on: { type: 'use', prop: lever.id }, do: [{ type: 'tick', clock: `z${i % 4}` }, { type: 'set', fact: `f${i}` }] }))),
+    heroes: ['fighter', 'wizard', 'rogue', 'wizard'].map((kind, i) => ({ id: `h${i}`, kind, name: `H${i}` })),
+    places: [
+      { id: 'oboz', name: 'Obóz', safe: true, map: Array(8).fill('........'), entries: [{ id: 'a', at: [2, 2] }], props: [{ id: 'w-dol', kind: 'stairs', at: [7, 7], to: 'sala' }] },
+      {
+        id: 'sala', name: 'Sala', map: hall, entries: [{ id: 'a', at: [1, 1] }], props: levers,
+        units: Array.from({ length: 16 }, (_, i) => ({ id: `u${i}`, kind: 'skeleton_archer', at: [i * 2, 30], stance: 'asleep' })),
+      },
+    ],
+    clocks: [0, 1, 2, 3].map(i => ({ id: `z${i}`, name: `Zegar ${i}`, size: 12 })),
+    goals: [{ id: 'cel', text: 'Uciszcie wszystkich.', done: Array.from({ length: 16 }, (_, i) => ({ type: 'down', unit: `u${i}` })) }],
+  };
+};
 
 function prepare() {
   for (const dir of ['dist', 'scenarios']) mkdirSync(join(root, dir), { recursive: true });
   writeFileSync(join(root, 'scenarios/mala.json'), JSON.stringify(scenario('mala')));
-  writeFileSync(join(root, 'scenarios/duza.json'), JSON.stringify(scenario('duza', 'słowo '.repeat(30000))));
+  writeFileSync(join(root, 'scenarios/duza.json'), JSON.stringify(scenario('duza', bulk)));
   writeFileSync(join(root, 'dist/index.html'), '<p>Krypta</p>');
   writeFileSync(join(root, 'dist/client.wasm'), 'moduł'.repeat(400000));
   writeFileSync(join(root, 'dist/client.wasm.gz'), gzipSync('moduł'.repeat(400000)));
@@ -53,7 +77,7 @@ function prepare() {
   symlinkSync(work, join(root, 'dist/katalog'));
   symlinkSync('index.html', join(root, 'dist/swoje.html'));
   writeFileSync(join(root, 'dist/.env'), 'TAJNE');
-  writeFileSync(join(work, 'obcy.json'), JSON.stringify(scenario('obcy', 'TAJNE')));
+  writeFileSync(join(work, 'obcy.json'), JSON.stringify({ ...scenario('obcy'), intro: 'TAJNE' }));
   symlinkSync(join(work, 'obcy.json'), join(root, 'scenarios/obcy.json'));
 }
 
@@ -342,6 +366,25 @@ step('duże kontrole naraz stoją w kolejce i nie zatrzymują strony', async () 
   // Wszystkie trzy w jednym kawałku to kilka sekund; próg jest szeroki dla maszyny w CI.
   assert.ok(slowest < 1500, `${slowest} ms`);
   console.log(`    trzy kontrole 12 map 32×32: najdłuższa przerwa strony ${slowest} ms`);
+});
+
+step('najcięższa kontrola nie zatrzymuje strony i kończy się w terminie', async () => {
+  let done = false, slowest = 0;
+  const began = Date.now();
+  const checking = tool('check_mission', { mission: heavy('ciezka') }).finally(() => { done = true; });
+  while (!done) {
+    const before = Date.now();
+    await request({});
+    slowest = Math.max(slowest, Date.now() - before);
+    await sleep(5);
+  }
+  const report = await checking;
+  const seconds = (Date.now() - began) / 1000;
+  assert.match(report.text, /rozegrane: \d+/);
+  assert.ok(seconds < 55, `${seconds} s`);
+  // Cel to 300 ms na zwykłym komputerze; CI jest 2-3 razy wolniejsze.
+  assert.ok(slowest < 900, `${slowest} ms`);
+  console.log(`    ${report.text.split('\n')[1]} Czas ${seconds.toFixed(0)} s, najdłuższa przerwa strony ${slowest} ms`);
 });
 
 step('10 kart: czas POST /ask i pamięć', async () => {

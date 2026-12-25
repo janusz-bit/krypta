@@ -50,7 +50,7 @@ const SCENARIO_GUIDE: str = """
     goals: {id, text, done?: [warunki]}. Cel bez warunków czeka na finish_goal. Bez endings wygrywa się spełnieniem celów.
 
     nodes (rozmowa): {id, say:[{who,text,if?,unless?}], choices?, do?, next?}. choices: {text, who?, if?, unless?, locked?,
-    stakes?:[{hero,honoured,text}], check?:{skill: might|agility|lore|voice|wits, dc, factors?:[{text,by,if?}]},
+    stakes?:[{hero,honoured,text}], check?:{skill: might|agility|lore|voice|wits, dc, factors?:[{text,by,if?,unless?}]},
     then:{say?,do?,next?}, cost?, fail?}. Wybór z testem musi mieć fail.
 
     Kontrola (check_mission) zwraca wszystko naraz. Błędy trzeba poprawić, żeby zapisać: złe nazwy i liczby, próba bez fail,

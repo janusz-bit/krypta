@@ -70,14 +70,16 @@ pub fn library_frame(root: str) -> str needs { Disk, std.sys.Stdio } {
     std.json.encode(krypta.core.ToBrowser.Library { scenarios: catalogue(root) })
 }
 
+pub fn shelved(root: str, id: str) -> bool needs { Disk } { Disk.names("$root/scenarios").contains("$id.json") }
+
+pub fn taken(id: str) -> str { "Scenariusz `$id` już istnieje. Zmień `id` albo ustaw `overwrite`." }
+
 /// Zapisuje sprawdzony scenariusz i od razu odświeża menu we wszystkich kartach. Świat jest dowodem,
 /// że przeszedł kontrolę: serwer buduje go tylko wtedy, gdy nie ma błędów.
 pub fn shelve(root: str, version: u64, world: krypta.core.World, overwrite: bool) -> str needs { Disk, http.SseHub, std.sys.Stdio } fails { krypta.core.Refusal } {
     let scenario = world.scenario
     let path = scenario_path(root, scenario.id)
-    if !overwrite && Disk.names("$root/scenarios").contains("${scenario.id}.json") {
-        fail krypta.core.Refusal { why: "Scenariusz `${scenario.id}` już istnieje. Zmień `id` albo ustaw `overwrite`." }
-    }
+    if !overwrite && shelved(root, scenario.id) { fail krypta.core.Refusal { why: taken(scenario.id) } }
     try {
         save_atomic(path, std.json.format_pretty(std.json.encode(scenario)) ?? std.json.encode(scenario))?
     } catch {

@@ -109,10 +109,10 @@ test "odmowa rdzenia wraca ze zdaniem i niczego nie zmienia" {
 
 test "karta, która przestała czytać, jest odcinana, a pozostałe grają dalej" {
     provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
-        // Długi opis bohatera sprawia, że każde rozpoczęcie gry to setki kilobajtów na kartę.
-        let long = ""
-        for _ in 0..20_000 { long.push("dziesięć. ") }
-        put("scenarios/przyklad.json", EXAMPLE.replace("\"name\": \"Bran\"", "\"name\": \"Bran\", \"about\": \"$long\""))
+        // Wiele długich kwestii sprawia, że każde rozpoczęcie gry to setki kilobajtów na kartę.
+        let speech = std.text.repeat("dziesięć. ", 40)
+        let bulk = ["{\"id\": \"tlo-$i\", \"on\": {\"type\": \"party_down\"}, \"do\": [{\"type\": \"say\", \"who\": \"Narrator\", \"text\": \"$speech\"}, {\"type\": \"say\", \"who\": \"Narrator\", \"text\": \"$speech\"}, {\"type\": \"say\", \"who\": \"Narrator\", \"text\": \"$speech\"}]}" for i in 0..190]
+        put("scenarios/przyklad.json", EXAMPLE.replace("\"scenes\": [", "\"scenes\": [${std.text.join(bulk, ",")},"))
         let lab = Lab.open()?
         defer lab.close()
         let slow = card(mut lab)?
