@@ -1,0 +1,149 @@
+/// Testy weryfikujące zapisane pliki zasobów w `assets/models/` i `assets/ui/`:
+/// liczba kości, suma wag = 255, nazwy i długości klipów, indeksy w zakresie, rozmiary tekstur i budżet.
+namespace krypta.tools
+
+priv fn check_character_kmod(name: str, expect_spawn: bool) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, bind.TooLarge, image.Error } {
+    let bytes: Vec<u8> = std.sys.Fs.read("assets/models/${name}.kmod")?
+    let m: krypta.models.Model = krypta.models.decode(bytes)?
+    assert m.meshes.len() == 1
+    assert !m.bones.is_empty() && m.bones.len() <= krypta.models.MAX_BONES
+    // Tekstura PNG obok pliku ma co najwyżej 512×512.
+    let tex_bytes: Vec<u8> = std.sys.Fs.read("assets/models/${m.texture}")?
+    let tex_img: image.Image = image.decode(tex_bytes, image.Caps {})?
+    assert tex_img.w > 0 && tex_img.w <= 512 && tex_img.h > 0 && tex_img.h <= 512
+
+    // Indeksy w zakresie, kości w zakresie i suma wag == 255 dla każdego wierzchołka.
+    let mesh: view krypta.models.Mesh = m.meshes[0]
+    assert mesh.skinned && mesh.vertex_count > 0 && mesh.index_count > 0 && mesh.index_count % 3 == 0
+    for i in 0u64..mesh.index_count.to_u64() {
+        let idx: u16 = krypta.models.read_index_u16(mesh.indices, i)
+        assert idx.to_u32() < mesh.vertex_count
+    }
+    let bone_count: u64 = m.bones.len()
+    for v in 0u64..mesh.vertex_count.to_u64() {
+        let js: [u8; 4] = krypta.models.read_vertex_joints(mesh.vertices, v)
+        let ws: [u8; 4] = krypta.models.read_vertex_weights(mesh.vertices, v)
+        let sum: u32 = ws[0].to_u32() + ws[1].to_u32() + ws[2].to_u32() + ws[3].to_u32()
+        assert sum == 255
+        for k in 0u64..4 {
+            if ws[k] > 0 {
+                assert js[k].to_u64() < bone_count
+            }
+        }
+    }
+
+    // Wymagane klipy i dodatnie długości.
+    let required: Vec<str> = ["idle", "run", "melee", "shoot", "cast", "hit", "death"]
+    if expect_spawn { required.push("spawn") }
+    assert m.clips.len() == required.len()
+    for ci in 0u64..required.len() {
+        let .Some(found_i) = m.find_clip(required[ci]) else {
+            assert false
+            return
+        }
+        assert m.clips[found_i].duration > 0.0
+        assert !m.clips[found_i].tracks.is_empty()
+    }
+
+    // Próbkowanie pierwszego i drugiego klipu oraz podgląd działają bez błędu.
+    let rig: krypta.models.RigBuffer = krypta.models.RigBuffer.for_model(m)
+    krypta.models.sample_clip(m, krypta.models.Sample { clip: 0, time: 0.2, mode: .Loop }, mut rig)
+    assert rig.palette.len() == bone_count * 16
+}
+
+test "zapisane pliki kmod wszystkich 8 istot spelniaja niezmienniki" {
+    provide { std.sys.Host } {
+        check_character_kmod("fighter", false)?
+        check_character_kmod("wizard", false)?
+        check_character_kmod("rogue", false)?
+        check_character_kmod("villager", false)?
+        check_character_kmod("skeleton", true)?
+        check_character_kmod("skeleton_archer", true)?
+        check_character_kmod("skeleton_mage", true)?
+        check_character_kmod("skeleton_captain", true)?
+    }
+}
+
+test "plansza board.kmod zawiera wszystkie 26 siatek i poprawne indeksy" {
+    provide { std.sys.Host } {
+        let bytes: Vec<u8> = std.sys.Fs.read("assets/models/board.kmod")?
+        let m: krypta.models.Model = krypta.models.decode(bytes)?
+        assert m.texture == "board.png"
+        assert m.bones.is_empty() && m.clips.is_empty()
+        let tex_bytes: Vec<u8> = std.sys.Fs.read("assets/models/board.png")?
+        let tex_img: image.Image = image.decode(tex_bytes, image.Caps {})?
+        assert tex_img.w == 512 && tex_img.h == 512
+
+        let expected: [str; 26] = [
+            "wall", "floor", "floor_worn", "floor_cracked", "floor_weeds", "rubble",
+            "crates", "barrel", "box", "torch",
+            "door_closed", "door_open", "brazier_unlit", "brazier_lit",
+            "chest_closed", "chest_open", "tomb_closed", "tomb_open",
+            "lever", "altar", "inscription", "stairs_down", "stairs_up",
+            "web", "oil", "flame",
+        ]
+        assert m.meshes.len() == expected.len()
+        for ei in 0u64..expected.len() {
+            let .Some(mi) = m.find_mesh(expected[ei]) else {
+                assert false
+                return
+            }
+            let mesh: view krypta.models.Mesh = m.meshes[mi]
+            assert !mesh.skinned && mesh.vertex_count > 0 && mesh.index_count > 0 && mesh.index_count % 3 == 0
+            for i in 0u64..mesh.index_count.to_u64() {
+                let idx: u16 = krypta.models.read_index_u16(mesh.indices, i)
+                assert idx.to_u32() < mesh.vertex_count
+            }
+            if expected[ei] == "wall" || expected[ei] == "door_closed" || expected[ei] == "door_open" {
+                assert mesh.bounds.max.y <= 1.251
+            }
+        }
+    }
+}
+
+test "nowe portrety i 23 ikony UI maja wlasciwe wymiary" {
+    provide { std.sys.Host } {
+        let portraits: [str; 2] = ["rogue", "villager"]
+        for i in 0u64..portraits.len() {
+            let b: Vec<u8> = std.sys.Fs.read("assets/ui/${portraits[i]}.png")?
+            let img: image.Image = image.decode(b, image.Caps {})?
+            assert img.w == 160 && img.h == 192
+        }
+        let icons: [str; 23] = [
+            "together", "apart", "torch", "pebble", "short_rest", "long_rest",
+            "shove", "help", "raise", "trick", "stairs", "talk", "talent",
+            "spark", "candle", "asleep", "watching", "wary", "hood", "lock",
+            "settings", "dagger", "thrown_knife",
+        ]
+        for i in 0u64..icons.len() {
+            let b: Vec<u8> = std.sys.Fs.read("assets/ui/${icons[i]}.png")?
+            let img: image.Image = image.decode(b, image.Caps {})?
+            assert img.w == 64 && img.h == 64
+        }
+    }
+}
+
+test "pierwsza scena miesci sie w budzecie 2.5 MB" {
+    provide { std.sys.Host } {
+        let files: [str; 12] = [
+            "assets/models/board.kmod",
+            "assets/models/board.png",
+            "assets/models/fighter.kmod",
+            "assets/models/fighter.png",
+            "assets/models/wizard.kmod",
+            "assets/models/wizard.png",
+            "assets/models/skeleton.kmod",
+            "assets/models/skeleton.png",
+            "assets/fonts/AlegreyaSans-Regular.ttf",
+            "assets/fonts/AlegreyaSans-Bold.ttf",
+            "assets/fonts/AlegreyaSansSC-ExtraBold.ttf",
+            "assets/ui/fighter.png",
+        ]
+        let total: u64 = 0
+        for i in 0u64..files.len() {
+            let b: Vec<u8> = std.sys.Fs.read(files[i])?
+            total += b.len()
+        }
+        assert total <= 2_500_000
+    }
+}

@@ -1,0 +1,193 @@
+/// Testy wczytywania GLB, obcinania ścian, szkieletów i upraszczania klipów — bez sieci.
+namespace krypta.tools
+
+priv fn push_u32_le_buf(mut out: Vec<u8>, v: u32) {
+    out.push((v & 0xFF).to_u8())
+    out.push(((v >> 8) & 0xFF).to_u8())
+    out.push(((v >> 16) & 0xFF).to_u8())
+    out.push(((v >> 24) & 0xFF).to_u8())
+}
+
+priv fn push_u16_le_buf(mut out: Vec<u8>, v: u16) {
+    out.push((v & 0xFF).to_u8())
+    out.push(((v >> 8) & 0xFF).to_u8())
+}
+
+priv fn push_f32_le_buf(mut out: Vec<u8>, v: f32) {
+    push_u32_le_buf(mut out, std.f32.to_bits(v))
+}
+
+priv fn build_glb(json_text: str, bin_data: [u8]) -> Vec<u8> {
+    let jlen: u64 = json_text.len()
+    let jpad: u64 = (4 - (jlen % 4)) % 4
+    let jchunk: u64 = jlen + jpad
+    let blen: u64 = bin_data.len()
+    let bpad: u64 = (4 - (blen % 4)) % 4
+    let bchunk: u64 = blen + bpad
+    let total: u64 = 12 + 8 + jchunk + 8 + bchunk
+    let out: Vec<u8> = Vec.with_capacity(total)
+    push_u32_le_buf(mut out, 0x46546C67)
+    push_u32_le_buf(mut out, 2)
+    push_u32_le_buf(mut out, total.to_u32())
+    push_u32_le_buf(mut out, jchunk.to_u32())
+    push_u32_le_buf(mut out, 0x4E4F534A)
+    for i in 0u64..jlen { out.push(json_text.byte(i)) }
+    for _ in 0u64..jpad { out.push(' ') }
+    push_u32_le_buf(mut out, bchunk.to_u32())
+    push_u32_le_buf(mut out, 0x004E4942)
+    for i in 0u64..blen { out.push(bin_data[i]) }
+    for _ in 0u64..bpad { out.push(0) }
+    out
+}
+
+/// Buduje mały, poprawny GLB w pamięci: trójkąt o skórze z 2 kośćmi (plus 1 zbędna kość) i 1 klipem.
+priv fn synthetic_rigged_glb() -> Vec<u8> {
+    let bin: Vec<u8> = []
+    // 0: POSITION (3 x vec3 f32 = 36 B, offset 0)
+    let pos_off: u64 = bin.len()
+    push_f32_le_buf(mut bin, 0.0); push_f32_le_buf(mut bin, 0.0); push_f32_le_buf(mut bin, 0.0)
+    push_f32_le_buf(mut bin, 1.0); push_f32_le_buf(mut bin, 0.0); push_f32_le_buf(mut bin, 0.0)
+    push_f32_le_buf(mut bin, 0.0); push_f32_le_buf(mut bin, 2.0); push_f32_le_buf(mut bin, 0.0)
+    // 1: NORMAL (3 x vec3 f32 = 36 B, offset 36)
+    let norm_off: u64 = bin.len()
+    for _ in 0u64..3 {
+        push_f32_le_buf(mut bin, 0.0); push_f32_le_buf(mut bin, 0.0); push_f32_le_buf(mut bin, 1.0)
+    }
+    // 2: TEXCOORD_0 (3 x vec2 f32 = 24 B, offset 72)
+    let uv_off: u64 = bin.len()
+    push_f32_le_buf(mut bin, 0.0); push_f32_le_buf(mut bin, 0.0)
+    push_f32_le_buf(mut bin, 1.0); push_f32_le_buf(mut bin, 0.0)
+    push_f32_le_buf(mut bin, 0.5); push_f32_le_buf(mut bin, 1.0)
+    // 3: JOINTS_0 (3 x vec4 u8 = 12 B, offset 96)
+    let j_off: u64 = bin.len()
+    bin.push(0); bin.push(0); bin.push(0); bin.push(0)
+    bin.push(0); bin.push(1); bin.push(0); bin.push(0)
+    bin.push(1); bin.push(0); bin.push(0); bin.push(0)
+    // 4: WEIGHTS_0 (3 x vec4 f32 = 48 B, offset 108)
+    let w_off: u64 = bin.len()
+    push_f32_le_buf(mut bin, 1.0); push_f32_le_buf(mut bin, 0.0); push_f32_le_buf(mut bin, 0.0); push_f32_le_buf(mut bin, 0.0)
+    push_f32_le_buf(mut bin, 0.5); push_f32_le_buf(mut bin, 0.5); push_f32_le_buf(mut bin, 0.0); push_f32_le_buf(mut bin, 0.0)
+    push_f32_le_buf(mut bin, 1.0); push_f32_le_buf(mut bin, 0.0); push_f32_le_buf(mut bin, 0.0); push_f32_le_buf(mut bin, 0.0)
+    // 5: INDICES (3 x u16 = 6 B + 2 B pad, offset 156)
+    let idx_off: u64 = bin.len()
+    push_u16_le_buf(mut bin, 0); push_u16_le_buf(mut bin, 1); push_u16_le_buf(mut bin, 2)
+    push_u16_le_buf(mut bin, 0)
+    // 6: IBMs (3 x mat4 f32 = 192 B, offset 164): 3 kości (root, tip, unused_ik)
+    let ibm_off: u64 = bin.len()
+    let id_arr: [f32; 16] = krypta.models.Mat4.to_array(krypta.models.Mat4.identity())
+    for _ in 0u64..3 {
+        for k in 0u64..16 { push_f32_le_buf(mut bin, id_arr[k]) }
+    }
+    // 7: Animacja: 5 klatek liniowych czasu (0, 0.25, 0.5, 0.75, 1.0) -> powinno zredukować się do 2 klatek!
+    let t_off: u64 = bin.len()
+    push_f32_le_buf(mut bin, 0.0)
+    push_f32_le_buf(mut bin, 0.25)
+    push_f32_le_buf(mut bin, 0.5)
+    push_f32_le_buf(mut bin, 0.75)
+    push_f32_le_buf(mut bin, 1.0)
+    let tr_off: u64 = bin.len()
+    for k in 0u64..5 {
+        let y: f32 = k.to_f32() * 0.5
+        push_f32_le_buf(mut bin, 0.0); push_f32_le_buf(mut bin, y); push_f32_le_buf(mut bin, 0.0)
+    }
+    let blen: u64 = bin.len()
+    let json: str = """
+    {
+      "asset": {"version": "2.0"},
+      "scene": 0,
+      "scenes": [{"nodes": [3]}],
+      "nodes": [
+        {"name": "root", "children": [1, 2]},
+        {"name": "tip", "translation": [0.0, 1.0, 0.0]},
+        {"name": "unused_ik", "translation": [2.0, 0.0, 0.0]},
+        {"name": "Rig", "children": [0, 4]},
+        {"name": "Body", "mesh": 0, "skin": 0}
+      ],
+      "skins": [{"joints": [0, 1, 2], "inverseBindMatrices": 6}],
+      "meshes": [{
+        "name": "Body",
+        "primitives": [{
+          "attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2, "JOINTS_0": 3, "WEIGHTS_0": 4},
+          "indices": 5
+        }]
+      }],
+      "animations": [{
+        "name": "Idle",
+        "channels": [{"sampler": 0, "target": {"node": 0, "path": "translation"}}],
+        "samplers": [{"input": 7, "interpolation": "LINEAR", "output": 8}]
+      }],
+      "buffers": [{"byteLength": $blen}],
+      "bufferViews": [
+        {"buffer": 0, "byteOffset": $pos_off, "byteLength": 36},
+        {"buffer": 0, "byteOffset": $norm_off, "byteLength": 36},
+        {"buffer": 0, "byteOffset": $uv_off, "byteLength": 24},
+        {"buffer": 0, "byteOffset": $j_off, "byteLength": 12},
+        {"buffer": 0, "byteOffset": $w_off, "byteLength": 48},
+        {"buffer": 0, "byteOffset": $idx_off, "byteLength": 6},
+        {"buffer": 0, "byteOffset": $ibm_off, "byteLength": 192},
+        {"buffer": 0, "byteOffset": $t_off, "byteLength": 20},
+        {"buffer": 0, "byteOffset": $tr_off, "byteLength": 60}
+      ],
+      "accessors": [
+        {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"},
+        {"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC3"},
+        {"bufferView": 2, "componentType": 5126, "count": 3, "type": "VEC2"},
+        {"bufferView": 3, "componentType": 5121, "count": 3, "type": "VEC4"},
+        {"bufferView": 4, "componentType": 5126, "count": 3, "type": "VEC4"},
+        {"bufferView": 5, "componentType": 5123, "count": 3, "type": "SCALAR"},
+        {"bufferView": 6, "componentType": 5126, "count": 3, "type": "MAT4"},
+        {"bufferView": 7, "componentType": 5126, "count": 5, "type": "SCALAR"},
+        {"bufferView": 8, "componentType": 5126, "count": 5, "type": "VEC3"}
+      ]
+    }
+    """
+    build_glb(json, bin)
+}
+
+test "wczytuje syntetyczny GLB, przycina nieuzywane kosci i skraca klipy" {
+    let glb: Vec<u8> = synthetic_rigged_glb()
+    let doc: GltfDoc = parse_glb_bytes(glb)?
+    let model: krypta.models.Model = build_skinned_model(
+        doc,
+        "dummy.png",
+        "dummy",
+        [],
+        [],
+        [ClipMap { out_name: "idle", src_name: "Idle" }],
+    )?
+    // Nie używana kość `unused_ik` powinna zostać wycięta -> 2 kości.
+    assert model.bones.len() == 2
+    assert model.bones[0].name == "root" && model.bones[0].parent == -1
+    assert model.bones[1].name == "tip" && model.bones[1].parent == 0
+    assert model.meshes.len() == 1
+    assert model.meshes[0].vertex_count == 3
+    assert model.meshes[0].index_count == 3
+    // Suma wag każdego wierzchołka wynosi 255.
+    for i in 0u64..3 {
+        let w: [u8; 4] = krypta.models.read_vertex_weights(model.meshes[0].vertices, i)
+        assert w[0].to_u32() + w[1].to_u32() + w[2].to_u32() + w[3].to_u32() == 255
+    }
+    // 5 klatek idealnie liniowych upraszcza się do dokładnie 2 klatek (0.0 i 1.0).
+    assert model.clips.len() == 1
+    assert model.clips[0].name == "idle"
+    assert model.clips[0].tracks.len() == 1
+    assert model.clips[0].tracks[0].translations.len() == 2
+    // Zapis i odczyt dają identyczne bajty.
+    let encoded: Vec<u8> = krypta.models.encode(model)
+    let back: krypta.models.Model = krypta.models.decode(encoded)?
+    assert krypta.models.encode(back).eq(encoded)
+}
+
+test "obcinanie siatki na wysokosci 1.25 dzieli trojkat i nic nie wystaje" {
+    let m: RawMesh = RawMesh.empty("wall", false)
+    let n: krypta.models.Vec3 = krypta.models.Vec3 { x: 0.0, y: 0.0, z: 1.0 }
+    m.verts.push(RawVertex { pos: krypta.models.Vec3 { x: 0.0, y: 0.0, z: 0.0 }, normal: n, u: 0.0, v: 0.0, emissive: false, joints: [0, 0, 0, 0], weights: [0, 0, 0, 0] })
+    m.verts.push(RawVertex { pos: krypta.models.Vec3 { x: 2.0, y: 0.0, z: 0.0 }, normal: n, u: 1.0, v: 0.0, emissive: false, joints: [0, 0, 0, 0], weights: [0, 0, 0, 0] })
+    m.verts.push(RawVertex { pos: krypta.models.Vec3 { x: 1.0, y: 4.0, z: 0.0 }, normal: n, u: 0.5, v: 1.0, emissive: false, joints: [0, 0, 0, 0], weights: [0, 0, 0, 0] })
+    m.indices.push(0); m.indices.push(1); m.indices.push(2)
+    let cut: RawMesh = clip_raw_mesh_y(m, 1.25)
+    let packed: krypta.models.Mesh = pack_raw_mesh(cut)?
+    assert packed.index_count == 6
+    assert packed.bounds.max.y <= 1.2501
+    assert packed.bounds.min.y >= -0.0001
+}
