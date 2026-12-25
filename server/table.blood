@@ -32,9 +32,10 @@ pub struct Table {
 /// Zaczyna nową rozgrywkę. Po odmowie stół zostaje bez zmian.
 pub fn Table.start(mut t: Table, move scenario: krypta.core.Scenario, setup: krypta.core.Setup) -> Vec<krypta.core.Record> fails { krypta.core.Refusal } {
     let world = world_of(move scenario)?
+    setup.vet(world.scenario)?
     let krypta.core.Play { state, log: records } = krypta.core.begin(world, setup)?
     t.game = .Some(krypta.core.Game { world: move world, state: move state })
-    t.setup = setup
+    t.setup = setup.clone()
     t.commands = []
     t.version += 1
     t.past = []
@@ -71,7 +72,7 @@ pub fn Table.session(t: Table) -> Option<krypta.core.Session> {
     match t.game {
         .Some(g) => .Some(krypta.core.Session {
             scenario: g.world.scenario.clone()
-            setup: t.setup
+            setup: t.setup.clone()
             commands: t.commands.clone()
             checksum: g.checksum()
         })

@@ -38,6 +38,8 @@ pub struct Grid {
 
 pub fn Grid.len(g: Grid) -> u64 { g.tiles.len() }
 
+/// `reach` pyta o to milion razy na grę, a kompilator sam raz ją rozwija, a raz nie: bez tego symulacja bywa o 10% wolniejsza.
+@inline
 pub fn Grid.contains(g: Grid, p: Pos) -> bool { p.x >= 0 && p.x < g.w && p.y >= 0 && p.y < g.h }
 
 /// Numer pola leżącego na mapie.

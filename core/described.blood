@@ -7,15 +7,16 @@
 namespace krypta.core
 
 /// Lista, na którą wskazuje identyfikator. `Unit` to bohater albo istota, `Npc` istota spoza drużyny, `Foe` wróg,
-/// `Target` cel ataku (istota albo rzecz), `Controlled` ten, komu zmienia się grającego, a `Attack` atak z katalogu.
+/// `Target` cel ataku (istota albo rzecz), `Controlled` ten, komu zmienia się grającego, `Attack` atak z katalogu, a `Event`
+/// rodzaj zdarzenia.
 @derive(Copy, Eq, Show)
-pub enum Refers { Nothing, Unit, Npc, Hero, Foe, Target, Controlled, Prop, Zone, Place, Entry, Scene, Node, Goal, Clock, Ending, Value, Fact, Attack }
+pub enum Refers { Nothing, Unit, Npc, Hero, Foe, Target, Controlled, Prop, Zone, Place, Entry, Scene, Node, Goal, Clock, Ending, Value, Fact, Attack, Event }
 
 /// Listy, w których scenariusz definiuje nazwy, a które pole może wskazywać. Po tym `rename` poznaje,
 /// czy zmiana nazwy w danej liście dotyczy pola.
 pub fn Refers.lists(r: Refers) -> Vec<Refers> {
     match r {
-        .Nothing | .Attack => []
+        .Nothing | .Attack | .Event => []
         .Unit => [.Hero, .Npc]
         .Npc | .Foe => [.Npc]
         .Target => [.Hero, .Npc, .Prop]
@@ -30,6 +31,7 @@ pub fn Refers.builtins(r: Refers) -> Vec<str> {
         .Ending => [VICTORY, DEFEAT]
         .Controlled => [ENEMIES]
         .Attack => [a.key() for a in AttackId.values()]
+        .Event => Event.tags()
         _ => []
     }
 }
@@ -106,12 +108,13 @@ pub fn TypeDoc.tagged(t: TypeDoc) -> bool { t.variants.any { v => !v.fields.is_e
 @derive(Eq, Show)
 pub struct Book { pub types: Vec<TypeDoc> = [] }
 
-/// Wszystko, co przychodzi z zewnątrz: scenariusz, komenda i początek rozgrywki.
+/// Wszystko, co przychodzi z zewnątrz: scenariusz, komenda, początek rozgrywki i nagrane przejście.
 pub fn Book.game() -> Book {
     let book = Book {}
     let _ = Described.describe<Scenario>(mut book)
     let _ = Described.describe<Command>(mut book)
     let _ = Described.describe<Setup>(mut book)
+    let _ = Described.describe<Walkthrough>(mut book)
     book
 }
 
@@ -133,6 +136,45 @@ pub fn Book.reachable(b: Book, root: str) -> Vec<str> {
     }
     out
 }
+
+/// Pola rekordu albo wariantu `tag`; puste, gdy takiego nie ma.
+pub fn Book.fields(b: Book, owner: str, tag: str) -> Vec<FieldDoc> {
+    for t in b.types {
+        if t.name != owner { continue }
+        if t.variants.is_empty() { return t.fields.clone() }
+        for v in t.variants { if v.tag == tag { return v.fields.clone() } }
+    }
+    []
+}
+
+/// Jedna wartość w dokumencie: jej typ, wariant (pusty w rekordzie) i ona sama.
+pub struct Found { pub owner: str, pub tag: str, pub value: std.json.Value }
+
+/// Rozkłada dokument na wszystkie wartości, które opisuje księga, od najpłytszych gałęzi. Dzięki temu warunki albo
+/// odwołania zbiera się tak samo z każdego pola, także dodanego później.
+pub fn Book.unfold(b: Book, root: str, json: str) -> Vec<Found> fails { std.json.Bad } {
+    let out: Vec<Found> = []
+    let whole = std.json.Value.parse(json)?
+    b.gather_from(root, whole, mut out)
+    out
+}
+
+priv fn Book.gather_from(b: Book, name: str, value: std.json.Value, mut out: Vec<Found>) {
+    for t in b.types {
+        if t.name != name { continue }
+        let tag: str = if t.variants.is_empty() { "" } else if t.tagged() { member_text(value, "type") } else { value.as_str() ?? "" }
+        out.push(Found { owner: name.clone(), tag: tag.clone(), value: value.clone() })
+        for f in b.fields(name, tag) {
+            let .Named(inner) = f.form else { continue }
+            let .Some(held) = value.get_view(f.key) else { continue }
+            if f.many { for i in 0..held.len() { if held.at_view(i) is .Some(item) { b.gather_from(inner, item, mut out) } } }
+            else if !held.is_null() { b.gather_from(inner, held, mut out) }
+        }
+        return
+    }
+}
+
+priv fn member_text(value: std.json.Value, key: str) -> str { match value.get_view(key) { .Some(v) => v.as_str() ?? "", .None => "" } }
 
 priv fn nested(f: FieldDoc, mut out: Vec<str>) { if f.form is .Named(name) && !out.contains(name) { out.push(name.clone()) } }
 

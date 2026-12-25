@@ -23,6 +23,12 @@ pub struct Play {
     pub looped: bool = false
     /// Pola drogi, na których płonął ogień niewidziany, gdy drużyna ruszała.
     pub blind: Vec<Pos> = []
+    /// Zapisuje pokrycie (`core/trace.blood`). Włącza to tylko wykonanie nagranego przejścia.
+    pub traced: bool = false
+    /// Co zaszło, bez powtórzeń, np. `Effect.travel`. Puste, gdy `traced` jest wyłączone.
+    pub marks: Vec<str> = []
+    /// Trwają skutki z `Setup.start`: podróż nie woła jeszcze scen wejścia, bo drużyna może iść dalej.
+    pub opening: bool = false
     /// Węzły, do których weszła rozmowa: numer sceny i węzła. Czyta je symulacja.
     pub visits: Vec<(u64, u64)> = []
 }
@@ -106,15 +112,23 @@ pub fn Game.apply(mut g: Game, command: Command) -> Vec<Record> fails { Refusal 
     log
 }
 
-/// Stan początkowy razem z pierwszymi scenami i turami botów.
-pub fn begin(w: World, setup: Setup) -> Play fails { Refusal } {
+/// Stan początkowy razem z pierwszymi scenami i turami botów. Skutki ze `start` mają już za sobą `Setup.vet`, tak jak
+/// scenariusz `review`: rdzeń w przeglądarce dostaje jedno i drugie sprawdzone, więc nie wozi z sobą kontroli.
+pub fn begin(w: World, setup: Setup) -> Play fails { Refusal } { launch(w, setup, false)? }
+
+/// Początek z zapisem pokrycia albo bez.
+priv fn launch(w: World, setup: Setup, traced: bool) -> Play fails { Refusal } {
     for place in w.scenario.places { for u in place.units { not_a_hero(u)? } }
-    let p = Play { state: opening(w, setup) }
+    let p = Play { state: opening(w, setup), traced }
     look(w, mut p)
-    let place = p.state.place
-    trigger(w, mut p, .Start)
-    // Po podróży w pierwszej scenie, także na inne wejście, drużyna ma je już za sobą.
-    if !p.left(place) && !p.travelled(0) { trigger(w, mut p, .Enter(w.scenario.places[place].id.clone())) }
+    if setup.start.is_empty() {
+        let place = p.state.place
+        trigger(w, mut p, .Start)
+        // Po podróży w pierwszej scenie, także na inne wejście, drużyna ma je już za sobą.
+        if !p.left(place) && !p.travelled(0) { trigger(w, mut p, .Enter(w.scenario.places[place].id.clone())) }
+    } else {
+        prologue(w, mut p, setup.start)
+    }
     settle(w, mut p)
     run_bots(w, mut p)
     p
@@ -135,11 +149,22 @@ pub fn perform(w: World, mut p: Play, command: Command) fails { Refusal } {
         }
         .Control { who, by } => control(mut p, who, by)?
     }
+    if p.traced { p.obeyed(command) }
     settle(w, mut p)
     run_bots(w, mut p)
 }
 
 // --- Początek -------------------------------------------------------------------
+
+/// Skutki, od których zaczyna się gra, wykonane tak jak w scenie, a po nich jedno wejście: tam, gdzie stoi drużyna.
+priv fn prologue(w: World, mut p: Play, start: Vec<Effect>) {
+    p.opening = true
+    p.depth += 1
+    affect_all(w, mut p, start)
+    p.depth -= 1
+    p.opening = false
+    trigger(w, mut p, .Enter(w.scenario.places[p.state.place].id.clone()))
+}
 
 priv fn opening(w: World, setup: Setup) -> State {
     let sc = w.scenario
@@ -430,7 +455,10 @@ priv fn can_help(w: World, s: State, unit: u64, id: str) -> u64 fails { Refusal 
 priv fn go(w: World, mut p: Play, unit: u64, to: Pos) fails { Refusal } {
     let tiles = route(w, p.state, unit, to)?
     let loud = if p.state.units[unit].side == .Party { pace(p.state, unit, false) } else { 0 }
+    let muffled = p.traced && muffles(p.state, unit, false)
+    let since = p.log.len()
     let _ = walk(w, mut p, unit, tiles, loud, false)
+    if muffled && p.stepped_since(since) { p.felt(.LightFeet) }
 }
 
 /// Droga na pole bez pola startu. Marsz i ruch jednego bohatera odmawiają tak samo.

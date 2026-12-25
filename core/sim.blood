@@ -137,13 +137,13 @@ pub fn Rehearsal.new(w: World, setup: Setup) -> Rehearsal {
     let notes = blank_report(w)
     notes.games = 1
     let run = try { Run.new(w, setup)? } catch { Refusal { .. } => {
-        notes.stuck.push(setup)
-        return Rehearsal { setup, run: .None, watch: Watch { place: 0, up: [] }, notes: move notes }
+        notes.stuck.push(setup.clone())
+        return Rehearsal { setup: setup.clone(), run: .None, watch: Watch { place: 0, up: [] }, notes: move notes }
     } }
     // Tylko bohaterowie: stojący wróg z pierwszego miejsca zrobiłby z klęski odwrót.
     let watch = Watch { place: run.play.state.place, up: [run.play.state.units[i].present for i in 0..w.scenario.heroes.len()] }
     tally(mut notes, w, mut watch, run.play)
-    Rehearsal { setup, run: .Some(move run), watch: move watch, notes: move notes }
+    Rehearsal { setup: setup.clone(), run: .Some(move run), watch: move watch, notes: move notes }
 }
 
 /// Gra najwyżej `most` komend dalej. Zwraca `true`, gdy gra się skończyła albo utknęła.
@@ -162,8 +162,8 @@ pub fn Rehearsal.advance(mut t: Rehearsal, w: World, most: u64) -> bool {
     for i in 0..t.notes.scenes.len() { if run.play.state.played[i] { t.notes.scenes[i].seen += 1 } }
     t.notes.commands = run.commands
     t.notes.refused = run.refused
-    if run.over() { t.notes.finish(w, run.play.state.ending) } else { t.notes.stuck.push(t.setup) }
-    if run.looped { t.notes.looped.push(t.setup) }
+    if run.over() { t.notes.finish(w, run.play.state.ending) } else { t.notes.stuck.push(t.setup.clone()) }
+    if run.looped { t.notes.looped.push(t.setup.clone()) }
     true
 }
 

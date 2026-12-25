@@ -144,6 +144,7 @@ pub fn strike(w: World, mut p: Play, unit: u64, aimed: u64, attack: Attack, swin
     p.state.units[unit].helped = false
     let roll = odds.roll(mut p.state.rng, swing == .Spark)
     let crit = roll.grade == .Triumph || (all.sure && roll.grade == .Success)
+    if all.sure && roll.grade == .Success { p.felt(.Ambush) }
     let damage: i32 = 0
     if crit || roll.grade == .Success {
         let times: i32 = if crit { 2 } else { 1 }
@@ -183,6 +184,7 @@ pub fn strike(w: World, mut p: Play, unit: u64, aimed: u64, attack: Attack, swin
 /// Zasłaniający wydaje reakcję i przyjmuje cios na siebie.
 priv fn take_blow(w: World, mut p: Play, unit: u64, aimed: u64) -> u64 {
     let .Some(guard) = shield(w, p.state, unit, aimed) else { return aimed }
+    p.felt(.Guard)
     p.state.units[guard].reaction = false
     let me = p.state.units[guard]
     let friend = p.state.units[aimed]
@@ -197,6 +199,7 @@ priv fn charge(w: World, mut p: Play, unit: u64, target: u64) {
     let me = p.state.units[unit]
     let foe = p.state.units[target]
     if !foe.up() || me.at.dist(foe.at) != 1 { return }
+    p.felt(.Charge)
     let room = behind(w, p.state, unit, target)
     let line = "${me.name} spycha: ${foe.name}${if room is .None { ", nie ma dokąd, traci reakcję" } else { "" }}."
     let event = Event.Charged { unit: me.id.clone(), target: foe.id.clone(), to: room ?? foe.at }
@@ -259,7 +262,9 @@ pub fn cast(w: World, mut p: Play, unit: u64, spell: Spell, at: Pos) {
     let place = p.state.place
     let g = w.grids[p.state.place]
     let shut = p.state.barriers()
-    let inside = [i for i in 0..p.state.units.len() if p.state.units[i].up() && in_blast(g, shut, spell, at, p.state.units[i].at) && !spares(p.state, unit, i)]
+    let reached = [i for i in 0..p.state.units.len() if p.state.units[i].up() && in_blast(g, shut, spell, at, p.state.units[i].at)]
+    let inside = [i for i in reached if !spares(p.state, unit, i)]
+    if inside.len() < reached.len() { p.felt(.Sculpt) }
     let broken: Vec<u64> = []
     let things = p.state.boards[p.state.place].things
     for i in 0..things.len() {

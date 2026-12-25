@@ -13,11 +13,27 @@ priv fn options(args: Vec<str>) -> str {
     try { "${parse(args)?}" } catch { BadArgument { why } => why }
 }
 
+const WALKS: str = "/gra/tests/proba.json"
+
+/// Ocena scenariusza, obok którego leżą przejścia `walks` (puste: bez pliku), i to, co w pliku zostało.
+priv fn on_disk(walks: str, scenario: str, options: Options) -> (Verdict, str) {
+    provide { std.sys.MemFs } {
+        try {
+            std.sys.Fs.make_dir_all("/gra/tests")?
+            if !walks.is_empty() { std.sys.write_text(WALKS, walks)? }
+        } catch { std.sys.IoError { .. } => assert false }
+        let got = judge(scenario, Options { path: "/gra/proba.json", ..options.clone() })
+        let left = if walks.is_empty() { "" } else { std.sys.Fs.read_text(WALKS) catch { std.sys.IoError { .. } => "plik przepadł", std.Malformed { .. } => "plik zepsuty" } }
+        (move got, move left)
+    }
+}
+
 test "argumenty: plik, liczba gier, ziarno, wyzwanie i jedna gra" {
     let all = parse(["a.json", "--gry", "5", "--ziarno", "7", "--wyzwanie", "trial"])?
     assert all == Options { path: "a.json", games: 5, seed: 7, challenge: .Trial }
     assert parse(["--zagraj", "3", "a.json"])? == Options { path: "a.json", replay: .Some(3) }
     assert parse(["a.json"])?.games == 200
+    assert parse(["a.json", "--napraw"])? == Options { path: "a.json", mend: true } && parse(["--napraw", "a.json"])?.mend
 }
 
 test "zły argument mówi, co poprawić" {
@@ -28,28 +44,95 @@ test "zły argument mówi, co poprawić" {
     assert options(["a", "--gry", "0"]) == "--gry: od 1 do 100000, a jest 0."
     assert options(["a", "--ziarno", "x"]) == "--ziarno: to nie jest liczba: `x`."
     assert options(["a", "--ziarno", "4294967296"]) == "--ziarno: za duża liczba: 4294967296."
+    for flag in ["--gry", "--ziarno", "--zagraj"] { assert options(["a", "--napraw", flag.clone(), "1"]) == "--napraw tylko naprawia przejścia, więc nie łączy się z $flag." }
+    assert options(["--napraw"]) == "Brakuje pliku ze scenariuszem."
     assert options(["a", "--wyzwanie", "hard"]) == "--wyzwanie: `story`, `journey` albo `trial`, a jest `hard`."
 }
 
 test "dobry scenariusz daje raport i kod 0, a jego gra przebieg" {
-    let got = judge(GOOD, Options { path: "", games: 4 })
+    let got = on_disk("", GOOD, Options { games: 4 }).0
     assert got.code == 0 && got.lines[0] == "Kontrola: bez uwag." && got.lines[1].starts_with("Da się przejść: każda gra doszła do końca (rozegrane: 4).")
-    let story = judge(GOOD, Options { path: "", replay: .Some(2) })
+    let story = on_disk("", GOOD, Options { replay: .Some(2) }).0
     assert story.code == 0 && story.lines.any({ l => l.starts_with("> {") }) && story.lines[story.lines.len() - 1] == "  Koniec: Zwycięstwo."
 }
 
 test "błędy dają kod 1 i żadnej gry, a uwagi nie przeszkadzają grać" {
-    let wrong = judge(GOOD.replace("\"zone\":\"kat\"", "\"zone\":\"kot\""), Options { path: "" })
+    let wrong = on_disk("", GOOD.replace("\"zone\":\"kat\"", "\"zone\":\"kot\""), Options {}).0
     assert wrong == Verdict { lines: ["- Cel `cel`: nieznana strefa `kot`. Do wyboru: `kat`.", "Popraw błędy, żeby zagrać."], code: 1 }
-    let typo = judge(GOOD.replace("\"title\"", "\"tytul\""), Options { path: "" })
+    let typo = on_disk("", GOOD.replace("\"title\"", "\"tytul\""), Options {}).0
     assert typo.code == 1 && typo.lines.len() == 1 && typo.lines[0].contains("tytul")
-    let noted = judge(GOOD.replace("\"goals\":[", "\"goals\":[{\"id\":\"b\",\"text\":\"\",\"done\":[{\"type\":\"party_in\",\"zone\":\"kat\"}]},").replace("[1,6]}]", "[1,6]}],\"props\":[{\"id\":\"x\",\"kind\":\"lever\",\"at\":[3,3],\"hidden\":20}]"), Options { path: "", games: 2 })
+    let noted = on_disk("", GOOD.replace("\"goals\":[", "\"goals\":[{\"id\":\"b\",\"text\":\"\",\"done\":[{\"type\":\"party_in\",\"zone\":\"kat\"}]},").replace("[1,6]}]", "[1,6]}],\"props\":[{\"id\":\"x\",\"kind\":\"lever\",\"at\":[3,3],\"hidden\":20}]"), Options { games: 2 }).0
     assert noted.code == 0 && noted.lines[0].starts_with("- Uwaga: ")
 }
 
 test "gra, która utknęła, daje kod 2 i swoje ziarno" {
     // Strefa na jednym polu, a drużyna liczy dwoje: kontrola daje tylko uwagę.
     let tight = GOOD.replace("\"size\":[1,6]", "\"size\":[1,1]").replace("\"name\":\"Bran\"}", "\"name\":\"Bran\"},{\"id\":\"ilsa\",\"kind\":\"wizard\",\"name\":\"Ilsa\"}")
-    let got = judge(tight, Options { path: "", games: 1, seed: 11 })
+    let got = on_disk("", tight, Options { games: 1, seed: 11 }).0
     assert got.code == 2 && got.lines[got.lines.len() - 1].contains("Utknęły gry o ziarnach: 11.")
+}
+
+// --- Przejścia ------------------------------------------------------------------------
+
+/// Sala z zamkniętym kufrem: wyważanie zależy od kości.
+priv fn chest() -> str { GOOD.replace("\"zones\":[", "\"props\":[{\"id\":\"kufer\",\"kind\":\"chest\",\"at\":[2,2],\"lock\":18}],\"zones\":[") }
+
+/// Przejście, w którym Bran wyważa kufer, a dziennik ma mieć podany kawałek.
+priv fn bash(name: str, seed: u32, part: str) -> str {
+    "{ \"name\" : \"$name\",\n     \"setup\": {\"challenge\":\"journey\",   \"seed\"  :  $seed },\n  \"steps\":[{\"do\":{\"type\":\"act\",\"action\":{\"type\":\"use\",\"unit\":\"bran\",\"thing\":\"kufer\",\"verb\":\"bash\"}},\n\t\"log\":[\"$part\"]}] }"
+}
+
+test "przejścia obok pliku grają się razem z kontrolą, a zepsute daje kod 1, krok i to, co było zamiast" {
+    let fine = on_disk("[${bash("dobre", 5, "Bran wyważa")}]", chest(), Options { games: 2 }).0
+    assert fine.code == 0 && fine.lines[1] == "Przejścia: 1, wszystkie spełniają oczekiwania." && fine.lines[2].starts_with("Da się przejść")
+    let bad = on_disk("[${bash("dobre", 5, "Bran wyważa")},${bash("zle", 5, "Tego nikt nie powie")}]", chest(), Options { games: 2 }).0
+    assert bad.code == 1 && bad.lines[1].starts_with("Przejścia: 2, zepsute: 1.")
+    assert bad.lines[2].starts_with("Przejście `zle`, krok 1 z 1 (`steps/0`): ") && bad.lines[2].contains("w dzienniku nie padło „Tego nikt nie powie”") && bad.lines[2].contains("Bran wyważa")
+    assert bad.lines[3].starts_with("Stan, w którym przejście stanęło (`zle`):\n") && bad.lines[3].contains("Próba: Sala")
+    // Raport z gier i tak jest.
+    assert bad.lines[4].contains("rozegrane: 2")
+    let none = on_disk("", chest(), Options { games: 2 }).0
+    assert none.code == 0 && !none.lines.any({ l => l.contains("Przejścia") })
+}
+
+test "zły plik przejść mówi, co poprawić, i daje kod 1" {
+    let cases: Vec<(str, str)> = [
+        ("[{\"nazwa\":\"a\"}]", "Błąd w pliku /gra/tests/proba.json: "), ("śmieci", "Błąd w pliku"), ("[${bash("a", 1, "")}]", "- Przejście `a`, krok 1: tekst w `log` jest pusty")
+        ("[${bash("a", 1, "x")},${bash("a", 1, "x")}]", "powtórzony identyfikator przejścia `a`")
+    ]
+    for (text, part) in cases {
+        for mending in [false, true] {
+            let (got, left) = on_disk(text, chest(), Options { games: 1, mend: mending })
+            assert "$part $mending ${got.code} ${got.lines.any({ l => l.contains(part) })} ${left == text}" == "$part $mending 1 true true"
+        }
+    }
+    let pad = ""
+    for _ in 0..52_429 { pad.push("          ") }
+    let (huge, _) = on_disk("[$pad]", chest(), Options { games: 1 })
+    assert huge.code == 1 && huge.lines[1].contains("a przejścia mogą mieć najwyżej 524288")
+}
+
+test "naprawa podmienia same ziarna zepsutych przejść, a resztę pliku zostawia co do znaku" {
+    let before = "[\n ${bash("pierwsze", 0, "świetny rzut")},\n\n${bash("dobre", 700, "Bran wyważa")} ,\t${bash("drugie", 4294967295, "nieudane")}\n]\n"
+    let (got, after) = on_disk(before, chest(), Options { mend: true })
+    assert got.code == 0 && got.lines[got.lines.len() - 1] == "Zapisano /gra/tests/proba.json." && after != before
+    let walks: Vec<krypta.core.Walkthrough> = std.json.decode(after)?
+    let w = krypta.core.World.new(std.json.decode<krypta.core.Scenario>(chest())?)
+    for t in walks { assert t.play(w).stumble.is_none() }
+    assert walks[1].setup.seed == 700 && walks[0].setup.seed == (walks[0].reseed(w) ?? 9999)
+    assert after == before.replace("\"seed\"  :  0 ", "\"seed\"  :  ${walks[0].setup.seed} ").replace("4294967295", "${walks[2].setup.seed}")
+    assert got.lines.contains("Przejście `pierwsze`: ziarno 0 → ${walks[0].setup.seed}.") && !got.lines.any({ l => l.contains("`dobre`") })
+    // Drugi raz nie ma już czego naprawiać.
+    let (again, same) = on_disk(after, chest(), Options { mend: true })
+    assert again.code == 0 && same == after && again.lines[1].contains("nie ma czego naprawiać")
+}
+
+test "gdy choć jednego przejścia nie da się naprawić, plik zostaje nietknięty, a kod to 1" {
+    let before = "[${bash("da-sie", 0, "świetny rzut")},${bash("nie-da-sie", 0, "Tego nikt nie powie")}]"
+    let (got, after) = on_disk(before, chest(), Options { mend: true })
+    assert got.code == 1 && after == before
+    assert got.lines.any({ l => l.starts_with("Żadne ziarno z 0-999 nie naprawia przejść: 1.") }) && got.lines.any({ l => l.starts_with("Przejście `nie-da-sie`, krok 1 z 1") })
+    assert !got.lines.any({ l => l.contains("Zapisano /") })
+    let (missing, _) = on_disk("", chest(), Options { mend: true })
+    assert missing.code == 1 && missing.lines.any({ l => l == "Nie ma pliku /gra/tests/proba.json, więc nie ma czego naprawiać." })
 }

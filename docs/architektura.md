@@ -61,10 +61,14 @@ Typy są gotowe i stanowią kontrakt: `content`, `command`, `state`, `view`, `ta
 | `bot` | wrogowie i drużyna w symulacji | `foe_action(w, s, unit)`, `Mind.new(w, seed)`, `party_command(w, s, mut mind)` |
 | `legal`, `sheet` | czynności z rachunkiem, widok | `Game.legal(g, unit)`, `Game.path(g, unit, to)`, `Game.blast(g, unit, at)`, `Game.view(g, perspective)`, `Game.looks(g, at, perspective)`: jak wygląda pole |
 | `text` | opis dla agentów i dziennik | `Game.describe(g, perspective)`, `summarize(records)` |
-| `review` | granice i nazwy w scenariuszu | `review(scenario) -> Vec<str>`, `playable(scenario)`, `only_notes(notes)` |
+| `review` | granice i nazwy w scenariuszu | `review(scenario) -> Vec<str>`, `playable(scenario)`, `only_notes(notes)`, `Setup.vet(scenario)`: odmowa złego `start` |
 | `outlook` | co jest osiągalne, zapętlenia, koniec opowieści; woła je `review` | `survey` |
-| `described` | opis języka scenariuszy wyprowadzony z typów | `@derive(Described)`, `Book.game()`, `Book.find`, `Book.reachable` |
+| `described` | opis języka scenariuszy wyprowadzony z typów | `@derive(Described)`, `Book.game()`, `Book.find`, `Book.reachable`, `Book.unfold(root, json)`: wszystkie wartości w dokumencie z ich typami |
+| `walkthrough` | nagrane gry z oczekiwaniami ([testy.md](testy.md), „Poligon”) | `review_walks(scenario, walks)`, `Walkthrough.play(world) -> Playback`, `Walkthrough.reseed(world)`, `Stumble.text(walkthrough)` |
+| `trace` | zapis tego, co silnik wykonał, i braki w pokryciu; w zwykłej grze wyłączony (`Play.traced`) | `Trace`, `Book.gaps(files, runs) -> Gaps`, `Gaps.text`, `@derive(Tagged)`: nazwa wariantu jak w JSON-ie |
 | `sim` | gry botów i raport | `Report.play(mut r, world, setup)` po jednej grze albo `Rehearsal.new` i `advance(world, most)` po kilka komend, a na końcu `Report.add`; `Report.text`, `Report.winnable`, `replay(world, setup)` |
+
+Rdzeń ufa temu, co przeszło kontrolę, i jej nie powtarza, dlatego moduł w przeglądarce jej nie zawiera. Kto dostaje scenariusz z zewnątrz, woła `review`, zanim zbuduje świat, a kto dostaje `Setup`, `Setup.vet`, zanim zacznie grę. Robią to stół serwera (także po restarcie) i wykonanie przejścia.
 
 Funkcje rdzenia dostają świat do odczytu i komendę w toku do zmiany: `fn strike(w: World, mut p: Play, …)`. `Game.apply` pracuje na kopii stanu i podmienia ją po sukcesie.
 
@@ -77,7 +81,7 @@ Cztery pułapki, o których silnik nie przypomni:
 
 ## Opis języka scenariuszy
 
-Jedynym źródłem są typy (`content`, `command`, `talents`). Każdy, który da się napisać w scenariuszu, komendzie albo `Setup`, ma `@derive(Described)`, a `Book.game()` zbiera z nich księgę: typ, wariant i pole z opisem z komentarza `///`, klucz JSON, rodzaj (tekst, liczba, tak/nie, pole mapy albo inny typ), czy to lista, czy jest wymagane, wartość domyślną i to, co mówią atrybuty `@Described`:
+Jedynym źródłem są typy (`content`, `command`, `talents`). Każdy, który da się napisać w scenariuszu, komendzie, `Setup` albo przejściu, ma `@derive(Described)`, a `Book.game()` zbiera z nich księgę: typ, wariant i pole z opisem z komentarza `///`, klucz JSON, rodzaj (tekst, liczba, tak/nie, pole mapy albo inny typ), czy to lista, czy jest wymagane, wartość domyślną i to, co mówią atrybuty `@Described`:
 
 | Atrybut | Co znaczy |
 |---|---|
@@ -142,7 +146,7 @@ Typy wiadomości: `core/protocol.blood`. Wzorce do przeniesienia, sprawdzone na 
 
 **Stół.** Jeden na program. `version` na starcie to 1 i rośnie o 1 z każdą zmianą; po restarcie z zapisu to 2 plus liczba komend. Karta dostaje `library`, a gdy gra trwa, także `table`; `id` zdarzenia SSE to wersja. `save_mission` wysyła wszystkim nowe `library`.
 
-**Narzędzia.** `get_state {perspective?}`, `act {action, perspective?}`, `direct {effects}`, `control {who, by}`, `wait_for_change {since?, timeout_seconds?, perspective?}`, `list_missions`, `mission_guide {topic?}`, `check_mission {mission}`, `save_mission {mission, overwrite?}`, `start_mission {id, seed?, challenge?}`. Odpowiedź po czynności to jej wiersze dziennika, `Wersja N, widok: party.` (albo `director`) i `Game.describe`. `perspective` to domyślnie `party`; `act` bez niej patrzy jak `director`, gdy trwa tura wroga, którym gra agent, a `direct` zawsze. `since` bez wartości to wersja bieżąca, a numer większy od niej (sprzed restartu) kończy czekanie od razu. `timeout_seconds` mieści się w 1-50, domyślnie 30. `check_mission` i `save_mission` błędy z samej kontroli oddają od razu, a gdy ich nie ma, rozgrywają `GAMES` gier i dołączają uwagi do raportu. `mission_guide` bez `topic` daje format scenariusza, przykład i listę tematów (do 16 000 znaków), a z nim `scenario`, `catalog`, `rules` albo `example` (katalog i zasady do 8 000). `save_mission` bez `overwrite` odmawia zajętego id przed próbnymi grami, a po nich, gdy żadna gra nie skończyła się inaczej niż klęską albo utknięciem.
+**Narzędzia.** `get_state {perspective?}`, `act {action, perspective?}`, `direct {effects}`, `control {who, by}`, `wait_for_change {since?, timeout_seconds?, perspective?}`, `list_missions`, `mission_guide {topic?}`, `check_mission {mission}`, `save_mission {mission, overwrite?}`, `start_mission {id, seed?, challenge?, start?}`. Odpowiedź po czynności to jej wiersze dziennika, `Wersja N, widok: party.` (albo `director`) i `Game.describe`. `perspective` to domyślnie `party`; `act` bez niej patrzy jak `director`, gdy trwa tura wroga, którym gra agent, a `direct` zawsze. `since` bez wartości to wersja bieżąca, a numer większy od niej (sprzed restartu) kończy czekanie od razu. `timeout_seconds` mieści się w 1-50, domyślnie 30. `check_mission` i `save_mission` błędy z samej kontroli oddają od razu, a gdy ich nie ma, rozgrywają `GAMES` gier i dołączają uwagi do raportu. `mission_guide` bez `topic` daje format scenariusza, przykład i listę tematów (do 16 000 znaków), a z nim `scenario`, `catalog`, `rules` albo `example` (katalog i zasady do 8 000). `save_mission` bez `overwrite` odmawia zajętego id przed próbnymi grami, a po nich, gdy żadna gra nie skończyła się inaczej niż klęską albo utknięciem. `start` w `start_mission` to `Setup.start`: skutki, od których zaczyna się gra ([zasady.md](zasady.md), rozdz. 9).
 
 **Opis dla agenta** (`Game.describe`) ma stałą kolejność: miejsce i tura, mapa z legendą, istoty, rzeczy, cele i zapasy, sprawy mistrza gry, rozmowa, czynności. Czynność to jeden wiersz zakończony JSON-em do pola `action`, który zadziała od razu: gdy najpierw trzeba dojść, jest to ruch. Wyjątkiem jest odmowa, która zdradza coś nowego, np. schody w kaplicy, które płoną poza wzrokiem drużyny: opis nie może o tym uprzedzić. Poza walką tę samą czynność różnych bohaterów reprezentuje ten, komu pójdzie najlepiej, a gdy któregoś prowadzi agent, widać tylko jego bohaterów. Linki widzi drużyna i mistrz gry. Gdy wrogami gra agent, widok mistrza gry nie mówi o nich nic i nie podaje czynności bohaterów, którymi agent nie gra. Typowa walka to 2500-4000 znaków. Całość ma najwyżej 20 000 bajtów. Każda część ma własny limit i mówi, ile wierszy pominęła, a czynności dostają miejsce pierwsze, bo bez nich nie da się grać.
 
@@ -165,6 +169,6 @@ Zasady, poziomy i to, co musi być sprawdzone w każdym pakiecie, są w [testy.m
 - **Zgodność:** ta sama lista komend w natywnym programie i w WASM daje ten sam skrót.
 - **Obraz i pasek:** zapis wywołań GPU, HTML z widoku, zrzuty w Chromium.
 - **Serwer:** prawdziwy reaktor `pkg/http` z siecią, dyskiem i zegarem w pamięci, a na prawdziwym gnieździe `node testy/mcp.mjs`.
-- **Scenariusz:** `blood run --release krypta.tools.scenario.main -- PLIK [--gry N] [--ziarno N] [--wyzwanie story|journey|trial]` drukuje uwagi i raport, a z `--zagraj ZIARNO` przebieg jednej gry. Kod wyjścia 1 to błędy, 2 gry, które utknęły albo się zapętliły.
+- **Scenariusz:** `blood run --release krypta.tools.scenario.main -- PLIK [--gry N] [--ziarno N] [--wyzwanie story|journey|trial]` drukuje uwagi, wynik przejść z `tests/<id>.json` obok pliku i raport, a z `--zagraj ZIARNO` przebieg jednej gry. `--napraw` szuka zepsutym przejściom innych ziaren. Kod wyjścia 1 to błędy i zepsute przejście, 2 gry, które utknęły albo się zapętliły.
 - **Całość:** Chromium bez okna przechodzi pierwszą scenę na zbudowanym `dist/`, z serwerem i bez.
 - **Dokumenty:** `node testy/dokumenty.mjs` pilnuje odnośników, umiejętności i pól w `TODO.md`.
