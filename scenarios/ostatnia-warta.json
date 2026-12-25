@@ -49,11 +49,11 @@
         {"id": "schody-dol", "kind": "stairs", "name": "Schody w dół", "at": [24, 5], "to": "sala-strozow", "entry": "z-kruchty"}
       ],
       "units": [
-        {"id": "spiacy", "kind": "skeleton", "name": "Strażnik bez hełmu", "at": [9, 4], "stance": "asleep"},
+        {"id": "spiacy", "kind": "skeleton", "name": "Strażnik bez hełmu", "at": [10, 4], "stance": "asleep"},
         {"id": "drzemiacy", "kind": "skeleton", "name": "Strażnik w kapturze", "at": [10, 9], "stance": "asleep"},
         {"id": "klucznik", "kind": "skeleton", "name": "Strażnik z kluczem", "at": [17, 8], "stance": "watching"},
         {"id": "strzelec", "kind": "skeleton_archer", "name": "Strażnik z łukiem", "at": [19, 8], "stance": "watching"},
-        {"id": "celnik", "kind": "skeleton", "name": "Strażnik celi", "at": [21, 8], "stance": "asleep"},
+        {"id": "celnik", "kind": "skeleton", "name": "Strażnik celi", "at": [21, 7], "stance": "asleep"},
         {"id": "wiezien", "kind": "rogue", "name": "Więźniarka", "at": [22, 2], "side": "others"}
       ],
       "zones": [
