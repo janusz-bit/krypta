@@ -1,0 +1,65 @@
+{
+  "id": "bez-obozu",
+  "title": "Poligon: klęska bez obozu",
+  "intro": "Jedna jama bez bezpiecznego miejsca. Kto tu padnie, ten już nie wstanie.",
+  "heroes": [
+    {"id": "bran", "kind": "fighter", "name": "Bran"},
+    {"id": "ilsa", "kind": "wizard", "name": "Ilsa"}
+  ],
+  "places": [
+    {
+      "id": "jama",
+      "name": "Jama bez wyjścia",
+      "map": [
+        "##########",
+        "#........#",
+        "#........#",
+        "#........#",
+        "#........#",
+        "#........#",
+        "#........#",
+        "##########"
+      ],
+      "entries": [{"id": "wejscie", "at": [2, 3]}],
+      "props": [
+        {"id": "tablica", "kind": "inscription", "name": "Jama bez obozu", "at": [2, 2]},
+        {"id": "strop", "kind": "lever", "name": "Dźwignia: strop", "at": [5, 5]},
+        {"id": "wyjscie", "kind": "door", "name": "Drzwi na wschodzie", "at": [8, 3]}
+      ]
+    }
+  ],
+  "scenes": [
+    {
+      "id": "tablica",
+      "on": {"type": "use", "prop": "tablica"},
+      "again": true,
+      "do": [
+        {
+          "type": "say",
+          "who": "Narrator",
+          "text": "Nie ma tu placu, na którym można się obudzić. Pociągnijcie dźwignię stropu, a klęska od razu zakończy opowieść. Drzwi na wschodzie wyprowadzą was cało."
+        }
+      ]
+    },
+    {
+      "id": "strop",
+      "on": {"type": "use", "prop": "strop"},
+      "again": true,
+      "nodes": [
+        {
+          "id": "pytanie",
+          "say": [{"who": "Narrator", "text": "Nad głowami trzeszczą belki. Pociągnąć do końca?"}],
+          "choices": [{"text": "Ciągniemy.", "then": {"say": [{"who": "Narrator", "text": "Strop siada."}], "do": [{"type": "hurt", "amount": 99}]}}, {"text": "Zostawiamy.", "then": {}}]
+        }
+      ]
+    },
+    {"id": "wyjscie", "on": {"type": "use", "prop": "wyjscie"}, "again": true, "do": [{"type": "finish_goal", "goal": "wyjscie"}, {"type": "finish", "ending": "ocaleni"}]},
+    {"id": "pod-gruzem", "on": {"type": "party_down"}, "again": true, "do": [{"type": "say", "who": "Narrator", "text": "Pył opada. Nikt się nie rusza."}]}
+  ],
+  "goals": [
+    {"id": "wyjscie", "text": "Wyjdźcie wschodnimi drzwiami."}
+  ],
+  "endings": [
+    {"id": "ocaleni", "title": "Na powierzchni", "lines": [{"text": "Drzwi zamknęły się za wami same."}]}
+  ]
+}

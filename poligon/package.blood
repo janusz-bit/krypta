@@ -1,0 +1,7 @@
+/// Poligon: scenariusz z każdą funkcją silnika, dwa małe obok i nagrane przejścia. Opis: `docs/testy.md`.
+Package {
+    name: "krypta.poligon"
+    deps: [Dep { name: "krypta.core", source: .Path { path: "../core" } }]
+    caps: []
+    test_caps: [.Fs]
+}

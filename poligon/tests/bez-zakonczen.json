@@ -1,0 +1,9 @@
+[
+  {"name": "bez-zakonczen-cele", "setup": {"seed": 1, "challenge": "journey"}, "steps": [
+    {"do": {"type": "act", "action": {"type": "torch", "unit": "bran", "lit": true}}},
+    {"do": {"type": "act", "action": {"type": "move", "unit": "bran", "to": [4, 2]}}},
+    {"do": {"type": "act", "action": {"type": "use", "unit": "bran", "thing": "znicz", "verb": "light"}}, "log": ["Cel spełniony: Zapalcie znicz"]},
+    {"do": {"type": "act", "action": {"type": "move", "unit": "bran", "to": [7, 2]}}},
+    {"do": {"type": "act", "action": {"type": "move", "unit": "ilsa", "to": [8, 4]}}, "expect": [{"type": "party_in", "zone": "prog"}], "log": ["Cel spełniony: Stańcie razem", "Koniec: Zwycięstwo"]}
+  ], "ending": "victory"}
+]

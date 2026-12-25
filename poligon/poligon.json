@@ -1,0 +1,1187 @@
+{
+  "id": "poligon",
+  "title": "Poligon",
+  "intro": "Dziewięć stanowisk, na których widać wszystko, co ten świat potrafi. Zacznijcie od tablicy na placu, zejdźcie na dowolne stanowisko i sprawdźcie, czy dzieje się to, co obiecuje napis.",
+  "values": [
+    {"id": "przysiega", "name": "przysięga"},
+    {"id": "prawda", "name": "prawda"},
+    {"id": "wolnosc", "name": "wolność"}
+  ],
+  "heroes": [
+    {"id": "bran", "kind": "fighter", "name": "Bran", "value": "przysiega", "about": "Były strażnik bramy. Ćwiczy, żeby drugi raz się nie pomylić."},
+    {"id": "ilsa", "kind": "wizard", "name": "Ilsa", "value": "prawda", "about": "Kronikarka i mag. Zapisuje, co się stało, a nie to, co miało się stać."},
+    {"id": "mira", "kind": "rogue", "name": "Mira", "value": "wolnosc", "about": "Otwiera zamki. Te ćwiczebne też, z przyzwyczajenia."},
+    {"id": "janko", "kind": "villager", "name": "Janko", "about": "Syn kowala. Rzuca kamieniami i pyta, kiedy będzie prawdziwa walka.", "present": false}
+  ],
+  "places": [
+    {
+      "id": "plac",
+      "name": "Plac",
+      "safe": true,
+      "map": [
+        "##############",
+        "#............#",
+        "#............#",
+        "#............#",
+        "#............#",
+        "#............#",
+        "#............#",
+        "#............#",
+        "##############"
+      ],
+      "entries": [{"id": "srodek", "at": [6, 4]}],
+      "props": [
+        {"id": "tablica-plac", "kind": "inscription", "name": "Stanowisko: Plac", "at": [6, 2]},
+        {"id": "kamien", "kind": "altar", "name": "Kamień milowy", "at": [2, 4]},
+        {"id": "napis-miejsce", "kind": "inscription", "name": "Napis: gdzie stoicie", "at": [11, 4]},
+        {"id": "do-rzeczy", "kind": "stairs", "name": "Schody: Rzeczy", "at": [1, 1], "to": "rzeczy"},
+        {"id": "do-ognia", "kind": "stairs", "name": "Schody: Ogień", "at": [5, 1], "to": "ogien"},
+        {"id": "do-walki", "kind": "stairs", "name": "Schody: Walka", "at": [8, 1], "to": "walka"},
+        {"id": "do-rozmowy", "kind": "stairs", "name": "Schody: Rozmowa", "at": [12, 1], "to": "rozmowa"},
+        {"id": "do-warunkow", "kind": "stairs", "name": "Schody: Warunki", "at": [5, 7], "to": "warunki"},
+        {"id": "do-talentow", "kind": "stairs", "name": "Schody: Talenty", "at": [8, 7], "to": "talenty"},
+        {"id": "do-skutkow", "kind": "stairs", "name": "Schody: Skutki", "at": [1, 7], "to": "skutki"},
+        {"id": "do-konca", "kind": "stairs", "name": "Schody: Zakończenia", "at": [12, 7], "to": "konce"}
+      ]
+    },
+    {
+      "id": "rzeczy",
+      "name": "Rzeczy",
+      "map": [
+        "################",
+        "#..............#",
+        "#..............#",
+        "#..............#",
+        "#..............#",
+        "#..............#",
+        "#..............#",
+        "##.###.###.##.##",
+        "#...#...#......#",
+        "#...#...#...#..#",
+        "################"
+      ],
+      "entries": [{"id": "wejscie", "at": [2, 2]}, {"id": "przy-drzwiach", "at": [6, 6]}, {"id": "przy-kufrach", "at": [7, 4]}],
+      "props": [
+        {"id": "na-plac", "kind": "stairs", "name": "Schody na plac", "at": [1, 1], "to": "plac", "entry": "srodek"},
+        {"id": "tablica-rzeczy", "kind": "inscription", "name": "Stanowisko: Rzeczy", "at": [3, 1]},
+        {"id": "znicz-palacy", "kind": "brazier", "name": "Palący się znicz", "at": [5, 1], "lit": true},
+        {"id": "znicz-zgaszony", "kind": "brazier", "name": "Zgaszony znicz", "at": [7, 1]},
+        {"id": "dzwignia", "kind": "lever", "name": "Dźwignia: co jest za wrotami", "at": [9, 1]},
+        {"id": "oltarz", "kind": "altar", "at": [11, 1]},
+        {"id": "napis", "kind": "inscription", "at": [13, 1]},
+        {"id": "beczka", "kind": "barrel", "at": [4, 3]},
+        {"id": "oliwa", "kind": "oil", "at": [8, 3]},
+        {"id": "pajeczyna", "kind": "web", "at": [10, 3]},
+        {"id": "skrzynie", "kind": "crates", "at": [13, 3]},
+        {"id": "kufer-otwarty", "kind": "chest", "name": "Otwarty kufer", "at": [2, 5], "open": true},
+        {"id": "kufer-pusty", "kind": "chest", "name": "Kufer bez zamka", "at": [5, 5]},
+        {"id": "kufer-na-zamek", "kind": "chest", "name": "Kufer na zamek", "at": [8, 5], "lock": 12},
+        {"id": "sejf", "kind": "chest", "name": "Sejf nie do otwarcia", "at": [11, 5], "lock": 30},
+        {"id": "drzwi", "kind": "door", "name": "Drzwi bez zamka", "at": [2, 7]},
+        {"id": "krata", "kind": "door", "name": "Krata na zamek", "at": [6, 7], "lock": 6},
+        {"id": "wrota", "kind": "door", "name": "Wrota do wyważenia", "at": [10, 7], "lock": 16},
+        {"id": "tajne-drzwi", "kind": "door", "name": "Tajne drzwi", "at": [13, 7], "hidden": 12},
+        {"id": "drzwi-otwarte", "kind": "door", "name": "Otwarte drzwi", "at": [12, 8], "open": true},
+        {"id": "grob-lekki", "kind": "tomb", "name": "Lekka płyta", "at": [1, 8]},
+        {"id": "grob-ciezki", "kind": "tomb", "name": "Ciężka płyta", "at": [3, 8], "lock": 8},
+        {"id": "grob-otwarty", "kind": "tomb", "name": "Odsunięta płyta", "at": [2, 9], "open": true},
+        {"id": "skrytka", "kind": "chest", "name": "Skrytka", "at": [5, 9], "hidden": 13},
+        {"id": "skryta-dzwignia", "kind": "lever", "name": "Ukryta dźwignia", "at": [9, 9], "hidden": 20}
+      ]
+    },
+    {
+      "id": "ogien",
+      "name": "Ogień",
+      "dark": true,
+      "map": [
+        "################",
+        "#.....#........#",
+        "#.....#........#",
+        "#.....#........#",
+        "#..............#",
+        "#.....#........#",
+        "###.#####.######",
+        "#..............#",
+        "#..............#",
+        "#..............#",
+        "##########.#####",
+        "#..............#",
+        "#.......~......#",
+        "################"
+      ],
+      "entries": [{"id": "wejscie", "at": [3, 3]}, {"id": "przy-oliwie", "at": [8, 4]}, {"id": "przy-spiochu", "at": [4, 8]}, {"id": "na-dole", "at": [10, 11]}],
+      "props": [
+        {"id": "na-plac", "kind": "stairs", "name": "Schody na plac", "at": [1, 1], "to": "plac", "entry": "srodek"},
+        {"id": "tablica-ogien", "kind": "inscription", "name": "Stanowisko: Ogień", "at": [3, 1]},
+        {"id": "znicz-wejscie", "kind": "brazier", "name": "Znicz przy tablicy", "at": [5, 1]},
+        {"id": "oliwa-1", "kind": "oil", "name": "Pierwsza oliwa", "at": [8, 2]},
+        {"id": "oliwa-2", "kind": "oil", "at": [9, 2]},
+        {"id": "oliwa-3", "kind": "oil", "at": [10, 2]},
+        {"id": "oliwa-4", "kind": "oil", "at": [11, 2]},
+        {"id": "skrzynie-ogien", "kind": "crates", "at": [12, 2]},
+        {"id": "beczka-ogien", "kind": "barrel", "at": [13, 2]},
+        {"id": "pajeczyna-ogien", "kind": "web", "at": [14, 5]},
+        {"id": "oliwa-spiocha", "kind": "oil", "name": "Oliwa przy śpiącym", "at": [11, 8]}
+      ],
+      "units": [
+        {"id": "spioch", "kind": "skeleton", "name": "Śpiący szkielet", "at": [12, 8], "stance": "asleep"},
+        {"id": "nasluchujacy", "kind": "skeleton", "name": "Nasłuchujący szkielet", "at": [2, 11], "stance": "wary"}
+      ],
+      "zones": [{"id": "korytarz-spiocha", "at": [1, 7], "size": [8, 3]}, {"id": "dolna-sala", "at": [9, 11], "size": [6, 2]}]
+    },
+    {
+      "id": "walka",
+      "name": "Walka",
+      "map": [
+        "################",
+        "#....#....#....#",
+        "#....#....#....#",
+        "#....#....#....#",
+        "##.####.####.###",
+        "#..............#",
+        "#..............#",
+        "#..............#",
+        "#..............#",
+        "##.####.########",
+        "#....#....#....#",
+        "#....#....#....#",
+        "#....#....#....#",
+        "#....#.........#",
+        "################"
+      ],
+      "entries": [
+        {"id": "wejscie", "at": [5, 6]},
+        {"id": "u-straznika", "at": [2, 3]},
+        {"id": "u-maga", "at": [7, 3]},
+        {"id": "u-kapitana", "at": [12, 3]},
+        {"id": "we-wsi", "at": [2, 10]},
+        {"id": "u-trojki", "at": [7, 10]}
+      ],
+      "props": [
+        {"id": "na-plac", "kind": "stairs", "name": "Schody na plac", "at": [1, 6], "to": "plac", "entry": "srodek"},
+        {"id": "tablica-walka", "kind": "inscription", "name": "Stanowisko: Walka", "at": [5, 7]},
+        {"id": "napis-straznik", "kind": "inscription", "name": "Napis: strażnik i łucznik", "at": [3, 5]},
+        {"id": "napis-mag", "kind": "inscription", "name": "Napis: mag", "at": [8, 5]},
+        {"id": "napis-kapitan", "kind": "inscription", "name": "Napis: kapitan", "at": [13, 5]},
+        {"id": "napis-wies", "kind": "inscription", "name": "Napis: wieśniacy", "at": [3, 8]},
+        {"id": "napis-trojka", "kind": "inscription", "name": "Napis: ciasna trójka", "at": [8, 8]},
+        {"id": "dzwonek", "kind": "lever", "name": "Dźwignia: dzwonek w celi", "at": [12, 7]},
+        {"id": "drzwi-straznika", "kind": "door", "name": "Drzwi strażnika", "at": [2, 4]},
+        {"id": "drzwi-maga", "kind": "door", "name": "Drzwi maga", "at": [7, 4]},
+        {"id": "drzwi-kapitana", "kind": "door", "name": "Drzwi kapitana", "at": [12, 4]},
+        {"id": "drzwi-wsi", "kind": "door", "name": "Drzwi wieśniaków", "at": [2, 9]},
+        {"id": "drzwi-trojki", "kind": "door", "name": "Drzwi trójki", "at": [7, 9]},
+        {"id": "cela", "kind": "door", "name": "Drzwi celi", "at": [10, 13], "lock": 25},
+        {"id": "oslona", "kind": "crates", "at": [3, 2]},
+        {"id": "beczka-trojki", "kind": "barrel", "at": [8, 11]}
+      ],
+      "units": [
+        {"id": "straznik", "kind": "skeleton", "name": "Strażnik", "at": [1, 1], "stance": "asleep"},
+        {"id": "lucznik", "kind": "skeleton_archer", "name": "Łucznik", "at": [4, 1], "stance": "asleep"},
+        {"id": "mag", "kind": "skeleton_mage", "name": "Mag", "at": [8, 1]},
+        {"id": "kapitan", "kind": "skeleton_captain", "name": "Kapitan", "at": [12, 1], "stance": "asleep"},
+        {"id": "giermek", "kind": "skeleton", "name": "Giermek", "at": [13, 1], "stance": "asleep"},
+        {"id": "opetany", "kind": "villager", "name": "Opętany wieśniak", "at": [1, 12], "stance": "asleep", "side": "foes"},
+        {"id": "uratowany", "kind": "villager", "name": "Wieśniak do uratowania", "at": [4, 12], "side": "others"},
+        {"id": "trojka-1", "kind": "skeleton", "name": "Pierwszy z trójki", "at": [6, 12], "stance": "asleep"},
+        {"id": "trojka-2", "kind": "skeleton", "name": "Drugi z trójki", "at": [7, 12], "stance": "asleep"},
+        {"id": "trojka-3", "kind": "skeleton", "name": "Trzeci z trójki", "at": [8, 12], "stance": "asleep"},
+        {"id": "wiezien", "kind": "skeleton", "name": "Więzień", "at": [13, 11], "stance": "asleep"},
+        {"id": "kukla", "kind": "skeleton", "name": "Kukła, która się poddała", "at": [9, 5], "stance": "yielded"}
+      ]
+    },
+    {
+      "id": "rozmowa",
+      "name": "Rozmowa",
+      "map": [
+        "############",
+        "#..........#",
+        "#..........#",
+        "#..........#",
+        "#..........#",
+        "#..........#",
+        "#..........#",
+        "############"
+      ],
+      "entries": [{"id": "wejscie", "at": [4, 5]}, {"id": "przy-kowalu", "at": [6, 4]}],
+      "props": [
+        {"id": "na-plac", "kind": "stairs", "name": "Schody na plac", "at": [1, 1], "to": "plac", "entry": "srodek"},
+        {"id": "tablica-rozmowa", "kind": "inscription", "name": "Stanowisko: Rozmowa", "at": [3, 6]},
+        {"id": "kowadlo", "kind": "altar", "name": "Kowadło", "at": [8, 2]},
+        {"id": "haslo", "kind": "inscription", "name": "Tabliczka za kowadłem", "at": [10, 1]},
+        {"id": "zapomnienie", "kind": "lever", "name": "Dźwignia: rozmowa od nowa", "at": [10, 6]}
+      ],
+      "units": [
+        {"id": "kowal", "kind": "villager", "name": "Kowal Wit", "at": [7, 3], "side": "others"}
+      ]
+    },
+    {
+      "id": "skutki",
+      "name": "Skutki",
+      "map": [
+        "################",
+        "#..............#",
+        "#..............#",
+        "#..............#",
+        "#..............#",
+        "#..............#",
+        "#..............#",
+        "#..............#",
+        "#..............#",
+        "#..............#",
+        "#.........##.###",
+        "#.........#....#",
+        "#.........#....#",
+        "################"
+      ],
+      "entries": [{"id": "wejscie", "at": [3, 2]}, {"id": "przy-klatce", "at": [12, 9]}],
+      "props": [
+        {"id": "na-plac", "kind": "stairs", "name": "Schody na plac", "at": [1, 1], "to": "plac", "entry": "srodek"},
+        {"id": "tablica-skutki", "kind": "inscription", "name": "Stanowisko: Skutki", "at": [4, 1]},
+        {"id": "licznik", "kind": "inscription", "name": "Licznik", "at": [6, 1]},
+        {"id": "znicz-skutki", "kind": "brazier", "name": "Znicz do dźwigni", "at": [8, 1]},
+        {"id": "skrytka-skutki", "kind": "chest", "name": "Odkryta skrytka", "at": [10, 1], "hidden": 25},
+        {"id": "stos", "kind": "crates", "name": "Stos skrzyń", "at": [14, 1]},
+        {"id": "furtka", "kind": "door", "name": "Furtka klatki", "at": [12, 10]},
+        {"id": "l-kwestia", "kind": "lever", "name": "Dźwignia: głos", "at": [2, 3]},
+        {"id": "l-dodaj", "kind": "lever", "name": "Dźwignia: licznik o trzy w górę", "at": [4, 3]},
+        {"id": "l-ustaw", "kind": "lever", "name": "Dźwignia: licznik na dziesięć", "at": [6, 3]},
+        {"id": "l-zeruj", "kind": "lever", "name": "Dźwignia: licznik na zero", "at": [8, 3]},
+        {"id": "l-zegar", "kind": "lever", "name": "Dźwignia: zegar o jedną noc w przód", "at": [10, 3]},
+        {"id": "l-zegar-cofnij", "kind": "lever", "name": "Dźwignia: zegar o jedną noc w tył", "at": [12, 3]},
+        {"id": "l-podroz", "kind": "lever", "name": "Dźwignia: przeniesienie pod klatkę", "at": [14, 3]},
+        {"id": "l-szacunek", "kind": "lever", "name": "Dźwignia: Bran zapamięta dobro", "at": [2, 5]},
+        {"id": "l-zawod", "kind": "lever", "name": "Dźwignia: Bran zapamięta zawód", "at": [4, 5]},
+        {"id": "l-cel", "kind": "lever", "name": "Dźwignia: nowy cel", "at": [6, 5]},
+        {"id": "l-cel-spelnij", "kind": "lever", "name": "Dźwignia: cel spełniony", "at": [8, 5]},
+        {"id": "l-cel-skresl", "kind": "lever", "name": "Dźwignia: cel skreślony", "at": [10, 5]},
+        {"id": "l-zapasy", "kind": "lever", "name": "Dźwignia: świeca i iskra dla was", "at": [12, 5]},
+        {"id": "l-zapasy-zabierz", "kind": "lever", "name": "Dźwignia: świeca i iskra przepadają", "at": [14, 5]},
+        {"id": "l-dolacz", "kind": "lever", "name": "Dźwignia: Janko dołącza", "at": [2, 7]},
+        {"id": "l-odejdz", "kind": "lever", "name": "Dźwignia: Janko odchodzi", "at": [4, 7]},
+        {"id": "l-gosc", "kind": "lever", "name": "Dźwignia: przychodzi gość", "at": [6, 7]},
+        {"id": "l-gosc-odeslij", "kind": "lever", "name": "Dźwignia: gość znika", "at": [8, 7]},
+        {"id": "l-wrog", "kind": "lever", "name": "Dźwignia: przychodzi wróg", "at": [10, 7]},
+        {"id": "l-obudz", "kind": "lever", "name": "Dźwignia: wróg w klatce rusza", "at": [12, 7]},
+        {"id": "l-uspokoj", "kind": "lever", "name": "Dźwignia: wszyscy wrogowie odstępują", "at": [14, 7]},
+        {"id": "l-zapal", "kind": "lever", "name": "Dźwignia: znicz zapalony", "at": [2, 9]},
+        {"id": "l-zgas", "kind": "lever", "name": "Dźwignia: znicz zgaszony", "at": [4, 9]},
+        {"id": "l-otworz", "kind": "lever", "name": "Dźwignia: furtka klatki otwarta", "at": [6, 9]},
+        {"id": "l-zamknij", "kind": "lever", "name": "Dźwignia: furtka klatki zamknięta", "at": [8, 9]},
+        {"id": "l-odkryj", "kind": "lever", "name": "Dźwignia: widać skrytkę", "at": [1, 11]},
+        {"id": "l-podpal", "kind": "lever", "name": "Dźwignia: stos skrzyń płonie", "at": [3, 11]},
+        {"id": "l-halas", "kind": "lever", "name": "Dźwignia: huk przy klatce", "at": [5, 11]},
+        {"id": "l-rana", "kind": "lever", "name": "Dźwignia: trzy obrażenia dla każdego", "at": [7, 11]},
+        {"id": "l-rana-mira", "kind": "lever", "name": "Dźwignia: pięć obrażeń dla Miry", "at": [9, 11]},
+        {"id": "l-lecz", "kind": "lever", "name": "Dźwignia: leczenie", "at": [2, 12]},
+        {"id": "l-kamien", "kind": "lever", "name": "Dźwignia: kamień milowy", "at": [6, 12]},
+        {"id": "l-koniec", "kind": "lever", "name": "Dźwignia: koniec próby", "at": [8, 12]}
+      ],
+      "units": [
+        {"id": "klatkowy", "kind": "skeleton", "name": "Szkielet w klatce", "at": [13, 12], "stance": "asleep"}
+      ]
+    },
+    {
+      "id": "warunki",
+      "name": "Warunki",
+      "map": [
+        "################",
+        "#..............#",
+        "#..............#",
+        "#..............#",
+        "#..............#",
+        "#..............#",
+        "#..............#",
+        "#..............#",
+        "#..............#",
+        "#..............#",
+        "################"
+      ],
+      "entries": [{"id": "wejscie", "at": [3, 5]}, {"id": "przy-spiacym", "at": [4, 8]}, {"id": "przy-kregu", "at": [12, 7]}],
+      "props": [
+        {"id": "na-plac", "kind": "stairs", "name": "Schody na plac", "at": [1, 1], "to": "plac", "entry": "srodek"},
+        {"id": "tablica-warunki", "kind": "inscription", "name": "Stanowisko: Warunki", "at": [3, 6]},
+        {"id": "napis-licznik", "kind": "inscription", "name": "Napis: czy ciężarków jest dwa albo trzy", "at": [2, 2]},
+        {"id": "napis-swiece", "kind": "inscription", "name": "Napis: czy macie dwie świece", "at": [4, 2]},
+        {"id": "napis-mira", "kind": "inscription", "name": "Napis: czy jest z wami Mira", "at": [6, 2]},
+        {"id": "napis-szacunek", "kind": "inscription", "name": "Napis: czy Bran pamięta dwa dobre czyny", "at": [8, 2]},
+        {"id": "napis-zawod", "kind": "inscription", "name": "Napis: czy Ilsa pamięta dwa kłamstwa", "at": [10, 2]},
+        {"id": "napis-cel", "kind": "inscription", "name": "Napis: czy cel z wagą jest spełniony", "at": [12, 2]},
+        {"id": "napis-krag", "kind": "inscription", "name": "Napis: czy wszyscy stoicie w kręgu", "at": [13, 7]},
+        {"id": "napis-pokonany", "kind": "inscription", "name": "Napis: czy szkielet jest pokonany", "at": [2, 7]},
+        {"id": "napis-spokoj", "kind": "inscription", "name": "Napis: czy nikt was nie szuka", "at": [4, 7]},
+        {"id": "napis-runda", "kind": "inscription", "name": "Napis: czy trwa druga runda walki", "at": [6, 7]},
+        {"id": "napis-miejsce", "kind": "inscription", "name": "Napis: gdzie stoicie", "at": [8, 7]},
+        {"id": "w-ciezarek", "kind": "lever", "name": "Dźwignia: jeden ciężarek na szalę", "at": [2, 4]},
+        {"id": "w-pusta-szala", "kind": "lever", "name": "Dźwignia: pusta szala", "at": [3, 4]},
+        {"id": "w-swieca-mniej", "kind": "lever", "name": "Dźwignia: zabiera świecę", "at": [4, 4]},
+        {"id": "w-swieca-wiecej", "kind": "lever", "name": "Dźwignia: daje świecę", "at": [5, 4]},
+        {"id": "w-mira-odchodzi", "kind": "lever", "name": "Dźwignia: Mira odchodzi", "at": [6, 4]},
+        {"id": "w-mira-wraca", "kind": "lever", "name": "Dźwignia: Mira wraca", "at": [7, 4]},
+        {"id": "w-szacunek", "kind": "lever", "name": "Dźwignia: dwa dobre czyny dla Brana", "at": [8, 4]},
+        {"id": "w-zawod", "kind": "lever", "name": "Dźwignia: dwa kłamstwa przy Ilsie", "at": [10, 4]},
+        {"id": "w-budzik", "kind": "lever", "name": "Dźwignia: budzi szkielet", "at": [2, 9]},
+        {"id": "w-kolysanka", "kind": "lever", "name": "Dźwignia: szkielet odstępuje", "at": [4, 9]}
+      ],
+      "units": [
+        {"id": "budzony", "kind": "skeleton", "name": "Śpiący szkielet", "at": [8, 9], "stance": "asleep"}
+      ],
+      "zones": [{"id": "krag", "at": [11, 6], "size": [4, 3]}]
+    },
+    {
+      "id": "talenty",
+      "name": "Talenty",
+      "safe": true,
+      "map": [
+        "################",
+        "#..............#",
+        "#..............#",
+        "#..............#",
+        "#..............#",
+        "#..............#",
+        "#..............#",
+        "#..............#",
+        "##.######.######",
+        "#....#.........#",
+        "#....#.........#",
+        "#....#.........#",
+        "################"
+      ],
+      "entries": [{"id": "wejscie", "at": [3, 5]}, {"id": "na-arenie", "at": [7, 5]}, {"id": "przy-spiacym", "at": [4, 11]}, {"id": "przy-zniczach", "at": [7, 10]}],
+      "props": [
+        {"id": "na-plac", "kind": "stairs", "name": "Schody na plac", "at": [1, 1], "to": "plac", "entry": "srodek"},
+        {"id": "tablica-talenty", "kind": "inscription", "name": "Stanowisko: Talenty", "at": [3, 6]},
+        {"id": "kamien", "kind": "altar", "name": "Kamień milowy", "at": [1, 6]},
+        {"id": "z-zaslona", "kind": "inscription", "name": "Zasłona", "at": [3, 1]},
+        {"id": "z-szarza", "kind": "inscription", "name": "Szarża", "at": [4, 1]},
+        {"id": "z-nie-przejda", "kind": "inscription", "name": "Nie przejdą", "at": [5, 1]},
+        {"id": "z-rozkaz", "kind": "inscription", "name": "Rozkaz", "at": [6, 1]},
+        {"id": "z-ksztalt", "kind": "inscription", "name": "Kształt czaru", "at": [7, 1]},
+        {"id": "z-echo", "kind": "inscription", "name": "Echo", "at": [8, 1]},
+        {"id": "z-czytanie", "kind": "inscription", "name": "Czytanie kości", "at": [9, 1]},
+        {"id": "z-znikam", "kind": "inscription", "name": "Znikam", "at": [10, 1]},
+        {"id": "z-linka", "kind": "inscription", "name": "Linka", "at": [11, 1]},
+        {"id": "gong", "kind": "lever", "name": "Dźwignia: gong na jednego", "at": [13, 1]},
+        {"id": "gong-trojki", "kind": "lever", "name": "Dźwignia: gong na trójkę", "at": [13, 3]},
+        {"id": "odwolanie", "kind": "lever", "name": "Dźwignia: odwołanie przeciwników", "at": [14, 2]},
+        {"id": "drzwi-sypialni", "kind": "door", "name": "Drzwi sypialni", "at": [2, 8]},
+        {"id": "z-cienia", "kind": "inscription", "name": "Z cienia", "at": [3, 7]},
+        {"id": "z-lekkie-stopy", "kind": "inscription", "name": "Lekkie stopy", "at": [1, 7]},
+        {"id": "z-plomien", "kind": "inscription", "name": "Zimny płomień", "at": [10, 7]},
+        {"id": "skrzynie-talenty", "kind": "crates", "at": [10, 10]},
+        {"id": "skrzynie-talenty-2", "kind": "crates", "at": [10, 11]},
+        {"id": "skrzynie-talenty-3", "kind": "crates", "at": [10, 9]},
+        {"id": "znicz-daleki", "kind": "brazier", "name": "Daleki znicz", "at": [13, 10]},
+        {"id": "znicz-dalszy", "kind": "brazier", "name": "Dalszy znicz", "at": [14, 11], "lit": true}
+      ],
+      "units": [
+        {"id": "spiacy-talenty", "kind": "skeleton", "name": "Śpiący w sypialni", "at": [2, 11], "stance": "asleep"}
+      ]
+    },
+    {
+      "id": "konce",
+      "name": "Zakończenia",
+      "map": [
+        "##########",
+        "#........#",
+        "#........#",
+        "#........#",
+        "#........#",
+        "#........#",
+        "#........#",
+        "##########"
+      ],
+      "entries": [{"id": "wejscie", "at": [4, 5]}],
+      "props": [
+        {"id": "na-plac", "kind": "stairs", "name": "Schody na plac", "at": [1, 1], "to": "plac", "entry": "srodek"},
+        {"id": "tablica-konce", "kind": "inscription", "name": "Stanowisko: Zakończenia", "at": [4, 4]},
+        {"id": "ksiega", "kind": "altar", "name": "Księga prób", "at": [4, 2]},
+        {"id": "k-zgoda", "kind": "lever", "name": "Dźwignia: drużyna w zgodzie", "at": [7, 2]},
+        {"id": "k-niezgoda", "kind": "lever", "name": "Dźwignia: drużyna w niezgodzie", "at": [7, 4]},
+        {"id": "k-janko", "kind": "lever", "name": "Dźwignia: Janko dołącza", "at": [7, 6]}
+      ]
+    }
+  ],
+  "scenes": [
+    {
+      "id": "poczatek",
+      "on": {"type": "start"},
+      "do": [{"type": "say", "who": "Narrator", "text": "Straż przysłała was na poligon. Zanim zejdziecie pod kaplicę, sprawdźcie, czy świat działa tak, jak powinien."}]
+    },
+    {
+      "id": "tablica-plac",
+      "on": {"type": "use", "prop": "tablica-plac"},
+      "again": true,
+      "do": [
+        {
+          "type": "say",
+          "who": "Narrator",
+          "text": "Dotknijcie kamienia milowego i wybierzcie talenty, a potem przenocujcie: rany znikną i minie noc na zegarze. Schody prowadzą na osiem stanowisk, a na każdym tablica mówi, co zrobić. Kto padnie na stanowisku, obudzi się tutaj z raną i bez jednej świecy."
+        }
+      ]
+    },
+    {
+      "id": "kamien",
+      "on": {"type": "use", "prop": "kamien"},
+      "again": true,
+      "do": [{"type": "milestone"}, {"type": "say", "who": "Narrator", "text": "Kamień jest ciepły. Dwa dotknięcia otwierają oba progi talentów, trzecie nie daje już nic."}]
+    },
+    {
+      "id": "napis-miejsce-tak",
+      "on": {"type": "use", "prop": "napis-miejsce"},
+      "if": [{"type": "at", "place": "warunki"}],
+      "again": true,
+      "do": [{"type": "say", "who": "Narrator", "text": "TAK: stoicie na stanowisku Warunki."}]
+    },
+    {
+      "id": "napis-miejsce-nie",
+      "on": {"type": "use", "prop": "napis-miejsce"},
+      "unless": [{"type": "at", "place": "warunki"}],
+      "again": true,
+      "do": [{"type": "say", "who": "Narrator", "text": "NIE: to nie jest stanowisko Warunki."}]
+    },
+    {"id": "noc", "on": {"type": "rested"}, "again": true, "do": [{"type": "tick", "clock": "noce"}, {"type": "say", "who": "Narrator", "text": "Mija noc."}]},
+    {
+      "id": "trzecia-noc",
+      "on": {"type": "clock", "clock": "noce"},
+      "again": true,
+      "do": [{"type": "say", "who": "Narrator", "text": "Trzecia noc za wami. Zegar rusza od nowa."}, {"type": "tick", "clock": "noce", "by": -3}]
+    },
+    {
+      "id": "kleska",
+      "on": {"type": "party_down"},
+      "again": true,
+      "do": [{"type": "add", "fact": "kleski"}, {"type": "set", "fact": "po-klesce"}, {"type": "say", "who": "Narrator", "text": "Ciemnieje wam w oczach."}]
+    },
+    {
+      "id": "przebudzenie",
+      "on": {"type": "enter", "place": "plac"},
+      "if": [{"type": "fact", "id": "po-klesce"}],
+      "again": true,
+      "do": [{"type": "set", "fact": "po-klesce", "value": 0}, {"type": "say", "who": "Narrator", "text": "Budzicie się na placu. Ktoś was tu przyniósł i nie zostawił rachunku."}]
+    },
+    {
+      "id": "bran-o-cwiczeniach",
+      "on": {"type": "talk", "unit": "bran"},
+      "again": true,
+      "topic": "o ćwiczeniach",
+      "nodes": [
+        {
+          "id": "n",
+          "say": [
+            {"who": "bran", "text": "Na bramie nikt nie ćwiczył. Myśleliśmy, że wystarczy stać."},
+            {"who": "bran", "text": "Teraz wiem, jak się pada. Też nauka.", "if": [{"type": "fact", "id": "kleski"}]}
+          ],
+          "choices": [{"text": "Nikt nie ma do ciebie żalu.", "then": {"say": [{"who": "bran", "text": "Ja mam."}]}}, {"text": "To ćwiczmy.", "then": {"say": [{"who": "bran", "text": "Dobrze. Od początku."}]}}]
+        }
+      ]
+    },
+    {
+      "id": "tablica-rzeczy",
+      "on": {"type": "use", "prop": "tablica-rzeczy"},
+      "again": true,
+      "do": [
+        {
+          "type": "say",
+          "who": "Narrator",
+          "text": "Podejdźcie do każdej rzeczy i zróbcie z nią wszystko, na co pozwala: otwórzcie, przepchnijcie, zapalcie, przeszukajcie. Zamek puszcza po udanej próbie, a porażka zostawia go zamkniętym i daje wam iskrę. Dźwignia przy zniczach odsłania drugą, ukrytą za wrotami w dole."
+        }
+      ]
+    },
+    {
+      "id": "oltarz",
+      "on": {"type": "use", "prop": "oltarz"},
+      "again": true,
+      "do": [{"type": "say", "who": "Narrator", "text": "Pod obrusem leży tylko kurz. Przeszukany ołtarz odpowiada, czyli działa."}]
+    },
+    {
+      "id": "napis",
+      "on": {"type": "use", "prop": "napis"},
+      "again": true,
+      "do": [{"type": "say", "who": "Narrator", "text": "„Kto to czyta, umie czytać”. Przeczytana inskrypcja odpowiada, czyli działa."}]
+    },
+    {
+      "id": "kufer-pusty",
+      "on": {"type": "use", "prop": "kufer-pusty"},
+      "if": [{"type": "fact", "id": "kufer-pusty"}],
+      "again": true,
+      "do": [{"type": "say", "who": "Narrator", "text": "W środku nie ma nic oprócz zapachu sosny."}]
+    },
+    {
+      "id": "kufer-ze-swieca",
+      "on": {"type": "use", "prop": "kufer-pusty"},
+      "unless": [{"type": "fact", "id": "kufer-pusty"}],
+      "again": true,
+      "do": [{"type": "set", "fact": "kufer-pusty"}, {"type": "supply", "candles": 1}, {"type": "say", "who": "Narrator", "text": "Na dnie leży świeca. Od teraz kufer jest pusty."}]
+    },
+    {
+      "id": "skryta-dzwignia",
+      "on": {"type": "use", "prop": "skryta-dzwignia"},
+      "again": true,
+      "do": [{"type": "say", "who": "Narrator", "text": "Ukryta dźwignia działa tak samo jak zwykła. Trzeba tylko wiedzieć, że jest."}]
+    },
+    {
+      "id": "dzwignia",
+      "on": {"type": "use", "prop": "dzwignia"},
+      "again": true,
+      "do": [{"type": "reveal", "prop": "skryta-dzwignia"}, {"type": "say", "who": "Narrator", "text": "Za wrotami coś zgrzytnęło."}]
+    },
+    {
+      "id": "tablica-ogien",
+      "on": {"type": "use", "prop": "tablica-ogien"},
+      "again": true,
+      "do": [
+        {
+          "type": "say",
+          "who": "Narrator",
+          "text": "Zapalcie znicz obok tablicy i pochodnię, bo bez światła widać tylko dwa pola. W sali na wschód podpalcie pierwszą oliwę i odejdźcie: ogień dojdzie do skrzyń, a za nimi wybuchnie beczka. W dalszych salach siedzą szkielety, które słyszą kroki i kamyki."
+        }
+      ]
+    },
+    {
+      "id": "przy-spiochu",
+      "on": {"type": "zone", "zone": "korytarz-spiocha"},
+      "do": [
+        {
+          "type": "say",
+          "who": "Narrator",
+          "text": "Ktoś tu śpi. Jedna osoba przejdzie obok niego cicho, cała drużyna już nie. Oliwa leży tuż przy nim: kogo w nią wepchniecie, gdy płonie, ten się poparzy."
+        }
+      ]
+    },
+    {
+      "id": "przy-nasluchujacym",
+      "on": {"type": "zone", "zone": "dolna-sala"},
+      "do": [{"type": "say", "who": "Narrator", "text": "Z zachodniego końca sali ktoś nasłuchuje. Rzućcie kamyk, a pójdzie sprawdzić, skąd dobiegł hałas, a potem wróci na miejsce."}]
+    },
+    {
+      "id": "tablica-walka",
+      "on": {"type": "use", "prop": "tablica-walka"},
+      "again": true,
+      "do": [
+        {
+          "type": "say",
+          "who": "Narrator",
+          "text": "Za każdymi drzwiami czeka inne ćwiczenie, a napis przed nimi mówi, na co patrzeć. Kto uderzy śpiącego, ma cztery więcej do trafienia i zaczyna walkę. Schodami w rogu można się wycofać także w środku walki, a po wygranej odpocząć przy świecy."
+        }
+      ]
+    },
+    {
+      "id": "koniec-walki",
+      "on": {"type": "battle_won", "place": "walka"},
+      "again": true,
+      "do": [{"type": "add", "fact": "wygrane"}, {"type": "say", "who": "Narrator", "text": "Cisza. Sala jest wasza, można zrobić postój przy świecy."}]
+    },
+    {"id": "poczatek-walki", "on": {"type": "battle_started", "place": "walka"}, "again": true, "do": [{"type": "say", "who": "Narrator", "text": "Kości ruszają."}]},
+    {
+      "id": "druga-runda",
+      "on": {"type": "round", "round": 2},
+      "if": [{"type": "at", "place": "walka"}],
+      "again": true,
+      "do": [{"type": "say", "who": "Narrator", "text": "Druga runda: w dali słychać dzwonek."}]
+    },
+    {
+      "id": "giermek-pada",
+      "on": {"type": "down", "unit": "giermek"},
+      "again": true,
+      "do": [{"type": "stand_down", "unit": "kapitan"}, {"type": "say", "who": "kapitan", "text": "Bez giermka nie walczę."}]
+    },
+    {
+      "id": "napis-straznik",
+      "on": {"type": "use", "prop": "napis-straznik"},
+      "again": true,
+      "do": [{"type": "say", "who": "Narrator", "text": "Strzał przez skrzynie ma dwa mniej, a stojący po dwóch stronach wroga mają dwa więcej. Kto odejdzie od wroga bez namysłu, dostanie okazyjny cios."}]
+    },
+    {
+      "id": "napis-mag",
+      "on": {"type": "use", "prop": "napis-mag"},
+      "again": true,
+      "do": [{"type": "say", "who": "Narrator", "text": "Mag zapowiada Zimny krąg na polach, na których stoi was dwoje. Zejdźcie z nich przed jego turą albo zrańcie go, a krąg przepadnie."}]
+    },
+    {
+      "id": "napis-kapitan",
+      "on": {"type": "use", "prop": "napis-kapitan"},
+      "again": true,
+      "do": [{"type": "say", "who": "Narrator", "text": "Kto stoi obok kapitana, tego trudniej trafić o dwa. Gdy padnie giermek, kapitan odłoży broń."}]
+    },
+    {
+      "id": "napis-wies",
+      "on": {"type": "use", "prop": "napis-wies"},
+      "again": true,
+      "do": [{"type": "say", "who": "Narrator", "text": "Jeden wieśniak jest opętany i walczy, drugi czeka na ratunek. Obaj biją pięściami i rzucają kamieniami tak samo jak wasz Janko."}]
+    },
+    {
+      "id": "napis-trojka",
+      "on": {"type": "use", "prop": "napis-trojka"},
+      "again": true,
+      "do": [{"type": "say", "who": "Narrator", "text": "Trzy szkielety śpią obok siebie, więc jedno Roztrzaskanie dosięgnie wszystkich i rozbije beczkę. Czar rani też swoich."}]
+    },
+    {
+      "id": "dzwonek",
+      "on": {"type": "use", "prop": "dzwonek"},
+      "again": true,
+      "do": [{"type": "rouse", "unit": "wiezien"}, {"type": "say", "who": "Narrator", "text": "W zamkniętej celi ktoś się zerwał i was szuka. Przeczekajcie dwie rundy: nie wyjdzie, więc zgubi wasz trop."}]
+    },
+    {
+      "id": "tablica-rozmowa",
+      "on": {"type": "use", "prop": "tablica-rozmowa"},
+      "again": true,
+      "do": [
+        {
+          "type": "say",
+          "who": "Narrator",
+          "text": "Zagadnijcie kowala: najpierw o pogodę, a za drugim razem temat się zmieni i zacznie się pięć prób. Przy każdej widać szansę, a kończy się ona na trzy sposoby: udało się, udało się za cenę albo się nie udało. Odpowiedź, której brakuje hasła, mówi, czego jej brakuje, a hasło stoi za kowadłem."
+        }
+      ]
+    },
+    {
+      "id": "haslo",
+      "on": {"type": "use", "prop": "haslo"},
+      "again": true,
+      "do": [{"type": "set", "fact": "haslo"}, {"type": "say", "who": "Narrator", "text": "„Młot nie pyta”. Teraz znacie hasło kowala."}]
+    },
+    {
+      "id": "zapomnienie",
+      "on": {"type": "use", "prop": "zapomnienie"},
+      "again": true,
+      "do": [
+        {"type": "set", "fact": "haslo", "value": 0},
+        {"type": "set", "fact": "znajomy", "value": 0},
+        {"type": "say", "who": "Narrator", "text": "Kowal mruga i patrzy na was, jakby widział was pierwszy raz. Hasło też wyleciało wam z głowy."}
+      ]
+    },
+    {
+      "id": "kowal-pogoda",
+      "on": {"type": "talk", "unit": "kowal"},
+      "unless": [{"type": "fact", "id": "znajomy"}],
+      "again": true,
+      "topic": "o pogodzie",
+      "do": [{"type": "set", "fact": "znajomy"}],
+      "nodes": [
+        {"id": "pogoda", "say": [{"who": "kowal", "text": "Sucho. Dla kowala zawsze sucho."}], "next": "proby"},
+        {"id": "proby", "say": [{"who": "kowal", "text": "Jak chcecie się sprawdzić, zapytajcie mnie jeszcze raz. Będzie inny temat."}], "do": [{"type": "set", "fact": "zaproszenie"}]}
+      ]
+    },
+    {
+      "id": "kowal-proby",
+      "on": {"type": "talk", "unit": "kowal"},
+      "if": [{"type": "fact", "id": "znajomy"}],
+      "again": true,
+      "topic": "o próbach",
+      "nodes": [
+        {
+          "id": "wybor",
+          "say": [
+            {"who": "kowal", "text": "Wybierajcie. Każda próba bierze inną cechę.", "unless": [{"type": "fact", "id": "nieudane"}]},
+            {"who": "kowal", "text": "Raz już się nie udało. Tym bardziej wybierajcie.", "if": [{"type": "fact", "id": "nieudane"}]}
+          ],
+          "choices": [
+            {
+              "text": "Podnosimy kowadło. (krzepa)",
+              "check": {"skill": "might", "dc": 20},
+              "then": {"say": [{"who": "kowal", "text": "Stoi w górze. Możecie je już odstawić."}], "do": [{"type": "add", "fact": "udane"}], "next": "wybor"},
+              "cost": {
+                "say": [{"who": "kowal", "text": "Podnieśliście, ale zgnietliście mi świecę. Znaczy, waszą."}],
+                "do": [{"type": "add", "fact": "okupione"}, {"type": "supply", "candles": -1}],
+                "next": "wybor"
+              },
+              "fail": {"say": [{"who": "kowal", "text": "Ani drgnęło. Nie wy pierwsi."}], "do": [{"type": "add", "fact": "nieudane"}], "next": "wybor"}
+            },
+            {
+              "text": "Łapiemy podkowę w locie. (zwinność)",
+              "check": {"skill": "agility", "dc": 12, "factors": [{"text": "macie rękawice", "by": 2, "unless": [{"type": "fact", "id": "nieudane"}]}]},
+              "then": {"say": [{"who": "kowal", "text": "Złapana. I to nie zębami."}], "do": [{"type": "add", "fact": "udane"}], "next": "wybor"},
+              "fail": {"say": [{"who": "kowal", "text": "Podkowa poleciała dalej. Poszukam jej wiosną."}], "do": [{"type": "add", "fact": "nieudane"}], "next": "wybor"}
+            },
+            {
+              "text": "Czytamy znak na młocie. (wiedza)",
+              "check": {"skill": "lore", "dc": 12, "factors": [{"text": "znacie hasło", "by": 4, "if": [{"type": "fact", "id": "haslo"}]}]},
+              "then": {"say": [{"who": "kowal", "text": "Tak, to znak mojego ojca."}], "do": [{"type": "add", "fact": "udane"}], "next": "wybor"},
+              "fail": {"say": [{"who": "kowal", "text": "Nie. To jest rdza."}], "do": [{"type": "add", "fact": "nieudane"}], "next": "wybor"}
+            },
+            {
+              "text": "Namawiamy kowala na przerwę. (słowo)",
+              "check": {"skill": "voice", "dc": 12},
+              "then": {"say": [{"who": "kowal", "text": "No dobrze. Ale krótką."}], "do": [{"type": "add", "fact": "udane"}], "next": "wybor"},
+              "fail": {"say": [{"who": "kowal", "text": "Przerwę mam w zimie."}], "do": [{"type": "add", "fact": "nieudane"}], "next": "wybor"}
+            },
+            {
+              "text": "Zgadujemy, w której dłoni ma gwóźdź. (czujność)",
+              "check": {"skill": "wits", "dc": 12},
+              "then": {"say": [{"who": "kowal", "text": "W lewej. Macie oko."}], "do": [{"type": "add", "fact": "udane"}], "next": "wybor"},
+              "fail": {"say": [{"who": "kowal", "text": "W żadnej. Gwóźdź jest w belce."}], "do": [{"type": "add", "fact": "nieudane"}], "next": "wybor"}
+            },
+            {"text": "Mira gra z kowalem w trzy kubki.", "who": "mira", "then": {"say": [{"who": "mira", "text": "Oszukiwałam. On też."}], "next": "wybor"}},
+            {
+              "text": "Obiecujemy, że nikomu nie powiemy o rdzy.",
+              "unless": [{"type": "fact", "id": "obietnica"}],
+              "stakes": [{"hero": "bran", "honoured": true, "text": "Daliście kowalowi słowo."}, {"hero": "ilsa", "honoured": false, "text": "Przemilczeliście rdzę na młocie."}],
+              "then": {"say": [{"who": "kowal", "text": "Słowo to słowo."}], "do": [{"type": "set", "fact": "obietnica"}], "next": "wybor"}
+            },
+            {
+              "text": "Podajemy hasło.",
+              "if": [{"type": "fact", "id": "haslo"}],
+              "locked": "Nie znacie hasła. Stoi na tabliczce za kowadłem.",
+              "then": {"say": [{"who": "kowal", "text": "„Młot nie pyta”. Swój człowiek."}], "next": "wybor"}
+            },
+            {"text": "Wystarczy na dziś.", "then": {"say": [{"who": "kowal", "text": "To idźcie. Młot stygnie."}]}}
+          ]
+        }
+      ]
+    },
+    {"id": "kowadlo", "on": {"type": "use", "prop": "kowadlo"}, "again": true, "do": [{"type": "say", "who": "Narrator", "text": "Kowadło jest zimne. Kowal patrzy na wasze ręce, ale milczy."}]},
+    {
+      "id": "tablica-skutki",
+      "on": {"type": "use", "prop": "tablica-skutki"},
+      "again": true,
+      "do": [
+        {
+          "type": "say",
+          "who": "Narrator",
+          "text": "Każda dźwignia robi jedną rzecz, o której mówi jej nazwa, a dziennik ma to potwierdzić. Obok tej, która coś psuje, stoi druga, która to naprawia. Dźwignia z zakończeniem pyta, zanim zamknie próbę."
+        }
+      ]
+    },
+    {
+      "id": "l-kwestia",
+      "on": {"type": "use", "prop": "l-kwestia"},
+      "again": true,
+      "do": [{"type": "say", "who": "Narrator", "text": "Tak brzmi głos bez postaci."}, {"type": "say", "who": "bran", "text": "A tak mój."}]
+    },
+    {"id": "l-dodaj", "on": {"type": "use", "prop": "l-dodaj"}, "again": true, "do": [{"type": "add", "fact": "licznik", "by": 3}, {"type": "play", "scene": "odczyt"}]},
+    {"id": "l-ustaw", "on": {"type": "use", "prop": "l-ustaw"}, "again": true, "do": [{"type": "set", "fact": "licznik", "value": 10}, {"type": "play", "scene": "odczyt"}]},
+    {"id": "l-zeruj", "on": {"type": "use", "prop": "l-zeruj"}, "again": true, "do": [{"type": "set", "fact": "licznik", "value": 0}, {"type": "play", "scene": "odczyt"}]},
+    {"id": "l-zegar", "on": {"type": "use", "prop": "l-zegar"}, "again": true, "do": [{"type": "tick", "clock": "noce"}]},
+    {"id": "l-zegar-cofnij", "on": {"type": "use", "prop": "l-zegar-cofnij"}, "again": true, "do": [{"type": "tick", "clock": "noce", "by": -1}]},
+    {"id": "l-podroz", "on": {"type": "use", "prop": "l-podroz"}, "again": true, "do": [{"type": "travel", "place": "skutki", "entry": "przy-klatce"}]},
+    {"id": "l-szacunek", "on": {"type": "use", "prop": "l-szacunek"}, "again": true, "do": [{"type": "remember", "hero": "bran", "honoured": true, "text": "Pociągnęliście za właściwą dźwignię."}]},
+    {"id": "l-zawod", "on": {"type": "use", "prop": "l-zawod"}, "again": true, "do": [{"type": "remember", "hero": "bran", "honoured": false, "text": "Pociągnęliście za niewłaściwą dźwignię."}]},
+    {"id": "l-cel", "on": {"type": "use", "prop": "l-cel"}, "again": true, "do": [{"type": "add_goal", "goal": {"id": "cwiczenie", "text": "Spełnijcie albo skreślcie ten cel dźwignią obok."}}]},
+    {"id": "l-cel-spelnij", "on": {"type": "use", "prop": "l-cel-spelnij"}, "again": true, "do": [{"type": "finish_goal", "goal": "cwiczenie"}]},
+    {"id": "l-cel-skresl", "on": {"type": "use", "prop": "l-cel-skresl"}, "again": true, "do": [{"type": "drop_goal", "goal": "cwiczenie"}]},
+    {"id": "l-zapasy", "on": {"type": "use", "prop": "l-zapasy"}, "again": true, "do": [{"type": "supply", "candles": 1, "sparks": 1}]},
+    {"id": "l-zapasy-zabierz", "on": {"type": "use", "prop": "l-zapasy-zabierz"}, "again": true, "do": [{"type": "supply", "candles": -1, "sparks": -1}]},
+    {"id": "l-dolacz", "on": {"type": "use", "prop": "l-dolacz"}, "again": true, "do": [{"type": "join", "hero": "janko"}]},
+    {"id": "l-odejdz", "on": {"type": "use", "prop": "l-odejdz"}, "again": true, "do": [{"type": "leave", "hero": "janko"}]},
+    {"id": "l-gosc", "on": {"type": "use", "prop": "l-gosc"}, "again": true, "do": [{"type": "spawn", "unit": {"id": "gosc", "kind": "villager", "name": "Gość", "at": [7, 9], "side": "others"}}]},
+    {"id": "l-gosc-odeslij", "on": {"type": "use", "prop": "l-gosc-odeslij"}, "again": true, "do": [{"type": "remove", "unit": "gosc"}]},
+    {
+      "id": "l-wrog",
+      "on": {"type": "use", "prop": "l-wrog"},
+      "again": true,
+      "do": [{"type": "spawn", "unit": {"id": "intruz", "kind": "skeleton", "name": "Intruz", "at": [3, 12], "stance": "alert"}}]
+    },
+    {"id": "l-obudz", "on": {"type": "use", "prop": "l-obudz"}, "again": true, "do": [{"type": "rouse", "unit": "klatkowy"}]},
+    {"id": "l-uspokoj", "on": {"type": "use", "prop": "l-uspokoj"}, "again": true, "do": [{"type": "stand_down"}]},
+    {"id": "l-zapal", "on": {"type": "use", "prop": "l-zapal"}, "again": true, "do": [{"type": "light", "prop": "znicz-skutki"}]},
+    {"id": "l-zgas", "on": {"type": "use", "prop": "l-zgas"}, "again": true, "do": [{"type": "light", "prop": "znicz-skutki", "lit": false}]},
+    {"id": "l-otworz", "on": {"type": "use", "prop": "l-otworz"}, "again": true, "do": [{"type": "open", "prop": "furtka"}]},
+    {"id": "l-zamknij", "on": {"type": "use", "prop": "l-zamknij"}, "again": true, "do": [{"type": "open", "prop": "furtka", "open": false}]},
+    {"id": "l-odkryj", "on": {"type": "use", "prop": "l-odkryj"}, "again": true, "do": [{"type": "reveal", "prop": "skrytka-skutki"}]},
+    {"id": "l-podpal", "on": {"type": "use", "prop": "l-podpal"}, "again": true, "do": [{"type": "ignite", "at": [14, 1]}]},
+    {"id": "l-halas", "on": {"type": "use", "prop": "l-halas"}, "again": true, "do": [{"type": "noise", "at": [12, 9], "loud": 8}]},
+    {"id": "l-rana", "on": {"type": "use", "prop": "l-rana"}, "again": true, "do": [{"type": "hurt", "amount": 3}]},
+    {"id": "l-rana-mira", "on": {"type": "use", "prop": "l-rana-mira"}, "again": true, "do": [{"type": "hurt", "unit": "mira", "amount": 5}]},
+    {"id": "l-lecz", "on": {"type": "use", "prop": "l-lecz"}, "again": true, "do": [{"type": "hurt", "amount": -30}]},
+    {"id": "l-kamien", "on": {"type": "use", "prop": "l-kamien"}, "again": true, "do": [{"type": "milestone"}]},
+    {
+      "id": "l-koniec",
+      "on": {"type": "use", "prop": "l-koniec"},
+      "again": true,
+      "nodes": [
+        {
+          "id": "pytanie",
+          "say": [{"who": "Narrator", "text": "Ta dźwignia kończy całą próbę. Pociągnąć do końca?"}],
+          "choices": [{"text": "Kończymy.", "then": {"do": [{"type": "finish", "ending": "przerwana"}]}}, {"text": "Jeszcze nie.", "then": {}}]
+        }
+      ]
+    },
+    {
+      "id": "odczyt",
+      "on": {"type": "use", "prop": "licznik"},
+      "again": true,
+      "nodes": [
+        {
+          "id": "n",
+          "say": [
+            {"who": "Narrator", "text": "Licznik stoi na zerze.", "unless": [{"type": "fact", "id": "licznik"}]},
+            {"who": "Narrator", "text": "Licznik ma od jednego do dziewięciu.", "if": [{"type": "fact", "id": "licznik", "at_least": 1, "at_most": 9}]},
+            {"who": "Narrator", "text": "Licznik ma dziesięć albo więcej.", "if": [{"type": "fact", "id": "licznik", "at_least": 10}]}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tablica-warunki",
+      "on": {"type": "use", "prop": "tablica-warunki"},
+      "again": true,
+      "do": [
+        {
+          "type": "say",
+          "who": "Narrator",
+          "text": "Czytajcie napisy: każdy odpowiada TAK albo NIE na swoje pytanie. Potem zmieńcie świat dźwignią, przejdźcie gdzie indziej albo obudźcie szkielet i przeczytajcie ten sam napis jeszcze raz. Odpowiedź ma się zmienić."
+        }
+      ]
+    },
+    {
+      "id": "napis-licznik-tak",
+      "on": {"type": "use", "prop": "napis-licznik"},
+      "if": [{"type": "fact", "id": "ciezarki", "at_least": 2, "at_most": 3}],
+      "again": true,
+      "do": [{"type": "say", "who": "Narrator", "text": "TAK: na szali leżą dwa albo trzy ciężarki."}]
+    },
+    {
+      "id": "napis-licznik-nie",
+      "on": {"type": "use", "prop": "napis-licznik"},
+      "unless": [{"type": "fact", "id": "ciezarki", "at_least": 2, "at_most": 3}],
+      "again": true,
+      "do": [{"type": "say", "who": "Narrator", "text": "NIE: ciężarków jest mniej niż dwa albo więcej niż trzy."}]
+    },
+    {
+      "id": "napis-swiece-tak",
+      "on": {"type": "use", "prop": "napis-swiece"},
+      "if": [{"type": "candles", "at_least": 2}],
+      "again": true,
+      "do": [{"type": "say", "who": "Narrator", "text": "TAK: macie co najmniej dwie świece."}]
+    },
+    {
+      "id": "napis-swiece-nie",
+      "on": {"type": "use", "prop": "napis-swiece"},
+      "unless": [{"type": "candles", "at_least": 2}],
+      "again": true,
+      "do": [{"type": "say", "who": "Narrator", "text": "NIE: świec zostało mniej niż dwie."}]
+    },
+    {
+      "id": "napis-mira-tak",
+      "on": {"type": "use", "prop": "napis-mira"},
+      "if": [{"type": "with", "hero": "mira"}],
+      "again": true,
+      "do": [{"type": "say", "who": "Narrator", "text": "TAK: Mira jest w drużynie i stoi na nogach."}]
+    },
+    {
+      "id": "napis-mira-nie",
+      "on": {"type": "use", "prop": "napis-mira"},
+      "unless": [{"type": "with", "hero": "mira"}],
+      "again": true,
+      "do": [{"type": "say", "who": "Narrator", "text": "NIE: Miry nie ma z wami albo leży."}]
+    },
+    {
+      "id": "napis-szacunek-tak",
+      "on": {"type": "use", "prop": "napis-szacunek"},
+      "if": [{"type": "honoured", "hero": "bran", "times": 2}],
+      "again": true,
+      "do": [{"type": "say", "who": "Narrator", "text": "TAK: Bran pamięta co najmniej dwie decyzje po jego myśli."}]
+    },
+    {
+      "id": "napis-szacunek-nie",
+      "on": {"type": "use", "prop": "napis-szacunek"},
+      "unless": [{"type": "honoured", "hero": "bran", "times": 2}],
+      "again": true,
+      "do": [{"type": "say", "who": "Narrator", "text": "NIE: Bran nie pamięta jeszcze dwóch decyzji po jego myśli."}]
+    },
+    {
+      "id": "napis-zawod-tak",
+      "on": {"type": "use", "prop": "napis-zawod"},
+      "if": [{"type": "wronged", "hero": "ilsa", "times": 2}],
+      "again": true,
+      "do": [{"type": "say", "who": "Narrator", "text": "TAK: Ilsa pamięta co najmniej dwie decyzje wbrew sobie."}]
+    },
+    {
+      "id": "napis-zawod-nie",
+      "on": {"type": "use", "prop": "napis-zawod"},
+      "unless": [{"type": "wronged", "hero": "ilsa", "times": 2}],
+      "again": true,
+      "do": [{"type": "say", "who": "Narrator", "text": "NIE: Ilsa nie pamięta jeszcze dwóch decyzji wbrew sobie."}]
+    },
+    {
+      "id": "napis-cel-tak",
+      "on": {"type": "use", "prop": "napis-cel"},
+      "if": [{"type": "goal_done", "goal": "waga"}],
+      "again": true,
+      "do": [{"type": "say", "who": "Narrator", "text": "TAK: cel z wagą jest spełniony."}]
+    },
+    {
+      "id": "napis-cel-nie",
+      "on": {"type": "use", "prop": "napis-cel"},
+      "unless": [{"type": "goal_done", "goal": "waga"}],
+      "again": true,
+      "do": [{"type": "say", "who": "Narrator", "text": "NIE: cel z wagą czeka na dwa ciężarki."}]
+    },
+    {
+      "id": "napis-krag-tak",
+      "on": {"type": "use", "prop": "napis-krag"},
+      "if": [{"type": "party_in", "zone": "krag"}],
+      "again": true,
+      "do": [{"type": "say", "who": "Narrator", "text": "TAK: wszyscy stoicie w kręgu wokół napisu."}]
+    },
+    {
+      "id": "napis-krag-nie",
+      "on": {"type": "use", "prop": "napis-krag"},
+      "unless": [{"type": "party_in", "zone": "krag"}],
+      "again": true,
+      "do": [{"type": "say", "who": "Narrator", "text": "NIE: ktoś z was stoi poza kręgiem."}]
+    },
+    {
+      "id": "napis-pokonany-tak",
+      "on": {"type": "use", "prop": "napis-pokonany"},
+      "if": [{"type": "down", "unit": "budzony"}],
+      "again": true,
+      "do": [{"type": "say", "who": "Narrator", "text": "TAK: szkielet zginął albo odstąpił."}]
+    },
+    {
+      "id": "napis-pokonany-nie",
+      "on": {"type": "use", "prop": "napis-pokonany"},
+      "unless": [{"type": "down", "unit": "budzony"}],
+      "again": true,
+      "do": [{"type": "say", "who": "Narrator", "text": "NIE: szkielet nie jest pokonany."}]
+    },
+    {
+      "id": "napis-spokoj-tak",
+      "on": {"type": "use", "prop": "napis-spokoj"},
+      "if": [{"type": "no_foes"}],
+      "again": true,
+      "do": [{"type": "say", "who": "Narrator", "text": "TAK: nikt z wami nie walczy ani was nie szuka."}]
+    },
+    {
+      "id": "napis-spokoj-nie",
+      "on": {"type": "use", "prop": "napis-spokoj"},
+      "unless": [{"type": "no_foes"}],
+      "again": true,
+      "do": [{"type": "say", "who": "Narrator", "text": "NIE: ktoś z wami walczy albo was szuka."}]
+    },
+    {
+      "id": "napis-runda-tak",
+      "on": {"type": "use", "prop": "napis-runda"},
+      "if": [{"type": "round", "at_least": 2}],
+      "again": true,
+      "do": [{"type": "say", "who": "Narrator", "text": "TAK: walka trwa co najmniej drugą rundę."}]
+    },
+    {
+      "id": "napis-runda-nie",
+      "on": {"type": "use", "prop": "napis-runda"},
+      "unless": [{"type": "round", "at_least": 2}],
+      "again": true,
+      "do": [{"type": "say", "who": "Narrator", "text": "NIE: nie ma walki albo to dopiero pierwsza runda."}]
+    },
+    {"id": "waga-gotowa", "on": {"type": "goal_done", "goal": "waga"}, "do": [{"type": "say", "who": "Narrator", "text": "Szala opadła. Cel z wagą spełniony."}]},
+    {
+      "id": "w-ciezarek",
+      "on": {"type": "use", "prop": "w-ciezarek"},
+      "again": true,
+      "do": [{"type": "add", "fact": "ciezarki"}, {"type": "say", "who": "Narrator", "text": "Ciężarek ląduje na szali."}]
+    },
+    {
+      "id": "w-pusta-szala",
+      "on": {"type": "use", "prop": "w-pusta-szala"},
+      "again": true,
+      "do": [{"type": "set", "fact": "ciezarki", "value": 0}, {"type": "say", "who": "Narrator", "text": "Szala jest pusta."}]
+    },
+    {"id": "w-swieca-mniej", "on": {"type": "use", "prop": "w-swieca-mniej"}, "again": true, "do": [{"type": "supply", "candles": -1}]},
+    {"id": "w-swieca-wiecej", "on": {"type": "use", "prop": "w-swieca-wiecej"}, "again": true, "do": [{"type": "supply", "candles": 1}]},
+    {"id": "w-mira-odchodzi", "on": {"type": "use", "prop": "w-mira-odchodzi"}, "again": true, "do": [{"type": "leave", "hero": "mira"}]},
+    {"id": "w-mira-wraca", "on": {"type": "use", "prop": "w-mira-wraca"}, "again": true, "do": [{"type": "join", "hero": "mira"}]},
+    {
+      "id": "w-szacunek",
+      "on": {"type": "use", "prop": "w-szacunek"},
+      "again": true,
+      "do": [{"type": "remember", "hero": "bran", "honoured": true, "text": "Oddaliście znaleziony klucz."}, {"type": "remember", "hero": "bran", "honoured": true, "text": "Wróciliście na czas."}]
+    },
+    {
+      "id": "w-zawod",
+      "on": {"type": "use", "prop": "w-zawod"},
+      "again": true,
+      "do": [
+        {"type": "remember", "hero": "ilsa", "honoured": false, "text": "Wpisaliście do kroniki zmyśloną datę."},
+        {"type": "remember", "hero": "ilsa", "honoured": false, "text": "Wyrwaliście stronę z kroniki."}
+      ]
+    },
+    {"id": "w-budzik", "on": {"type": "use", "prop": "w-budzik"}, "again": true, "do": [{"type": "rouse", "unit": "budzony"}]},
+    {"id": "w-kolysanka", "on": {"type": "use", "prop": "w-kolysanka"}, "again": true, "do": [{"type": "stand_down", "unit": "budzony"}]},
+    {
+      "id": "tablica-talenty",
+      "on": {"type": "use", "prop": "tablica-talenty"},
+      "again": true,
+      "do": [
+        {
+          "type": "say",
+          "who": "Narrator",
+          "text": "Dotknijcie dwa razy kamienia milowego i wybierzcie talenty: tu można je zmieniać za darmo, ile razy chcecie. Każdy napis podaje zadanie dla jednego talentu i mówi, co ma się wydarzyć. Przeciwnika wzywa gong, a odwołuje go dźwignia obok."
+        }
+      ]
+    },
+    {
+      "id": "z-zaslona",
+      "on": {"type": "use", "prop": "z-zaslona"},
+      "again": true,
+      "do": [{"type": "say", "who": "Narrator", "text": "Bran staje obok kogoś z was i kończy turę. Gdy wróg uderzy w sąsiada, cios przyjmie Bran."}]
+    },
+    {
+      "id": "z-szarza",
+      "on": {"type": "use", "prop": "z-szarza"},
+      "again": true,
+      "do": [{"type": "say", "who": "Narrator", "text": "Bran przechodzi co najmniej trzy pola i trafia mieczem. Cel ląduje o pole dalej."}]
+    },
+    {
+      "id": "z-nie-przejda",
+      "on": {"type": "use", "prop": "z-nie-przejda"},
+      "again": true,
+      "do": [{"type": "say", "who": "Narrator", "text": "Bran stoi obok wroga i czeka, aż ten odejdzie. Trafiony okazyjnym ciosem wróg zostaje na miejscu."}]
+    },
+    {
+      "id": "z-rozkaz",
+      "on": {"type": "use", "prop": "z-rozkaz"},
+      "again": true,
+      "do": [{"type": "say", "who": "Narrator", "text": "Bran rozkazuje komuś, kto stoi obok wroga. Cios pada od razu, choć tura należy do Brana."}]
+    },
+    {
+      "id": "z-ksztalt",
+      "on": {"type": "use", "prop": "z-ksztalt"},
+      "again": true,
+      "do": [{"type": "say", "who": "Narrator", "text": "Wezwijcie trójkę i podejdźcie do niej Branem. Roztrzaskanie Ilsy zrani szkielety, a Brana ominie."}]
+    },
+    {
+      "id": "z-echo",
+      "on": {"type": "use", "prop": "z-echo"},
+      "again": true,
+      "do": [{"type": "say", "who": "Narrator", "text": "Ilsa rzuca Roztrzaskanie na trójkę. Kto się nie obroni i przeżyje, nie ruszy się w następnej turze."}]
+    },
+    {
+      "id": "z-czytanie",
+      "on": {"type": "use", "prop": "z-czytanie"},
+      "again": true,
+      "do": [{"type": "say", "who": "Narrator", "text": "Ilsa czyta kości przeciwnika. Po udanej próbie widać jego zamiar, a wszyscy mają na niego dwa więcej."}]
+    },
+    {
+      "id": "z-znikam",
+      "on": {"type": "use", "prop": "z-znikam"},
+      "again": true,
+      "do": [{"type": "say", "who": "Narrator", "text": "Mira atakuje i odchodzi jeszcze trzy pola, nawet gdy ruch już wydała."}]
+    },
+    {
+      "id": "z-linka",
+      "on": {"type": "use", "prop": "z-linka"},
+      "again": true,
+      "do": [{"type": "say", "who": "Narrator", "text": "Mira rozciąga linkę na drodze wroga. Pierwszy, który na nią wejdzie, staje i w tej turze dalej nie pójdzie."}]
+    },
+    {
+      "id": "gong",
+      "on": {"type": "use", "prop": "gong"},
+      "again": true,
+      "do": [{"type": "spawn", "unit": {"id": "przeciwnik", "kind": "skeleton", "name": "Przeciwnik", "at": [12, 5], "stance": "alert"}}]
+    },
+    {
+      "id": "gong-trojki",
+      "on": {"type": "use", "prop": "gong-trojki"},
+      "again": true,
+      "do": [
+        {"type": "spawn", "unit": {"id": "trojak-1", "kind": "skeleton", "name": "Trojak z lewej", "at": [12, 5], "stance": "alert"}},
+        {"type": "spawn", "unit": {"id": "trojak-2", "kind": "skeleton", "name": "Trojak ze środka", "at": [13, 5], "stance": "alert"}},
+        {"type": "spawn", "unit": {"id": "trojak-3", "kind": "skeleton", "name": "Trojak z prawej", "at": [13, 6], "stance": "alert"}}
+      ]
+    },
+    {
+      "id": "odwolanie",
+      "on": {"type": "use", "prop": "odwolanie"},
+      "again": true,
+      "do": [
+        {"type": "stand_down"},
+        {"type": "remove", "unit": "przeciwnik"},
+        {"type": "remove", "unit": "trojak-1"},
+        {"type": "remove", "unit": "trojak-2"},
+        {"type": "remove", "unit": "trojak-3"},
+        {"type": "say", "who": "Narrator", "text": "Arena jest pusta. Kto nie zniknął, odłożył broń."}
+      ]
+    },
+    {
+      "id": "z-cienia",
+      "on": {"type": "use", "prop": "z-cienia"},
+      "again": true,
+      "do": [{"type": "say", "who": "Narrator", "text": "Mira uderza śpiącego w sypialni. Każde trafienie kogoś, kto jej nie widzi, jest krytyczne."}]
+    },
+    {
+      "id": "z-lekkie-stopy",
+      "on": {"type": "use", "prop": "z-lekkie-stopy"},
+      "again": true,
+      "do": [{"type": "say", "who": "Narrator", "text": "Mira podchodzi sama do śpiącego i staje tuż obok. Bez tego talentu obudziłby go jej krok."}]
+    },
+    {
+      "id": "z-plomien",
+      "on": {"type": "use", "prop": "z-plomien"},
+      "again": true,
+      "do": [{"type": "say", "who": "Narrator", "text": "Ilsa zapala i gasi znicze za skrzyniami, nie ruszając się z miejsca. Bez talentu są za daleko."}]
+    },
+    {
+      "id": "tablica-konce",
+      "on": {"type": "use", "prop": "tablica-konce"},
+      "again": true,
+      "do": [
+        {
+          "type": "say",
+          "who": "Narrator",
+          "text": "Ustawcie dźwigniami, czy drużyna się pogodziła i czy Janko idzie z wami, a potem przeszukajcie księgę i wybierzcie zakończenie. Epilog ma mówić o tym, co naprawdę zrobiliście: o klęskach, o zgodzie i o Janku. Otwarta księga nie zamknie się bez wpisu, a wpis kończy całą próbę."
+        }
+      ]
+    },
+    {"id": "ostatnie-stanowisko", "on": {"type": "enter", "place": "konce"}, "do": [{"type": "say", "who": "Narrator", "text": "Dalej nie ma już schodów, jest tylko księga."}]},
+    {
+      "id": "ksiega",
+      "on": {"type": "use", "prop": "ksiega"},
+      "again": true,
+      "nodes": [
+        {
+          "id": "pytanie",
+          "say": [{"who": "Narrator", "text": "Na ostatniej stronie jest miejsce na jedno zdanie."}],
+          "choices": [
+            {"text": "Wpisujemy: „Wszystko działa”.", "then": {"do": [{"type": "finish", "ending": "wszystko-dziala"}]}},
+            {"text": "Wpisujemy: „Do poprawy”.", "then": {"do": [{"type": "finish", "ending": "do-poprawy"}]}}
+          ]
+        }
+      ]
+    },
+    {"id": "k-zgoda", "on": {"type": "use", "prop": "k-zgoda"}, "again": true, "do": [{"type": "set", "fact": "zgoda"}, {"type": "say", "who": "Narrator", "text": "Podajecie sobie ręce."}]},
+    {
+      "id": "k-niezgoda",
+      "on": {"type": "use", "prop": "k-niezgoda"},
+      "again": true,
+      "do": [{"type": "set", "fact": "zgoda", "value": 0}, {"type": "say", "who": "Narrator", "text": "Każde patrzy w inną stronę."}]
+    },
+    {"id": "k-janko", "on": {"type": "use", "prop": "k-janko"}, "again": true, "do": [{"type": "join", "hero": "janko"}]}
+  ],
+  "goals": [
+    {"id": "obchod", "text": "Obejdźcie stanowiska i dojdźcie do Zakończeń.", "done": [{"type": "at", "place": "konce"}]},
+    {"id": "waga", "text": "Warunki: połóżcie na szali dwa ciężarki.", "done": [{"type": "fact", "id": "ciezarki", "at_least": 2}]}
+  ],
+  "clocks": [
+    {"id": "noce", "name": "Noce na poligonie", "size": 3}
+  ],
+  "endings": [
+    {
+      "id": "wszystko-dziala",
+      "title": "Wszystko działa",
+      "lines": [
+        {"text": "Straż przyjęła księgę bez jednego pytania."},
+        {"text": "Bran podpisał się pierwszy.", "hero": "bran", "if": [{"type": "fact", "id": "zgoda"}]},
+        {"text": "Podpisy stoją daleko od siebie.", "unless": [{"type": "fact", "id": "zgoda"}]},
+        {"text": "Janko dopisał na marginesie, że on też tam był.", "hero": "janko", "if": [{"type": "with", "hero": "janko"}]}
+      ]
+    },
+    {
+      "id": "do-poprawy",
+      "title": "Do poprawy",
+      "lines": [
+        {"text": "Poligon zamknięto do wiosny."},
+        {"text": "W rubryce „straty” wpisano, ile razy trzeba było was zbierać z posadzki.", "if": [{"type": "fact", "id": "kleski"}]},
+        {"text": "W rubryce „straty” jest zero.", "unless": [{"type": "fact", "id": "kleski"}]},
+        {"text": "Ilsa zrobiła z tego osobny rozdział.", "hero": "ilsa"}
+      ]
+    },
+    {
+      "id": "przerwana",
+      "title": "Próba przerwana",
+      "lines": [{"text": "Ktoś pociągnął za dźwignię, zanim reszta skończyła."}, {"text": "Janko twierdzi, że to nie on.", "hero": "janko", "if": [{"type": "with", "hero": "janko"}]}]
+    }
+  ],
+  "candles": 4,
+  "sparks": 2,
+  "director_budget": 6
+}

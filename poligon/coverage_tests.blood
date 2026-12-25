@@ -1,0 +1,58 @@
+/// Poligon używa wszystkiego, co potrafi silnik, i ktoś na to patrzy. Listy pochodzą z typów (`krypta.core.Book.gaps`),
+/// więc nowy wariant albo pole samo wywraca test i podaje swoją nazwę.
+namespace krypta.poligon
+
+/// Scenariusze poligonu. Każdy ma swoje przejścia w `poligon/tests/<id>.json`.
+const FILES: [str; 3] = ["poligon", "bez-zakonczen", "bez-obozu"]
+
+priv fn read(path: str) -> str needs { std.sys.Fs, std.test.Asserts } {
+    std.sys.Fs.read_text(path) catch {
+        _ => {
+            std.test.fail_msg("Nie da się przeczytać pliku $path. Testy działają z katalogu repozytorium.")
+            ""
+        }
+    }
+}
+
+priv fn scenario(id: str) -> krypta.core.Scenario needs { std.sys.Fs, std.test.Asserts } {
+    let text = read("poligon/$id.json")
+    std.json.decode<krypta.core.Scenario>(text) catch {
+        e => {
+            std.test.fail_msg("poligon/$id.json: ${e.format_in(text)}")
+            krypta.core.Scenario { id: "", title: "", intro: "", heroes: [], places: [] }
+        }
+    }
+}
+
+priv fn walks(id: str) -> Vec<krypta.core.Walkthrough> needs { std.sys.Fs, std.test.Asserts } {
+    let text = read("poligon/tests/$id.json")
+    std.json.decode<Vec<krypta.core.Walkthrough>>(text) catch {
+        e => {
+            std.test.fail_msg("poligon/tests/$id.json: ${e.format_in(text)}")
+            []
+        }
+    }
+}
+
+/// Gra przejścia o podanym początku nazwy. Zepsute wywraca test i mówi, na którym kroku i dlaczego.
+priv fn played(id: str, prefix: str) -> Vec<krypta.core.Trace> needs { std.sys.Fs, std.test.Asserts } {
+    let world = krypta.core.World.new(scenario(id))
+    let out: Vec<krypta.core.Trace> = []
+    for t in walks(id) {
+        if !t.name.starts_with(prefix) { continue }
+        let got = t.play(world)
+        if got.stumble is .Some(s) { std.test.fail_msg(s.text(t)) }
+        out.push(got.trace.clone())
+    }
+    out
+}
+
+test "każda funkcja silnika jest w plikach, zaszła w którymś przejściu i ktoś jej tam oczekuje" {
+    provide { std.sys.Host } {
+        let files = [scenario(id) for id in FILES]
+        let runs: Vec<krypta.core.Trace> = []
+        for id in FILES { runs.append_move(played(id, "")) }
+        let gaps = krypta.core.Book.game().gaps(files, runs)
+        if !gaps.is_empty() { std.test.fail_msg(gaps.text()) }
+    }
+}
