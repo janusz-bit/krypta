@@ -316,7 +316,7 @@ pub enum Effect {
     /// Kwestia bez wyborów.
     Say {
         /// Istota albo dowolna nazwa, np. `Narrator`.
-        @Described(refers: .Unit, most: 60) who: str
+        @Described(refers: .Speaker, most: 60) who: str
         /// Treść.
         @Described(most: 400) text: str
     }
@@ -536,7 +536,7 @@ pub fn Moment.local(m: Moment) -> bool {
 @std.Json(deny_unknown_fields)
 pub struct Line {
     /// Istota albo dowolna nazwa, np. `Narrator`.
-    @Described(refers: .Unit, most: 60) pub who: str
+    @Described(refers: .Speaker, most: 60) pub who: str
     /// Treść.
     @Described(most: 400) pub text: str
     /// Tylko gdy wszystkie prawdziwe.

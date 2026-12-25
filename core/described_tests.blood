@@ -93,7 +93,7 @@ priv fn base(key: str) -> Vec<str> {
 priv fn sample_name(refers: Refers, variant: str) -> str {
     match refers {
         .Nothing => ""
-        .Unit | .Foe => "kosc"
+        .Unit | .Foe | .Speaker => "kosc"
         .Hero => "bran"
         .Prop => match variant { "light" => "znicz", "open" => "drzwi", "reveal" => "tajne", _ => "znicz" }
         .Zone => "kat"
@@ -114,7 +114,7 @@ priv fn stranger(refers: Refers) -> str {
     match refers {
         .Foe => "chlop"
         .Hero => "kosc"
-        .Unit => "zegar"
+        .Unit | .Speaker => "zegar"
         _ => "bran"
     }
 }
@@ -605,6 +605,14 @@ test "nazwa, której nie ma na wskazanej liście, daje uwagę" {
         let fine = with(book, c, good)
         expect(mut wrong, label(c), fine, true)
         if fine.any({ n => n.contains("`${sample_name(c.field.refers, c.variant)}`, a nie ma") || n.contains("nieznan") }) { wrong.push("${label(c)}: dobra nazwa z uwagą $fine") }
+        // Nazwy dozwolone, choć nie stoją na żadnej liście.
+        let free = c.field.refers.builtins()
+        if c.field.refers == .Speaker { free.push("Narrator") }
+        for name in free {
+            let notes = with(book, c, quote(name))
+            expect(mut wrong, "${label(c)} = $name", notes, true)
+            if notes.any({ n => n.contains("`$name`") }) { wrong.push("${label(c)}: dozwolone `$name` z uwagą $notes") }
+        }
         for name in ["nie-ma", stranger(c.field.refers)] {
             let bad = with(book, c, quote(name))
             if !bad.any({ n => n.contains("`$name`") }) { wrong.push("${label(c)}: brak uwagi o `$name`, $bad") }
@@ -682,3 +690,45 @@ test "lista o dozwolonej długości przechodzi, a dłuższa o element jest błę
     }
     assert "$wrong" == "[]"
 }
+
+// --- Adresy edytora ---------------------------------------------------------------------
+
+/// Pole pod adresem z `docs/edytor.md` 2: nazwy pól JSON, a po liście identyfikator albo numer elementu.
+priv fn addressed(book: Book, path: str) -> Option<FieldDoc> {
+    let at = "Scenario"
+    let found: Option<FieldDoc> = .None
+    let element = false
+    for step in path.split("/") {
+        if element { element = false; continue }
+        let t = type_of(book, at)
+        found = .None
+        for tag in tags(t) {
+            for f in fields_of(t, tag) { if f.key == step { found = .Some(f.clone()) } }
+        }
+        let .Some(f) = found else { return .None }
+        element = f.many
+        if f.form is .Named(name) { at = name.clone() }
+    }
+    found
+}
+
+/// Co można wpisać w polu o typie z księgi.
+priv fn choices_of(book: Book, form: Form) -> Vec<str> { if form is .Named(name) { [tag.clone() for tag in tags(type_of(book, name))] } else { [] } }
+
+test "adres z edytora rozwiązuje się do typu, granic i możliwych wartości" {
+    let book = Book.game()
+    let tile = addressed(book, "places/kruchta/units/straznik/at")
+    assert (tile ?? blank()).form == .Tile
+    let effects = addressed(book, "scenes/odzwierny/nodes/pytanie/choices/1/then/do/0") ?? blank()
+    assert effects.form == .Named("Effect") && choices_of(book, effects.form).contains("noise")
+    let lock = addressed(book, "places/kruchta/props/znicz/lock") ?? blank()
+    assert lock.form == .Number && lock.min == .Some(0) && lock.max == .Some(30)
+    let stance = addressed(book, "places/kruchta/units/straznik/stance") ?? blank()
+    assert choices_of(book, stance.form) == ["asleep", "watching", "wary", "alert", "yielded"]
+    assert addressed(book, "places/kruchta/potwory").is_none()
+    // Dwie listy, które nie są zamknięte: mówcą może być dowolna nazwa, a dwa zakończenia zna sama gra.
+    assert (addressed(book, "scenes/odzwierny/nodes/pytanie/say/0/who") ?? blank()).refers == .Speaker
+    assert Refers.Ending.builtins() == ["victory", "defeat"]
+}
+
+priv fn blank() -> FieldDoc { FieldDoc { key: "", doc: "", form: .Text, many: false, required: false, default: "" } }

@@ -26,9 +26,11 @@ const FORMAT_HEAD: str = """
     Wiersz pola to `klucz rodzaj — opis`; `?` po kluczu znaczy, że pole można pominąć, `=` to wartość domyślna,
     `a..b` granice liczby, `≤n` najwięcej znaków albo elementów, `[T]` lista, `→x` identyfikator z listy x
     (unit: bohater albo istota, foe: wróg, prop: rzecz, także ze znaku mapy, np. `drzwi-3-4`).
-    Identyfikatory i nazwy faktów: 1-60 znaków a-z, 0-9 i myślniki. Istoty i bohaterowie nie powtarzają się
-    w całym scenariuszu, wejścia, strefy i rzeczy w miejscu, węzły w scenie. Teksty bez końców wiersza.
-    Wejścia, rzeczy, istoty i strefy leżą na mapie, nie na ścianie; istoty i rzeczy każda na swoim polu.
+    Identyfikatory i nazwy faktów: 1-60 znaków a-z, 0-9 i myślniki. Nie powtarzają się: istoty z bohaterami
+    w całym scenariuszu (rzecz nie bierze ich nazw), wejścia, strefy i rzeczy w miejscu, węzły w scenie,
+    a miejsca, sceny, cele, zegary, zakończenia i wartości każde na swojej liście. Teksty bez końców wiersza.
+    Wejścia, rzeczy i istoty stoją na mapie, nie na ścianie; istoty i rzeczy każda na swoim polu, a wejście nie
+    pod rzeczą, która zajmuje pole. Strefa mieści się na mapie i nie jest samą ścianą.
     Pola w `spawn`, `ignite` i `noise` leżą na mapie miejsca, w którym rusza scena.
     """
 
@@ -44,7 +46,7 @@ const FORMAT_TAIL: str = """
 
 priv fn list_name(r: krypta.core.Refers) -> str {
     match r {
-        .Nothing => "", .Unit => "unit", .Hero => "hero", .Foe => "foe", .Prop => "prop", .Zone => "zone", .Place => "place"
+        .Nothing => "", .Unit => "unit", .Speaker => "unit|tekst", .Hero => "hero", .Foe => "foe", .Prop => "prop", .Zone => "zone", .Place => "place"
         .Entry => "entry", .Scene => "scene", .Node => "node", .Goal => "goal", .Clock => "clock", .Ending => "ending"
         .Value => "value", .Fact => "fact"
     }

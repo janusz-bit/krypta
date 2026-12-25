@@ -6,9 +6,12 @@
 /// pola powtarza się w `rename`, bo atrybutów `@std.Json` wyprowadzenie nie widzi; test porównuje oba.
 namespace krypta.core
 
-/// Lista, na którą wskazuje identyfikator.
+/// Lista, na którą wskazuje identyfikator. `Speaker` to istota albo dowolna nazwa, więc jego lista to tylko podpowiedź.
 @derive(Copy, Eq, Show)
-pub enum Refers { Nothing, Unit, Hero, Foe, Prop, Zone, Place, Entry, Scene, Node, Goal, Clock, Ending, Value, Fact }
+pub enum Refers { Nothing, Unit, Speaker, Hero, Foe, Prop, Zone, Place, Entry, Scene, Node, Goal, Clock, Ending, Value, Fact }
+
+/// Nazwy, które wolno wpisać, choć żaden scenariusz ich nie definiuje.
+pub fn Refers.builtins(r: Refers) -> Vec<str> { if r == .Ending { [VICTORY, DEFEAT] } else { [] } }
 
 /// Atrybuty pól: `@Described(refers: .Hero, most: 60)`.
 pub struct DescribedAttrs {
