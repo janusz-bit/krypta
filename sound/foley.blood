@@ -67,20 +67,20 @@ priv fn synth_shove(seed: u64) -> Vec<f32> {
     apply_reverb_mono(dry.view_of(), 0.22, mut rev, 0.16)
 }
 
-/// Zamek ustępuje: trzy czyste kliknięcia żelaznych zapadek i jasne odskoczenie rygla.
+/// Zamek ustępuje: trzy wyraźne kliknięcia żelaznych zapadek i jasne odskoczenie rygla.
 priv fn synth_lock_open(seed: u64) -> Vec<f32> {
     let rng = seed
     let dry: Vec<f32> = Vec.filled(frames_of(0.30), 0.0)
-    // Trzy krótkie, rosnące kliknięcia zapadek.
-    add_modal(mut dry, 0, frames_of(0.045), .Metal, 1780.0, 0.58, 0.92, 0.80, 0.62, rng + 1u64)
-    add_modal(mut dry, frames_of(0.068), frames_of(0.045), .Metal, 2320.0, 0.62, 0.92, 0.85, 0.68, rng + 2u64)
-    add_modal(mut dry, frames_of(0.128), frames_of(0.045), .Metal, 2880.0, 0.70, 0.90, 0.88, 0.76, rng + 3u64)
+    // Trzy głośne kliknięcia zapadek (+8 dB względem starej wersji), żeby atak był natychmiastowy.
+    add_modal(mut dry, 0, frames_of(0.050), .Metal, 1780.0, 0.90, 0.88, 0.88, 1.55, rng + 1u64)
+    add_modal(mut dry, frames_of(0.068), frames_of(0.050), .Metal, 2320.0, 0.92, 0.88, 0.90, 1.65, rng + 2u64)
+    add_modal(mut dry, frames_of(0.128), frames_of(0.050), .Metal, 2880.0, 0.96, 0.86, 0.92, 1.85, rng + 3u64)
     // Odskoczenie rygla i lekki drewniany korpus skrzyni/drzwi.
     let snap = frames_of(0.185)
-    add_modal(mut dry, snap, frames_of(0.125), .Metal, 1480.0, 0.85, 0.60, 0.88, 0.92, rng + 7u64)
-    add_modal(mut dry, snap, frames_of(0.115), .Wood, 420.0, 0.82, 0.66, 0.58, 0.85, rng + 11u64)
-    add_thump(mut dry, snap, frames_of(0.065), 210.0, 88.0, 0.012, 0.026, 0.48)
-    add_noise_env(mut dry, snap, frames_of(0.032), rng + 13u64, 0.001, 0.011, 3200.0, 1900.0, 2.0, .BandPass, 0.30)
+    add_modal(mut dry, snap, frames_of(0.125), .Metal, 1480.0, 0.90, 0.60, 0.90, 1.15, rng + 7u64)
+    add_modal(mut dry, snap, frames_of(0.115), .Wood, 420.0, 0.86, 0.66, 0.58, 0.95, rng + 11u64)
+    add_thump(mut dry, snap, frames_of(0.065), 210.0, 88.0, 0.012, 0.026, 0.52)
+    add_noise_env(mut dry, snap, frames_of(0.032), rng + 13u64, 0.001, 0.011, 3200.0, 1900.0, 2.0, .BandPass, 0.36)
 
     let rev = crypt_reverb()
     apply_reverb_mono(dry.view_of(), 0.18, mut rev, 0.14)
@@ -113,19 +113,29 @@ priv fn synth_lock_grind(seed: u64) -> Vec<f32> {
     apply_reverb_mono(dry.view_of(), 0.20, mut rev, 0.18)
 }
 
-/// Wyważanie: ciężkie uderzenie w dębowe drzwi z trzaskiem drewna i brzękiem zasuwy.
+/// Wyważanie: pękające dębowe deski, suche drzazgi i grzechot żelaznych okuć (odległe od ciosu).
 priv fn synth_bash(seed: u64) -> Vec<f32> {
     let rng = seed
-    let dry: Vec<f32> = Vec.filled(frames_of(0.38), 0.0)
-    add_thump(mut dry, 0, frames_of(0.24), 148.0, 38.0, 0.024, 0.088, 1.15)
-    add_modal(mut dry, 0, frames_of(0.26), .Wood, 98.0, 1.0, 0.52, 0.58, 1.1, rng + 1u64)
-    add_modal(mut dry, frames_of(0.012), frames_of(0.20), .Wood, 265.0, 0.85, 0.72, 0.65, 0.72, rng + 3u64)
-    add_noise_env(mut dry, 0, frames_of(0.095), rng + 5u64, 0.001, 0.028, 1550.0, 620.0, 1.2, .BandPass, 0.72)
-    // Drganie żelaznej sztaby po uderzeniu.
-    add_modal(mut dry, frames_of(0.022), frames_of(0.26), .Metal, 510.0, 0.62, 0.58, 0.48, 0.48, rng + 9u64)
+    let dry: Vec<f32> = Vec.filled(frames_of(0.46), 0.0)
+    // Uderzenie ramieniem/taranem w skrzydło — krótsze i wyżej niż cios w ciało.
+    add_thump(mut dry, 0, frames_of(0.14), 108.0, 46.0, 0.018, 0.052, 0.68)
+    add_modal(mut dry, 0, frames_of(0.24), .Wood, 128.0, 0.95, 0.58, 0.68, 0.92, rng + 1u64)
+    // Seria pęknięć suchego drewna i trzasków.
+    add_noise_env(mut dry, 0, frames_of(0.11), rng + 5u64, 0.001, 0.028, 2200.0, 920.0, 1.3, .BandPass, 1.05)
+    add_noise_env(mut dry, frames_of(0.034), frames_of(0.095), rng + 15u64, 0.0008, 0.024, 3400.0, 1300.0, 1.8, .BandPass, 0.92)
+    add_noise_env(mut dry, frames_of(0.078), frames_of(0.085), rng + 21u64, 0.0008, 0.022, 4200.0, 1650.0, 2.0, .BandPass, 0.78)
+    for k in 0..5 {
+        let off = frames_of(0.012 + k.to_f32() * 0.038 + audio.rng_u01(mut rng) * 0.014)
+        let f = 680.0 + audio.rng_u01(mut rng) * 1950.0
+        add_modal(mut dry, off, frames_of(0.085), .Wood, f, 0.85, 0.78, 0.82, 0.75, rng + 31u64 + k * 7u64)
+    }
+    // Wyraźne dzwonienie i klekot żelaznych zawiasów i zasuwy w górnym paśmie.
+    add_modal(mut dry, frames_of(0.018), frames_of(0.32), .Metal, 1280.0, 0.82, 0.56, 0.90, 0.82, rng + 9u64)
+    add_modal(mut dry, frames_of(0.064), frames_of(0.28), .Metal, 2140.0, 0.78, 0.62, 0.92, 0.68, rng + 13u64)
+    add_modal(mut dry, frames_of(0.118), frames_of(0.24), .Metal, 3180.0, 0.72, 0.68, 0.92, 0.58, rng + 19u64)
 
     let rev = crypt_reverb()
-    apply_reverb_mono(dry.view_of(), 0.32, mut rev, 0.24)
+    apply_reverb_mono(dry.view_of(), 0.30, mut rev, 0.22)
 }
 
 /// Drzwi: powolne skrzypienie drewnianych drzwi na zardzewiałych zawiasach i domknięcie.
