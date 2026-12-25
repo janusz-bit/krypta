@@ -95,6 +95,8 @@ test "cel spełniony ostatnią odpowiedzią nie wyprzedza starszych momentów" {
     p.state.set_fact("zrobione", 1)
     settle(w, mut p)
     assert said(p.log) == ["strefa", "cel"]
+    // Także sam wpis o celu stoi w dzienniku za starszą sceną.
+    assert p.log[0].event is .Said { .. } && p.log[1].event is .GoalDone(_)
 }
 
 test "podróż ze środka kolejki zostawia za sobą momenty starego miejsca, a inne zachowuje" {
