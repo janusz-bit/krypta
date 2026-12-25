@@ -102,10 +102,12 @@ pub fn affect(w: World, mut p: Play, effect: Effect) {
     }
 }
 
-/// Skutki po kolei. Po końcu opowieści reszta przepada.
+/// Skutki po kolei. Po końcu opowieści reszta przepada, tak samo jak po wyczerpaniu limitu czynności.
 priv fn affect_all(w: World, mut p: Play, effects: Vec<Effect>) {
     for effect in effects {
-        if !p.state.ending.is_empty() { return }
+        if !p.state.ending.is_empty() || p.spent >= MAX_SPENT { return }
+        p.spent += 1
+        if p.spent == MAX_SPENT { p.muted = true }
         affect(w, mut p, effect)
     }
 }
@@ -322,6 +324,8 @@ pub fn happen(w: World, mut p: Play, moment: Moment) {
         if w.scenario.scenes[i].on != moment || !fits(w, p.state, i) { continue }
         play(w, mut p, i)
         if !p.state.ending.is_empty() || (p.state.place != place && moment.local()) || moment is .Talk(_) | .Use(_) { return }
+        // Sceny zamilkły w połowie: reszta poczeka z tym momentem do następnej czynności.
+        if p.muted { return trigger(w, mut p, moment.clone()) }
     }
 }
 

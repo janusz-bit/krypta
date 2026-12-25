@@ -360,6 +360,66 @@ test "sceny, które budzą się nawzajem, nie zatrzymują gry" {
     assert h.state.fact("koło") > 8 && h.view(.Party).mode == .Explore
 }
 
+/// Osiem scen, z których każda cztery razy woła następną. Bez limitu ostatnia odegrałaby się 16 384 razy.
+priv fn cascade() -> Vec<Scene> {
+    let out: Vec<Scene> = []
+    for i in 1..9u64 {
+        let step = if i == 8 { Effect.Add { fact: "echo" } } else { Effect.Play("echo-${i + 1}") }
+        out.push(Scene { id: "echo-$i", on: .Zone("nigdzie"), again: true, effects: [step.clone() for _ in 0..4u64] })
+    }
+    out
+}
+
+test "sceny, które wołają się po kilka razy, nie mnożą się bez końca, a następna czynność ma swój limit" {
+    let scenes = cascade()
+    scenes.push(says("dalej", .Zone("strefa")))
+    let (g, _) = fresh(stage(scenes), Setup { seed: 3 })
+    let _ = run(mut g, .Direct([.Play("echo-1")]))
+    assert g.state.fact("echo") > 500 && g.state.fact("echo") < 1000 && g.view(.Party).mode == .Explore
+    // Symulacja gra kolejne komendy na tym samym `Play`.
+    let (w, p) = tale(scenes)
+    for command in [Command.Direct([.Play("echo-1")]), Command.Act(.Move { unit: "bran", to: at(3, 1) })] {
+        p.log.clear()
+        let _ = try { perform(w, mut p, command)?; true } catch { Refusal { why } => { assert why == ""; false } }
+    }
+    assert said(p.log) == ["dalej"]
+}
+
+test "gdy limit skutków skończy się w połowie, następna scena tego celu gra w kolejnej czynności" {
+    let scenes = cascade()
+    scenes.push(Scene { id: "burza", on: .GoalDone("cel"), effects: [.Play("echo-1")] })
+    scenes.push(says("cel", .GoalDone("cel")))
+    let sc = stage(scenes)
+    sc.goals = [Goal { id: "cel", text: "Cel", done: [.Fact { id: "zrobione" }] }]
+    let (g, _) = fresh(sc, Setup { seed: 3 })
+    assert said(run(mut g, .Direct([.Set { fact: "zrobione" }]))).is_empty()
+    assert said(act_now(mut g, .Torch { unit: "bran", lit: true })) == ["cel"]
+    assert g.state.due.is_empty()
+}
+
+test "po wyczerpaniu limitu sceny milczą także w turach botów, a upadek z tej czynności nie ginie" {
+    let sc = hall(OPEN, at(5, 3), [hero("bran", .Fighter), hero("ilsa", .Wizard)], [foe("kosc", .Skeleton, 6, 3, .Alert)])
+    sc.scenes = cascade()
+    sc.scenes.push(Scene { id: "burza", on: .Round(2), effects: [.Play("echo-1")] })
+    sc.scenes.push(says("upadek", .Down("ilsa")))
+    let late: u64 = 0
+    for seed in 0..60u32 {
+        let (g, _) = fresh(sc, Setup { seed })
+        // Kościej woli bić Ilsę, bo łatwiej ją trafić.
+        g.state.units[1].hp = 1
+        let fell = false
+        for _ in 0..12 {
+            if g.view(.Party).mode != .Battle { break }
+            let log = act_now(mut g, .EndTurn(g.view(.Director).current))
+            let heard = said(log).contains("upadek")
+            if fell { assert heard; late += 1; break }
+            fell = !g.state.units[1].up() && !heard
+            if heard { break }
+        }
+    }
+    assert late > 0
+}
+
 test "skutki po podróży należą do sceny, a upadek, który zabrał drużynę, oszczędza resztę" {
     let sc = stage([cue("proba", [.Hurt { amount: 99 }, .Set { fact: "po" }]), Scene { id: "ratunek", on: .Down("bran"), effects: [.Travel { place: "kaplica" }] }])
     let (g, _) = fresh(sc, Setup { seed: 3 })

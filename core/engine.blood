@@ -17,6 +17,8 @@ pub struct Play {
     pub asleep: bool = false
     /// Sceny zapętliły się i milczą do końca tej czynności.
     pub muted: bool = false
+    /// Ile skutków scen wykonała już ta czynność.
+    pub spent: u64 = 0
 }
 
 pub struct Game { pub world: World, pub state: State }
@@ -25,6 +27,9 @@ const MAX_SPARKS: i32 = 3
 /// Tyle kroków kolejki wykonuje się najwyżej po jednej czynności. Zwykła walka mieści się w kilku;
 /// granica chroni stół przed scenariuszem, w którym sceny uruchamiają się nawzajem bez końca.
 const MAX_SETTLE: u64 = 500
+/// Tyle skutków scen wykona najwyżej jedna czynność razem z turami botów po niej. Sama głębokość nie
+/// wystarcza: osiem scen, z których każda dziesięć razy woła następną, to sto milionów skutków.
+pub const MAX_SPENT: u64 = 1000
 /// Tyle tur z rzędu rozegrają najwyżej boty. W zwykłej walce co rundę przychodzi kolej na bohatera.
 const MAX_BOT_TURNS: u64 = 200
 
@@ -111,6 +116,9 @@ pub fn begin(w: World, setup: Setup) -> Play fails { Refusal } {
 
 /// Wykonuje komendę bez kopii: po odmowie `p` może być zmienione w połowie.
 pub fn perform(w: World, mut p: Play, command: Command) fails { Refusal } {
+    // Symulacja gra wiele komend na jednym `Play`, a każda ma własny limit skutków.
+    p.spent = 0
+    p.muted = false
     match command {
         .Act(action) => act(w, mut p, action)?
         .Direct(effects) => {
@@ -474,7 +482,10 @@ priv fn torch(w: World, mut p: Play, unit: u64, lit: bool) fails { Refusal } {
 
 /// Doprowadza stan do chwili, w której ktoś ma coś zrobić.
 priv fn settle(w: World, mut p: Play) {
-    for _ in 0..MAX_SETTLE { if !settle_step(w, mut p) { return } }
+    for _ in 0..MAX_SETTLE {
+        if p.muted { break }
+        if !settle_step(w, mut p) { return }
+    }
     // Sceny powalają drużynę za każdym razem, gdy się budzi: bez nikogo na nogach nie byłoby już czym grać.
     if p.state.talk is .None && !p.state.standing(w) { return conclude(w, mut p, DEFEAT) }
     // Bez scen kolejka zawsze dochodzi do czyjejś czynności, więc walka nie zostanie między turami. Z czekających
@@ -484,7 +495,7 @@ priv fn settle(w: World, mut p: Play) {
     for d in p.state.due { if !d.moment.local() && !kept.any({ k => k.moment == d.moment }) { kept.push(d.clone()) } }
     p.state.due = move kept
     for _ in 0..MAX_SETTLE { if !settle_step(w, mut p) { break } }
-    p.muted = false
+    p.muted = p.spent >= MAX_SPENT
 }
 
 /// Robi jedną rzecz i zwraca `true` albo `false`, gdy czeka się już na czyjąś czynność. Po każdej
