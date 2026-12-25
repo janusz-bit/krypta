@@ -105,7 +105,7 @@ Cztery pułapki, o których silnik nie przypomni:
 
 Typy wiadomości: `core/protocol.blood`. Wzorce do przeniesienia, sprawdzone na 0.0.22: `~/.cache/krypta-blood-wzorce/{srv,mcpsrv,e2e}`.
 
-**Przeglądarka.** Zmiany płyną przez SSE (`GET /events`, `ToBrowser`), a prośby przez `POST /ask` (`Ask` → `Reply`). Po każdym połączeniu serwer wysyła `library` i pełne `table`, dalej tylko `played`. Klient, któremu nie zgadza się skrót albo numer wersji, łączy się od nowa i dostaje całość. Wszystko dzieje się w jednym reaktorze `pkg/http`: `SseHub.Memory` rozsyła, pilnuje kolejek i odcina kartę, która nie czyta.
+**Przeglądarka.** Zmiany płyną przez SSE (`GET /events`, `ToBrowser`), a prośby przez `POST /ask` (`Ask` → `Reply`). Po każdym połączeniu serwer wysyła pełne `table`, gdy gra trwa, a na końcu `library`, dalej tylko `played`. Pierwsze `library` kończy więc powitanie: karta wie wtedy, czy serwer ma grę. Klient, któremu nie zgadza się skrót albo numer wersji, łączy się od nowa i dostaje całość. Wszystko dzieje się w jednym reaktorze `pkg/http`: `SseHub.Memory` rozsyła, pilnuje kolejek i odcina kartę, która nie czyta.
 
 - WebSocket odpada: w `pkg/http` trzeba by samemu napisać zbiór klientów, ping i kontrolę przepływu.
 - Przeglądarka trzyma najwyżej 6 połączeń do jednego adresu, dlatego ukryta karta zamyka `/events`, a po powrocie łączy się od nowa.
@@ -118,7 +118,7 @@ Typy wiadomości: `core/protocol.blood`. Wzorce do przeniesienia, sprawdzone na 
 
 **Granice.** 403 dla obcego `Host` albo `Origin`, 415 dla `POST` bez `application/json`, 413 powyżej 256 KB, 408, gdy żądanie nie dochodzi w całości (5 s ciszy w środku albo 15 s razem), 429 przy 33. karcie i 33. czekającym wywołaniu agenta. Karta, która zalega z odbiorem ponad powitanie i 1 MiB, jest odcinana. Po 20 000 komend `Ask` z komendą i `act` dostają odmowę `Ta rozgrywka jest za długa. Zacznijcie nową.`; nową grę da się zacząć.
 
-**Stół.** Jeden na program. `version` na starcie to 1 i rośnie o 1 z każdą zmianą; po restarcie z zapisu to 2 plus liczba komend. Karta dostaje `library`, a gdy gra trwa, także `table`; `id` zdarzenia SSE to wersja. `save_mission` wysyła wszystkim nowe `library`.
+**Stół.** Jeden na program. `version` na starcie to 1 i rośnie o 1 z każdą zmianą; po restarcie z zapisu to 2 plus liczba komend. Karta dostaje `table`, gdy gra trwa, i zawsze `library`; `id` zdarzenia SSE to wersja. `save_mission` wysyła wszystkim nowe `library`.
 
 **Narzędzia.** `get_state {perspective?}`, `act {action, perspective?}`, `direct {effects}`, `control {who, by}`, `wait_for_change {since?, timeout_seconds?, perspective?}`, `list_missions`, `mission_guide`, `check_mission {mission}`, `save_mission {mission, overwrite?}`, `start_mission {id, seed?, challenge?}`. Odpowiedź po czynności to jej wiersze dziennika, `Wersja N, widok: party.` (albo `director`) i `Game.describe`. `perspective` to domyślnie `party`; `act` bez niej patrzy jak `director`, gdy trwa tura wroga, którym gra agent, a `direct` zawsze. `since` bez wartości to wersja bieżąca, a numer większy od niej (sprzed restartu) kończy czekanie od razu. `timeout_seconds` mieści się w 1-50, domyślnie 30. `check_mission` i `save_mission` błędy z samej kontroli oddają od razu, a gdy ich nie ma, rozgrywają `GAMES` gier i dołączają uwagi do raportu. `save_mission` bez `overwrite` odmawia zajętego id przed próbnymi grami, a po nich, gdy żadna gra nie skończyła się inaczej niż klęską albo utknięciem.
 

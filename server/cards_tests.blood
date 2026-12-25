@@ -65,6 +65,9 @@ test "karta, która dołącza w trakcie gry, dostaje całość, a potem same kom
         let _ = asked(mut lab, torch("bran", true))?
         let late = card(mut lab)?
         assert versions(frames_of(lab, late)) == [3]
+        // Menu kończy powitanie: karta, która je ma, wie już, czy gra trwa.
+        let hello = frames_of(lab, late)
+        assert hello.len() == 2 && hello[0] is .Table { .. } && hello[1] is .Library { .. }
         let _ = asked(mut lab, torch("ilsa", true))?
         assert versions(frames_of(lab, late)) == [3, 4]
         assert versions(frames_of(lab, early)) == [2, 3, 4]
@@ -146,7 +149,7 @@ test "id każdego zdarzenia to wersja stołu, przy dołączaniu i przy zmianie" 
         let _ = asked(mut lab, torch("bran", true))?
         assert ids_of(lab, early) == ["1", "2", "3"]
         let late = card(mut lab)?
-        // Powitanie to menu i cała rozgrywka, oba z bieżącą wersją.
+        // Powitanie to cała rozgrywka i menu, oba z bieżącą wersją.
         assert ids_of(lab, late) == ["3", "3"]
         let _ = asked(mut lab, torch("ilsa", true))?
         assert ids_of(lab, late) == ["3", "3", "4"]

@@ -448,9 +448,9 @@ step('po ubiciu procesu gra wraca', async () => {
   assert.equal(await stop('SIGKILL'), 'SIGKILL');
   await start();
   const back = await card();
-  await until('cała rozgrywka', () => back.frames.length === 2);
-  assert.equal(back.frames[1].type, 'table');
-  assert.deepEqual(back.frames[1].session, saved);
+  await until('cała rozgrywka i menu', () => back.frames.length === 2);
+  assert.deepEqual(back.frames.map(f => f.type), ['table', 'library']);
+  assert.deepEqual(back.frames[0].session, saved);
   const news = await tool('wait_for_change', { since: old });
   assert.match(news.text, /od nowa/);
   back.close();

@@ -262,13 +262,15 @@ priv fn file_options() -> http.FileOptions {
 
 // --- Karty ----------------------------------------------------------------------
 
-/// Nowa karta dostaje menu i całą rozgrywkę, a potem już tylko zmiany.
+/// Nowa karta dostaje całą rozgrywkę, gdy gra trwa, i menu, a potem już tylko zmiany. Menu jest ostatnie:
+/// karta, która je ma, wie, że gry na stole nie ma, a nie że jeszcze nie doszła.
 priv fn join(t: Table, config: Config, card: http.ConnId) -> http.Outcome needs { Disk, http.SseHub, std.sys.Stdio } {
     if http.SseHub.subscriber_count(CARDS) >= MAX_CARDS {
         return .Reply(http.Response.text(429, "Za dużo otwartych kart.\n"))
     }
-    let frames: Vec<str> = [library_frame(config.root)]
+    let frames: Vec<str> = []
     if t.frame() is .Some(data) { frames.push(data.clone()) }
+    frames.push(library_frame(config.root))
     if !http.SseHub.subscribe(card, CARDS) { return .Reply(http.Response.text(503, "Spróbuj za chwilę.\n")) }
     let queue = CARD_QUEUE
     for data in frames {
