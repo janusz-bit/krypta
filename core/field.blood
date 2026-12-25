@@ -67,7 +67,7 @@ priv fn clatter(w: World, mut p: Play, at: Pos, loud: i32, by: Option<u64>, seen
         woken = true
     }
     // Śpiący dopiero teraz otwiera oczy, a drużyna może stać tuż przed nim.
-    if woken { let _ = look(w, mut p) }
+    if woken { look(w, mut p) }
 }
 
 /// Wróg zaczyna albo przestaje nasłuchiwać.
@@ -213,8 +213,8 @@ priv fn prowl(w: World, mut p: Play, foe: u64) {
     }
     if p.left(place) { return }
     if fight { p.state.units[foe].movement = 0 }
-    // Po drodze mógł zauważyć drużynę albo usłyszeć coś nowego.
-    if p.state.units[foe].stance != .Wary { return }
+    // Po drodze mógł zauważyć drużynę albo zginąć od okazyjnego ataku.
+    if !p.state.units[foe].up() || p.state.units[foe].stance != .Wary { return }
     let at = p.state.units[foe].at
     if p.state.units[foe].lure is .Some(_) {
         if at == start { p.state.units[foe].lure = .None }

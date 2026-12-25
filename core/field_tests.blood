@@ -243,10 +243,13 @@ test "drużyna idzie gęsiego przez korytarz i staje przy prowadzącym" {
 }
 
 test "towarzysz stojący po drugiej stronie celu nie blokuje marszu" {
-    let g = game_of(hall(CORRIDOR, at(6, 1), [hero("bran", .Fighter), hero("ilsa", .Wizard)], []))
-    let _ = act_now(mut g, .Move { unit: "ilsa", to: at(1, 1) })
-    let _ = act_now(mut g, .March { unit: "bran", to: at(2, 1) })
-    assert someone(g, "bran").at == at(2, 1) && someone(g, "ilsa").at.dist(at(2, 1)) == 1
+    // Z czterech pól Ilsa zdąży przejść obok, a z trzech wolne pole przy Branie jest tylko na końcu jego drogi.
+    for start in [6i32, 4] {
+        let g = game_of(hall(CORRIDOR, at(start, 1), [hero("bran", .Fighter), hero("ilsa", .Wizard)], []))
+        let _ = act_now(mut g, .Move { unit: "ilsa", to: at(1, 1) })
+        let _ = act_now(mut g, .March { unit: "bran", to: at(2, 1) })
+        assert someone(g, "bran").at == at(2, 1) && someone(g, "ilsa").at.dist(at(2, 1)) == 1
+    }
 }
 
 test "kto został daleko, dochodzi, ale leżący i nieobecny nie" {
@@ -291,6 +294,15 @@ test "nowy wróg, rozmowa i walka zatrzymują całą drużynę na różnych pola
     assert fight.view(.Party).mode == .Battle && someone(fight, "bran").at.x < 9 && log.any { r => r.event is .BattleStarted }
     assert_sane(fight)
     assert refusal(mut fight, .March { unit: fight.view(.Director).current, to: at(1, 1) }).contains("W walce") || fight.view(.Director).current == "kosc"
+}
+
+test "rozmowa, która zaczyna się w drodze, zostawia wszystkich tam, gdzie stoją" {
+    // Rozmów jeszcze nie ma, więc zaczyna ją test, tak jak zrobiłaby to scena przed marszem towarzyszy.
+    let g = game_of(hall(CORRIDOR, at(2, 1), trio(), []))
+    let p = Play { state: g.state.clone() }
+    p.state.talk = chat()
+    march(g.world, mut p, 0, at(9, 1))?
+    assert p.log.is_empty() && [u.at for u in p.state.units] == [u.at for u in g.state.units]
 }
 
 test "wróg, który sam wyszedł zza rogu, też przerywa marsz" {
@@ -356,9 +368,10 @@ test "kto widzi drużynę choć raz na dwie rundy, walczy dalej" {
     let sc = hall(CORRIDOR, at(5, 1), [hero("bran", .Fighter)], [foe("wrog", .SkeletonCaptain, 8, 1, .Alert)])
     sc.places[0].dark = true
     let g = duel(sc, "bran")
+    // Błysk pochodni w środku co drugiej rundy: na jej początku i końcu drużyny nie widać.
     for i in 0..8u64 {
         until(mut g, "bran")
-        let _ = act_now(mut g, .Torch { unit: "bran", lit: i % 2 == 0 })
+        if i % 2 == 0 { for lit in [true, false] { let _ = act_now(mut g, .Torch { unit: "bran", lit }) } }
         let _ = act_now(mut g, .EndTurn("bran"))
     }
     assert g.view(.Party).mode == .Battle && g.view(.Party).round >= 8

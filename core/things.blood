@@ -193,7 +193,7 @@ priv fn shift(w: World, mut p: Play, unit: u64, thing: u64) -> bool {
     let free = can_step(w, p.state, from, to) && p.state.boards[place].fire[w.grids[place].index(to)] == 0 && !taken(p.state, to) && !p.state.boards[place].things.any({ o => o.at == to && stops_crates(o) })
     if free { p.state.boards[place].things[thing].at = to }
     changed(w, mut p, thing, if free { "Przepchnięte" } else { "Zablokowane" })
-    if free { let _ = look(w, mut p) }
+    if free { look(w, mut p) }
     noise(w, mut p, if free { to } else { from }, PUSH_NOISE)
     free
 }
@@ -368,7 +368,7 @@ pub fn known_thing(w: World, s: State, unit: u64, id: str) -> Option<u64> {
 pub fn ignite(w: World, mut p: Play, at: Pos) {
     if !w.grids[p.state.place].contains(at) { return }
     kindle(w, mut p, [at])
-    let _ = look(w, mut p)
+    look(w, mut p)
 }
 
 /// Rozpala pola z listy. Beczka wybucha i od razu zapala wszystkie sąsiednie, więc jedna może odpalić drugą.
@@ -444,7 +444,7 @@ pub fn fire_spreads(w: World, mut p: Play) {
         }
         p.emit(.FireDied(at), party_sees(w, p.state, at), "")
     }
-    let _ = look(w, mut p)
+    look(w, mut p)
 }
 
 /// Parzy istotę, która właśnie weszła w ogień albo zaczyna w nim turę.
@@ -486,7 +486,7 @@ pub fn set_lit(w: World, mut p: Play, id: str, lit: bool) -> bool {
     if p.state.boards[here].things[i].lit == lit { return true }
     p.state.boards[here].things[i].lit = lit
     changed(w, mut p, i, if lit { "Zapalone" } else { "Zgaszone" })
-    let _ = look(w, mut p)
+    look(w, mut p)
     true
 }
 
@@ -503,7 +503,7 @@ pub fn set_open(w: World, mut p: Play, id: str, open: bool) -> bool {
     p.state.boards[here].things[i].open = open
     if open { p.state.boards[here].things[i].lock = 0 }
     changed(w, mut p, i, if open { "Otwarte" } else { "Zamknięte" })
-    let _ = look(w, mut p)
+    look(w, mut p)
     true
 }
 
@@ -565,7 +565,7 @@ pub fn travel(w: World, mut p: Play, to: str, entry: str) -> bool {
     gather(w, mut p.state, walking, into.entries[door].at)
     p.emit(.Travelled(to.clone()), true, "Wchodzicie: ${into.name}.")
     let _ = raise_fallen(w, mut p)
-    let _ = look(w, mut p)
+    look(w, mut p)
     if !p.left(there) { trigger(w, mut p, .Enter(to.clone())) }
     true
 }

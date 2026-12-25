@@ -221,7 +221,7 @@ pub fn walk(w: World, mut p: Play, unit: u64, tiles: Vec<Pos>, loud: i32) -> boo
         stepped(w, mut p, unit, from, to)
         burn(w, mut p, unit)
         if p.left(place) { break }
-        let _ = look(w, mut p)
+        look(w, mut p)
         if loud > 0 { noise(w, mut p, to, loud + rubble_noise(w, p.state, to)) }
         enter_zones(w, mut p, unit, from)
         if gone(p.state, unit, place) { break }
@@ -244,7 +244,7 @@ pub fn walk(w: World, mut p: Play, unit: u64, tiles: Vec<Pos>, loud: i32) -> boo
     p.state.units[unit].at = safe
     if p.state.units[unit].up() { p.state.units[unit].movement = left }
     stepped(w, mut p, unit, from, safe)
-    let _ = look(w, mut p)
+    look(w, mut p)
     false
 }
 

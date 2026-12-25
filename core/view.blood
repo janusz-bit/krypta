@@ -32,7 +32,7 @@ pub struct Preview {
     pub modifiers: Vec<Modifier>
     /// Średnie obrażenia ataku; 0, gdy to nie atak.
     pub damage: i32 = 0
-    /// Skutki uboczne znane przed rzutem, np. „Hałas obudzi strażnika przy bramie.”
+    /// Skutki uboczne znane przed rzutem, np. „Usłyszy: Strażnik.”
     pub warnings: Vec<str> = []
 }
 
@@ -76,7 +76,7 @@ pub struct UnitView {
 }
 
 @derive(Eq, Show)
-pub struct ThingView { pub id: str, pub kind: PropKind, pub name: str, pub at: Pos, pub lit: bool, pub open: bool, pub locked: bool, pub burning: bool, pub flammable: bool }
+pub struct ThingView { pub id: str, pub kind: PropKind, pub name: str, pub at: Pos, pub lit: bool, pub open: bool, pub locked: bool, pub burning: bool, pub flammable: bool = false }
 
 /// Miejsce na mapie zejścia: tylko takie, do którego drużyna zna drogę.
 @derive(Eq, Show)
@@ -142,9 +142,9 @@ pub struct View {
     pub units: Vec<UnitView>
     pub things: Vec<ThingView>
     /// Płonące pola, także puste: beczka zapala gołą posadzkę.
-    pub fires: Vec<Pos>
+    pub fires: Vec<Pos> = []
     /// Mapa zejścia, od góry.
-    pub stops: Vec<StopView>
+    pub stops: Vec<StopView> = []
     /// Bohaterowie, którzy wyszli z trwającej walki schodami i czekają za progiem. Nie ma ich w `units`.
     pub waiting: Vec<str> = []
     /// Zapowiedzi istot, których drużyna nie widzi. Pola pokazuje się od razu, sprawcy nie.

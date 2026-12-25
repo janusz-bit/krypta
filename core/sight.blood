@@ -140,8 +140,8 @@ priv fn alert(mut p: Play, foe: u64) {
 }
 
 /// Rozgląda się po każdej zmianie położenia, światła albo drzwi: światło, mgła, ukryte rzeczy,
-/// to, kogo widzi drużyna, a na końcu zauważanie i alarm. Zwraca `true`, gdy drużyna zobaczyła nowego wroga.
-pub fn look(w: World, mut p: Play) -> bool {
+/// to, kogo widzi drużyna, a na końcu zauważanie i alarm.
+pub fn look(w: World, mut p: Play) {
     relight(w, mut p)
     let here = p.state.place
     let g = w.grids[here]
@@ -153,7 +153,6 @@ pub fn look(w: World, mut p: Play) -> bool {
         }
     }
     spot(w, mut p)
-    let revealed = false
     for i in 0..p.state.units.len() {
         let u = p.state.units[i]
         // Pokonany znika z planszy razem z `Downed`, a nie dlatego, że drużyna straciła go z oczu.
@@ -161,7 +160,6 @@ pub fn look(w: World, mut p: Play) -> bool {
         let visible = u.present && eyes_see(g, shut, p.state.boards[here].lit, party, u.at)
         if visible == u.seen { continue }
         if visible {
-            revealed = revealed || (u.side == .Foes && u.stance != .Yielded)
             let event = Event.Spotted { unit: u.id.clone(), kind: u.kind, side: u.side, name: u.name.clone(), at: u.at, hp: u.hp }
             let line = "Widać: ${u.name}."
             p.emit(move event, true, move line)
@@ -179,7 +177,6 @@ pub fn look(w: World, mut p: Play) -> bool {
     }
     track(w, mut p)
     for u in mut p.state.units { u.remember() }
-    revealed
 }
 
 priv fn notices(g: Grid, shut: Vec<Pos>, s: State, party: Vec<Pos>, foe: u64) -> bool {

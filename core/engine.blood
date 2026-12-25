@@ -75,7 +75,7 @@ pub fn Game.apply(mut g: Game, command: Command) -> Vec<Record> fails { Refusal 
 pub fn begin(w: World, setup: Setup) -> Play fails { Refusal } {
     for place in w.scenario.places { for u in place.units { not_a_hero(u)? } }
     let p = Play { state: opening(w, setup) }
-    let _ = look(w, mut p)
+    look(w, mut p)
     let place = p.state.place
     trigger(w, mut p, .Start)
     // Po podróży w pierwszej scenie wejście do nowego miejsca ma już za sobą.
@@ -179,7 +179,7 @@ pub fn arrive(w: World, mut p: Play, spawn: Spawn) -> u64 fails { Refusal } {
     let i = p.state.units.len()
     let fights = u.stance != .Yielded
     p.state.units.push(move u)
-    let _ = look(w, mut p)
+    look(w, mut p)
     if fights { rouse(w, mut p, i) }
     i
 }
@@ -441,7 +441,7 @@ priv fn torch(w: World, mut p: Play, unit: u64, lit: bool) fails { Refusal } {
     let id = me.id.clone()
     p.state.units[unit].torch = lit
     p.emit(.TorchChanged { unit: move id, lit }, true, move line)
-    let _ = look(w, mut p)
+    look(w, mut p)
 }
 
 // --- Kolejność po czynności -------------------------------------------------------

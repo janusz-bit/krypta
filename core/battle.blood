@@ -181,7 +181,7 @@ pub fn hurt(w: World, mut p: Play, unit: u64, damage: i32) {
     let id = u.id.clone()
     let seen = u.seen
     p.emit(.Downed(id.clone()), seen, move line)
-    let _ = look(w, mut p)
+    look(w, mut p)
     trigger(w, mut p, .Down(move id))
 }
 
@@ -221,7 +221,7 @@ pub fn cast(w: World, mut p: Play, unit: u64, spell: Spell, at: Pos) {
     blast(w, mut p, unit, "Roztrzaskanie", at, inside, spell.dice, spell.dc)
     if p.left(place) { return }
     for i in broken { smash(w, mut p, i) }
-    let _ = look(w, mut p)
+    look(w, mut p)
     noise(w, mut p, at, spell.loud)
 }
 
@@ -293,7 +293,7 @@ pub fn shove(w: World, mut p: Play, unit: u64, target: u64, spark: bool) {
         let place = p.state.place
         burn(w, mut p, target)
         if p.left(place) { return }
-        let _ = look(w, mut p)
+        look(w, mut p)
         enter_zones(w, mut p, target, from)
         if p.left(place) { return }
     }
@@ -304,7 +304,7 @@ pub fn shove(w: World, mut p: Play, unit: u64, target: u64, spark: bool) {
 pub fn help(w: World, mut p: Play, unit: u64, target: u64) {
     if p.state.units[target].fallen() {
         raise(mut p, target, p.state.units[unit].id.clone())
-        let _ = look(w, mut p)
+        look(w, mut p)
         return
     }
     p.state.units[target].helped = true
@@ -336,7 +336,7 @@ pub fn raise_fallen(w: World, mut p: Play) -> bool {
             any = true
         }
     }
-    if any { let _ = look(w, mut p) }
+    if any { look(w, mut p) }
     any
 }
 
@@ -532,7 +532,7 @@ priv fn regroup(w: World, mut p: Play) {
         p.emit(move event, true, move line)
     }
     let _ = raise_fallen(w, mut p)
-    let _ = look(w, mut p)
+    look(w, mut p)
 }
 
 /// Kto leżałby na mapie sam, gdyby bohater wyszedł z niej z pola `from`. Dopóki stoi ktoś przytomny, jest
@@ -566,5 +566,5 @@ pub fn withdraw(w: World, mut p: Play, unit: u64, to: str, entry: str) {
     }
     let empty = true
     for i in 0..party { empty = empty && !p.state.units[i].present }
-    if empty { let _ = travel(w, mut p, to, entry) } else { let _ = look(w, mut p) }
+    if empty { let _ = travel(w, mut p, to, entry) } else { look(w, mut p) }
 }
