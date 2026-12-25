@@ -464,6 +464,25 @@ test "sukces, koszt i porażka tej samej odpowiedzi prowadzą gdzie indziej, a w
     assert met.len() == 3
 }
 
+test "bez pola cost zabraknięcie o włos to zwykła porażka, a podpowiedź nie obiecuje kosztu" {
+    let scene = gate()
+    scene.nodes[0].choices[0].cost = .None
+    let close: i32 = 0
+    for seed in 0..60u32 {
+        let (g, _) = fresh(stage([scene.clone()]), Setup { seed })
+        let _ = act_now(mut g, .Move { unit: "bran", to: at(8, 1) })
+        let _ = act_now(mut g, .Talk { unit: "bran", to: "wojt" })
+        assert talking(g).choices[0].previews.all({ p => p.cost_chance == 0 && p.spark_cost_chance == 0 })
+        for r in act_now(mut g, .Choose { choice: 0 }) {
+            let .Checked { roll, .. } = r.event else { continue }
+            if roll.kept == 1 || roll.total >= roll.dc || roll.total < roll.dc - 5 { continue }
+            close += 1
+            assert roll.grade == .Failure && g.state.fact("porazka") == 1 && g.state.fact("koszt") == 0
+        }
+    }
+    assert close > 5
+}
+
 priv fn spoken_or_gone(g: Game) -> Vec<str> { if g.view(.Party).mode == .Talk { spoken(g) } else { ["koniec"] } }
 
 test "decyzja, która zraża pomocnika, nie zmienia rachunku, który gracz widział" {
