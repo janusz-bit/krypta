@@ -124,18 +124,23 @@ priv fn opening(w: World, setup: Setup) -> State {
         u.action = true
         s.units.push(move u)
     }
-    for i in 0..sc.heroes.len() {
-        if !sc.heroes[i].present { continue }
-        // Pole szuka się po kolei, bo każdy następny omija już ustawionych.
+    gather(w, mut s, [hero.present for hero in sc.heroes], door)
+    let first = std.mem.take(mut s.boards[0].away)
+    s.units.append_move(move first)
+    s.boards[0].visited = true
+    s
+}
+
+/// Ustawia bohaterów z listy `who` wokół pola `door`. Pole szuka się po kolei, bo każdy następny omija
+/// już ustawionych, więc przed wywołaniem nikt z drużyny nie może stać na mapie.
+pub fn gather(w: World, mut s: State, who: Vec<bool>, door: Pos) {
+    for i in 0..who.len() {
+        if !who[i] { continue }
         let at = free_near(w, s, door) ?? door
         s.units[i].at = at
         s.units[i].post = at
         s.units[i].present = true
     }
-    let first = std.mem.take(mut s.boards[0].away)
-    s.units.append_move(move first)
-    s.boards[0].visited = true
-    s
 }
 
 /// Istota ze scenariusza. Bez podanej strony gra po stronie swojego rodzaju.

@@ -469,18 +469,21 @@ priv fn pass_turn(mut p: Play) {
     p.state.battle = .Some(Battle { order: b.order.clone(), turn: b.turn + 1, round: b.round })
 }
 
+/// Znosi wszystko, co trwa tylko w walce: pomoc, rozpoznanie, zapowiedź, ruch i reakcję.
+pub fn Unit.calm(mut u: Unit) {
+    u.helped = false
+    u.read = false
+    u.threat = .None
+    u.movement = 0
+    u.walked = 0
+    u.reaction = true
+    u.action = u.side == .Party
+}
+
 /// Nikt już nie walczy: znikają pomoc, rozpoznanie i zapowiedzi, a leżący wstają.
 pub fn end_battle(w: World, mut p: Play) {
     p.state.battle = .None
-    for u in mut p.state.units {
-        u.helped = false
-        u.read = false
-        u.threat = .None
-        u.movement = 0
-        u.walked = 0
-        u.reaction = true
-        u.action = u.side == .Party
-    }
+    for u in mut p.state.units { u.calm() }
     p.emit(.BattleWon, true, "Koniec walki.")
     let _ = raise_fallen(w, mut p)
     trigger(w, mut p, .BattleWon(w.scenario.places[p.state.place].id.clone()))
