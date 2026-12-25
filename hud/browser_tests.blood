@@ -51,7 +51,7 @@ priv fn handle(mut b: Browser, e: krypta.desk.Event) {
     let orders = b.desk.handle(now, e)
     for o in orders {
         match o {
-            .Send { ask } => if ask is .Play { command } { serve(mut b, command.clone()) }
+            .Send { ask } => if ask is .Play { command } { serve(mut b, command) }
             .Start { .. } => {
                 b.game = new_game(b.scenario, b.seed)
                 b.live = true

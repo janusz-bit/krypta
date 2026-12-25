@@ -126,8 +126,8 @@ priv fn press_button(mut d: Desk, s: Scene, id: str, decision: Decision, pointer
         .Begin { scenario } => {
             if d.sent.is_some() || d.link == .Lost { return }
             d.sent = .Some(Sent { request: .Start })
-            let id = if scenario.is_empty() { CAMPAIGN.clone() } else { scenario.clone() }
-            out.push(.Start { scenario: move id, challenge: d.settings.challenge })
+            let chosen = if scenario.is_empty() { CAMPAIGN.clone() } else { scenario.clone() }
+            out.push(.Start { scenario: move chosen, challenge: d.settings.challenge })
         }
         .Set { change } => {
             adjust(mut d, change)

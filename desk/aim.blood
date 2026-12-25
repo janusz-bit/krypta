@@ -233,7 +233,7 @@ priv fn hover(d: Desk, mut p: Play, s: Scene, at: Option<krypta.core.Pos>) {
 priv fn confirm(mut d: Desk, mut p: Play, s: Scene, mut out: Vec<Order>) {
     match p.aim.clone() {
         .Pointed { trial, .. } => commit(mut d, mut p, s, trial.action(), mut out)
-        .Glance { action } => commit(mut d, mut p, s, action.clone(), mut out)
+        .Glance { action } => commit(mut d, mut p, s, action, mut out)
         .Idle | .Resolved { .. } => {}
     }
 }
