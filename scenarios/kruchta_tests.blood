@@ -1,0 +1,29 @@
+/// Kruchta: pierwsze rozmowy, cela Miry i klęska, zanim drużyna trafi do kaplicy.
+namespace krypta.scenarios
+
+/// Początek gry, po pierwszej rozmowie.
+priv fn fresh() -> krypta.core.Game needs { std.sys.Fs } {
+    let g = started(WARTA, 1)
+    let _ = listen(mut g)
+    g
+}
+
+/// Pod drzwiami celi, z pierwszym pytaniem na ekranie.
+priv fn at_the_cell() -> krypta.core.Game needs { std.sys.Fs } {
+    let g = fresh()
+    let _ = visit(mut g, "kruchta", "z-gory")
+    let _ = act(mut g, .Move { unit: "bran", to: at(23, 7) })
+    let _ = listen(mut g)
+    g
+}
+
+test "cela otwarta od razu: Mira pamięta to dobrze, Bran źle, a wyznanie czeka już w kaplicy" {
+    provide { std.sys.Host } {
+        let g = at_the_cell()
+        let lines = attempts(mut g, "Otwieramy.", .Success)
+        assert heard(lines, "Imię za darmo") && along(g, "mira") && fact(g, "mira") == 1
+        assert remembers(g, "mira", true, "zanim spytaliście") && remembers(g, "bran", false, "Otwieraliście celę")
+        let _ = visit(mut g, "kaplica", "")
+        assert offers(g, "bran", "Porozmawiaj: o tym, co ma w torbie")
+    }
+}

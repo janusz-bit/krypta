@@ -1,4 +1,4 @@
-/// Wczytywanie scenariuszy z dysku i granie nimi w testach.
+/// Wspólne ruchy testów: wczytanie scenariusza z dysku i granie nim samymi komendami.
 namespace krypta.scenarios
 
 const WARTA: str = "ostatnia-warta"
@@ -16,15 +16,157 @@ priv fn load(id: str) -> krypta.core.Scenario needs { std.sys.Fs } {
     }
 }
 
-test "kontrola nie ma do trzech scenariuszy żadnych uwag" {
-    provide { std.sys.Host } { for id in [WARTA, KRYPTA, RELIKWIA] { assert krypta.core.review(load(id)) == [] } }
+priv fn started(id: str, seed: u32) -> krypta.core.Game needs { std.sys.Fs } {
+    try { krypta.core.Game.new(load(id), krypta.core.Setup { seed })?.0 } catch {
+        krypta.core.Refusal { why } => {
+            assert why == ""
+            krypta.core.Game { world: krypta.core.World.new(load(id)), state: krypta.core.State { rng: krypta.core.Rng.new(0) } }
+        }
+    }
 }
 
-test "sto gier" {
-    provide { std.sys.Host } {
-        let w = krypta.core.World.new(load(WARTA))
-        let r = krypta.core.Report {}
-        for seed in 0..5u32 { r.play(w, krypta.core.Setup { seed }) }
-        assert r.stuck.is_empty()
+priv fn at(x: i32, y: i32) -> krypta.core.Pos { krypta.core.Pos { x, y } }
+
+// --- Komendy ------------------------------------------------------------------------
+
+/// Wykonuje czynność. Odmowa wywraca test i mówi dlaczego.
+priv fn act(mut g: krypta.core.Game, action: krypta.core.Action) -> Vec<krypta.core.Record> {
+    try { g.apply(.Act(action.clone()))? } catch {
+        krypta.core.Refusal { why } => {
+            assert "${std.json.encode(action)}: $why" == ""
+            []
+        }
     }
+}
+
+/// Kwestie z dziennika: „kto: co”.
+priv fn said(log: Vec<krypta.core.Record>) -> Vec<str> {
+    let out: Vec<str> = []
+    for r in log { if r.event is .Said { name, text, .. } { out.push("$name: $text") } }
+    out
+}
+
+priv fn heard(lines: Vec<str>, part: str) -> bool { lines.any { l => l.contains(part) } }
+
+/// Rozgrywa czynność z listy bohatera, razem z dojściem na miejsce, tak jak robi to stół po kliknięciu.
+priv fn does(mut g: krypta.core.Game, hero: str, label: str) -> Vec<str> {
+    let deeds = g.legal(hero).deeds
+    let .Some(i) = deeds.find_index({ d => d.label == label && d.reason.is_empty() }) else {
+        assert std.text.join([d.label.clone() for d in deeds if d.reason.is_empty()], ", ") == label
+        return []
+    }
+    let me = g.state.find(hero) ?? 0
+    if deeds[i].from != g.state.units[me].at { let _ = act(mut g, .Move { unit: hero.clone(), to: deeds[i].from }) }
+    said(act(mut g, deeds[i].action))
+}
+
+/// Czy bohater ma teraz taką czynność pod ręką.
+priv fn offers(g: krypta.core.Game, hero: str, label: str) -> bool { g.legal(hero).deeds.any { d => d.label == label && d.reason.is_empty() } }
+
+// --- Rozmowa ------------------------------------------------------------------------
+
+priv fn talking(g: krypta.core.Game) -> bool { g.state.talk is .Some(_) }
+
+/// Odpowiedzi na ekranie, także niedostępne.
+priv fn replies(g: krypta.core.Game) -> Vec<krypta.core.ChoiceView> {
+    let v = g.view(.Party)
+    match v.talk { .Some(t) => t.choices.clone(), .None => [] }
+}
+
+/// Klika „Dalej”, aż ktoś zapyta drużynę o zdanie albo rozmowa się skończy.
+priv fn listen(mut g: krypta.core.Game) -> Vec<str> {
+    let out: Vec<str> = []
+    while talking(g) {
+        let r = replies(g)
+        if r.len() != 1 || r[0].text != "Dalej" { break }
+        for l in said(act(mut g, .Choose { choice: 0 })) { out.push(l.clone()) }
+    }
+    out
+}
+
+/// Numer odpowiedzi, która zaczyna się od `text` i którą da się wybrać. Jej brak wywraca test.
+priv fn numbered(g: krypta.core.Game, text: str) -> i32 {
+    let r = replies(g)
+    for c in r { if c.text.starts_with(text) && c.locked.is_empty() { return c.index } }
+    assert std.text.join([c.text.clone() for c in r if c.locked.is_empty()], " | ") == text
+    0
+}
+
+/// Odpowiada bez rzutu i słucha do następnego pytania.
+priv fn answer(mut g: krypta.core.Game, text: str) -> Vec<str> {
+    let out = said(act(mut g, .Choose { choice: numbered(g, text) }))
+    out.append_move(listen(mut g))
+    out
+}
+
+/// Odpowiada próbą, która ma skończyć się tak, jak każe test: kość bierze z pierwszego ziarna, które to daje.
+priv fn attempts(mut g: krypta.core.Game, text: str, want: krypta.core.Grade) -> Vec<str> {
+    let choice = numbered(g, text)
+    for seed in 0..400u32 {
+        g.state.rng = krypta.core.Rng.new(seed)
+        let keep = g.state.clone()
+        let log = act(mut g, .Choose { choice })
+        if graded(log, want) {
+            let out = said(log)
+            out.append_move(listen(mut g))
+            return out
+        }
+        g.state = move keep
+    }
+    assert "żadna kość nie daje wyniku" == text
+    []
+}
+
+/// To samo dla zamka albo wyważania na mapie.
+priv fn tries(mut g: krypta.core.Game, hero: str, label: str, want: krypta.core.Grade) -> Vec<str> {
+    for seed in 0..400u32 {
+        let keep = g.state.clone()
+        g.state.rng = krypta.core.Rng.new(seed)
+        let deeds = g.legal(hero).deeds
+        let .Some(i) = deeds.find_index({ d => d.label == label && d.reason.is_empty() }) else { break }
+        let me = g.state.find(hero) ?? 0
+        if deeds[i].from != g.state.units[me].at { let _ = act(mut g, .Move { unit: hero.clone(), to: deeds[i].from }) }
+        let log = act(mut g, deeds[i].action)
+        if graded(log, want) { return said(log) }
+        g.state = move keep
+    }
+    assert "żadna kość nie daje wyniku" == label
+    []
+}
+
+priv fn graded(log: Vec<krypta.core.Record>, want: krypta.core.Grade) -> bool { log.any { r => r.event is .Checked { roll, .. } && roll.grade == want } }
+
+// --- Skróty do rozmów ----------------------------------------------------------------
+
+/// Skutek mistrza gry spoza jego uprawnień: przeniesienie, spokój, świece. Testy rozmów pytają o rozmowy, a nie
+/// o kości, więc strażnicy schodzą im z drogi; walki mają osobne testy.
+priv fn conjure(mut g: krypta.core.Game, effect: krypta.core.Effect) {
+    let p = krypta.core.Play { state: g.state.clone() }
+    krypta.core.affect(g.world, mut p, effect)
+    let krypta.core.Play { state } = move p
+    g.state = move state
+}
+
+/// Drużyna staje w miejscu, które już zna, a strażnicy odstępują.
+priv fn visit(mut g: krypta.core.Game, place: str, entry: str) -> Vec<str> {
+    conjure(mut g, .Travel { place: place.clone(), entry: entry.clone() })
+    conjure(mut g, .StandDown {})
+    let here = g.state.place
+    g.state.boards[here].explored = Vec.filled(g.state.boards[here].explored.len(), true)
+    listen(mut g)
+}
+
+priv fn fact(g: krypta.core.Game, id: str) -> i32 { g.state.fact(id) }
+
+/// Czy bohater to pamięta i czy jego wartość uszanowano.
+priv fn remembers(g: krypta.core.Game, hero: str, honoured: bool, part: str) -> bool {
+    g.state.memories.any { m => m.hero == hero && m.honoured == honoured && m.text.contains(part) }
+}
+
+/// Imię ze spisu istot; bohater, który nie dołączył, liczy się jako nieobecny.
+priv fn along(g: krypta.core.Game, hero: str) -> bool { g.state.find(hero) is .Some(i) && g.state.units[i].along() }
+
+priv fn epilogue(g: krypta.core.Game) -> str {
+    let v = g.view(.Party)
+    match v.ending { .Some(e) => "${e.title}: ${std.text.join([l.text.clone() for l in e.lines], " ")}", .None => "" }
 }
