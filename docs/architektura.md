@@ -70,7 +70,11 @@ Trzy pułapki, o których silnik nie przypomni:
 ## Scena, stół i pasek
 
 - `stage` nie zna `core`. Dostaje pola, wysokości, jasność 0-255, figurki (`id`, model, animacja, położenie, obrót, barwa podstawki, pochodnia) i obszary do podświetlenia. Oddaje pole pod kursorem i położenie punktu na ekranie; punktu za kamerą nie ma. Grafikę woła przez usługę `Gpu`; testy podstawiają warstwę, która zapisuje wywołania. `open` czyści figurki, obszary i mgłę, więc po nim trzeba podać wszystko od nowa.
-- `desk` jest maszyną stanów bez grafiki i sieci. Test wygląda tak: widok, dozwolone czynności, ciąg zdarzeń wejścia, oczekiwana komenda i stan karty próby. Typy stanu (`desk/state.blood`) nie pozwalają zapisać karty bez rzutu ani arkusza stołu poza grą.
+- `desk` jest maszyną stanów bez grafiki, sieci i zegara. Całe wejście to `Desk.handle(scene, event) -> Vec<Order>` (`desk/event.blood`), więc test to ciąg zdarzeń, oczekiwane polecenia i to, co widać w `hud.regions`. Typy stanu (`desk/state.blood`) nie pozwalają zapisać karty bez rzutu ani arkusza stołu poza grą.
+  - Klient podaje scenę z `d.scene(game)`, zawsze tę, którą gracz widzi; liczy ją po zmianie stanu, prowadzącego albo tury, a nie przy każdym zdarzeniu. Drogę, obszar czaru i krąg hałasu do narysowania bierze z `Game` według `aim`, a palne rzeczy z `krypta.desk.kindling`.
+  - `Hover` idzie tylko z prawdziwego ruchu myszy, a dotyk to samo `Press`. `Key` niesie miejsce fokusu; Enter na przycisku to `Button` bez wskaźnika. Niedostępny przycisk (`data-why`) daje `Why`.
+  - `Table { version, full }` idzie po odtworzeniu zdarzeń tej wersji, `Rolled` z czynnością komendy wcześniej, `Reply` kiedykolwiek. Po `Start` i `Resume` klient podaje `Table { full: true }`; `Start` dostaje ziarno od klienta.
+  - `Save` to `Prefs` do `localStorage`, z którego powstaje `Desk.new(prefs, saved)`.
 - `hud.regions(Frame)` zwraca HTML 15 stałych obszarów zawsze w tej samej kolejności, a `hud.marks(Frame)` znaczniki elementu `<html>`, po których styl rozpoznaje ekran, tryb i ustawienia. Elementy mają stałe `id`, a przyciski `data-do` z gotową `krypta.desk.Decision`. Obszar `turn` jest tylko dla czytnika: ogłasza zmianę tury.
 - `client` odtwarza zdarzenia po kolei. Dopóki trwa odtwarzanie, `hud` pokazuje stan sprzed zdarzenia, a po nim wyrównuje się ze stanem rdzenia.
 
