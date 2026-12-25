@@ -350,7 +350,7 @@ test "play pyta o te same warunki co moment, a scena jednorazowa nie wraca nawet
 
 test "sceny, które budzą się nawzajem, nie zatrzymują gry" {
     let echo = Scene { id: "echo", on: .Rested, again: true, effects: [.Add { fact: "echo" }, .Play("echo")] }
-    let (g, _) = fresh(stage([cue("proba", [.Play("echo")]), echo.clone()]), Setup { seed: 3 })
+    let (g, _) = fresh(stage([cue("proba", [.Play("echo")]), move echo]), Setup { seed: 3 })
     let _ = step_in(mut g)
     // Osiem scen naraz, razem z tą, która zaczęła.
     assert g.state.fact("echo") == 7
@@ -546,7 +546,8 @@ test "iskra w rozmowie to dwa rzuty" {
     let g = at_the_gate(4, [], [])
     let before = g.view(.Party).sparks
     let log = act_now(mut g, .Choose { choice: 0, hero: "bran", spark: true })
-    let .Some(i) = log.find_index({ r => r.event is .Checked { .. } }) else { assert false; return }
+    let i = log.find_index({ r => r.event is .Checked { .. } }) ?? 0
+    assert log[i].event is .Checked { .. }
     let .Checked { roll, .. } = log[i].event else { return }
     assert roll.dice.len() == 2 && g.view(.Party).sparks == (if roll.grade == .Failure { before } else { before - 1 })
 }
