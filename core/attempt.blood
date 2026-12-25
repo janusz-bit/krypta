@@ -1,0 +1,71 @@
+/// Próba poza walką: zamek, wyważanie, płyta grobowca, odpowiedź w rozmowie. Podpowiedź i rzut mają
+/// ten sam rachunek, a towarzysz pomaga albo mówi, czego nie zapomniał (`docs/zasady.md` 1).
+namespace krypta.core
+
+/// Od takiej premii w danej cesze towarzysz umie pomóc.
+const HELPER_SKILL: i32 = 2
+const HELPER_RANGE: i32 = 6
+const ASSIST: i32 = 2
+
+/// Czy bohater trzyma urazę: jego wartość złamano więcej razy, niż uszanowano.
+pub fn State.resents(s: State, hero: str) -> bool { s.remembered(hero, false) > s.remembered(hero, true) }
+
+/// Kto pomoże w próbie i kto by pomógł, gdyby nie uraza. Z równie dobrych pierwszeństwo ma wcześniejszy.
+priv fn helpers(w: World, s: State, unit: u64, skill: Skill) -> (Option<u64>, Option<u64>) {
+    let safe = w.scenario.places[s.place].safe
+    let willing: Option<u64> = .None
+    let resentful: Option<u64> = .None
+    let best: i32 = HELPER_SKILL - 1
+    let refused: i32 = HELPER_SKILL - 1
+    for i in 0..w.scenario.heroes.len() {
+        let u = s.units[i]
+        let bonus = u.kind.stats().skills.of(skill)
+        if i == unit || !u.up() || (!safe && u.at.dist(s.units[unit].at) > HELPER_RANGE) { continue }
+        if s.resents(u.id) {
+            if bonus > refused { resentful = .Some(i); refused = bonus }
+        } else if bonus > best {
+            willing = .Some(i)
+            best = bonus
+        }
+    }
+    // Uraza liczy się tylko wtedy, gdy naprawdę coś odbiera: obrażony pomógłby lepiej niż chętny.
+    (willing, if refused > best { resentful } else { .None })
+}
+
+/// Rachunek próby. `factors` to okoliczności samej sytuacji, np. „znacie hasło” +4, a `cost` mówi,
+/// czy zabraknięcie najwyżej 5 daje sukces z kosztem.
+pub fn attempt_odds(w: World, s: State, unit: u64, skill: Skill, dc: i32, factors: Vec<Modifier>, cost: bool) -> Odds {
+    let modifiers = factors.clone()
+    if s.units[unit].helped { modifiers.push(helped_edge()) }
+    let (willing, resentful) = helpers(w, s, unit, skill)
+    if willing is .Some(i) { modifiers.push(Modifier { text: "${s.units[i].name} pomaga", by: ASSIST }) }
+    if resentful is .Some(i) {
+        let u = s.units[i]
+        let grudge = ""
+        for m in s.memories { if m.hero == u.id && !m.honoured { grudge = m.text.clone() } }
+        modifiers.push(Modifier { text: "${u.name} nie pomaga: $grudge", by: 0 })
+    }
+    Odds { bonus: s.units[unit].kind.stats().skills.of(skill), dc, modifiers: move modifiers, cost }
+}
+
+/// Rachunek próby w postaci dla gracza, z nazwą cechy.
+pub fn attempt_preview(who: str, skill: Skill, odds: Odds) -> Preview { Preview { skill: .Some(skill), ..preview(who, odds) } }
+
+/// Rzuca raz i rozlicza próbę: iskrę, pomoc i wiersz dziennika. `what` mówi, co robi bohater, np.
+/// „otwiera zamek”. Porażka poza walką daje drużynie iskrę, więc zawsze jest z czym próbować dalej.
+/// Czy iskrę wolno wydać, sprawdza wcześniej `can_spark`.
+pub fn attempt(mut p: Play, unit: u64, what: str, odds: Odds, spark: bool) -> Grade {
+    if spark { p.state.sparks -= 1 }
+    p.state.units[unit].helped = false
+    let roll = odds.roll(mut p.state.rng, spark)
+    let grade = roll.grade
+    let me = p.state.units[unit]
+    let result = match grade { .Triumph => "udane, świetny rzut", .Success => "udane", .Cost => "udane, ale z kosztem", .Failure => "nieudane" }
+    let line = "${me.name} $what: ${roll.total} na próg ${roll.dc}${listed(odds.modifiers)}, $result"
+    p.emit(.Checked { unit: me.id.clone(), what: what.clone(), roll: move roll }, true, move line)
+    if grade == .Failure && p.state.battle is .None && p.state.sparks < MAX_SPARKS {
+        p.state.sparks += 1
+        p.emit(.Supplied { candles: 0, sparks: 1 }, true, "Porażka daje iskrę.")
+    }
+    grade
+}

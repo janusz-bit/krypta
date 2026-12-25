@@ -28,6 +28,9 @@ priv fn Edge.text(e: Edge) -> str {
 @derive(Copy, Eq)
 pub struct Edges { priv on: [bool; 9] }
 
+/// Pomoc towarzysza jako okoliczność rzutu, który nie jest ciosem.
+pub fn helped_edge() -> Modifier { Modifier { text: Edge.Helped.text(), by: Edge.Helped.by() } }
+
 pub fn Edges.has(e: Edges, edge: Edge) -> bool {
     for i in 0..9u64 { if EDGES[i] == edge { return e.on[i] } }
     false
@@ -154,10 +157,10 @@ pub fn strike(w: World, mut p: Play, unit: u64, target: u64, attack: Attack, swi
     noise(w, mut p, from, loud)
 }
 
-/// Okoliczności w wierszu dziennika, np. „ (osaczony +2, ciemno −4)”.
+/// Okoliczności w wierszu dziennika, np. „ (osaczony +2, ciemno −4)”. Zero mówi tylko, dlaczego ktoś nie pomaga.
 pub fn listed(modifiers: Vec<Modifier>) -> str {
     if modifiers.is_empty() { return "" }
-    let parts = [if m.by < 0 { "${m.text} −${m.by.abs()}" } else { "${m.text} +${m.by}" } for m in modifiers]
+    let parts = [if m.by == 0 { m.text.clone() } else if m.by < 0 { "${m.text} −${m.by.abs()}" } else { "${m.text} +${m.by}" } for m in modifiers]
     " (${std.text.join(parts, ", ")})"
 }
 
@@ -260,7 +263,7 @@ priv fn blast_line(s: State, name: str, hits: Vec<Hit>) -> str {
 pub fn shove_odds(s: State, unit: u64, target: u64) -> Odds {
     let grip = s.units[target].kind.stats().skills
     let modifiers: Vec<Modifier> = []
-    if s.units[unit].helped { modifiers.push(Modifier { text: Edge.Helped.text(), by: Edge.Helped.by() }) }
+    if s.units[unit].helped { modifiers.push(helped_edge()) }
     Odds { bonus: s.units[unit].kind.stats().skills.might, dc: 10 + std.num.max(grip.might, grip.agility), modifiers: move modifiers, cost: false }
 }
 
