@@ -24,14 +24,6 @@ Dokumenty z `docs/` są specyfikacją: pozycja mówi, co i w jakim zakresie, a s
   - **Tests:** zgodność skrótu natywnie i w WASM na 50 nagranych rozgrywkach; Chromium bez okna wczytuje grę, wygrywa krótką misję, przeżywa zerwanie połączenia i restart serwera, nie ma błędów w konsoli; zrzuty przy czterech szerokościach. Testy działają w CI.
   - **Model:** `claudeAgent/claude-opus-5-6` (high); recenzja `antigravity/gemini-4-neon` (high).
 
-- **Poligon: scena z każdą funkcją silnika** *(właściciel, 2026-12-25)*
-  - **Scope:** `poligon/`, `Described` na `Event` w `core/command.blood`, `KRYPTA_SHELF` w `server/main.blood`, `docs/testy.md`, wpis w `workspace.blood`.
-  - **Requires:** –
-  - **Problem:** nie ma jednego miejsca, które używa wszystkiego, co potrafi silnik, i nic nie mówi, czego żaden test nie dotyka.
-  - **Done when:** `poligon/poligon.json`, dwa małe pliki obok i nagrane przejścia spełniają rozdział „Poligon” z `docs/testy.md`: dziewięć stanowisk i trzy warunki pokrycia z listą braków po nazwie. W poligon da się zagrać jak w zwykłą misję.
-  - **Tests:** usunięcie dowolnej rzeczy z poligonu albo dodanie wariantu do typu wywraca test z nazwą braku; każde przejście pada, gdy zepsuć regułę, którą sprawdza (co najmniej jedno zepsucie na stanowisko).
-  - **Model:** `claudeAgent/claude-opus-5-6` (high); recenzja `antigravity/gemini-4-neon` (high).
-
 - **Edytor: szkic, adresy i zmiany** *(właściciel, 2026-12-25)*
   - **Scope:** `editor/` (nowy pakiet), `docs/edytor.md`, wpis w `workspace.blood`.
   - **Requires:** –
@@ -74,7 +66,7 @@ Dokumenty z `docs/` są specyfikacją: pozycja mówi, co i w jakim zakresie, a s
 
 - **Obraz miejsca dla agenta** *(właściciel, 2026-12-25)*
   - **Scope:** narzędzie `picture` w `server/`, widok `plan` w `stage/soft/`, `testy/mcp.mjs`, `poligon/tests/`, `.agents/skills/build-game/`, `docs/edytor.md`.
-  - **Requires:** Klient WASM: odtwarzanie zdarzeń, połączenie i gra lokalna; Edytor: narzędzia agenta; Programowa karta graficzna: scena bez przeglądarki; Poligon: scena z każdą funkcją silnika
+  - **Requires:** Klient WASM: odtwarzanie zdarzeń, połączenie i gra lokalna; Edytor: narzędzia agenta; Programowa karta graficzna: scena bez przeglądarki
   - **Problem:** programowa scena jest gotowa, ale agent nie ma jej jak obejrzeć.
   - **Done when:** `picture` oddaje PNG i opis pól w widokach `scene` i `plan`, z wycinkiem `around`, w granicach rozdziału 5 `docs/edytor.md`, także ze szkicu z błędami w innych miejscach.
   - **Tests:** wzorce obrazu dla stanowisk poligonu; opis zgadza się z mapą; rozmiar odpowiedzi w granicy; stół nie czeka na rysowanie.
@@ -82,7 +74,7 @@ Dokumenty z `docs/` są specyfikacją: pozycja mówi, co i w jakim zakresie, a s
 
 - **Poligon w przeglądarce** *(właściciel, 2026-12-25)*
   - **Scope:** `testy/`, `.github/workflows/testy.yml`; w `client/`, `hud/`, `stage/` tylko naprawy znalezionych usterek.
-  - **Requires:** Klient WASM: odtwarzanie zdarzeń, połączenie i gra lokalna; Poligon: scena z każdą funkcją silnika
+  - **Requires:** Klient WASM: odtwarzanie zdarzeń, połączenie i gra lokalna
   - **Problem:** poligon sprawdza rdzeń, a nie to, co widzi gracz.
   - **Done when:** sterownik odgrywa przejścia poligonu przy otwartej karcie, każde zdarzenie ma obsługę, a karta zgadza się skrótem z serwerem po każdym kroku. Zrzut każdego stanowiska jest artefaktem CI.
   - **Tests:** zdarzenie bez obsługi, błąd w konsoli albo rozjazd skrótu wywraca przebieg z nazwą przejścia i kroku.
@@ -90,7 +82,7 @@ Dokumenty z `docs/` są specyfikacją: pozycja mówi, co i w jakim zakresie, a s
 
 - **Własne istoty w danych** *(właściciel, 2026-12-25)*
   - **Scope:** `core/`, `stage/actors.blood`, `client/`, `hud/`, `poligon/`, `docs/zasady.md`.
-  - **Requires:** Klient WASM: odtwarzanie zdarzeń, połączenie i gra lokalna; Scenariusze: skryptorium, ossuarium, mur i zakończenia; Poligon: scena z każdą funkcją silnika
+  - **Requires:** Klient WASM: odtwarzanie zdarzeń, połączenie i gra lokalna; Scenariusze: skryptorium, ossuarium, mur i zakończenia
   - **Problem:** istoty są wpisane w kod, więc z edytora wyjdzie zawsze gra o szkieletach.
   - **Done when:** scenariusz może mieć własne rodzaje istot: nazwa, wygląd z istniejących modeli i barwa, PW, obrona, szybkość, cechy, ataki, wrażliwość, zachowanie bota i koszt w budżecie. Wbudowane rodzaje opisuje ten sam format. Kampania nie zmienia skrótów.
   - **Tests:** poligon ma własną istotę każdego zachowania; granice w `review`; losowe istoty w losowych grach nie wywracają silnika ani bota; edytor zmienia je bez zmian w `editor/`, bo zna je z opisu języka.
