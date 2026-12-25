@@ -393,6 +393,7 @@ pub fn catalog() -> mcp.Catalog fails { mcp.Error } {
     let book = krypta.core.Book.game()
     let effects = match field_of(book, "Command", "direct", "effects") { .Some(f) => "${limit("minItems", f.least)}${limit("maxItems", f.most)}", .None => "" }
     let seed = match field_of(book, "Setup", "", "seed") { .Some(f) => limit("minimum", f.min), .None => "" }
+    let start = match field_of(book, "Setup", "", "start") { .Some(f) => limit("maxItems", f.most), .None => "" }
     let mission = r#""mission":{"type":"object","description":"Scenariusz; opis pól i przykład daje mission_guide."}"#
     mcp.Catalog.new(tools: [
         tool("get_state", "Stan wspólnego stołu: miejsce, mapa i to, co można zrobić.", Input { fields: PERSPECTIVE.clone() })?,
@@ -411,6 +412,6 @@ pub fn catalog() -> mcp.Catalog fails { mcp.Error } {
         tool("save_mission", "Zapisuje scenariusz, jeśli przejdzie kontrolę. Od razu widać go w menu gry.",
             Input { fields: "${mission},\"overwrite\":{\"type\":\"boolean\",\"description\":\"Zastąp scenariusz o tym samym id.\"}", required: "\"mission\"" })?,
         tool("start_mission", "Zaczyna zapisany scenariusz na wspólnym stole. Przerywa obecną rozgrywkę wszystkim graczom.",
-            Input { fields: "\"id\":{\"type\":\"string\",\"description\":\"Identyfikator z list_missions.\"},\"seed\":{\"type\":\"integer\",${seed}\"description\":\"To samo ziarno daje te same rzuty. Domyślnie losowe.\"},\"challenge\":{\"type\":\"string\",${enum_of(tags(book, "Challenge"))},\"description\":\"Poziom wyzwania; domyślnie journey.\"}", required: "\"id\"" })?,
+            Input { fields: "\"id\":{\"type\":\"string\",\"description\":\"Identyfikator z list_missions.\"},\"seed\":{\"type\":\"integer\",${seed}\"description\":\"To samo ziarno daje te same rzuty. Domyślnie losowe.\"},\"challenge\":{\"type\":\"string\",${enum_of(tags(book, "Challenge"))},\"description\":\"Poziom wyzwania; domyślnie journey.\"},\"start\":{\"type\":\"array\",${start}\"items\":{\"type\":\"object\"},\"description\":\"Skutki, od których zaczyna się gra, zamiast momentu `start`, np. travel, join i set; rodzaje opisuje mission_guide.\"}", required: "\"id\"" })?,
     ])?
 }

@@ -272,14 +272,15 @@ test "schemat act zna każdą czynność, pole, czasownik i talent" {
         // Granice komend też idą z księgi.
         assert between(list, "direct", "control").contains("\"minItems\":1,\"maxItems\":10")
         assert between(list, "start_mission", "koniec").contains("\"seed\":{\"type\":\"integer\",\"minimum\":0")
+        assert between(list, "start_mission", "koniec").contains("\"start\":{\"type\":\"array\",\"maxItems\":50,")
     }
 }
 
-/// Opisy narzędzi siedzą w kontekście agenta przez całą sesję. Przed wyprowadzeniem z księgi miały 5227 bajtów.
-test "tools/list urosło najwyżej o 2 kB" {
+/// Opisy narzędzi siedzą w kontekście agenta przez całą sesję. Zanim `start_mission` dostał `start`, było to 5884 bajty.
+test "tools/list ma najwyżej 6384 bajty" {
     provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
         let lab = Lab.open()?
         defer lab.close()
-        assert lab.call(agent_post(r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#))?.body.len() <= 5227 + 2048
+        assert lab.call(agent_post(r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#))?.body.len() <= 6384
     }
 }
