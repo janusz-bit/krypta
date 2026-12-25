@@ -15,6 +15,10 @@ const MAX_THINGS: u64 = 64
 const MAX_SCENES: u64 = 200
 const MAX_TITLE: u64 = 60
 const MAX_INTRO: u64 = 600
+const MAX_ABOUT: u64 = 300
+/// Odpowiedź i to, co bohater z niej zapamięta.
+const MAX_REPLY: u64 = 160
+const MAX_REASON: u64 = 120
 /// Najdalsze pole, jakie w ogóle istnieje.
 const FARTHEST: i32 = 31
 /// Najmocniejsza okoliczność w zasadach to 4; zapas jest na scenariusze, a granica przed przepełnieniem.
@@ -30,6 +34,8 @@ pub fn review(scenario: Scenario) -> Vec<str> {
     let out: Vec<str> = []
     limits(scenario, mut out)
     identities(scenario, mut out)
+    // Każda następna uwaga powtarzałaby taki identyfikator w całości.
+    if out.any({ n => n.contains(TOO_LONG) }) { return out }
     wording(scenario, mut out)
     for place in scenario.places { review_place(place, mut out) }
     let names = Names.of(scenario)
@@ -70,13 +76,29 @@ priv fn within_range(mut out: Vec<str>, owner: str, field: str, value: i32, low:
 
 priv fn well_named(id: str) -> bool { try { identifier(id)?; true } catch { Refusal { .. } => false } }
 
+/// Nazwa z pliku do pokazania w uwadze: krótka i bez znaków, które rozbiłyby listę.
+priv fn clipped(id: str) -> str {
+    let out = ""
+    let n: u64 = 0
+    for c in id.chars() {
+        n += 1
+        if n > MAX_NAME { return "${out}…" }
+        if unprintable(c) { out.push("�") } else { out.push_scalar(c) }
+    }
+    out
+}
+
+const TOO_LONG: str = "jest za długi"
+
 /// Sprawdza zapis i powtórzenia. `what` to rodzaj w dopełniaczu, np. „miejsca”.
 priv fn distinct(mut out: Vec<str>, owner: str, what: str, ids: Vec<str>) {
     let seen: Set<str> = Set.new()
     let told: Set<str> = Set.new()
     for id in ids {
-        if !well_named(id) {
-            out.push("$owner: identyfikator $what `$id` jest zły. To 1-$MAX_NAME znaków: małe litery a-z, cyfry i myślniki.")
+        if id.len() > MAX_NAME {
+            out.push("$owner: identyfikator $what `${clipped(id)}` $TOO_LONG, bo może mieć najwyżej $MAX_NAME znaków.")
+        } else if !well_named(id) {
+            out.push("$owner: identyfikator $what `${clipped(id)}` jest zły. To 1-$MAX_NAME znaków: małe litery a-z, cyfry i myślniki.")
         } else if !seen.insert(id.clone()) && told.insert(id.clone()) {
             out.push("$owner: powtórzony identyfikator $what `$id`. Każdy musi być inny.")
         }
@@ -133,23 +155,37 @@ priv fn length(text: str) -> u64 {
     n
 }
 
+/// Granica długości i zakaz znaków, które rozbijają wiersze dziennika i opisu dla agenta.
 priv fn short(mut out: Vec<str>, what: str, text: str, most: u64) {
     let n = length(text)
     if n > most { out.push("$what ma $n znaków, a może najwyżej $most.") }
+    for c in text.chars() {
+        if unprintable(c) { out.push("$what: bez znaków sterujących, końców wiersza i znaków zmieniających kierunek pisma."); break }
+    }
 }
 
 priv fn wording(sc: Scenario, mut out: Vec<str>) {
     if sc.title.trim().is_empty() { out.push("Scenariusz nie ma tytułu (`title`).") }
     short(mut out, "Tytuł scenariusza", sc.title, MAX_TITLE)
     short(mut out, "Wstęp scenariusza (`intro`)", sc.intro, MAX_INTRO)
-    for h in sc.heroes { short(mut out, "Imię bohatera `${h.id}`", h.name, MAX_NAME) }
+    for h in sc.heroes {
+        if h.name.trim().is_empty() { out.push("Bohater `${h.id}` nie ma imienia (`name`).") }
+        short(mut out, "Imię bohatera `${h.id}`", h.name, MAX_NAME)
+        short(mut out, "Opis bohatera `${h.id}` (`about`)", h.about, MAX_ABOUT)
+    }
+    for v in sc.values { short(mut out, "Nazwa wartości `${v.id}`", v.name, MAX_NAME) }
+    for c in sc.clocks { short(mut out, "Nazwa zegara `${c.id}`", c.name, MAX_NAME) }
     for place in sc.places {
+        if place.name.trim().is_empty() { out.push("Miejsce `${place.id}` nie ma nazwy (`name`).") }
         short(mut out, "Nazwa miejsca `${place.id}`", place.name, MAX_NAME)
         for u in place.units { short(mut out, "Nazwa istoty `${u.id}`", u.name, MAX_NAME) }
         for t in place.props { short(mut out, "Nazwa rzeczy `${t.id}`", t.name, MAX_NAME) }
     }
     for goal in sc.goals { short(mut out, "Cel `${goal.id}`", goal.text, MAX_GOAL) }
-    for ending in sc.endings { short(mut out, "Tytuł zakończenia `${ending.id}`", ending.title, MAX_TITLE) }
+    for ending in sc.endings {
+        short(mut out, "Tytuł zakończenia `${ending.id}`", ending.title, MAX_TITLE)
+        for line in ending.lines { short(mut out, "Zakończenie `${ending.id}`: epilog", line.text, MAX_SPEECH) }
+    }
 }
 
 // --- Miejsce ----------------------------------------------------------------------
@@ -359,9 +395,9 @@ priv fn outcomes(c: Choice) -> Vec<Outcome> {
 /// Zgłasza nazwę spoza listy i mówi, co można podać.
 priv fn known_as(mut out: Vec<str>, spot: str, what: str, id: str, known: Vec<str>) {
     if known.contains(id) { return }
-    if known.is_empty() { out.push("$spot: $what `$id`. Scenariusz nie ma żadnych do wyboru."); return }
+    if known.is_empty() { out.push("$spot: $what `${clipped(id)}`. Scenariusz nie ma żadnych do wyboru."); return }
     let shown = ["`${known[i]}`" for i in 0..std.num.min(known.len(), MAX_LISTED)]
-    out.push("$spot: $what `$id`. Do wyboru: ${std.text.join(shown, ", ")}${if known.len() > MAX_LISTED { " i inne" } else { "" }}.")
+    out.push("$spot: $what `${clipped(id)}`. Do wyboru: ${std.text.join(shown, ", ")}${if known.len() > MAX_LISTED { " i inne" } else { "" }}.")
 }
 
 const NO_UNIT: str = "nieznana istota"
@@ -444,6 +480,7 @@ priv fn setting(sc: Scenario, stocks: Vec<Vec<PropSpec>>, on: Moment) -> Option<
 
 priv fn review_scene(sc: Scenario, n: Names, scene: Scene, mut out: Vec<str>) {
     let name = "Scena `${scene.id}`"
+    short(mut out, "$name: temat", scene.topic, MAX_NAME)
     match scene.on {
         .Enter(place) | .BattleStarted(place) | .BattleWon(place) => known_as(mut out, name, "nieznane miejsce", place, n.places)
         .Zone(zone) => known_as(mut out, name, "nieznana strefa", zone, n.zones)
@@ -482,12 +519,20 @@ priv fn review_scene(sc: Scenario, n: Names, scene: Scene, mut out: Vec<str>) {
 
 priv fn check_choice(n: Names, c: Choice, name: str, nodes: Vec<str>, mut out: Vec<str>) {
     if !c.who.is_empty() { known_as(mut out, name, NO_HERO, c.who, n.heroes) }
-    for k in c.stakes { known_as(mut out, name, NO_HERO, k.hero, n.heroes) }
+    short(mut out, "$name: tekst", c.text, MAX_REPLY)
+    short(mut out, "$name: powód (`locked`)", c.locked, MAX_REASON)
+    for k in c.stakes {
+        known_as(mut out, name, NO_HERO, k.hero, n.heroes)
+        short(mut out, "$name: wspomnienie (`stakes`)", k.text, MAX_REPLY)
+    }
     for outcome in outcomes(c) { if !outcome.next.is_empty() { known_as(mut out, name, "nieznany węzeł", outcome.next, nodes) } }
     match c.check {
         .Some(check) => {
             if check.dc < 5 || check.dc > 20 { out.push("$name: próg `dc` ${check.dc}, a może od 5 do 20: 8 to łatwa próba, 12 zwykła, 15 trudna.") }
-            for f in check.factors { within_range(mut out, name, "by", f.by, -MAX_FACTOR, MAX_FACTOR) }
+            for f in check.factors {
+                within_range(mut out, name, "by", f.by, -MAX_FACTOR, MAX_FACTOR)
+                short(mut out, "$name: okoliczność (`factors`)", f.text, MAX_NAME)
+            }
             if c.failed is .None { out.push("$name: próba bez `fail`. Dopisz, co dzieje się po porażce: ma popychać sprawę dalej.") }
         }
         .None => if c.cost is .Some(_) || c.failed is .Some(_) { out.push("$NOTE$name: `cost` i `fail` działają tylko z próbą (`check`), której tu nie ma.") }
@@ -498,6 +543,7 @@ priv fn check_lines(mut out: Vec<str>, name: str, n: Names, lines: Vec<Line>) { 
 
 /// Mówi istota albo głos. Głos pisany jak identyfikator to prawie zawsze literówka.
 priv fn check_speech(mut out: Vec<str>, name: str, n: Names, who: str, text: str) {
+    short(mut out, "$name: mówiący (`who`)", who, MAX_NAME)
     short(mut out, "$name: kwestia", text, MAX_SPEECH)
     if well_named(who) && !n.heroes.contains(who) && !n.cast.contains(who) { out.push("$NOTE$name: mówi `$who`, a nie ma takiej istoty, więc gracz zobaczy ten identyfikator zamiast imienia.") }
 }
@@ -507,20 +553,25 @@ priv fn check_effects(sc: Scenario, n: Names, effects: Vec<Effect>, name: str, m
     for effect in effects {
         match effect {
             .Say { who, text } => check_speech(mut out, name, n, who, text)
-            .Set { fact, .. } | .Add { fact, .. } => if !well_named(fact) { out.push("$name: nazwa faktu `$fact` jest zła. To 1-$MAX_NAME znaków: małe litery a-z, cyfry i myślniki.") }
+            .Set { fact, .. } | .Add { fact, .. } => if !well_named(fact) { out.push("$name: nazwa faktu `${clipped(fact)}` jest zła. To 1-$MAX_NAME znaków: małe litery a-z, cyfry i myślniki.") }
             .Tick { clock, .. } => known_as(mut out, name, "nieznany zegar", clock, n.clocks)
-            .Remember { hero, .. } | .Join(hero) | .Leave(hero) => known_as(mut out, name, NO_HERO, hero, n.heroes)
+            .Remember { hero, text, .. } => {
+                known_as(mut out, name, NO_HERO, hero, n.heroes)
+                short(mut out, "$name: wspomnienie (`remember`)", text, MAX_REPLY)
+            }
+            .Join(hero) | .Leave(hero) => known_as(mut out, name, NO_HERO, hero, n.heroes)
             .Spawn(unit) => {
                 check_field(mut out, sc, here, name, "spawn", unit.at)
+                short(mut out, "$name: nazwa istoty `${unit.id}`", unit.name, MAX_NAME)
                 if n.heroes.contains(unit.id) || n.props.contains(unit.id) { out.push("$name: skutek `spawn` ma identyfikator `${unit.id}`, który nosi już ${if n.heroes.contains(unit.id) { "bohater" } else { "rzecz" }}. Podaj inny.") }
-                if !well_named(unit.id) { out.push("$name: identyfikator istoty `${unit.id}` jest zły. To 1-$MAX_NAME znaków: małe litery a-z, cyfry i myślniki.") }
+                if !well_named(unit.id) { out.push("$name: identyfikator istoty `${clipped(unit.id)}` jest zły. To 1-$MAX_NAME znaków: małe litery a-z, cyfry i myślniki.") }
                 if (unit.side ?? unit.kind.stats().side) == .Party { out.push("$name: skutek `spawn` daje istocie `${unit.id}` stronę drużyny, a należą do niej tylko bohaterowie z `heroes`. Podaj `side: others`.") }
             }
             .Remove(unit) => if n.heroes.contains(unit) { out.push("$NOTE$name: skutek `remove` nie zabiera bohaterów, a wskazuje `$unit`. Użyj `leave`.") } else { known_as(mut out, name, NO_UNIT, unit, n.cast) }
             .StandDown(unit) | .Rouse(unit) => if !unit.is_empty() { known_as(mut out, name, NO_UNIT, unit, n.cast) }
             .Hurt { unit, .. } => if !unit.is_empty() { known_as(mut out, name, NO_UNIT, unit, n.anyone()) }
             .AddGoal(goal) => {
-                if !well_named(goal.id) { out.push("$name: identyfikator celu `${goal.id}` jest zły. To 1-$MAX_NAME znaków: małe litery a-z, cyfry i myślniki.") }
+                if !well_named(goal.id) { out.push("$name: identyfikator celu `${clipped(goal.id)}` jest zły. To 1-$MAX_NAME znaków: małe litery a-z, cyfry i myślniki.") }
                 short(mut out, "$name: cel `${goal.id}`", goal.text, MAX_GOAL)
                 check_conds(mut out, "$name, cel `${goal.id}`", n, goal.done)
             }

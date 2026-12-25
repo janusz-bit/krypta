@@ -755,3 +755,70 @@ test "ze schodów w bezpiecznym miejscu korzysta się z każdego pola, więc nie
     s.places[0].safe = false
     assert !playable(s)
 }
+
+/// Dobry rozdział z podanym tekstem w jednym polu i początek uwagi o nim.
+priv fn worded(field: str, text: str) -> (Scenario, str) {
+    let s = chapter()
+    let reply = "Scena `rozmowa`, węzeł `pytanie`, odpowiedź 0"
+    let what = match field {
+        "title" => { s.title = text.clone(); "Tytuł scenariusza" }
+        "intro" => { s.intro = text.clone(); "Wstęp scenariusza (`intro`)" }
+        "about" => { s.heroes[0].about = text.clone(); "Opis bohatera `bran` (`about`)" }
+        "hero" => { s.heroes[0].name = text.clone(); "Imię bohatera `bran`" }
+        "value" => { s.values[0].name = text.clone(); "Nazwa wartości `przysiega`" }
+        "clock" => { s.clocks[0].name = text.clone(); "Nazwa zegara `mur`" }
+        "place" => { s.places[0].name = text.clone(); "Nazwa miejsca `sala`" }
+        "unit" => { s.places[0].units[0].name = text.clone(); "Nazwa istoty `wojt`" }
+        "prop" => { s.places[0].props[1].name = text.clone(); "Nazwa rzeczy `kufer`" }
+        "goal" => { s.goals[0].text = text.clone(); "Cel `zejscie`" }
+        "ending" => { s.endings[0].title = text.clone(); "Tytuł zakończenia `koniec`" }
+        "epilogue" => { s.endings[0].lines[0].text = text.clone(); "Zakończenie `koniec`: epilog" }
+        "topic" => { s.scenes[0].topic = text.clone(); "Scena `rozmowa`: temat" }
+        "line" => { s.scenes[0].nodes[0].say[0].text = text.clone(); "Scena `rozmowa`, węzeł `pytanie`: kwestia" }
+        "who" => { s.scenes[0].nodes[0].say[0].who = text.clone(); "Scena `rozmowa`, węzeł `pytanie`: mówiący (`who`)" }
+        "say" => { s.scenes[1].effects.push(.Say { who: "Narrator", text: text.clone() }); "Scena `list`: kwestia" }
+        "choice" => { s.scenes[0].nodes[0].choices[0].text = text.clone(); "$reply: tekst" }
+        "locked" => { s.scenes[0].nodes[0].choices[0].locked = text.clone(); "$reply: powód (`locked`)" }
+        "stake" => { s.scenes[0].nodes[0].choices[0].stakes[0].text = text.clone(); "$reply: wspomnienie (`stakes`)" }
+        "factor" => { s.scenes[0].nodes[0].choices[0].check = .Some(CheckSpec { skill: .Voice, dc: 12, factors: [Factor { text: text.clone(), by: 2 }] }); "$reply: okoliczność (`factors`)" }
+        "remember" => { s.scenes[1].effects.push(.Remember { hero: "bran", honoured: true, text: text.clone() }); "Scena `list`: wspomnienie (`remember`)" }
+        "spawn" => { s.scenes[1].effects.push(.Spawn(Spawn { name: text.clone(), ..foe("gosc", .Skeleton, 3, 3, .Alert) })); "Scena `list`: nazwa istoty `gosc`" }
+        _ => { s.scenes[1].effects.push(.AddGoal(Goal { id: "nowy", text: text.clone(), done: [.At("krypta")] })); "Scena `list`: cel `nowy`" }
+    }
+    (move s, move what)
+}
+
+test "każdy tekst ma swoją granicę i nie ma znaków, które psują opis" {
+    let fields = [
+        ("title", 60u64), ("intro", 600), ("about", 300), ("hero", 60), ("value", 60), ("clock", 60), ("place", 60), ("unit", 60), ("prop", 60), ("goal", 120), ("ending", 60)
+        ("epilogue", 400), ("topic", 60), ("line", 400), ("who", 60), ("say", 400), ("choice", 160), ("locked", 120), ("stake", 160), ("factor", 60), ("remember", 160), ("spawn", 60), ("add_goal", 120)
+    ]
+    for (field, most) in fields {
+        assert "$field ${review(worded(field, long(most)).0)}" == "$field []"
+        let (over, what) = worded(field, long(most + 1))
+        assert review(over) == ["$what ma ${most + 1} znaków, a może najwyżej $most."]
+        for bad in ["a\nb", "a\u{7}b", "a\u{202e}b", "a\u{200f}b"] {
+            let (dirty, name) = worded(field, bad)
+            assert review(dirty) == ["$name: bez znaków sterujących, końców wiersza i znaków zmieniających kierunek pisma."]
+        }
+    }
+}
+
+test "bohater ma imię, a miejsce nazwę" {
+    spoiled(["Bohater `bran` nie ma imienia (`name`)."]) { mut s => s.heroes[0].name = " " }
+    spoiled(["Miejsce `sala` nie ma nazwy (`name`)."]) { mut s => s.places[0].name = "" }
+}
+
+test "identyfikator za długi na uwagę wraca skrócony i sam" {
+    let s = chapter()
+    s.places[0].id = std.text.repeat("x", 50_000)
+    let notes = review(s)
+    assert notes.len() == 1 && notes[0].len() < 300 && notes[0].contains("identyfikator miejsca `xxx")
+}
+
+test "nieznana nazwa wraca w uwadze skrócona i w jednym wierszu" {
+    let s = chapter()
+    s.scenes[1].effects = [.Play("${long(500)}"), .Play("a\nb"), .Set { fact: "c\nd" }]
+    let notes = review(s)
+    assert notes.len() == 3 && notes.all { n => n.len() < 400 && !n.contains("\n") }
+}
