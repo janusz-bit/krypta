@@ -1,0 +1,1641 @@
+{
+  "id": "ostatnia-warta",
+  "title": "Ostatnia warta",
+  "intro": "Trzy noce temu w Zawilcu zgasła gromnica, która paliła się sto lat. Od tej pory spod posadzki kaplicy słychać kroki, a wójt nie daje nikomu klucza. Bran i Ilsa schodzą od cmentarza, przez kruchtę.",
+  "values": [
+    {"id": "przysiega", "name": "przysięga"},
+    {"id": "prawda", "name": "prawda"},
+    {"id": "wolnosc", "name": "wolność"}
+  ],
+  "heroes": [
+    {"id": "bran", "kind": "fighter", "name": "Bran", "value": "przysiega", "about": "Były strażnik bramy. Na rozkaz nie otworzył jej uciekającym ludziom."},
+    {"id": "ilsa", "kind": "wizard", "name": "Ilsa", "value": "prawda", "about": "Kronikarka i mag. Zapisuje wszystko, także to, o co nikt nie prosił."},
+    {"id": "mira", "kind": "rogue", "name": "Mira", "value": "wolnosc", "about": "Otwiera zamki za pieniądze. Za darmo tylko żartuje.", "present": false}
+  ],
+  "places": [
+    {
+      "id": "kruchta",
+      "name": "Kruchta",
+      "dark": true,
+      "map": [
+        "##########################",
+        "#####################...##",
+        "#####################...##",
+        "#####################...##",
+        "########......########.###",
+        "########......###...#....#",
+        "########......%%o...#....#",
+        "########.......%%........#",
+        "#####.##......###...#....#",
+        "#####.##......###...#....#",
+        "#......#.####.#######....#",
+        "#......#....#.#######....#",
+        "#...........#.########.###",
+        "#......#....#.~~.~~.~..###",
+        "#......#....##############",
+        "##########################"
+      ],
+      "entries": [{"id": "cmentarz", "at": [3, 13]}, {"id": "z-gory", "at": [23, 10]}, {"id": "z-dolu", "at": [22, 11]}],
+      "props": [
+        {"id": "znicz-wejscie", "kind": "brazier", "name": "Znicz przy wejściu", "at": [1, 11], "lit": true},
+        {"id": "krata", "kind": "door", "name": "Krata", "at": [7, 12], "lock": 12},
+        {"id": "dzwignia", "kind": "lever", "name": "Dźwignia", "at": [5, 8], "hidden": 12},
+        {"id": "tablica", "kind": "inscription", "name": "Tablica warty", "at": [11, 14]},
+        {"id": "drzwi-strazy", "kind": "door", "name": "Drzwi strażnicy", "at": [20, 7]},
+        {"id": "znicz-straznica", "kind": "brazier", "name": "Znicz w strażnicy", "at": [18, 5], "lit": true},
+        {"id": "cela", "kind": "door", "name": "Drzwi celi", "at": [22, 4], "lock": 12},
+        {"id": "znicz-schody", "kind": "brazier", "name": "Znicz przy schodach", "at": [24, 11], "lit": true},
+        {"id": "schody-gora", "kind": "stairs", "name": "Schody do kaplicy", "at": [24, 8], "to": "kaplica", "entry": "ze-schodow"},
+        {"id": "schody-dol", "kind": "stairs", "name": "Schody w dół", "at": [21, 11], "to": "sala-strozow", "entry": "z-kruchty"}
+      ],
+      "units": [
+        {"id": "spiacy", "kind": "skeleton", "name": "Strażnik bez hełmu", "at": [12, 5], "stance": "asleep"},
+        {"id": "drzemiacy", "kind": "skeleton", "name": "Strażnik w kapturze", "at": [11, 9], "stance": "asleep"},
+        {"id": "klucznik", "kind": "skeleton", "name": "Strażnik z kluczem", "at": [19, 7], "stance": "watching"},
+        {"id": "lampnik", "kind": "skeleton", "name": "Strażnik z lampą", "at": [17, 7], "stance": "watching"},
+        {"id": "celnik", "kind": "skeleton", "name": "Strażnik celi", "at": [21, 6], "stance": "watching"},
+        {"id": "wiezien", "kind": "rogue", "name": "Więźniarka", "at": [22, 2], "side": "others"}
+      ],
+      "zones": [
+        {"id": "przed-krata", "at": [4, 11], "size": [3, 3]},
+        {"id": "sen", "at": [8, 4], "size": [6, 6]},
+        {"id": "oliwa", "at": [10, 6], "size": [5, 2]},
+        {"id": "pod-cela", "at": [21, 5], "size": [4, 4]},
+        {"id": "poludnie", "at": [21, 9], "size": [4, 3]}
+      ]
+    },
+    {
+      "id": "kaplica",
+      "name": "Kaplica",
+      "safe": true,
+      "map": [
+        "################",
+        "#*....#..#....*#",
+        "#.....#..#.....#",
+        "#..............#",
+        "#..#........#..#",
+        "#..............#",
+        "#..#........#..#",
+        "#..............#",
+        "#..............#",
+        "################"
+      ],
+      "entries": [{"id": "ze-schodow", "at": [11, 7]}],
+      "props": [
+        {"id": "oltarz", "kind": "altar", "name": "Pusty świecznik", "at": [7, 1]},
+        {"id": "schody-kaplica", "kind": "stairs", "name": "Schody do kruchty", "at": [14, 8], "to": "kruchta", "entry": "z-gory"}
+      ],
+      "units": [{"id": "sobek", "kind": "villager", "name": "Wójt Sobek", "at": [9, 4], "side": "others"}]
+    },
+    {
+      "id": "sala-strozow",
+      "name": "Sala stróżów",
+      "dark": true,
+      "map": [
+        "##########################",
+        "#######..........#########",
+        "#######..........#########",
+        "#####..............#######",
+        "#####.#..........#.#######",
+        "#####.#########......#####",
+        "#.....#########......#...#",
+        "#.............o......#...#",
+        "#.............o..........#",
+        "#.............o......#...#",
+        "#.....#########......#...#",
+        "###################.###.##",
+        "###################.....##",
+        "##########################"
+      ],
+      "entries": [{"id": "z-kruchty", "at": [2, 9]}],
+      "props": [
+        {"id": "schody-sala", "kind": "stairs", "name": "Schody do kruchty", "at": [1, 8], "to": "kruchta", "entry": "z-dolu"},
+        {"id": "drzwi-sypialni", "kind": "door", "name": "Drzwi sypialni", "at": [17, 3]},
+        {"id": "kufer", "kind": "chest", "name": "Kufer kapitana", "at": [16, 1], "lock": 14},
+        {"id": "polka", "kind": "chest", "name": "Skrzynka przy pryczy", "at": [7, 1]},
+        {"id": "znicz-sala", "kind": "brazier", "name": "Znicz łucznika", "at": [16, 6], "lit": true},
+        {"id": "brama", "kind": "door", "name": "Brama", "at": [21, 8], "lock": 28},
+        {"id": "szczelina", "kind": "door", "name": "Obluzowana płyta", "at": [19, 11], "hidden": 15}
+      ],
+      "units": [
+        {"id": "lucznik", "kind": "skeleton_archer", "name": "Łucznik", "at": [17, 8], "stance": "watching"},
+        {"id": "wartownik", "kind": "skeleton", "name": "Strażnik przy zniczu", "at": [18, 9], "stance": "watching"},
+        {"id": "kucharz", "kind": "skeleton", "name": "Kucharz", "at": [12, 4], "stance": "asleep"},
+        {"id": "pacholek", "kind": "skeleton", "name": "Pachołek", "at": [15, 6], "stance": "asleep"},
+        {"id": "odzwierny", "kind": "skeleton", "name": "Odźwierny", "at": [20, 7], "side": "others"}
+      ],
+      "zones": [
+        {"id": "sypialnia", "at": [7, 1], "size": [10, 4]},
+        {"id": "prog-bramy", "at": [21, 8], "size": [1, 1]},
+        {"id": "za-brama", "at": [22, 6], "size": [3, 5]}
+      ]
+    }
+  ],
+  "scenes": [
+    {
+      "id": "poczatek",
+      "on": {"type": "start"},
+      "nodes": [
+        {
+          "id": "n",
+          "say": [
+            {"who": "ilsa", "text": "Trzecia noc bez gromnicy i trzecia noc kroków. To jeszcze nie dowód, że jedno wynika z drugiego."},
+            {"who": "bran", "text": "Wójt zamknął kaplicę i wykupił we wsi wszystkie świece. Zostaje dół."}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "przy-kracie",
+      "on": {"type": "zone", "zone": "przed-krata"},
+      "do": [
+        {"type": "say", "who": "bran", "text": "Mogę wyważyć. Usłyszą."},
+        {"type": "say", "who": "ilsa", "text": "Od kraty idzie łańcuch i znika w murze. Łańcuch ma dwa końce."}
+      ]
+    },
+    {
+      "id": "dzwignia",
+      "on": {"type": "use", "prop": "dzwignia"},
+      "do": [
+        {"type": "open", "prop": "krata"},
+        {"type": "say", "who": "ilsa", "text": "Otwiera się od strony cmentarza. Tą kratą nie bronili się przed nami. Trzymali kogoś w środku."}
+      ]
+    },
+    {
+      "id": "tablica",
+      "on": {"type": "use", "prop": "tablica"},
+      "do": [
+        {"type": "set", "fact": "tablica"},
+        {"type": "say", "who": "ilsa", "text": "„Ośmiu nas stoi. Nikt nie wejdzie i nikt nie wyjdzie, dopóki pali się gromnica”."},
+        {"type": "say", "who": "bran", "text": "Nie wyjdzie. A kto miał wychodzić?"}
+      ]
+    },
+    {
+      "id": "spiacy",
+      "on": {"type": "zone", "zone": "sen"},
+      "unless": [{"type": "down", "unit": "spiacy"}, {"type": "down", "unit": "drzemiacy"}],
+      "do": [{"type": "say", "who": "bran", "text": "Śpią na stojąco. Umiałem tak. Idźmy po jednemu, we dwoje ich zbudzimy."}]
+    },
+    {
+      "id": "oliwa",
+      "on": {"type": "zone", "zone": "oliwa"},
+      "unless": [{"type": "down", "unit": "klucznik"}],
+      "do": [
+        {"type": "say", "who": "ilsa", "text": "Ktoś co noc dolewa oliwy do lamp, które już nie świecą. Dlatego cała jest na podłodze."},
+        {"type": "say", "who": "bran", "text": "Przejście na jednego. Kto stoi pierwszy, stoi sam."}
+      ]
+    },
+    {
+      "id": "po-strazy",
+      "on": {"type": "battle_won", "place": "kruchta"},
+      "if": [{"type": "down", "unit": "klucznik"}],
+      "do": [{"type": "say", "who": "bran", "text": "Blacha z numerem. Nam też takie bili, na bramie."}]
+    },
+    {
+      "id": "glos",
+      "on": {"type": "zone", "zone": "poludnie"},
+      "unless": [{"type": "fact", "id": "cela"}, {"type": "fact", "id": "mira"}],
+      "do": [{"type": "say", "who": "Głos zza drzwi", "text": "Halo? To nie są buty warty. Warta nie szura."}]
+    },
+    {
+      "id": "glos-z-gory",
+      "on": {"type": "enter", "place": "kruchta"},
+      "if": [{"type": "fact", "id": "kaplica"}],
+      "unless": [{"type": "fact", "id": "cela"}, {"type": "fact", "id": "mira"}],
+      "do": [{"type": "play", "scene": "glos"}]
+    },
+    {
+      "id": "cela",
+      "on": {"type": "zone", "zone": "pod-cela"},
+      "if": [{"type": "no_foes"}],
+      "unless": [{"type": "fact", "id": "mira"}],
+      "do": [{"type": "set", "fact": "cela"}],
+      "nodes": [
+        {
+          "id": "glos",
+          "say": [
+            {"who": "wiezien", "text": "Nie strzelajcie, ja oddycham. To tutaj rzadkie.", "if": [{"type": "down", "unit": "celnik"}]},
+            {"who": "wiezien", "text": "Ciszej, ten pod drzwiami śpi. I nie strzelajcie, ja oddycham.", "unless": [{"type": "down", "unit": "celnik"}]},
+            {"who": "bran", "text": "Kto cię zamknął?"},
+            {"who": "wiezien", "text": "Panowie z warty. Sto lat bez aresztanta, strasznie się ucieszyli. Zamek jest od waszej strony."}
+          ],
+          "next": "wybor"
+        },
+        {
+          "id": "wybor",
+          "say": [
+            {"who": "bran", "text": "Raz nie otworzyłem bramy, bo miałem rozkaz."},
+            {"who": "ilsa", "text": "Wolę najpierw wiedzieć, a potem otwierać."},
+            {"who": "wiezien", "text": "A ja wolę najpierw wyjść."}
+          ],
+          "choices": [
+            {
+              "text": "Otwieramy. Mów, jak ten zamek chodzi.",
+              "stakes": [
+                {"hero": "mira", "honoured": true, "text": "Zabraliście się do zamka, zanim spytaliście, za co siedzi."},
+                {"hero": "bran", "honoured": false, "text": "Otwieraliście celę warty, nie pytając, za co kto siedzi."}
+              ],
+              "check": {"skill": "agility", "dc": 12, "factors": [{"text": "podpowiada zza drzwi", "by": 2}]},
+              "then": {
+                "say": [{"who": "wiezien", "text": "Widzicie? Nawet nie pisnął."}],
+                "do": [{"type": "set", "fact": "mira"}, {"type": "set", "fact": "zwierzenie"}],
+                "next": "wychodzi"
+              },
+              "cost": {
+                "say": [{"who": "wiezien", "text": "Zgrzytnął. Trudno, gości i tak już słychać."}],
+                "do": [{"type": "set", "fact": "mira"}, {"type": "set", "fact": "zwierzenie"}, {"type": "noise", "at": [22, 5], "loud": 8}],
+                "next": "wychodzi"
+              },
+              "fail": {
+                "say": [{"who": "wiezien", "text": "W lewo, mówiłam! W moje lewo!"}, {"who": "ilsa", "text": "Twoje lewo jest naszym prawym."}],
+                "do": [
+                  {"type": "set", "fact": "zaciety"},
+                  {"type": "noise", "at": [22, 5], "loud": 8},
+                  {"type": "add_goal", "goal": {"id": "wiezniarka", "text": "Wypuśćcie więźniarkę z celi.", "done": [{"type": "fact", "id": "mira"}]}}
+                ]
+              }
+            },
+            {
+              "text": "Najpierw powiedz, za co siedzisz.",
+              "stakes": [
+                {"hero": "ilsa", "honoured": true, "text": "Zapytaliście więźniarkę, zanim otworzyliście."},
+                {"hero": "mira", "honoured": false, "text": "Przesłuchaliście ją przez drzwi."}
+              ],
+              "check": {"skill": "wits", "dc": 12},
+              "then": {
+                "say": [{"who": "wiezien", "text": "Za wchodzenie bez pukania."}, {"who": "ilsa", "text": "Trzymasz torbę obiema rękami. Nikt ci jej nie zabiera."}],
+                "do": [{"type": "set", "fact": "torba"}, {"type": "set", "fact": "zwierzenie"}],
+                "next": "po-pytaniu"
+              },
+              "fail": {
+                "say": [
+                  {"who": "wiezien", "text": "Nie po to wracałam, żeby się tłumaczyć przez dziurkę."},
+                  {"who": "bran", "text": "Wracałaś?"},
+                  {"who": "wiezien", "text": "Schodziłam. Powiedziałam: schodziłam."}
+                ],
+                "do": [{"type": "set", "fact": "wracala"}],
+                "next": "po-pytaniu"
+              }
+            },
+            {
+              "text": "Zostań tu. Wrócimy, gdy będziemy wiedzieć więcej.",
+              "stakes": [
+                {"hero": "bran", "honoured": true, "text": "Nie ruszyliście aresztantki warty na samo jej słowo."},
+                {"hero": "mira", "honoured": false, "text": "Zostawiliście ją w celi."}
+              ],
+              "then": {
+                "say": [{"who": "wiezien", "text": "Jasne. Nigdzie się nie wybieram."}],
+                "do": [
+                  {"type": "set", "fact": "zostawiona"},
+                  {"type": "add_goal", "goal": {"id": "wiezniarka", "text": "Wypuśćcie więźniarkę z celi.", "done": [{"type": "fact", "id": "mira"}]}}
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "po-pytaniu",
+          "say": [
+            {"who": "wiezien", "text": "Torba jest moja. To, co w środku, od niedawna też.", "if": [{"type": "fact", "id": "torba"}]},
+            {"who": "wiezien", "text": "No? Liczę do trzech. Ci zza muru zawsze liczą do trzech."}
+          ],
+          "choices": [
+            {
+              "text": "Dobrze. Mów, jak ten zamek chodzi.",
+              "stakes": [{"hero": "mira", "honoured": true, "text": "Otworzyliście jej, chociaż nie powiedziała wszystkiego."}],
+              "check": {"skill": "agility", "dc": 12, "factors": [{"text": "podpowiada zza drzwi", "by": 2}]},
+              "then": {"say": [{"who": "wiezien", "text": "Trzeba było tak od razu."}], "do": [{"type": "set", "fact": "mira", "value": 2}], "next": "wychodzi"},
+              "cost": {
+                "say": [{"who": "wiezien", "text": "Zgrzytnął. Trudno, gości i tak już słychać."}],
+                "do": [{"type": "set", "fact": "mira", "value": 2}, {"type": "noise", "at": [22, 5], "loud": 8}],
+                "next": "wychodzi"
+              },
+              "fail": {
+                "say": [{"who": "wiezien", "text": "W lewo, mówiłam! W moje lewo!"}, {"who": "ilsa", "text": "Twoje lewo jest naszym prawym."}],
+                "do": [
+                  {"type": "set", "fact": "zaciety"},
+                  {"type": "noise", "at": [22, 5], "loud": 8},
+                  {"type": "add_goal", "goal": {"id": "wiezniarka", "text": "Wypuśćcie więźniarkę z celi.", "done": [{"type": "fact", "id": "mira"}]}}
+                ]
+              }
+            },
+            {
+              "text": "Zostań tu. Wrócimy, gdy będziemy wiedzieć więcej.",
+              "stakes": [
+                {"hero": "bran", "honoured": true, "text": "Nie ruszyliście aresztantki warty na samo jej słowo."},
+                {"hero": "mira", "honoured": false, "text": "Zostawiliście ją w celi."}
+              ],
+              "then": {
+                "say": [{"who": "wiezien", "text": "Jasne. Nigdzie się nie wybieram."}],
+                "do": [
+                  {"type": "set", "fact": "zostawiona"},
+                  {"type": "add_goal", "goal": {"id": "wiezniarka", "text": "Wypuśćcie więźniarkę z celi.", "done": [{"type": "fact", "id": "mira"}]}}
+                ]
+              }
+            }
+          ]
+        },
+        {"id": "wychodzi", "say": [], "do": [{"type": "open", "prop": "cela"}, {"type": "play", "scene": "mira-dolacza"}]}
+      ]
+    },
+    {
+      "id": "otwarta-cela",
+      "on": {"type": "use", "prop": "cela"},
+      "unless": [{"type": "fact", "id": "mira"}],
+      "nodes": [
+        {
+          "id": "n",
+          "say": [
+            {"who": "wiezien", "text": "To się nazywa wejście. Szanuję.", "unless": [{"type": "fact", "id": "cela"}]},
+            {"who": "wiezien", "text": "Jednak w lewo. W moje.", "if": [{"type": "fact", "id": "zaciety"}], "unless": [{"type": "fact", "id": "zostawiona"}]},
+            {
+              "who": "wiezien",
+              "text": "Nie śpieszyło się wam. Siedziałam i słuchałam, jak pukają. Trzy razy, przerwa, trzy razy.",
+              "if": [{"type": "fact", "id": "zostawiona"}]
+            }
+          ],
+          "do": [{"type": "open", "prop": "cela"}, {"type": "play", "scene": "mira-zapamieta"}, {"type": "play", "scene": "mira-od-reki"}]
+        }
+      ]
+    },
+    {
+      "id": "bez-drzwi",
+      "on": {"type": "talk", "unit": "wiezien"},
+      "unless": [{"type": "fact", "id": "mira"}],
+      "topic": "o drzwiach, których już nie ma",
+      "nodes": [
+        {
+          "id": "n",
+          "say": [{"who": "wiezien", "text": "Można było zapukać. Ale dobrze, spalone też jest otwarte."}],
+          "do": [{"type": "play", "scene": "mira-zapamieta"}, {"type": "play", "scene": "mira-od-reki"}]
+        }
+      ]
+    },
+    {
+      "id": "mira-zapamieta",
+      "on": {"type": "talk", "unit": "wiezien"},
+      "if": [{"type": "fact", "id": "zostawiona"}],
+      "unless": [{"type": "fact", "id": "mira"}],
+      "do": [
+        {"type": "set", "fact": "mira", "value": 3},
+        {"type": "set", "fact": "rytm"},
+        {"type": "remember", "hero": "mira", "honoured": true, "text": "Wróciliście po nią."},
+        {"type": "play", "scene": "mira-dolacza"}
+      ]
+    },
+    {
+      "id": "mira-od-reki",
+      "on": {"type": "talk", "unit": "wiezien"},
+      "unless": [{"type": "fact", "id": "mira"}, {"type": "fact", "id": "zostawiona"}],
+      "do": [{"type": "set", "fact": "mira"}, {"type": "set", "fact": "zwierzenie"}, {"type": "play", "scene": "mira-dolacza"}]
+    },
+    {
+      "id": "mira-dolacza",
+      "on": {"type": "talk", "unit": "wiezien"},
+      "if": [{"type": "fact", "id": "mira"}],
+      "do": [{"type": "remove", "unit": "wiezien"}, {"type": "join", "hero": "mira"}],
+      "nodes": [
+        {"id": "imie", "say": [{"who": "mira", "text": "Mira. Imię za darmo, reszta według cennika."}, {"who": "bran", "text": "Idziesz w środku."}], "next": "slowko"},
+        {
+          "id": "slowko",
+          "say": [
+            {"who": "mira", "text": "Na górze otwiera wójt. Jak mu się zachce.", "unless": [{"type": "fact", "id": "mira", "at_least": 3, "at_most": 3}]},
+            {"who": "ilsa", "text": "Skąd wiesz, kto ma klucz?", "unless": [{"type": "fact", "id": "mira", "at_least": 3, "at_most": 3}]},
+            {"who": "mira", "text": "Wszyscy wiedzą. Idziemy?", "unless": [{"type": "fact", "id": "mira", "at_least": 3, "at_most": 3}]},
+            {
+              "who": "mira",
+              "text": "Pukają nisko. O tu, gdzie mam kolana. I więcej o tym nie powiem.",
+              "if": [{"type": "fact", "id": "mira", "at_least": 3, "at_most": 3}]
+            },
+            {"who": "ilsa", "text": "Na wysokości kolan. Zapisuję.", "if": [{"type": "fact", "id": "mira", "at_least": 3, "at_most": 3}]}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "wiezniarka-ginie",
+      "on": {"type": "down", "unit": "wiezien"},
+      "do": [
+        {"type": "drop_goal", "goal": "wiezniarka"},
+        {"type": "say", "who": "ilsa", "text": "Była tam. Mówiła do nas."},
+        {"type": "remember", "hero": "bran", "honoured": false, "text": "Więźniarka zginęła od waszego ognia za zamkniętymi drzwiami."}
+      ]
+    },
+    {
+      "id": "kleska",
+      "on": {"type": "party_down"},
+      "if": [{"type": "fact", "id": "kaplica"}],
+      "again": true,
+      "do": [{"type": "set", "fact": "kleska"}, {"type": "tick", "clock": "mur"}]
+    },
+    {
+      "id": "znowu-na-schodach",
+      "on": {"type": "party_down"},
+      "if": [{"type": "fact", "id": "kaplica"}],
+      "unless": [{"type": "down", "unit": "sobek"}],
+      "nodes": [
+        {
+          "id": "n",
+          "say": [
+            {"who": "sobek", "text": "Zszedłem po was. Pierwszy raz w życiu tam zszedłem."},
+            {"who": "sobek", "text": "Nikt mnie nie ruszył. Stali i patrzyli, jak was wynoszę. Jeden przytrzymał mi drzwi."},
+            {"who": "bran", "text": "Nikt nie wejdzie. Wynosić wolno."}
+          ],
+          "do": [{"type": "set", "fact": "przytrzymali"}]
+        }
+      ]
+    },
+    {
+      "id": "kleska-przed-kaplica",
+      "on": {"type": "party_down"},
+      "unless": [{"type": "fact", "id": "kaplica"}],
+      "do": [{"type": "set", "fact": "przyniesieni"}, {"type": "tick", "clock": "mur"}, {"type": "travel", "place": "kaplica"}]
+    },
+    {
+      "id": "noc",
+      "on": {"type": "rested"},
+      "again": true,
+      "do": [{"type": "add", "fact": "noce"}, {"type": "set", "fact": "zwierzenie"}, {"type": "set", "fact": "czeka", "value": 0}, {"type": "tick", "clock": "mur"}]
+    },
+    {
+      "id": "klotnia",
+      "on": {"type": "rested"},
+      "unless": [{"type": "fact", "id": "noce", "at_least": 2}],
+      "nodes": [
+        {
+          "id": "rano",
+          "say": [
+            {"who": "ilsa", "text": "Pukali do rana. Trzy razy, przerwa, trzy razy. Zapisałam godziny."},
+            {"who": "bran", "text": "Miałaś spać."},
+            {"who": "ilsa", "text": "Ktoś puka, a ty mi każesz spać?"}
+          ],
+          "next": "spor"
+        },
+        {
+          "id": "spor",
+          "say": [
+            {"who": "bran", "text": "Kto stoi na warcie, nie otwiera na pukanie. Inaczej po co warta."},
+            {"who": "ilsa", "text": "Choćby po to, żeby ktoś zapytał: kto tam."}
+          ],
+          "choices": [
+            {
+              "text": "Nie wtrącajcie się.",
+              "then": {
+                "say": [
+                  {"who": "bran", "text": "Pytałem. Wtedy, na bramie. Powiedzieli mi, jak mają na imię."},
+                  {"who": "ilsa", "text": "Nie wiedziałam."},
+                  {"who": "mira", "text": "To ja może pójdę po wodę.", "if": [{"type": "with", "hero": "mira"}]}
+                ],
+                "do": [{"type": "set", "fact": "klotnia"}]
+              }
+            },
+            {
+              "text": "Bran ma rację. Najpierw warta, potem pytania.",
+              "stakes": [
+                {"hero": "bran", "honoured": true, "text": "Przyznaliście, że warta nie jest od otwierania."},
+                {"hero": "ilsa", "honoured": false, "text": "Kazaliście jej nie pytać, kto puka."}
+              ],
+              "then": {"say": [{"who": "ilsa", "text": "Dobrze. Ale godziny zostają w notesie."}], "do": [{"type": "set", "fact": "klotnia", "value": 2}]}
+            },
+            {
+              "text": "Ilsa ma rację. Trzeba zapytać, kto tam.",
+              "stakes": [
+                {"hero": "ilsa", "honoured": true, "text": "Uznaliście, że trzeba zapytać, kto puka."},
+                {"hero": "bran", "honoured": false, "text": "Powiedzieliście, że wartownik powinien był zapytać."}
+              ],
+              "then": {"say": [{"who": "bran", "text": "To pytajcie. Ja będę przy drzwiach."}], "do": [{"type": "set", "fact": "klotnia", "value": 3}]}
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "druga-noc",
+      "on": {"type": "rested"},
+      "if": [{"type": "fact", "id": "noce", "at_least": 2}],
+      "nodes": [
+        {
+          "id": "n",
+          "say": [
+            {"who": "bran", "text": "Z posadzki idzie pył. Mur się rusza."},
+            {"who": "ilsa", "text": "Tej nocy pukali cztery razy, nie trzy. Pomylili się albo ktoś do nich doszedł."},
+            {"who": "mira", "text": "Albo ktoś im ubył. Przepraszam. Powiedziałam to na głos?", "if": [{"type": "with", "hero": "mira"}]}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "mur-puscil",
+      "on": {"type": "clock", "clock": "mur"},
+      "nodes": [
+        {
+          "id": "n",
+          "say": [
+            {"who": "Narrator", "text": "Pod posadzką coś osiada, długo i ciężko. Potem robi się cicho."},
+            {"who": "ilsa", "text": "Nikt już nie puka."},
+            {"who": "bran", "text": "Bo nie ma w co."}
+          ],
+          "do": [{"type": "finish", "ending": "mur-puscil"}]
+        }
+      ]
+    },
+    {
+      "id": "pierwsza-kaplica",
+      "on": {"type": "enter", "place": "kaplica"},
+      "do": [
+        {"type": "set", "fact": "kaplica"},
+        {"type": "milestone"},
+        {"type": "finish_goal", "goal": "kaplica"},
+        {"type": "add_goal", "goal": {"id": "brama", "text": "Przejdźcie za bramę w sali stróżów.", "done": [{"type": "party_in", "zone": "za-brama"}]}},
+        {"type": "add_goal", "goal": {"id": "pukanie", "text": "Dowiedzcie się, kto puka.", "done": [{"type": "fact", "id": "tropy", "at_least": 1}]}}
+      ],
+      "nodes": [
+        {
+          "id": "prog",
+          "say": [
+            {"who": "sobek", "text": "Którędy wyście weszli? Przecież sam przekręciłem klucz.", "unless": [{"type": "fact", "id": "przyniesieni"}]},
+            {"who": "ilsa", "text": "Od dołu kaplica nie ma zamka, wójcie.", "unless": [{"type": "fact", "id": "przyniesieni"}]},
+            {"who": "sobek", "text": "Leżcie, leżcie. Usłyszałem was na schodach. Ostatni kawałek niosłem.", "if": [{"type": "fact", "id": "przyniesieni"}]},
+            {"who": "bran", "text": "Dziękuję. Czemu były zamknięte?", "if": [{"type": "fact", "id": "przyniesieni"}]}
+          ],
+          "next": "obca"
+        },
+        {
+          "id": "obca",
+          "say": [
+            {"who": "sobek", "text": "Żeby się ludzie nie kręcili. A pani… pani tu pierwszy raz, prawda?", "if": [{"type": "with", "hero": "mira"}]},
+            {"who": "mira", "text": "Pierwszy. Ładnie macie, tylko ciemno.", "if": [{"type": "with", "hero": "mira"}]},
+            {"who": "sobek", "text": "Żeby się ludzie nie kręcili. Świecznik pusty, co tu oglądać.", "unless": [{"type": "with", "hero": "mira"}]}
+          ],
+          "next": "prosba"
+        },
+        {
+          "id": "prosba",
+          "say": [
+            {"who": "sobek", "text": "Mam prośbę. Nie mówcie na wsi, co słychać pod posadzką. Ludzie mają krowy i dzieci. Po co to ruszać."},
+            {"who": "ilsa", "text": "Zapisuję wszystko, co widzę. Nie umiem inaczej."},
+            {"who": "bran", "text": "Mnie już raz zapłacono za milczenie."}
+          ],
+          "choices": [
+            {
+              "text": "Dobrze. Cisza za świece.",
+              "unless": [{"type": "fact", "id": "urazony"}],
+              "stakes": [{"hero": "ilsa", "honoured": false, "text": "Sprzedaliście milczenie za dwie świece."}],
+              "then": {
+                "say": [{"who": "sobek", "text": "Dwie, porządne, z wosku. Wykupiłem wszystkie, żeby ludzie nie siedzieli po nocy i nie nasłuchiwali. Dziękuję wam."}],
+                "do": [{"type": "set", "fact": "cisza"}, {"type": "supply", "candles": 2}]
+              }
+            },
+            {
+              "text": "Dobrze. Cisza za świecę.",
+              "if": [{"type": "fact", "id": "urazony"}],
+              "stakes": [{"hero": "ilsa", "honoured": false, "text": "Sprzedaliście milczenie za jedną świecę."}],
+              "then": {
+                "say": [{"who": "sobek", "text": "Jedna. Drugą spaliłem, czekając, aż ktoś przeprosi."}],
+                "do": [{"type": "set", "fact": "cisza"}, {"type": "supply", "candles": 1}]
+              }
+            },
+            {
+              "text": "Nie. Wieś powinna wiedzieć.",
+              "stakes": [{"hero": "ilsa", "honoured": true, "text": "Nie sprzedaliście wójtowi milczenia."}],
+              "then": {
+                "say": [{"who": "sobek", "text": "To chociaż do rana poczekajcie. Rano wszystko jest mniejsze."}],
+                "do": [{"type": "set", "fact": "cisza", "value": 2}]
+              }
+            },
+            {
+              "text": "Czego się boicie, wójcie?",
+              "unless": [{"type": "fact", "id": "podejrzenie"}, {"type": "fact", "id": "urazony"}],
+              "check": {"skill": "wits", "dc": 13},
+              "then": {
+                "say": [{"who": "sobek", "text": "Że zejdziecie i ich obudzicie. To znaczy… że się obudzą. Że już nie śpią. No."}, {"who": "ilsa", "text": "„Ich”."}],
+                "do": [{"type": "set", "fact": "podejrzenie"}],
+                "next": "prosba"
+              },
+              "fail": {
+                "say": [{"who": "sobek", "text": "Ja? Ja się boję o dach, bo przecieka. Sto lat nikt nas tu nie straszył, a przyszliście wy."}],
+                "do": [{"type": "set", "fact": "urazony"}],
+                "next": "prosba"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "swiecznik",
+      "on": {"type": "use", "prop": "oltarz"},
+      "do": [{"type": "set", "fact": "ucieta"}, {"type": "set", "fact": "podejrzenie"}],
+      "nodes": [
+        {
+          "id": "n",
+          "say": [
+            {"who": "ilsa", "text": "Knot jest ucięty równo. Gromnica nie zgasła. Ktoś ją zgasił."},
+            {"who": "bran", "text": "Nożem."},
+            {"who": "mira", "text": "Albo nożyczkami. Tak tylko mówię.", "if": [{"type": "with", "hero": "mira"}], "unless": [{"type": "fact", "id": "wyznanie"}]}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "wojt-ginie",
+      "on": {"type": "down", "unit": "sobek"},
+      "do": [
+        {"type": "say", "who": "bran", "text": "Prosił tylko o ciszę."},
+        {"type": "remember", "hero": "bran", "honoured": false, "text": "Wójt zginął w kaplicy, od waszej ręki."},
+        {"type": "remember", "hero": "ilsa", "honoured": false, "text": "Wójt już niczego nie powie."}
+      ]
+    },
+    {
+      "id": "wojt-o-gromnicy",
+      "on": {"type": "talk", "unit": "sobek"},
+      "if": [{"type": "fact", "id": "podejrzenie"}],
+      "topic": "o gromnicy",
+      "nodes": [
+        {
+          "id": "n",
+          "say": [
+            {"who": "sobek", "text": "Paliła się, zgasła. Wszystko kiedyś gaśnie, i jakoś się żyje.", "unless": [{"type": "fact", "id": "wyznanie"}]},
+            {"who": "sobek", "text": "Wiem, po co przyszliście. Usiądźcie chociaż.", "if": [{"type": "fact", "id": "wyznanie"}]},
+            {"who": "bran", "text": "Dziewięć prycz tam stoi. Ktoś im zgasił światło.", "if": [{"type": "fact", "id": "prycze"}]}
+          ],
+          "choices": [
+            {
+              "text": "Kto kazał ją zgasić?",
+              "check": {
+                "skill": "voice",
+                "dc": 13,
+                "factors": [
+                  {"text": "knot był ucięty", "by": 2, "if": [{"type": "fact", "id": "ucieta"}]},
+                  {"text": "macie świadka", "by": 4, "if": [{"type": "fact", "id": "wyznanie"}]}
+                ]
+              },
+              "then": {
+                "say": [
+                  {"who": "sobek", "text": "Ja. Myślałem: zgaśnie, to się wreszcie położą. Sto lat na nogach, kto by wytrzymał."},
+                  {"who": "sobek", "text": "A oni zaczęli chodzić."}
+                ],
+                "do": [{"type": "set", "fact": "wojt-przyznal"}],
+                "next": "dalej"
+              },
+              "fail": {
+                "say": [
+                  {
+                    "who": "sobek",
+                    "text": "A tę z torbą to skąd macie? Ją zapytajcie. Ja mam na głowie dach.",
+                    "if": [{"type": "with", "hero": "mira"}],
+                    "unless": [{"type": "fact", "id": "wyznanie"}]
+                  },
+                  {"who": "sobek", "text": "A jak powiem, że ja, to co? Zapalicie ją z powrotem?", "unless": [{"type": "with", "hero": "mira"}]},
+                  {"who": "sobek", "text": "A jak powiem, że ja, to co? Zapalicie ją z powrotem?", "if": [{"type": "fact", "id": "wyznanie"}]}
+                ],
+                "do": [{"type": "set", "fact": "zwierzenie"}, {"type": "set", "fact": "wskazal"}]
+              }
+            },
+            {"text": "Nieważne. Dobranoc, wójcie.", "then": {"say": [{"who": "sobek", "text": "Dobranoc. Przykryjcie się czymś, tu ciągnie od dołu."}]}}
+          ]
+        },
+        {
+          "id": "dalej",
+          "say": [
+            {"who": "ilsa", "text": "Wolałabym, żeby ludzie nie dowiedzieli się tego ode mnie."},
+            {"who": "bran", "text": "Nikt im nie wydał rozkazu, żeby się położyli."}
+          ],
+          "choices": [
+            {
+              "text": "Powie to pan ludziom sam.",
+              "stakes": [{"hero": "ilsa", "honoured": true, "text": "Kazaliście wójtowi samemu powiedzieć prawdę."}],
+              "then": {"say": [{"who": "sobek", "text": "Po niedzieli. No dobrze. W niedzielę."}], "do": [{"type": "set", "fact": "wojt-powie"}]}
+            },
+            {
+              "text": "Niech to zostanie tutaj.",
+              "stakes": [{"hero": "ilsa", "honoured": false, "text": "Pozwoliliście wójtowi dalej milczeć."}],
+              "then": {
+                "say": [{"who": "sobek", "text": "Bóg zapłać. Świecę jeszcze jaką znajdę, mam po ojcu."}],
+                "do": [{"type": "set", "fact": "wojt-powie", "value": 2}, {"type": "supply", "candles": 1}]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "wojt-o-liscie",
+      "on": {"type": "talk", "unit": "sobek"},
+      "if": [{"type": "fact", "id": "trop-list"}],
+      "topic": "o liście jego pradziada",
+      "nodes": [
+        {
+          "id": "n",
+          "say": [
+            {"who": "sobek", "text": "Jego pismo. Takie samo jest na chrzcielnicy: „Walenty Sobek, wójt, ku chwale”."},
+            {"who": "sobek", "text": "W domu mówiło się tylko: kaplicy nie ruszać. Myślałem, że chodzi o dach."},
+            {"who": "ilsa", "text": "„Połowa przeżyje”. Chodziło o czterdzieści jeden osób."}
+          ],
+          "do": [{"type": "set", "fact": "wojt-wie"}]
+        }
+      ]
+    },
+    {
+      "id": "wojt-o-nocach",
+      "on": {"type": "talk", "unit": "sobek"},
+      "if": [{"type": "fact", "id": "noce"}],
+      "topic": "o tym, jak się tu śpi",
+      "nodes": [
+        {
+          "id": "n",
+          "say": [
+            {"who": "sobek", "text": "Mówiłem: rano wszystko jest mniejsze. Dziś jakby większe.", "if": [{"type": "fact", "id": "cisza", "at_least": 2, "at_most": 2}]},
+            {
+              "who": "sobek",
+              "text": "Pytali mnie rano na wsi, co to tak stuka. Powiedziałem, że grunt siada. Za wasze milczenie dziękuję.",
+              "if": [{"type": "fact", "id": "cisza", "at_least": 1, "at_most": 1}]
+            },
+            {"who": "ilsa", "text": "Proszę mi za to nie dziękować.", "if": [{"type": "fact", "id": "cisza", "at_least": 1, "at_most": 1}]},
+            {"who": "bran", "text": "Zamyka pan na noc?"},
+            {"who": "sobek", "text": "Zamykam. Tylko już nie wiem, od której strony."}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bran-o-bramie",
+      "on": {"type": "talk", "unit": "bran"},
+      "topic": "o jego bramie",
+      "nodes": [
+        {
+          "id": "n",
+          "say": [
+            {"who": "bran", "text": "Stałem na bramie w Olszy. Szło wojsko, przed wojskem ludzie. Rozkaz był: nie otwierać."},
+            {"who": "bran", "text": "Rano był spokój. Dostałem pochwałę."},
+            {"who": "bran", "text": "Tej w celi otworzyliście od razu. Ja nie umiem tak szybko.", "if": [{"type": "fact", "id": "mira", "at_least": 1, "at_most": 1}]},
+            {
+              "who": "bran",
+              "text": "Ta w celi dalej tam siedzi. Nie mówię, że źle.",
+              "if": [{"type": "fact", "id": "zostawiona"}],
+              "unless": [{"type": "fact", "id": "mira"}]
+            }
+          ],
+          "choices": [
+            {
+              "text": "Miałeś rozkaz. To nie twoja wina.",
+              "stakes": [{"hero": "bran", "honoured": true, "text": "Powiedzieliście, że za rozkaz odpowiada ten, kto go wydał."}],
+              "then": {"say": [{"who": "bran", "text": "Tak mówią. Dobrze by było, żeby ten rozkaz miał sens."}], "do": [{"type": "set", "fact": "brama-brana"}]}
+            },
+            {
+              "text": "Mogłeś otworzyć.",
+              "stakes": [{"hero": "bran", "honoured": false, "text": "Powiedzieliście, że mógł wtedy otworzyć bramę."}],
+              "then": {"say": [{"who": "bran", "text": "Mogłem. Klucz miałem w ręce."}], "do": [{"type": "set", "fact": "brama-brana", "value": 2}]}
+            },
+            {
+              "text": "(Posiedźcie z nim w milczeniu.)",
+              "then": {"say": [{"who": "bran", "text": "Dobra świeca. Nie kopci."}], "do": [{"type": "set", "fact": "brama-brana", "value": 3}]}
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bran-o-slowie",
+      "on": {"type": "talk", "unit": "bran"},
+      "if": [{"type": "fact", "id": "brama"}],
+      "topic": "o Odźwiernym",
+      "nodes": [
+        {
+          "id": "n",
+          "say": [
+            {"who": "bran", "text": "Dałem słowo i go dotrzymam. Idę do bramy, do muru nie.", "if": [{"type": "fact", "id": "szczera"}]},
+            {"who": "bran", "text": "Uwierzył nam. To było najgorsze.", "if": [{"type": "fact", "id": "przysiega"}], "unless": [{"type": "fact", "id": "szczera"}]},
+            {"who": "bran", "text": "Klucz wypadł mu z ręki dopiero na końcu.", "if": [{"type": "fact", "id": "brama", "at_least": 5, "at_most": 5}]},
+            {
+              "who": "bran",
+              "text": "Otworzył. Zapytał kogoś z dołu, a nie z góry, i otworzył. Tak też można.",
+              "unless": [{"type": "fact", "id": "przysiega"}, {"type": "fact", "id": "brama", "at_least": 4}]
+            },
+            {
+              "who": "bran",
+              "text": "Sto lat pilnował, a brama ledwo trzymała. Wolałbym tego nie wiedzieć.",
+              "if": [{"type": "fact", "id": "brama", "at_least": 4, "at_most": 4}]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bran-o-warcie",
+      "on": {"type": "talk", "unit": "bran"},
+      "if": [{"type": "fact", "id": "tropy", "at_least": 1}],
+      "topic": "o ośmiu z tablicy",
+      "nodes": [
+        {
+          "id": "n",
+          "say": [
+            {"who": "bran", "text": "Stali na kłamstwie. Ale stali."},
+            {"who": "ilsa", "text": "To niczego nie poprawia."},
+            {"who": "bran", "text": "Nie poprawia. Mówię, że stali."}
+          ],
+          "choices": [
+            {
+              "text": "(Nie wtrącajcie się.)",
+              "then": {
+                "say": [{"who": "ilsa", "text": "Zapiszę ich imiona. Wszystkie osiem."}, {"who": "bran", "text": "To zapisz."}],
+                "do": [{"type": "set", "fact": "imiona-warty"}]
+              }
+            },
+            {
+              "text": "Bran, oni pilnowali grobu żywych ludzi.",
+              "stakes": [
+                {"hero": "bran", "honoured": false, "text": "Powiedzieliście mu, że wierna warta może być złą wartą."},
+                {"hero": "ilsa", "honoured": true, "text": "Nazwaliście rzecz po imieniu."}
+              ],
+              "then": {"say": [{"who": "bran", "text": "Wiem, czego pilnowali. Ja też wiem."}]}
+            },
+            {
+              "text": "Ilsa, oni dotrzymali słowa. To też się liczy.",
+              "stakes": [
+                {"hero": "bran", "honoured": true, "text": "Oddaliście sprawiedliwość tym, którzy stali."},
+                {"hero": "ilsa", "honoured": false, "text": "Kazaliście jej docenić ludzi, którzy nie zapytali."}
+              ],
+              "then": {"say": [{"who": "ilsa", "text": "Liczy się. W osobnej rubryce."}]}
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ilsa-o-tropach",
+      "on": {"type": "talk", "unit": "ilsa"},
+      "if": [{"type": "fact", "id": "tropy", "at_least": 1}],
+      "topic": "o tym, kto puka",
+      "nodes": [
+        {
+          "id": "n",
+          "say": [
+            {"who": "ilsa", "text": "Mam list i mam zeznanie. Pasują do siebie jak dwie połowy talerza.", "if": [{"type": "fact", "id": "tropy", "at_least": 2}]},
+            {
+              "who": "ilsa",
+              "text": "Mam list. Wolałabym mieć jeszcze kogoś, kto to słyszał.",
+              "if": [{"type": "fact", "id": "trop-list"}],
+              "unless": [{"type": "fact", "id": "trop-zeznanie"}]
+            },
+            {
+              "who": "ilsa",
+              "text": "Mam zeznanie umarłego. Wolałabym mieć jeszcze papier.",
+              "if": [{"type": "fact", "id": "trop-zeznanie"}],
+              "unless": [{"type": "fact", "id": "trop-list"}]
+            },
+            {
+              "who": "ilsa",
+              "text": "Dwie świece za milczenie. Policzyłam: wychodzi rok ciszy za pół palca wosku.",
+              "if": [{"type": "fact", "id": "cisza", "at_least": 1, "at_most": 1}]
+            },
+            {"who": "ilsa", "text": "I nikt mi nie każe milczeć. To się rzadko zdarza.", "if": [{"type": "fact", "id": "cisza", "at_least": 2, "at_most": 2}]}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ilsa-o-kronice",
+      "on": {"type": "talk", "unit": "ilsa"},
+      "topic": "o kronice pradziadka",
+      "nodes": [
+        {
+          "id": "n",
+          "say": [
+            {"who": "ilsa", "text": "Kronikę z tamtego roku pisał mój pradziad. „Zaraza. Zmarło osób czterdzieści jeden, dnia czternastego”."},
+            {"who": "ilsa", "text": "Czterdzieści jeden osób nie umiera jednego dnia. Ludzie nie są tacy punktualni."},
+            {"who": "bran", "text": "Może się pomylił."}
+          ],
+          "choices": [
+            {
+              "text": "Rodzina to nie dowód. Sprawdzimy.",
+              "stakes": [{"hero": "ilsa", "honoured": true, "text": "Obiecaliście sprawdzić kronikę, choć pisał ją jej pradziad."}],
+              "then": {"say": [{"who": "ilsa", "text": "Dziękuję. Bałam się, że powiecie to ładniej."}], "do": [{"type": "set", "fact": "pradziad"}]}
+            },
+            {
+              "text": "Może ktoś kazał mu tak napisać.",
+              "then": {
+                "say": [{"who": "ilsa", "text": "Mógł. Wtedy kronikarz powinien był zapisać i to."}, {"who": "bran", "text": "Jak miał rozkaz, to nie zapisał."}],
+                "do": [{"type": "set", "fact": "pradziad", "value": 2}]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ilsa-o-godzinach",
+      "on": {"type": "talk", "unit": "ilsa"},
+      "if": [{"type": "fact", "id": "noce"}],
+      "topic": "o jej notesie",
+      "nodes": [
+        {
+          "id": "n",
+          "say": [
+            {"who": "ilsa", "text": "Ostatnie pukanie kwadrans przed świtem. Potem cisza, jakby ktoś kazał im spać."},
+            {"who": "ilsa", "text": "Bran dalej uważa, że nie powinnam pytać. Pytam ciszej.", "if": [{"type": "fact", "id": "klotnia", "at_least": 2, "at_most": 2}]},
+            {
+              "who": "ilsa",
+              "text": "Bran stoi przy drzwiach od świtu. Nie wiem, czy pilnuje nas, czy ich.",
+              "if": [{"type": "fact", "id": "klotnia", "at_least": 3, "at_most": 3}]
+            },
+            {
+              "who": "ilsa",
+              "text": "Bran wie, jak mieli na imię ci zza bramy. Nie zapisałam. Zapytam, czy mogę.",
+              "if": [{"type": "fact", "id": "klotnia", "at_least": 1, "at_most": 1}]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "wyznanie",
+      "on": {"type": "talk", "unit": "mira"},
+      "if": [{"type": "fact", "id": "zwierzenie"}],
+      "topic": "o tym, co ma w torbie",
+      "nodes": [
+        {
+          "id": "wstep",
+          "say": [
+            {
+              "who": "mira",
+              "text": "Otworzyliście, zanim spytaliście. To teraz ja powiem, zanim spytacie.",
+              "if": [{"type": "fact", "id": "mira", "at_least": 1, "at_most": 1}],
+              "unless": [{"type": "fact", "id": "wskazal"}]
+            },
+            {"who": "mira", "text": "Wójt na mnie patrzy jak na rachunek. Dobrze, powiem sama.", "if": [{"type": "fact", "id": "wskazal"}]},
+            {"who": "ilsa", "text": "W celi trzymałaś torbę obiema rękami.", "if": [{"type": "fact", "id": "torba"}], "unless": [{"type": "fact", "id": "wskazal"}]},
+            {
+              "who": "mira",
+              "text": "Miałam to zabrać do grobu, ale tu wszystkie zajęte.",
+              "unless": [{"type": "fact", "id": "mira", "at_least": 1, "at_most": 1}, {"type": "fact", "id": "wskazal"}]
+            }
+          ],
+          "next": "prawda"
+        },
+        {
+          "id": "prawda",
+          "say": [
+            {
+              "who": "mira",
+              "text": "Gromnicę wzięłam ja. Uciąć, zgasić, wynieść, zapłacone z góry. Wójt płacił, żebyście wiedzieli.",
+              "unless": [{"type": "fact", "id": "wojt-przyznal"}]
+            },
+            {"who": "mira", "text": "Wójt mówił, że kazał ją zgasić. Nie mówił, komu. Mnie. Zapłacone z góry.", "if": [{"type": "fact", "id": "wojt-przyznal"}]},
+            {"who": "mira", "text": "Byłam już za cmentarzem. I usłyszałam, że za murem ktoś płacze. Cienko tak. Wróciłam."},
+            {"who": "mira", "text": "Został niedopałek. Na godzinę palenia, może dwie. Reszta poszła u świecarza."}
+          ],
+          "next": "zdania"
+        },
+        {
+          "id": "zdania",
+          "say": [
+            {"who": "bran", "text": "Na tę świecę przysięgało ośmiu ludzi."},
+            {"who": "ilsa", "text": "Nie umiem udawać, że czegoś nie usłyszałam."},
+            {"who": "mira", "text": "Z wyrokiem umiem żyć. Z czekaniem na wyrok nie."}
+          ],
+          "choices": [
+            {
+              "text": "Wójcie, proszę tu podejść. Mira coś mówi.",
+              "unless": [{"type": "down", "unit": "sobek"}],
+              "locked": "Wójt już niczego nie usłyszy.",
+              "stakes": [
+                {"hero": "ilsa", "honoured": true, "text": "Powiedzieliście prawdę na głos, przy wójcie."},
+                {"hero": "mira", "honoured": false, "text": "Wydaliście ją przy człowieku, który jej zapłacił."}
+              ],
+              "then": {"next": "wojt"}
+            },
+            {
+              "text": "Zostaje między nami. Świeca też niech zostanie u ciebie.",
+              "stakes": [
+                {"hero": "mira", "honoured": true, "text": "Zostawiliście jej niedopałek i nie zażądaliście nic w zamian."},
+                {"hero": "ilsa", "honoured": false, "text": "Postanowiliście przemilczeć, kto zabrał gromnicę."}
+              ],
+              "then": {
+                "say": [{"who": "mira", "text": "I tyle? Żadnego „ale”?"}, {"who": "bran", "text": "Ja mam „ale”. Zachowam je."}],
+                "do": [{"type": "set", "fact": "wyznanie", "value": 2}, {"type": "set", "fact": "niedopalek"}, {"type": "set", "fact": "podejrzenie"}]
+              }
+            },
+            {
+              "text": "Oddaj niedopałek. Od teraz niesiemy go my.",
+              "stakes": [
+                {"hero": "bran", "honoured": true, "text": "Zabraliście niedopałek, żeby warta nie została bez światła."},
+                {"hero": "mira", "honoured": false, "text": "Zabraliście jej niedopałek, zamiast o niego poprosić."}
+              ],
+              "then": {
+                "say": [{"who": "mira", "text": "Proszę. Tylko nie w przeciągu."}, {"who": "ilsa", "text": "Zawinę go w czystą kartkę."}],
+                "do": [{"type": "set", "fact": "wyznanie", "value": 3}, {"type": "set", "fact": "niedopalek", "value": 2}, {"type": "set", "fact": "podejrzenie"}]
+              }
+            }
+          ]
+        },
+        {
+          "id": "wojt",
+          "say": [
+            {"who": "sobek", "text": "Ja tę panią widzę pierwszy raz.", "unless": [{"type": "fact", "id": "wojt-przyznal"}]},
+            {"who": "sobek", "text": "Że kazałem, to powiedziałem. Ale tę panią widzę pierwszy raz.", "if": [{"type": "fact", "id": "wojt-przyznal"}]},
+            {"who": "mira", "text": "Płacił pan srebrem z puszki na dach. Dach dalej przecieka."},
+            {"who": "sobek", "text": "Niedopałek zostanie u mnie. Żeby się nikomu nie stała krzywda."}
+          ],
+          "do": [{"type": "set", "fact": "wyznanie"}, {"type": "set", "fact": "niedopalek", "value": 3}, {"type": "set", "fact": "podejrzenie"}]
+        }
+      ]
+    },
+    {
+      "id": "mira-po-wyznaniu",
+      "on": {"type": "talk", "unit": "mira"},
+      "if": [{"type": "fact", "id": "wyznanie"}],
+      "topic": "o tym, co teraz",
+      "nodes": [
+        {
+          "id": "n",
+          "say": [
+            {"who": "mira", "text": "Nie gniewam się. Układam cennik.", "if": [{"type": "fact", "id": "wyznanie", "at_least": 1, "at_most": 1}]},
+            {"who": "mira", "text": "„Pierwszy raz widzę”. Zapamiętam to sobie na nagrobek.", "if": [{"type": "fact", "id": "wyznanie", "at_least": 1, "at_most": 1}]},
+            {"who": "mira", "text": "Świeci jeszcze? To dobrze. Pytam zawodowo.", "if": [{"type": "fact", "id": "wyznanie", "at_least": 3, "at_most": 3}]},
+            {"who": "ilsa", "text": "Leży w notesie, między wtorkiem a środą.", "if": [{"type": "fact", "id": "wyznanie", "at_least": 3, "at_most": 3}]},
+            {
+              "who": "mira",
+              "text": "Do bramy stróżów jest drugie wejście. Luźna płyta w ścianie, zaraz koło nich. Tamtędy wróciłam.",
+              "if": [{"type": "fact", "id": "wyznanie", "at_least": 2, "at_most": 2}]
+            },
+            {"who": "bran", "text": "Teraz to mówisz.", "if": [{"type": "fact", "id": "wyznanie", "at_least": 2, "at_most": 2}]},
+            {"who": "mira", "text": "Teraz nikt nie kazał.", "if": [{"type": "fact", "id": "wyznanie", "at_least": 2, "at_most": 2}]}
+          ],
+          "next": "n2"
+        },
+        {"id": "n2", "say": [{"who": "mira", "text": "Dziecko umilkło, jak zapukałam z powrotem. To znaczy, że słyszy."}], "do": [{"type": "set", "fact": "po-wyznaniu"}]}
+      ]
+    },
+    {
+      "id": "mira-o-celi",
+      "on": {"type": "talk", "unit": "mira"},
+      "topic": "o celi",
+      "nodes": [
+        {
+          "id": "n",
+          "say": [
+            {"who": "mira", "text": "Trzy noce na desce, a oni co godzinę: „Aresztant żyje?”. „Żyje”. Prawdziwa troska."},
+            {"who": "mira", "text": "Wy byliście szybsi. Będzie rabat.", "if": [{"type": "fact", "id": "mira", "at_least": 1, "at_most": 1}]},
+            {"who": "mira", "text": "A wy pytaliście przez drzwi, zupełnie jak oni.", "if": [{"type": "fact", "id": "mira", "at_least": 2, "at_most": 2}]},
+            {
+              "who": "mira",
+              "text": "Zostawiliście mnie i wróciliście. Pierwsze pamiętam lepiej, ale nad drugim pracuję.",
+              "if": [{"type": "fact", "id": "mira", "at_least": 3, "at_most": 3}]
+            },
+            {"who": "bran", "text": "Dostałaś od nich koc."}
+          ],
+          "next": "n2"
+        },
+        {"id": "n2", "say": [{"who": "mira", "text": "Dostałam. Równo złożony. Nie róbcie ze mnie niewdzięcznej."}]}
+      ]
+    },
+    {
+      "id": "wejscie-do-sali",
+      "on": {"type": "enter", "place": "sala-strozow"},
+      "do": [
+        {"type": "say", "who": "bran", "text": "Na końcu światło. Kto świeci w korytarz, nie czeka na gości."},
+        {"type": "say", "who": "ilsa", "text": "Skrzynie stoją tu sto lat. Drewno musi być suche jak papier."}
+      ]
+    },
+    {
+      "id": "plyta",
+      "on": {"type": "enter", "place": "sala-strozow"},
+      "if": [{"type": "fact", "id": "po-wyznaniu"}, {"type": "fact", "id": "wyznanie", "at_least": 2, "at_most": 2}],
+      "do": [{"type": "reveal", "prop": "szczelina"}]
+    },
+    {
+      "id": "sypialnia",
+      "on": {"type": "zone", "zone": "sypialnia"},
+      "do": [
+        {"type": "set", "fact": "prycze"},
+        {"type": "say", "who": "ilsa", "text": "Dziewięć prycz. Jedna nietknięta."},
+        {"type": "say", "who": "bran", "text": "Kapitana. Kapitan nie sypia z ludźmi. Kufer też jego."}
+      ]
+    },
+    {
+      "id": "kucharz",
+      "on": {"type": "zone", "zone": "sypialnia"},
+      "unless": [{"type": "down", "unit": "kucharz"}],
+      "do": [{"type": "say", "who": "bran", "text": "Ten w fartuchu niczego nie przysięgał. A też został."}]
+    },
+    {
+      "id": "kufer",
+      "on": {"type": "use", "prop": "kufer"},
+      "do": [{"type": "set", "fact": "trop-list"}, {"type": "add", "fact": "tropy"}],
+      "nodes": [
+        {
+          "id": "pieczec",
+          "say": [
+            {"who": "ilsa", "text": "List z pieczęcią wójta. Cała. Nikt jej nigdy nie złamał."},
+            {"who": "bran", "text": "Leżał w kufrze kapitana, na wierzchu. Wiedział, co w nim jest."}
+          ],
+          "next": "list"
+        },
+        {
+          "id": "list",
+          "say": [
+            {"who": "List wójta", "text": "„Wicie, sąsiedzie. Zamurujcie dziś, nie czekajcie niedzieli. Doktor mówi, że połowa przeżyje, ale wsi na to nie stać."},
+            {"who": "List wójta", "text": "Ludziom powiedz, że za murem są już tylko zmarli. Lżej im będzie stać. Walenty Sobek, wójt”."}
+          ],
+          "next": "po"
+        },
+        {
+          "id": "po",
+          "say": [
+            {"who": "mira", "text": "Połowa.", "if": [{"type": "with", "hero": "mira"}]},
+            {"who": "ilsa", "text": "Czterdzieści jeden osób. Dwadzieścia. Albo dwadzieścia jeden."},
+            {"who": "bran", "text": "Kapitan wiedział. Tamtych ośmiu nie."}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ogarki",
+      "on": {"type": "use", "prop": "polka"},
+      "do": [{"type": "supply", "candles": 1}, {"type": "say", "who": "ilsa", "text": "Ogarek, zawinięty w papier. Z napisem: „na święta”."}]
+    },
+    {
+      "id": "brama-sila",
+      "on": {"type": "use", "prop": "brama"},
+      "unless": [{"type": "fact", "id": "brama"}],
+      "do": [
+        {"type": "set", "fact": "brama", "value": 4},
+        {"type": "remember", "hero": "bran", "honoured": false, "text": "Wyłamaliście bramę przy tym, który jej pilnował."},
+        {"type": "remember", "hero": "mira", "honoured": true, "text": "Nie prosiliście nikogo o pozwolenie, żeby przejść."}
+      ],
+      "nodes": [
+        {
+          "id": "n",
+          "say": [
+            {"who": "odzwierny", "text": "Sto lat. I nikt z nas nie sprawdził, czy puści.", "unless": [{"type": "down", "unit": "odzwierny"}]},
+            {"who": "bran", "text": "Trzymał ją strach. Nie zamek."}
+          ]
+        }
+      ]
+    },
+    {"id": "brama-bez-drzwi", "on": {"type": "zone", "zone": "prog-bramy"}, "unless": [{"type": "fact", "id": "brama"}], "do": [{"type": "play", "scene": "brama-sila"}]},
+    {
+      "id": "odzwierny-ginie",
+      "on": {"type": "down", "unit": "odzwierny"},
+      "do": [
+        {"type": "say", "who": "bran", "text": "Klucz trzymał do końca."},
+        {"type": "remember", "hero": "bran", "honoured": false, "text": "Odźwierny zginął na posterunku od waszego ognia."}
+      ]
+    },
+    {
+      "id": "odzwierny-ginie-brama",
+      "on": {"type": "down", "unit": "odzwierny"},
+      "unless": [{"type": "fact", "id": "brama"}],
+      "do": [{"type": "set", "fact": "brama", "value": 5}, {"type": "open", "prop": "brama"}]
+    },
+    {
+      "id": "po-nocy",
+      "on": {"type": "talk", "unit": "odzwierny"},
+      "if": [{"type": "fact", "id": "odmowa"}],
+      "unless": [{"type": "fact", "id": "brama"}, {"type": "fact", "id": "czeka"}],
+      "topic": "o waszej odmowie",
+      "nodes": [
+        {
+          "id": "n",
+          "say": [
+            {"who": "odzwierny", "text": "Liczyliśmy noc i myśleliśmy o was. Kto chce oszukać, ten przysięga od razu."},
+            {"who": "odzwierny", "text": "Wy odmówiliście. Takim można otworzyć. Prosimy przejść."}
+          ],
+          "do": [{"type": "set", "fact": "brama", "value": 2}, {"type": "open", "prop": "brama"}]
+        }
+      ]
+    },
+    {
+      "id": "odzwierny-mysli",
+      "on": {"type": "talk", "unit": "odzwierny"},
+      "if": [{"type": "fact", "id": "czeka"}],
+      "unless": [{"type": "fact", "id": "brama"}],
+      "again": true,
+      "topic": "o tym, na co czeka",
+      "nodes": [
+        {
+          "id": "n",
+          "say": [
+            {"who": "odzwierny", "text": "Myślimy. My myślimy nocą, a noc się jeszcze nie zaczęła.", "if": [{"type": "fact", "id": "odmowa"}]},
+            {
+              "who": "odzwierny",
+              "text": "Dziś już od was nie przyjmujemy. Kto skłamał, przysięga jutro, wolniej.",
+              "if": [{"type": "fact", "id": "przylapani"}],
+              "unless": [{"type": "fact", "id": "odmowa"}]
+            }
+          ],
+          "choices": [
+            {
+              "text": "Za murem byli żywi. Pilnowaliście ich.",
+              "if": [{"type": "fact", "id": "tropy", "at_least": 1}],
+              "locked": "Nie wiecie, kto był za murem.",
+              "stakes": [
+                {"hero": "ilsa", "honoured": true, "text": "Powiedzieliście umarłemu prawdę o jego warcie."},
+                {"hero": "bran", "honoured": false, "text": "Zwolniliście wartę ze służby bez rozkazu jej kapitana."}
+              ],
+              "then": {
+                "say": [
+                  {"who": "odzwierny", "text": "Ośmiu nas przysięgało. Nikt nie zapytał, na co."},
+                  {"who": "odzwierny", "text": "Otwieramy. Prosimy zapisać godzinę. My już nie umiemy przestać liczyć."}
+                ],
+                "do": [{"type": "set", "fact": "brama", "value": 2}, {"type": "open", "prop": "brama"}],
+                "next": "otwarta"
+              }
+            },
+            {"text": "Wrócimy po nocy.", "then": {"say": [{"who": "odzwierny", "text": "Będziemy."}]}}
+          ]
+        },
+        {"id": "otwarta", "say": [{"who": "odzwierny", "text": "Brama otwarta. Pierwszy raz. Przepraszamy, że skrzypi."}]}
+      ]
+    },
+    {
+      "id": "odzwierny",
+      "on": {"type": "talk", "unit": "odzwierny"},
+      "unless": [{"type": "fact", "id": "brama"}],
+      "again": true,
+      "topic": "o bramie",
+      "nodes": [
+        {
+          "id": "raport",
+          "say": [
+            {
+              "who": "odzwierny",
+              "text": "Stać. Kto idzie i z czyjego rozkazu? Trzydzieści sześć tysięcy pięćset dwadzieścia dwie noce przy świetle, trzy po ciemku. Nikt nie wszedł, nikt nie wyszedł.",
+              "unless": [{"type": "fact", "id": "raport"}, {"type": "fact", "id": "noce"}]
+            },
+            {
+              "who": "odzwierny",
+              "text": "Stać. Kto idzie i z czyjego rozkazu? Trzydzieści sześć tysięcy pięćset dwadzieścia dwie noce przy świetle, cztery po ciemku. Nikt nie wszedł, nikt nie wyszedł.",
+              "if": [{"type": "fact", "id": "noce", "at_least": 1, "at_most": 1}],
+              "unless": [{"type": "fact", "id": "raport"}]
+            },
+            {
+              "who": "odzwierny",
+              "text": "Stać. Kto idzie i z czyjego rozkazu? Trzydzieści sześć tysięcy pięćset dwadzieścia dwie noce przy świetle, pięć po ciemku. Nikt nie wszedł, nikt nie wyszedł.",
+              "if": [{"type": "fact", "id": "noce", "at_least": 2}],
+              "unless": [{"type": "fact", "id": "raport"}]
+            },
+            {"who": "odzwierny", "text": "Brama bez zmian. Przejścia nie ma.", "if": [{"type": "fact", "id": "raport"}]}
+          ],
+          "do": [{"type": "set", "fact": "raport"}],
+          "next": "rozmowa"
+        },
+        {
+          "id": "rozmowa",
+          "say": [],
+          "choices": [
+            {
+              "text": "Czego pilnujecie?",
+              "unless": [{"type": "fact", "id": "trop-zeznanie"}],
+              "then": {"say": [{"who": "odzwierny", "text": "Muru. Za murem leżą zmarli z zarazy. Kapitan tak ogłosił, więc tak jest."}], "next": "mur"}
+            },
+            {
+              "text": "Otwórzcie. Musimy przejść.",
+              "then": {"say": [{"who": "odzwierny", "text": "Przejdzie ten, kto przysięgnie, że nie podejdzie do muru. Tak stoi w rozkazie."}], "next": "przysiega"}
+            },
+            {
+              "text": "Gromnica sama nie zgasła. Zabrał ją wójt.",
+              "if": [{"type": "fact", "id": "wyznanie", "at_least": 1, "at_most": 1}],
+              "then": {
+                "say": [
+                  {"who": "odzwierny", "text": "Trzy noce szukaliśmy winnego między sobą."},
+                  {"who": "odzwierny", "text": "Czyli sto lat staliśmy twarzą w złą stronę. Prosimy przejść."}
+                ],
+                "do": [{"type": "set", "fact": "brama", "value": 3}, {"type": "open", "prop": "brama"}],
+                "next": "otwarta"
+              }
+            },
+            {
+              "text": "To ja ją wzięłam. Zamykajcie, jak chcecie.",
+              "who": "mira",
+              "if": [{"type": "fact", "id": "wyznanie", "at_least": 2, "at_most": 2}, {"type": "with", "hero": "mira"}],
+              "stakes": [{"hero": "bran", "honoured": true, "text": "Pozwoliliście Mirze przyznać się przed tymi, których okradła."}],
+              "then": {
+                "say": [
+                  {"who": "odzwierny", "text": "Aresztant, który melduje się sam. Tego w regulaminie nie ma."},
+                  {"who": "odzwierny", "text": "Skoro nie ma, to nie jest zabronione. Prosimy przejść."}
+                ],
+                "do": [{"type": "set", "fact": "brama", "value": 3}, {"type": "open", "prop": "brama"}],
+                "next": "otwarta"
+              }
+            },
+            {
+              "text": "Poświećcie mu niedopałkiem.",
+              "if": [{"type": "fact", "id": "wyznanie", "at_least": 3, "at_most": 3}],
+              "then": {
+                "say": [{"who": "odzwierny", "text": "Światło. Warta trwa. To znaczy, że wolno nam… na chwilę usiąść?"}, {"who": "bran", "text": "Wolno. Spocznij."}],
+                "do": [{"type": "set", "fact": "brama", "value": 3}, {"type": "open", "prop": "brama"}, {"type": "set", "fact": "nadpalony"}, {"type": "stand_down"}],
+                "next": "otwarta"
+              }
+            },
+            {"text": "Wrócimy.", "then": {"say": [{"who": "odzwierny", "text": "Będziemy."}]}}
+          ]
+        },
+        {
+          "id": "mur",
+          "say": [{"who": "bran", "text": "Też nie pytaliśmy. Rozkaz to rozkaz."}, {"who": "ilsa", "text": "Notuję: „ogłosił”. Nie „widział”."}],
+          "choices": [
+            {
+              "text": "Jeśli leżą tam zmarli, to kto puka?",
+              "check": {
+                "skill": "voice",
+                "dc": 12,
+                "factors": [
+                  {"text": "znacie rytm pukania", "by": 2, "if": [{"type": "fact", "id": "rytm"}]},
+                  {"text": "znacie słowa przysięgi", "by": 2, "if": [{"type": "fact", "id": "tablica"}]},
+                  {"text": "słyszeliście, jak śpiewa", "by": 2, "if": [{"type": "fact", "id": "piosenka"}]},
+                  {"text": "macie list wójta", "by": 4, "if": [{"type": "fact", "id": "trop-list"}]}
+                ]
+              },
+              "then": {"next": "zeznanie"},
+              "cost": {
+                "say": [{"who": "odzwierny", "text": "PUKAŁO! Pukało, melduję! Przepraszamy. Sto lat nikt nie pytał."}],
+                "do": [{"type": "noise", "at": [20, 7], "loud": 8}],
+                "next": "zeznanie"
+              },
+              "fail": {
+                "say": [
+                  {"who": "odzwierny", "text": "Nikt nie puka. My wtedy śpiewamy. „Stoi ośmiu, stoi w rzędzie, nic nie było, nic nie będzie”…"},
+                  {"who": "ilsa", "text": "Śpiewa, żeby nie słyszeć."}
+                ],
+                "do": [{"type": "set", "fact": "piosenka"}, {"type": "noise", "at": [20, 7], "loud": 8}]
+              }
+            },
+            {"text": "Zostawmy to.", "then": {"next": "rozmowa"}}
+          ]
+        },
+        {
+          "id": "zeznanie",
+          "say": [
+            {"who": "odzwierny", "text": "Pukało. Trzy razy, przerwa, trzy razy. Nisko, na wysokości kolan."},
+            {"who": "odzwierny", "text": "Śpiewaliśmy, żeby nie słyszeć. Kapitan zaczynał. Piątej nocy ucichło i zameldowaliśmy spokój."},
+            {"who": "bran", "text": "Na wysokości kolan."}
+          ],
+          "do": [{"type": "set", "fact": "trop-zeznanie"}, {"type": "add", "fact": "tropy"}],
+          "next": "rozmowa"
+        },
+        {
+          "id": "przysiega",
+          "say": [
+            {"who": "bran", "text": "Słowo dane umarłemu to dalej słowo."},
+            {"who": "ilsa", "text": "Nie podpisuję niczego, czego nie sprawdziłam."},
+            {"who": "mira", "text": "Nikt mi nie będzie mówił, dokąd mogę iść.", "if": [{"type": "with", "hero": "mira"}]}
+          ],
+          "choices": [
+            {
+              "text": "Przysięgamy. Nie podejdziemy do muru.",
+              "stakes": [
+                {"hero": "bran", "honoured": true, "text": "Przysięgliście Odźwiernemu i mówiliście poważnie."},
+                {"hero": "mira", "honoured": false, "text": "Za otwartą bramę oddaliście drogę, którą chciała iść."}
+              ],
+              "then": {
+                "say": [{"who": "odzwierny", "text": "Przyjęto. Słowo za słowo."}],
+                "do": [{"type": "set", "fact": "przysiega"}, {"type": "set", "fact": "szczera"}, {"type": "set", "fact": "brama"}, {"type": "open", "prop": "brama"}],
+                "next": "otwarta"
+              }
+            },
+            {
+              "text": "Przysięgamy. (Kłamiecie.)",
+              "stakes": [{"hero": "bran", "honoured": false, "text": "Przysięgliście na kłamstwo."}],
+              "check": {"skill": "voice", "dc": 13, "factors": [{"text": "raz już was przyłapał", "by": -2, "if": [{"type": "fact", "id": "przylapani"}]}]},
+              "then": {
+                "say": [{"who": "odzwierny", "text": "Przyjęto. Kto by kłamał umarłym."}],
+                "do": [{"type": "set", "fact": "przysiega"}, {"type": "set", "fact": "brama"}, {"type": "open", "prop": "brama"}],
+                "next": "otwarta"
+              },
+              "cost": {
+                "say": [
+                  {"who": "odzwierny", "text": "Przyjęto. Świecę proszę zostawić. Odbierze ten, kto dotrzyma.", "if": [{"type": "candles", "at_least": 1}]},
+                  {
+                    "who": "odzwierny",
+                    "text": "Przyjęto. W zastaw zapisujemy wasze imiona. Odda się je temu, kto dotrzyma.",
+                    "unless": [{"type": "candles", "at_least": 1}]
+                  }
+                ],
+                "do": [
+                  {"type": "set", "fact": "przysiega"},
+                  {"type": "set", "fact": "zastaw"},
+                  {"type": "supply", "candles": -1},
+                  {"type": "set", "fact": "brama"},
+                  {"type": "open", "prop": "brama"}
+                ],
+                "next": "otwarta"
+              },
+              "fail": {
+                "say": [
+                  {"who": "odzwierny", "text": "Szybko i w podłogę. Tak samo mówił kapitan, kiedy ogłaszał o zmarłych."},
+                  {"who": "ilsa", "text": "Zapisuję. „W podłogę”."}
+                ],
+                "do": [{"type": "set", "fact": "przylapani"}, {"type": "set", "fact": "czeka"}],
+                "next": "na-dzis"
+              }
+            },
+            {
+              "text": "Nie. Takiej przysięgi nie złożymy.",
+              "stakes": [
+                {"hero": "bran", "honoured": true, "text": "Nie rzuciliście słowa na wiatr."},
+                {"hero": "ilsa", "honoured": true, "text": "Nie przysięgliście na coś, czego nie sprawdziliście."}
+              ],
+              "then": {
+                "say": [{"who": "odzwierny", "text": "Odmowa. Pierwsza od stu lat. Musimy ją przemyśleć, a my myślimy nocą."}],
+                "do": [{"type": "set", "fact": "odmowa"}, {"type": "set", "fact": "czeka"}]
+              }
+            },
+            {
+              "text": "Za murem byli żywi. Pilnowaliście ich.",
+              "if": [{"type": "fact", "id": "tropy", "at_least": 1}],
+              "locked": "Nie wiecie, kto był za murem.",
+              "stakes": [
+                {"hero": "ilsa", "honoured": true, "text": "Powiedzieliście umarłemu prawdę o jego warcie."},
+                {"hero": "bran", "honoured": false, "text": "Zwolniliście wartę ze służby bez rozkazu jej kapitana."}
+              ],
+              "then": {
+                "say": [
+                  {"who": "odzwierny", "text": "Ośmiu nas przysięgało. Nikt nie zapytał, na co."},
+                  {"who": "odzwierny", "text": "Otwieramy. Prosimy zapisać godzinę. My już nie umiemy przestać liczyć."}
+                ],
+                "do": [{"type": "set", "fact": "brama", "value": 2}, {"type": "open", "prop": "brama"}],
+                "next": "otwarta"
+              }
+            }
+          ]
+        },
+        {"id": "na-dzis", "say": [{"who": "odzwierny", "text": "Na dziś przysięgi zamknięte. Prosimy przyjść po nocy."}]},
+        {"id": "otwarta", "say": [{"who": "odzwierny", "text": "Brama otwarta. Pierwszy raz. Przepraszamy, że skrzypi."}]}
+      ]
+    },
+    {
+      "id": "odzwierny-po",
+      "on": {"type": "talk", "unit": "odzwierny"},
+      "if": [{"type": "fact", "id": "brama"}],
+      "topic": "o tym, co dalej",
+      "nodes": [
+        {
+          "id": "n",
+          "say": [
+            {"who": "odzwierny", "text": "Słowo zapisane. Mur jest w lewo. Mówimy, żebyście wiedzieli, którędy nie iść.", "if": [{"type": "fact", "id": "przysiega"}]},
+            {"who": "odzwierny", "text": "Mur jest w lewo. Idźcie cicho. Tam nikt nie śpi.", "unless": [{"type": "fact", "id": "przysiega"}]},
+            {
+              "who": "odzwierny",
+              "text": "Otworzyli i nie pytali. Zapisujemy: nikt nie wszedł. Komuś się coś stało.",
+              "if": [{"type": "fact", "id": "brama", "at_least": 4, "at_most": 4}]
+            }
+          ],
+          "do": [{"type": "set", "fact": "po-bramie"}]
+        }
+      ]
+    },
+    {
+      "id": "za-brama",
+      "on": {"type": "goal_done", "goal": "brama"},
+      "do": [{"type": "stand_down"}],
+      "nodes": [
+        {
+          "id": "cisza",
+          "say": [
+            {"who": "Zza muru", "text": "Puk. Puk. Puk."},
+            {"who": "ilsa", "text": "Nisko. Tak jak mówił.", "if": [{"type": "fact", "id": "trop-zeznanie"}]},
+            {"who": "ilsa", "text": "Nisko. To nie jest dorosły.", "unless": [{"type": "fact", "id": "trop-zeznanie"}]},
+            {"who": "bran", "text": "Dalej nie idę. Dałem słowo.", "if": [{"type": "fact", "id": "szczera"}]},
+            {"who": "bran", "text": "Dałem słowo. I proszę, gdzie stoję.", "if": [{"type": "fact", "id": "przysiega"}], "unless": [{"type": "fact", "id": "szczera"}]},
+            {"who": "mira", "text": "Słyszę cię, mała. Albo mały.", "if": [{"type": "with", "hero": "mira"}], "unless": [{"type": "fact", "id": "szczera"}]}
+          ],
+          "choices": [
+            {
+              "text": "Odpukajcie w posadzkę, trzy razy.",
+              "then": {
+                "say": [{"who": "Zza muru", "text": "Puk. Pukpukpukpukpuk."}, {"who": "ilsa", "text": "To nie jest umówiony znak. To jest radość."}],
+                "do": [{"type": "set", "fact": "odpukali"}, {"type": "finish", "ending": "za-brama"}]
+              }
+            },
+            {
+              "text": "Nie ruszajcie się. Słuchajcie.",
+              "then": {
+                "say": [{"who": "Zza muru", "text": "Puk. Puk. …"}, {"who": "bran", "text": "Czeka na trzecie."}],
+                "do": [{"type": "finish", "ending": "za-brama"}]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "goals": [{"id": "kaplica", "text": "Znajdźcie drogę w górę, do kaplicy."}],
+  "clocks": [{"id": "mur", "name": "Mur pęka", "size": 3}],
+  "endings": [
+    {
+      "id": "za-brama",
+      "title": "Za bramą",
+      "lines": [
+        {
+          "text": "Bran przysiągł, że do muru nie podejdzie. Dzieli go od niego dwadzieścia kroków i liczy je co noc.",
+          "hero": "bran",
+          "if": [{"type": "fact", "id": "szczera"}]
+        },
+        {
+          "text": "Bran przysiągł na kłamstwo. Od tej pory staje do bramy tyłem.",
+          "hero": "bran",
+          "if": [{"type": "fact", "id": "przysiega"}],
+          "unless": [{"type": "fact", "id": "szczera"}]
+        },
+        {"text": "Bran niczego nie przysięgał. Pyta tylko, kto teraz zamknie bramę.", "hero": "bran", "unless": [{"type": "fact", "id": "przysiega"}]},
+        {"text": "Ilsa ma list i zeznanie. Oba mówią, że za murem byli żywi.", "hero": "ilsa", "if": [{"type": "fact", "id": "tropy", "at_least": 2}]},
+        {
+          "text": "Ilsa wie, że za murem byli żywi. Nie wie jeszcze, komu to powiedzieć.",
+          "hero": "ilsa",
+          "if": [{"type": "fact", "id": "tropy", "at_least": 1, "at_most": 1}]
+        },
+        {"text": "Ilsa zapisała godziny pukania. W rubryce „kto” postawiła znak zapytania.", "hero": "ilsa", "unless": [{"type": "fact", "id": "tropy", "at_least": 1}]},
+        {
+          "text": "Niedopałek leży u wójta w szufladzie z rachunkami. Mira mówi do was per „państwo”.",
+          "hero": "mira",
+          "if": [{"type": "fact", "id": "wyznanie", "at_least": 1, "at_most": 1}]
+        },
+        {
+          "text": "Mira nosi niedopałek tam, gdzie przedtem. Tylko torby już nie zasłania.",
+          "hero": "mira",
+          "if": [{"type": "fact", "id": "wyznanie", "at_least": 2, "at_most": 2}]
+        },
+        {
+          "text": "Niedopałek leży w notesie Ilsy. Mira co jakiś czas pyta, czy się nie pogniótł.",
+          "hero": "mira",
+          "if": [{"type": "fact", "id": "wyznanie", "at_least": 3, "at_most": 3}]
+        },
+        {
+          "text": "Mira nie powiedziała wam, co ma w torbie. Trzy razy zaczynała.",
+          "hero": "mira",
+          "if": [{"type": "fact", "id": "mira"}],
+          "unless": [{"type": "fact", "id": "wyznanie"}]
+        },
+        {"text": "W celi pod kaplicą dalej ktoś siedzi i liczy stuknięcia.", "unless": [{"type": "fact", "id": "mira"}, {"type": "down", "unit": "wiezien"}]},
+        {
+          "text": "Wójt powiedział wsi, że grunt siada. Nikt z was nie zaprzeczył.",
+          "if": [{"type": "fact", "id": "cisza", "at_least": 1, "at_most": 1}],
+          "unless": [{"type": "down", "unit": "sobek"}, {"type": "fact", "id": "wojt-powie", "at_least": 1, "at_most": 1}]
+        },
+        {
+          "text": "Pod kaplicą stoją ludzie ze wsi. Pytają wójta, czemu drzwi są zamknięte.",
+          "if": [{"type": "fact", "id": "cisza", "at_least": 2, "at_most": 2}],
+          "unless": [{"type": "down", "unit": "sobek"}, {"type": "fact", "id": "wojt-powie", "at_least": 1, "at_most": 1}]
+        },
+        {
+          "text": "Wójt ćwiczy przed lustrem niedzielne ogłoszenie. Zawsze urywa w tym samym miejscu.",
+          "if": [{"type": "fact", "id": "wojt-powie", "at_least": 1, "at_most": 1}],
+          "unless": [{"type": "down", "unit": "sobek"}]
+        },
+        {"text": "Ktoś za murem wie już, że jesteście.", "if": [{"type": "fact", "id": "odpukali"}]}
+      ]
+    },
+    {
+      "id": "mur-puscil",
+      "title": "Mur puścił",
+      "lines": [
+        {"text": "Bran dał słowo, że do muru nie podejdzie. Teraz nie ma już muru.", "hero": "bran", "if": [{"type": "fact", "id": "szczera"}]},
+        {"text": "Bran stanął w przejściu z tarczą. Nie wie, w którą stronę ją trzymać.", "hero": "bran", "unless": [{"type": "fact", "id": "szczera"}]},
+        {"text": "Ilsa wiedziała, kto tam jest. Zabrakło jej jednej nocy, żeby to powiedzieć.", "hero": "ilsa", "if": [{"type": "fact", "id": "tropy", "at_least": 1}]},
+        {"text": "Ilsa ma w notesie trzy noce pukania i ani jednej odpowiedzi.", "hero": "ilsa", "unless": [{"type": "fact", "id": "tropy", "at_least": 1}]},
+        {
+          "text": "Niedopałek leży u wójta w szufladzie z rachunkami. Mira mówi do was per „państwo”.",
+          "hero": "mira",
+          "if": [{"type": "fact", "id": "wyznanie", "at_least": 1, "at_most": 1}]
+        },
+        {
+          "text": "Mira nosi niedopałek tam, gdzie przedtem. Tylko torby już nie zasłania.",
+          "hero": "mira",
+          "if": [{"type": "fact", "id": "wyznanie", "at_least": 2, "at_most": 2}]
+        },
+        {
+          "text": "Niedopałek leży w notesie Ilsy. Mira co jakiś czas pyta, czy się nie pogniótł.",
+          "hero": "mira",
+          "if": [{"type": "fact", "id": "wyznanie", "at_least": 3, "at_most": 3}]
+        },
+        {
+          "text": "Mira nie powiedziała wam, co ma w torbie. Trzy razy zaczynała.",
+          "hero": "mira",
+          "if": [{"type": "fact", "id": "mira"}],
+          "unless": [{"type": "fact", "id": "wyznanie"}]
+        },
+        {"text": "W celi pod kaplicą dalej ktoś siedzi i liczy stuknięcia.", "unless": [{"type": "fact", "id": "mira"}, {"type": "down", "unit": "wiezien"}]},
+        {
+          "text": "Wójt powiedział wsi, że grunt siada. Nikt z was nie zaprzeczył.",
+          "if": [{"type": "fact", "id": "cisza", "at_least": 1, "at_most": 1}],
+          "unless": [{"type": "down", "unit": "sobek"}, {"type": "fact", "id": "wojt-powie", "at_least": 1, "at_most": 1}]
+        },
+        {
+          "text": "Pod kaplicą stoją ludzie ze wsi. Pytają wójta, czemu drzwi są zamknięte.",
+          "if": [{"type": "fact", "id": "cisza", "at_least": 2, "at_most": 2}],
+          "unless": [{"type": "down", "unit": "sobek"}, {"type": "fact", "id": "wojt-powie", "at_least": 1, "at_most": 1}]
+        },
+        {
+          "text": "Wójt ćwiczy przed lustrem niedzielne ogłoszenie. Zawsze urywa w tym samym miejscu.",
+          "if": [{"type": "fact", "id": "wojt-powie", "at_least": 1, "at_most": 1}],
+          "unless": [{"type": "down", "unit": "sobek"}]
+        }
+      ]
+    }
+  ],
+  "candles": 0,
+  "sparks": 1,
+  "director_budget": 4
+}

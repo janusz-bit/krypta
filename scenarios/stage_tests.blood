@@ -1,0 +1,30 @@
+/// Wczytywanie scenariuszy z dysku i granie nimi w testach.
+namespace krypta.scenarios
+
+const WARTA: str = "ostatnia-warta"
+const KRYPTA: str = "krypta-strozow"
+const RELIKWIA: str = "relikwia-kaplicy"
+
+/// Scenariusz z pliku obok. Bez pliku albo z błędem w zapisie test pada z opisem.
+priv fn load(id: str) -> krypta.core.Scenario needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text("scenarios/$id.json") catch { _ => "" }
+    std.json.decode<krypta.core.Scenario>(text) catch {
+        e => {
+            assert e.format_in(text) == ""
+            krypta.core.Scenario { id: "", title: "", intro: "", heroes: [], places: [] }
+        }
+    }
+}
+
+test "kontrola nie ma do trzech scenariuszy żadnych uwag" {
+    provide { std.sys.Host } { for id in [WARTA, KRYPTA, RELIKWIA] { assert krypta.core.review(load(id)) == [] } }
+}
+
+test "sto gier" {
+    provide { std.sys.Host } {
+        let w = krypta.core.World.new(load(WARTA))
+        let r = krypta.core.Report {}
+        for seed in 0..5u32 { r.play(w, krypta.core.Setup { seed }) }
+        assert r.stuck.is_empty()
+    }
+}
