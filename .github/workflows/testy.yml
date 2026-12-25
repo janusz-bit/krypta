@@ -22,6 +22,8 @@ jobs:
       # Bez pobranych pakietów `blood check` nie ruszy, a bez package.lock nie ma czego pobierać.
       - name: Pakiety
         run: nix-shell --run 'if [ -f package.lock ]; then blood pkg fetch; fi'
+      - name: Dokumenty, umiejętności i backlog
+        run: nix-shell --run 'node testy/dokumenty.mjs'
       - name: Kontrola typów i własności
         run: nix-shell --run 'blood check'
       - name: Linter
