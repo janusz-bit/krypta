@@ -356,23 +356,24 @@ priv fn Names.of(sc: Scenario) -> Names {
         }
         for z in place.zones { n.zones.push(z.id.clone()) }
     }
-    for scene in sc.scenes {
-        for part in passages(scene) {
-            for effect in part.effects {
-                match effect {
-                    .Set { fact, .. } | .Add { fact, .. } => n.facts.push(fact.clone())
-                    .Spawn { unit } => {
-                        n.cast.push(unit.id.clone())
-                        if hostile_side(unit) { n.foes.push(unit.id.clone()) }
-                    }
-                    .AddGoal { goal } => n.goals.push(goal.id.clone())
-                    .Play(id) => n.called.push(id.clone())
-                    _ => {}
-                }
+    for scene in sc.scenes { for part in passages(scene) { n.learn(part.effects) } }
+    n
+}
+
+/// Dopisuje to, co wprowadzają skutki.
+priv fn Names.learn(mut n: Names, effects: Vec<Effect>) {
+    for effect in effects {
+        match effect {
+            .Set { fact, .. } | .Add { fact, .. } => n.facts.push(fact.clone())
+            .Spawn { unit } => {
+                n.cast.push(unit.id.clone())
+                if hostile_side(unit) { n.foes.push(unit.id.clone()) }
             }
+            .AddGoal { goal } => n.goals.push(goal.id.clone())
+            .Play(id) => n.called.push(id.clone())
+            _ => {}
         }
     }
-    n
 }
 
 priv fn hostile_side(u: Spawn) -> bool { (u.side ?? u.kind.stats().side) == .Foes }
@@ -597,10 +598,10 @@ priv fn check_effects(sc: Scenario, n: Names, effects: Vec<Effect>, name: str, m
             .Join(hero) | .Leave(hero) => known_as(mut out, name, NO_HERO, hero, n.heroes)
             .Spawn(unit) => {
                 check_field(mut out, sc, here, name, "spawn", unit.at)
-                short(mut out, "$name: nazwa istoty `${unit.id}`", unit.name, MAX_NAME)
+                short(mut out, "$name: nazwa istoty `${clipped(unit.id)}`", unit.name, MAX_NAME)
                 if n.heroes.contains(unit.id) || n.props.contains(unit.id) { out.push("$name: skutek `spawn` ma identyfikator `${unit.id}`, który nosi już ${if n.heroes.contains(unit.id) { "bohater" } else { "rzecz" }}. Podaj inny.") }
                 if !well_named(unit.id) { out.push("$name: identyfikator istoty `${clipped(unit.id)}` jest zły. To 1-$MAX_NAME znaków: małe litery a-z, cyfry i myślniki.") }
-                if (unit.side ?? unit.kind.stats().side) == .Party { out.push("$name: skutek `spawn` daje istocie `${unit.id}` stronę drużyny, a należą do niej tylko bohaterowie z `heroes`. Podaj `side: others`.") }
+                if (unit.side ?? unit.kind.stats().side) == .Party { out.push("$name: skutek `spawn` daje istocie `${clipped(unit.id)}` stronę drużyny, a należą do niej tylko bohaterowie z `heroes`. Podaj `side: others`.") }
             }
             .Remove(unit) => if n.heroes.contains(unit) { out.push("$NOTE$name: skutek `remove` nie zabiera bohaterów, a wskazuje `$unit`. Użyj `leave`.") } else { known_as(mut out, name, NO_UNIT, unit, n.cast) }
             .StandDown(unit) => check_foe(mut out, n, name, "stand_down", unit)
@@ -608,8 +609,8 @@ priv fn check_effects(sc: Scenario, n: Names, effects: Vec<Effect>, name: str, m
             .Hurt { unit, .. } => if !unit.is_empty() { known_as(mut out, name, NO_UNIT, unit, n.anyone()) }
             .AddGoal(goal) => {
                 if !well_named(goal.id) { out.push("$name: identyfikator celu `${clipped(goal.id)}` jest zły. To 1-$MAX_NAME znaków: małe litery a-z, cyfry i myślniki.") }
-                short(mut out, "$name: cel `${goal.id}`", goal.text, MAX_GOAL)
-                check_conds(mut out, "$name, cel `${goal.id}`", n, goal.done)
+                short(mut out, "$name: cel `${clipped(goal.id)}`", goal.text, MAX_GOAL)
+                check_conds(mut out, "$name, cel `${clipped(goal.id)}`", n, goal.done)
             }
             .FinishGoal(goal) | .DropGoal(goal) => known_as(mut out, name, "nieznany cel", goal, n.goals)
             .Light { prop, .. } => check_prop(mut out, sc, n, here, name, "light", prop)
@@ -630,6 +631,34 @@ priv fn check_effects(sc: Scenario, n: Names, effects: Vec<Effect>, name: str, m
             .Finish(ending) => if ending != DEFEAT && ending != VICTORY { known_as(mut out, name, "nieznane zakończenie", ending, n.endings) }
             .Supply { .. } | .Milestone => {}
         }
+    }
+}
+
+/// Tyle skutków może mieć `start`.
+const MAX_START: u64 = 50
+
+/// Uwagi do skutków, od których zaczyna się gra, każda z numerem skutku od 1: te same, które dostałyby w scenie.
+pub fn review_start(sc: Scenario, start: Vec<Effect>) -> Vec<str> {
+    if start.is_empty() { return [] }
+    if start.len() > MAX_START { return ["`start` ma ${start.len()} skutków, a może mieć najwyżej $MAX_START."] }
+    let names = Names.of(sc)
+    names.learn(start)
+    let out: Vec<str> = []
+    // Gra zaczyna się w pierwszym miejscu.
+    let here: Option<u64> = .Some(0)
+    for i in 0..start.len() {
+        check_effects(sc, names, [start[i].clone()], "`start`, skutek ${i + 1}", mut here, mut out)
+        if stirs(start[i]) { here = .None }
+    }
+    out
+}
+
+/// Czy skutek może uruchomić scenę, a ta przenieść drużynę nie wiadomo dokąd. `enter` w `start` czeka na koniec listy.
+priv fn stirs(e: Effect) -> bool {
+    match e {
+        .Play(_) | .Tick { .. } | .FinishGoal(_) | .Hurt { .. } => true
+        .Say { .. } | .Set { .. } | .Add { .. } | .Remember { .. } | .Spawn(_) | .Remove(_) | .StandDown(_) | .Rouse(_) | .AddGoal(_) | .DropGoal(_) => false
+        .Supply { .. } | .Join(_) | .Leave(_) | .Light { .. } | .Open { .. } | .Reveal(_) | .Ignite(_) | .Noise { .. } | .Milestone | .Travel { .. } | .Finish(_) => false
     }
 }
 

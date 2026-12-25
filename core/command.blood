@@ -27,13 +27,15 @@ pub enum Challenge {
 }
 
 /// Od czego zaczyna się rozgrywka.
-@derive(std.Json, Copy, Eq, Show, bind.Pack, Described)
+@derive(std.Json, Eq, Show, Described)
 @std.Json(deny_unknown_fields)
 pub struct Setup {
     /// To samo ziarno daje te same rzuty.
     @Described(min: 0) pub seed: u32
     /// Poziom wyzwania.
     @Described(default: "journey") pub challenge: Challenge = .Journey
+    /// Skutki, od których gra się zaczyna, zamiast scen z momentem `start`, np. podróż i fakty. Potem raz nadchodzi `enter`.
+    @std.Json(omit_empty) @Described(most: 50) pub start: Vec<Effect> = []
 }
 
 /// Co można zrobić z rzeczą.

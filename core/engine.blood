@@ -23,6 +23,8 @@ pub struct Play {
     pub looped: bool = false
     /// Pola drogi, na których płonął ogień niewidziany, gdy drużyna ruszała.
     pub blind: Vec<Pos> = []
+    /// Trwają skutki z `Setup.start`: podróż nie woła jeszcze scen wejścia, bo drużyna może iść dalej.
+    pub opening: bool = false
     /// Węzły, do których weszła rozmowa: numer sceny i węzła. Czyta je symulacja.
     pub visits: Vec<(u64, u64)> = []
 }
@@ -106,15 +108,19 @@ pub fn Game.apply(mut g: Game, command: Command) -> Vec<Record> fails { Refusal 
     log
 }
 
-/// Stan początkowy razem z pierwszymi scenami i turami botów.
+/// Stan początkowy razem z pierwszymi scenami i turami botów. Odmawia też, gdy `start` ma błąd.
 pub fn begin(w: World, setup: Setup) -> Play fails { Refusal } {
     for place in w.scenario.places { for u in place.units { not_a_hero(u)? } }
     let p = Play { state: opening(w, setup) }
     look(w, mut p)
-    let place = p.state.place
-    trigger(w, mut p, .Start)
-    // Po podróży w pierwszej scenie, także na inne wejście, drużyna ma je już za sobą.
-    if !p.left(place) && !p.travelled(0) { trigger(w, mut p, .Enter(w.scenario.places[place].id.clone())) }
+    if setup.start.is_empty() {
+        let place = p.state.place
+        trigger(w, mut p, .Start)
+        // Po podróży w pierwszej scenie, także na inne wejście, drużyna ma je już za sobą.
+        if !p.left(place) && !p.travelled(0) { trigger(w, mut p, .Enter(w.scenario.places[place].id.clone())) }
+    } else {
+        prologue(w, mut p, setup.start)?
+    }
     settle(w, mut p)
     run_bots(w, mut p)
     p
@@ -140,6 +146,17 @@ pub fn perform(w: World, mut p: Play, command: Command) fails { Refusal } {
 }
 
 // --- Początek -------------------------------------------------------------------
+
+/// Skutki, od których zaczyna się gra, wykonane tak jak w scenie, a po nich jedno wejście: tam, gdzie stoi drużyna.
+priv fn prologue(w: World, mut p: Play, start: Vec<Effect>) fails { Refusal } {
+    for note in review_start(w.scenario, start) { if !only_notes([note.clone()]) { fail Refusal { why: note.clone() } } }
+    p.opening = true
+    p.depth += 1
+    affect_all(w, mut p, start)
+    p.depth -= 1
+    p.opening = false
+    trigger(w, mut p, .Enter(w.scenario.places[p.state.place].id.clone()))
+}
 
 priv fn opening(w: World, setup: Setup) -> State {
     let sc = w.scenario

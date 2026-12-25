@@ -690,7 +690,7 @@ pub fn travel(w: World, mut p: Play, to: str, entry: str) -> bool {
     p.emit(.Travelled(to.clone()), true, "Wchodzicie: ${into.name}.")
     let _ = raise_fallen(w, mut p)
     look(w, mut p)
-    if !p.left(there) { trigger(w, mut p, .Enter(to.clone())) }
+    if !p.left(there) && !p.opening { trigger(w, mut p, .Enter(to.clone())) }
     true
 }
 
