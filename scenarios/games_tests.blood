@@ -55,7 +55,7 @@ test "Ostatnia warta: każdą scenę, węzeł i odpowiedź ktoś widział" {
                 if x.seen == 0 && !x.extra && !own { missed.push(x.name.clone()) }
             }
         }
-        if !missed.is_empty() { std.test.fail_msg(std.text.join(missed, ", ")) }
+        assert missed == []
     }
 }
 

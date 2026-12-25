@@ -170,21 +170,10 @@ test "Mira zostawiona czeka, pamięta to, a w samotności uczy się rytmu pukani
         let _ = visit(mut g, "kruchta", "z-gory")
         let lines = tries(mut g, "ilsa", "Otwórz zamek: Drzwi celi", .Success)
         lines.append_move(listen(mut g))
-        assert heard(lines, "Szybko zmieniacie zdanie") && heard(lines, "gdzie mam kolana")
+        assert heard(lines, "Namyśliliście się") && heard(lines, "gdzie mam kolana")
         assert along(g, "mira") && fact(g, "mira") == 3 && fact(g, "rytm") == 1 && remembers(g, "mira", true, "Wróciliście po nią")
         chapel(mut g)
         assert heard(does(mut g, "bran", "Porozmawiaj: o celi"), "Pierwsze pamiętam lepiej")
-    }
-}
-
-test "Mira zostawiona na noc wypomina czekanie" {
-    provide { std.sys.Host } {
-        let g = at_the_cell()
-        let _ = answer(mut g, "Zostań tu.")
-        chapel(mut g)
-        let _ = night(mut g)
-        let _ = visit(mut g, "kruchta", "z-gory")
-        assert heard(tries(mut g, "bran", "Wyważ: Drzwi celi", .Success), "Nie śpieszyło się wam")
     }
 }
 

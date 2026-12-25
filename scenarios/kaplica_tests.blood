@@ -147,6 +147,8 @@ test "zabrany niedopałek niesie Ilsa" {
         assert heard(answer(mut g, "Oddaj niedopałek."), "Tylko nie w przeciągu") && fact(g, "wyznanie") == 3 && fact(g, "niedopalek") == 2
         assert remembers(g, "bran", true, "nie została bez światła") && remembers(g, "mira", false, "zamiast o niego poprosić")
         assert heard(does(mut g, "bran", "Porozmawiaj: o tym, co teraz"), "między wtorkiem a środą")
+        let _ = listen(mut g)
+        assert heard(does(mut g, "bran", "Przeszukaj: Pusty świecznik"), "To znaczy: przepraszam")
     }
 }
 
@@ -188,7 +190,7 @@ test "druga noc pyli, a trzecia puszcza mur" {
         let g = asked()
         let _ = answer(mut g, "Nie. Wieś")
         let _ = night(mut g)
-        assert heard(night(mut g), "Pomylili się albo ktoś do nich doszedł")
+        assert heard(night(mut g), "po dwa razy, nie po trzy")
         assert g.legal("bran").deeds.any { d => d.label == "Nocleg" && d.price == "Rany znikną. Mur pęka: 3 z 3." }
         let _ = night(mut g)
         assert g.state.ending == "mur-puscil"

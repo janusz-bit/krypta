@@ -275,7 +275,7 @@ test "brama wyważona: Odźwierny mówi, że nikt tego nie próbował" {
         lines.append_move(listen(mut g))
         assert heard(lines, "nikt z nas nie sprawdził, czy puści") && fact(g, "brama") == 4
         assert remembers(g, "bran", false, "Wyłamaliście bramę") && remembers(g, "mira", true, "o pozwolenie")
-        assert heard(does(mut g, "bran", "Porozmawiaj: o tym, co dalej"), "Komuś się coś stało")
+        assert heard(does(mut g, "bran", "Porozmawiaj: o tym, co dalej"), "Brama wyszła sama")
         let _ = listen(mut g)
         let _ = visit(mut g, "kaplica", "")
         assert heard(does(mut g, "bran", "Porozmawiaj: o Odźwiernym"), "a brama ledwo trzymała")

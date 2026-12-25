@@ -7,7 +7,12 @@ const RELIKWIA: str = "relikwia-kaplicy"
 
 /// Scenariusz z pliku obok. Bez pliku albo z błędem w zapisie test pada z opisem.
 priv fn load(id: str) -> krypta.core.Scenario needs { std.sys.Fs, std.test.Asserts } {
-    let text = std.sys.Fs.read_text("scenarios/$id.json") catch { _ => "" }
+    let text = std.sys.Fs.read_text("scenarios/$id.json") catch {
+        _ => {
+            std.test.fail_msg("Nie da się przeczytać pliku scenarios/$id.json. Testy działają z katalogu repozytorium.")
+            ""
+        }
+    }
     std.json.decode<krypta.core.Scenario>(text) catch {
         e => {
             std.test.fail_msg(e.format_in(text))

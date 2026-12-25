@@ -350,14 +350,8 @@
             {"who": "wiezien", "text": "Jednak w lewo. W moje.", "if": [{"type": "fact", "id": "zaciety"}], "unless": [{"type": "fact", "id": "zostawiona"}]},
             {
               "who": "wiezien",
-              "text": "Nie śpieszyło się wam. Siedziałam i słuchałam, jak pukają. Trzy razy, przerwa, trzy razy.",
-              "if": [{"type": "fact", "id": "zostawiona"}, {"type": "fact", "id": "noce"}]
-            },
-            {
-              "who": "wiezien",
-              "text": "Szybko zmieniacie zdanie. Zdążyłam posłuchać, jak pukają. Trzy razy, przerwa, trzy razy.",
-              "if": [{"type": "fact", "id": "zostawiona"}],
-              "unless": [{"type": "fact", "id": "noce"}]
+              "text": "Namyśliliście się. Ja przez ten czas słuchałam, jak pukają: trzy razy, przerwa, trzy razy.",
+              "if": [{"type": "fact", "id": "zostawiona"}]
             }
           ],
           "do": [{"type": "open", "prop": "cela"}, {"type": "play", "scene": "mira-zapamieta"}, {"type": "play", "scene": "mira-od-reki"}]
@@ -524,7 +518,7 @@
           "id": "n",
           "say": [
             {"who": "bran", "text": "Z posadzki idzie pył. Mur się rusza."},
-            {"who": "ilsa", "text": "Tej nocy pukali cztery razy, nie trzy. Pomylili się albo ktoś do nich doszedł."},
+            {"who": "ilsa", "text": "Tej nocy pukali po dwa razy, nie po trzy. Może się pomylili."},
             {"who": "mira", "text": "Albo ktoś im ubył. Przepraszam. Powiedziałam to na głos?", "if": [{"type": "with", "hero": "mira"}]}
           ]
         }
@@ -562,7 +556,7 @@
             {"who": "sobek", "text": "Którędy wyście weszli? Przecież sam przekręciłem klucz.", "unless": [{"type": "fact", "id": "przyniesieni"}]},
             {"who": "ilsa", "text": "Od dołu kaplica nie ma zamka, wójcie.", "unless": [{"type": "fact", "id": "przyniesieni"}]},
             {"who": "sobek", "text": "Leżcie, leżcie. Usłyszałem was na schodach. Ostatni kawałek niosłem.", "if": [{"type": "fact", "id": "przyniesieni"}]},
-            {"who": "bran", "text": "Dziękuję. Czemu były zamknięte?", "if": [{"type": "fact", "id": "przyniesieni"}]}
+            {"who": "bran", "text": "Dziękuję. Czemu kaplica jest zamknięta?", "if": [{"type": "fact", "id": "przyniesieni"}]}
           ],
           "next": "obca"
         },
@@ -658,9 +652,11 @@
         {
           "id": "n",
           "say": [
-            {"who": "ilsa", "text": "Knot jest ucięty równo. Gromnica nie zgasła. Ktoś ją zgasił."},
-            {"who": "bran", "text": "Nożem."},
-            {"who": "mira", "text": "Albo nożyczkami. Tak tylko mówię.", "if": [{"type": "with", "hero": "mira"}], "unless": [{"type": "fact", "id": "wyznanie"}]}
+            {"who": "ilsa", "text": "Knot jest ucięty równo. Gromnica nie zgasła. Ktoś ją zgasił.", "unless": [{"type": "fact", "id": "wyznanie"}]},
+            {"who": "bran", "text": "Nożem.", "unless": [{"type": "fact", "id": "wyznanie"}]},
+            {"who": "mira", "text": "Albo nożyczkami. Tak tylko mówię.", "if": [{"type": "with", "hero": "mira"}], "unless": [{"type": "fact", "id": "wyznanie"}]},
+            {"who": "ilsa", "text": "Knot ucięty równo, wosk wytarty. Staranna robota.", "if": [{"type": "fact", "id": "wyznanie"}]},
+            {"who": "mira", "text": "Dziękuję. To znaczy: przepraszam.", "if": [{"type": "with", "hero": "mira"}, {"type": "fact", "id": "wyznanie"}]}
           ]
         }
       ]
@@ -779,11 +775,11 @@
               "text": "Pytali mnie rano na wsi, co to tak stuka. Powiedziałem, że grunt siada. Za wasze milczenie dziękuję.",
               "if": [{"type": "fact", "id": "cisza", "at_least": 1, "at_most": 1}]
             },
-            {"who": "ilsa", "text": "Proszę mi za to nie dziękować.", "if": [{"type": "fact", "id": "cisza", "at_least": 1, "at_most": 1}]},
-            {"who": "bran", "text": "Zamyka pan na noc?"},
-            {"who": "sobek", "text": "Zamykam. Tylko już nie wiem, od której strony."}
-          ]
-        }
+            {"who": "ilsa", "text": "Proszę mi za to nie dziękować.", "if": [{"type": "fact", "id": "cisza", "at_least": 1, "at_most": 1}]}
+          ],
+          "next": "n2"
+        },
+        {"id": "n2", "say": [{"who": "bran", "text": "Zamyka pan na noc?"}, {"who": "sobek", "text": "Zamykam. Tylko już nie wiem, od której strony."}]}
       ]
     },
     {
@@ -1086,7 +1082,7 @@
           "say": [
             {"who": "mira", "text": "Nie gniewam się. Układam cennik.", "if": [{"type": "fact", "id": "wyznanie", "at_least": 1, "at_most": 1}]},
             {"who": "mira", "text": "„Pierwszy raz widzę”. Zapamiętam to sobie na nagrobek.", "if": [{"type": "fact", "id": "wyznanie", "at_least": 1, "at_most": 1}]},
-            {"who": "mira", "text": "Świeci jeszcze? To dobrze. Pytam zawodowo.", "if": [{"type": "fact", "id": "wyznanie", "at_least": 3, "at_most": 3}]},
+            {"who": "mira", "text": "Cały jeszcze? To dobrze. Pytam zawodowo.", "if": [{"type": "fact", "id": "wyznanie", "at_least": 3, "at_most": 3}]},
             {"who": "ilsa", "text": "Leży w notesie, między wtorkiem a środą.", "if": [{"type": "fact", "id": "wyznanie", "at_least": 3, "at_most": 3}]},
             {
               "who": "mira",
@@ -1488,12 +1484,12 @@
           "id": "n",
           "say": [
             {"who": "odzwierny", "text": "Słowo zapisane. Mur jest w lewo. Mówimy, żebyście wiedzieli, którędy nie iść.", "if": [{"type": "fact", "id": "przysiega"}]},
-            {"who": "odzwierny", "text": "Mur jest w lewo. Idźcie cicho. Tam nikt nie śpi.", "unless": [{"type": "fact", "id": "przysiega"}]},
             {
               "who": "odzwierny",
-              "text": "Otworzyli i nie pytali. Zapisujemy: nikt nie wszedł. Komuś się coś stało.",
+              "text": "Zapisujemy: nikt nie wszedł, nikt nie wyszedł. Brama wyszła sama.",
               "if": [{"type": "fact", "id": "brama", "at_least": 4, "at_most": 4}]
-            }
+            },
+            {"who": "odzwierny", "text": "Mur jest w lewo. Idźcie cicho. Tam nikt nie śpi.", "unless": [{"type": "fact", "id": "przysiega"}]}
           ],
           "do": [{"type": "set", "fact": "po-bramie"}]
         }
@@ -1512,7 +1508,7 @@
             {"who": "ilsa", "text": "Nisko. To nie jest dorosły.", "unless": [{"type": "fact", "id": "trop-zeznanie"}]},
             {"who": "bran", "text": "Dalej nie idę. Dałem słowo.", "if": [{"type": "fact", "id": "szczera"}]},
             {"who": "bran", "text": "Dałem słowo. I proszę, gdzie stoję.", "if": [{"type": "fact", "id": "przysiega"}], "unless": [{"type": "fact", "id": "szczera"}]},
-            {"who": "mira", "text": "Słyszę cię, mała. Albo mały.", "if": [{"type": "with", "hero": "mira"}], "unless": [{"type": "fact", "id": "szczera"}]}
+            {"who": "mira", "text": "Słyszę cię, mała. Albo mały.", "if": [{"type": "with", "hero": "mira"}], "unless": [{"type": "fact", "id": "przysiega"}]}
           ],
           "choices": [
             {
