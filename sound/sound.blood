@@ -1,0 +1,63 @@
+/// Synteza efektów dźwiękowych i pętli tła Krypty (zawsze 48 kHz).
+/// Zdarzeń gry pakiet nie zna: przyjmuje `Cue` albo `Bed` i wariant.
+namespace krypta.sound
+
+/// Syntetyzuje krótki efekt mono (48 kHz) w zakresie `[-1.0, 1.0]`.
+/// Wszystkie efekty wyrównane są jedną miarą: maksymalny poziom z ważeniem K w oknie 100 ms
+/// (liczonym jak dla dwóch jednakowych kanałów; `ffmpeg` dla mono pokaże ok. 3 dB mniej).
+/// Kroki celują w `-26`, pozostałe efekty w `-18`, szczyt prawdziwy do `-1,5 dBTP`.
+pub fn render(cue: Cue, variant: u32) -> Vec<f32> {
+    let seed = seed_for(cue_code(cue), variant)
+    let raw = match cue {
+        .StepStone => synth_step_stone(variant, seed)
+        .StepRubble => synth_step_rubble(variant, seed)
+        .Hit => synth_hit(variant, seed)
+        .Miss => synth_miss(seed)
+        .Crit => synth_crit(seed)
+        .ArrowLoose => synth_arrow_loose(seed)
+        .ArrowHit => synth_arrow_hit(seed)
+        .FireBolt => synth_fire_bolt(seed)
+        .Shatter => synth_shatter(seed)
+        .CircleTelegraph => synth_circle_telegraph(seed)
+        .CircleDrop => synth_circle_drop(seed)
+        .Shove => synth_shove(seed)
+        .LockOpen => synth_lock_open(seed)
+        .LockGrind => synth_lock_grind(seed)
+        .Bash => synth_bash(seed)
+        .Door => synth_door(seed)
+        .TombStone => synth_tomb_stone(seed)
+        .Ignite => synth_ignite(seed)
+        .Snuff => synth_snuff(seed)
+        .Fall => synth_fall(seed)
+        .StandUp => synth_stand_up(seed)
+        .DiceRoll => synth_dice_roll(seed)
+        .DiceLand => synth_dice_land(seed)
+        .Spark => synth_spark(seed)
+        .Remembered => synth_remembered(seed)
+        .Click => synth_click(seed)
+        .BattleStart => synth_battle_start(seed)
+        .Victory => synth_victory(seed)
+        .Defeat => synth_defeat(seed)
+        .WallCrack => synth_wall_crack(seed)
+    }
+    let is_step = cue == .StepStone || cue == .StepRubble
+    let target: f32 = if is_step { -26.0 } else { -18.0 }
+    let fade_in: f32 = match cue {
+        .CircleTelegraph => 12.0
+        .Miss => 6.0
+        _ => 1.2
+    }
+    finalize_cue(move raw, target, fade_in, 16.0)
+}
+
+/// Syntetyzuje pętlę tła stereo z przeplotem (48 kHz) w zakresie `[-1.0, 1.0]`,
+/// wyrównaną do zintegrowanych `-28 LUFS`.
+pub fn render_bed(bed: Bed, variant: u32) -> Vec<f32> {
+    let raw = match bed {
+        .Chapel => synth_bed_chapel(variant)
+        .Crypt => synth_bed_crypt(variant)
+        .Battle => synth_bed_battle(variant)
+        .Fire => synth_bed_fire(variant)
+    }
+    finalize_bed(move raw)
+}

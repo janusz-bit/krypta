@@ -1,0 +1,21 @@
+/// Testy generatora podglądu WAV i strony HTML.
+namespace krypta.sound.preview
+
+test "write_preview zapisuje pliki WAV z nagłówkiem RIFF oraz stronę HTML z odtwarzaczami" {
+    provide { std.sys.MemFs } {
+        let dir = "out"
+        let rep = write_preview(dir)?
+        assert rep.contains("step_stone_v0")
+        assert rep.contains("bed_chapel")
+        assert rep.contains("bed_fire")
+        let html = std.sys.Fs.read_text("out/index.html")?
+        assert html.contains("<audio controls")
+        assert html.contains("hit_v0.wav")
+        assert html.contains("hit_v3.wav")
+        assert html.contains("bed_crypt.wav")
+        let wav = std.sys.Fs.read("out/click.wav")?
+        assert wav.len() > 44
+        assert wav[0] == 'R' && wav[1] == 'I' && wav[2] == 'F' && wav[3] == 'F'
+        assert wav[8] == 'W' && wav[9] == 'A' && wav[10] == 'V' && wav[11] == 'E'
+    }
+}

@@ -1,0 +1,6 @@
+/// Synteza efektów dźwiękowych i pętli tła Krypty. Bez plików i bez znajomości zdarzeń gry.
+Package {
+    name: "krypta.sound"
+    caps: [.Fs]
+    deps: [Dep { name: "audio", source: .Blood, caps: [.Fs] }]
+}

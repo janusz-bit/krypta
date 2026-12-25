@@ -1,0 +1,417 @@
+/// Wspólne klocki DSP dla syntezy Krypty: pogłos krypty i kaplicy, filtry, modal,
+/// jedna miara głośności efektów (maksymalne 100 ms ważone K dla dwóch jednakowych kanałów),
+/// normalizacja, usuwanie składowej stałej i wygładzanie końców.
+namespace krypta.sound
+
+priv const SR: u32 = audio.SR
+priv const SR_F: f32 = audio.SR_F32
+
+priv fn frames_of(sec: f32) -> u64 {
+    let n = (audio.clamp_f32(sec, 0.01, 60.0) * SR_F + 0.5).to_u64()
+    if n < 64 { 64 } else { n }
+}
+
+priv fn seed_for(code: u32, variant: u32) -> u64 {
+    audio.hash_event_seed(0x4B52_5950_5441_0001u64, code, variant)
+}
+
+/// Wspólny pogłos krypty: zimna sklepiona komora z ciemnym wybrzmieniem bez metalicznego dzwonienia.
+priv fn crypt_reverb() -> audio.HouseholderFdnReverb {
+    let rev = audio.HouseholderFdnReverb.new(1.55, 16.0, 0.64)
+    rev.set_size(1.15)
+    rev.set_input_hpf_hz(180.0)
+    rev.set_early_level(0.36)
+    rev.set_lf_damp(1.12, 220.0)
+    rev
+}
+
+/// Mniejszy, cieplejszy pogłos kaplicy nad kryptą.
+priv fn chapel_reverb() -> audio.HouseholderFdnReverb {
+    let rev = audio.HouseholderFdnReverb.new(0.92, 9.0, 0.48)
+    rev.set_size(0.72)
+    rev.set_input_hpf_hz(210.0)
+    rev.set_early_level(0.28)
+    rev
+}
+
+/// Przepuszcza sygnał mono przez podany pogłos (stereo sumowane do mono) z krótkim ogonem.
+/// Zarówno wejście przy końcu `dry`, jak i ogon na wyjściu mają gładkie wyciszenie,
+/// żeby ucięcie bufora w pół fali nie zostawiało słyszalnego tyknięcia.
+priv fn apply_reverb_mono(dry: [f32], wet: f32, mut rev: audio.HouseholderFdnReverb, tail_s: f32) -> Vec<f32> {
+    let dry_n = dry.len()
+    let tail_n = if wet > 0.0 { frames_of(tail_s) } else { 0 }
+    let total = dry_n + tail_n
+    let out: Vec<f32> = Vec.filled(total, 0.0)
+    let w = audio.clamp_f32(wet, 0.0, 1.0)
+    let d_gain = 1.0 - 0.35 * w
+    let in_fade = std.num.min(dry_n / 3, frames_of(0.010))
+    for i in 0..total {
+        let x: f32 = if i < dry_n {
+            let g: f32 = if in_fade > 0 && i >= dry_n - in_fade {
+                let u = (dry_n - 1 - i).to_f32() / in_fade.to_f32()
+                u * u * (3.0 - 2.0 * u)
+            } else {
+                1.0
+            }
+            dry[i] * g
+        } else {
+            0.0
+        }
+        let (rl, rr) = rev.step(x, x, false)
+        out[i] = x * d_gain + 0.5 * (rl + rr) * w
+    }
+    fade_range_end(mut out, 0, total, 10.0)
+    out
+}
+
+/// Gładko wycisza końcowe `fade_ms` (najwyżej 1/3 długości) fragmentu `[offset, end)`.
+priv fn fade_range_end(mut dst: Vec<f32>, offset: u64, end: u64, fade_ms: f32) {
+    if end <= offset || end > dst.len() { return }
+    let span = end - offset
+    let fn_n = std.num.min(span / 3, (audio.clamp_f32(fade_ms, 1.0, 200.0) * 0.001 * SR_F).to_u64())
+    if fn_n < 2 { return }
+    for k in 0..fn_n {
+        let idx = end - 1 - k
+        let u = k.to_f32() / fn_n.to_f32()
+        dst[idx] = dst[idx] * (u * u * (3.0 - 2.0 * u))
+    }
+    dst[end - 1] = 0.0
+}
+
+/// Składa rezonator modalny (mono) w zadanym buforze od przesunięcia `offset`.
+priv fn add_modal(
+    mut dst: Vec<f32>,
+    offset: u64,
+    len: u64,
+    mat: audio.ModalMaterial,
+    base_hz: f32,
+    vel: f32,
+    tight: f32,
+    bright: f32,
+    gain: f32,
+    seed: u64,
+) {
+    if offset >= dst.len() || len == 0 { return }
+    let m = audio.ModalVoice.new()
+    m.trigger(mat, base_hz, vel, 0.0, tight, bright, seed)
+    let end = std.num.min(dst.len(), offset + len)
+    let span = end - offset
+    let fade_n = std.num.min(span / 3, frames_of(0.009))
+    // Dzwon dostaje krótkie miękkie otwarcie, żeby impuls bijaka nie dawał sztucznego tyknięcia >5 kHz.
+    let att_n: u64 = if mat == .Bell { std.num.min(span / 4, 64u64) } else { 0u64 }
+    for i in offset..end {
+        let k = i - offset
+        let (l, r) = m.step(false)
+        let ga: f32 = if att_n > 0 && k < att_n {
+            let u = k.to_f32() / att_n.to_f32()
+            u * u * (3.0 - 2.0 * u)
+        } else {
+            1.0
+        }
+        let gf: f32 = if fade_n > 0 && k >= span - fade_n {
+            let u = (span - 1 - k).to_f32() / fade_n.to_f32()
+            u * u * (3.0 - 2.0 * u)
+        } else {
+            1.0
+        }
+        dst[i] = dst[i] + 0.5 * (l + r) * gain * ga * gf
+    }
+}
+
+/// Składa filtr szumu z płynnym przemiatanym filtrem SVF, obwiednią wykładniczą i wyciszeniem końca.
+priv fn add_noise_env(
+    mut dst: Vec<f32>,
+    offset: u64,
+    len: u64,
+    seed: u64,
+    att_s: f32,
+    dec_s: f32,
+    fc_start: f32,
+    fc_end: f32,
+    q: f32,
+    mode: audio.SvfMode,
+    gain: f32,
+) {
+    if offset >= dst.len() || len == 0 { return }
+    let rng = seed
+    let end = std.num.min(dst.len(), offset + len)
+    let span_u = end - offset
+    let span = span_u.to_f32()
+    let att_n = audio.clamp_f32(att_s * SR_F, 8.0, span * 0.95)
+    let dec_tau = audio.clamp_f32(dec_s * SR_F, 16.0, span * 4.0)
+    let fade_n = std.num.min(span_u / 3, frames_of(0.008))
+    let svf = audio.CytomicSvf.new(fc_start, q)
+    for k in 0..span_u {
+        let kf = k.to_f32()
+        if (k & 31) == 0 {
+            let u = kf / span
+            let fc = fc_start * audio.fast_exp2(u * std.f32.log2(audio.clamp_f32(fc_end / audio.clamp_f32(fc_start, 20.0, 18000.0), 0.02, 50.0)))
+            svf.set_params(audio.clamp_f32(fc, 25.0, 16000.0), q)
+        }
+        let env = if kf < att_n {
+            kf / att_n
+        } else {
+            audio.fast_exp(-(kf - att_n) / dec_tau)
+        }
+        let gf: f32 = if fade_n > 0 && k >= span_u - fade_n {
+            let u = (span_u - 1 - k).to_f32() / fade_n.to_f32()
+            u * u * (3.0 - 2.0 * u)
+        } else {
+            1.0
+        }
+        let n = audio.rng_bipolar(mut rng)
+        dst[offset + k] = dst[offset + k] + svf.step(mode, n) * env * gf * gain
+    }
+}
+
+/// Składa głuche uderzenie z opadaniem częstotliwości (ciało ciosu, but, głaz, mur).
+priv fn add_thump(
+    mut dst: Vec<f32>,
+    offset: u64,
+    len: u64,
+    f_start: f32,
+    f_end: f32,
+    pitch_tau_s: f32,
+    amp_tau_s: f32,
+    gain: f32,
+) {
+    if offset >= dst.len() || len == 0 { return }
+    let end = std.num.min(dst.len(), offset + len)
+    let span = end - offset
+    let ph: f32 = 0.0
+    let p_tau = audio.clamp_f32(pitch_tau_s * SR_F, 24.0, 24000.0)
+    let a_tau = audio.clamp_f32(amp_tau_s * SR_F, 48.0, 96000.0)
+    let att_n = std.num.min(span / 5, 96u64)
+    let fade_n = std.num.min(span / 3, frames_of(0.009))
+    for k in 0..span {
+        let kf = k.to_f32()
+        let f = f_end + (f_start - f_end) * audio.fast_exp(-kf / p_tau)
+        ph = audio.wrap01(ph + f / SR_F)
+        let att: f32 = if att_n > 0 && k < att_n {
+            let u = k.to_f32() / att_n.to_f32()
+            u * u * (3.0 - 2.0 * u)
+        } else {
+            1.0
+        }
+        let gf: f32 = if fade_n > 0 && k >= span - fade_n {
+            let u = (span - 1 - k).to_f32() / fade_n.to_f32()
+            u * u * (3.0 - 2.0 * u)
+        } else {
+            1.0
+        }
+        let env = att * gf * audio.fast_exp(-kf / a_tau)
+        let body = audio.fast_sin01(ph)
+        let warm = audio.tanh7(body * 1.45)
+        dst[offset + k] = dst[offset + k] + warm * env * gain
+    }
+}
+
+/// Składa głos chóru (`VocalVoice`) w buforze mono z gładkim wyciszeniem końca.
+priv fn add_vocal_mono(mut dst: Vec<f32>, offset: u64, len: u64, mut v: audio.VocalVoice, gain: f32) {
+    if offset >= dst.len() || len == 0 { return }
+    let end = std.num.min(dst.len(), offset + len)
+    let span = end - offset
+    let fade_n = std.num.min(span / 3, frames_of(0.012))
+    for i in offset..end {
+        let k = i - offset
+        let (l, r) = v.step()
+        let gf: f32 = if fade_n > 0 && k >= span - fade_n {
+            let u = (span - 1 - k).to_f32() / fade_n.to_f32()
+            u * u * (3.0 - 2.0 * u)
+        } else {
+            1.0
+        }
+        dst[i] = dst[i] + 0.5 * (l + r) * gain * gf
+    }
+}
+
+/// Filtr górnoprzepustowy 1. rzędu (~16 Hz) usuwający składową stałą z sygnału mono.
+priv fn dc_block_mono(mut s: Vec<f32>) {
+    if s.len() == 0 { return }
+    let pole: f32 = 0.9979
+    let x1: f32 = 0.0
+    let y1: f32 = 0.0
+    for elem in mut s {
+        let x = elem
+        let y = x - x1 + pole * y1
+        x1 = x
+        y1 = audio.denorm_guard(y)
+        elem = y1
+    }
+    let sum: f64 = 0.0
+    for i in 0..s.len() {
+        sum = sum + s[i].to_f64()
+    }
+    let mean = (sum / s.len().to_f64()).to_f32()
+    for elem in mut s {
+        elem = elem - mean
+    }
+}
+
+/// Usuwa średnią składową stałą z obu kanałów stereo z przeplotem (nie psuje szwu pętli).
+priv fn remove_dc_stereo(mut s: Vec<f32>) {
+    let frames = s.len() / 2
+    if frames == 0 { return }
+    let sum_l: f64 = 0.0
+    let sum_r: f64 = 0.0
+    for i in 0..frames {
+        sum_l = sum_l + s[i * 2].to_f64()
+        sum_r = sum_r + s[i * 2 + 1].to_f64()
+    }
+    let ml = (sum_l / frames.to_f64()).to_f32()
+    let mr = (sum_r / frames.to_f64()).to_f32()
+    for i in 0..frames {
+        s[i * 2] = s[i * 2] - ml
+        s[i * 2 + 1] = s[i * 2 + 1] - mr
+    }
+}
+
+/// Gładkie wygaszenie początku i końca (brak trzasku), kończy dokładnie na zerze.
+priv fn apply_fades_mono(mut s: Vec<f32>, fade_in_ms: f32, fade_out_ms: f32) {
+    let n = s.len()
+    if n < 4 { return }
+    let fi = std.num.min(n / 2, (audio.clamp_f32(fade_in_ms, 0.5, 500.0) * 0.001 * SR_F).to_u64())
+    let fo = std.num.min(n / 2, (audio.clamp_f32(fade_out_ms, 1.0, 800.0) * 0.001 * SR_F).to_u64())
+    for i in 0..fi {
+        let u = i.to_f32() / fi.to_f32()
+        let g = u * u * (3.0 - 2.0 * u)
+        s[i] = s[i] * g
+    }
+    for i in 0..fo {
+        let idx = n - 1 - i
+        let u = i.to_f32() / fo.to_f32()
+        let g = u * u * (3.0 - 2.0 * u)
+        s[idx] = s[idx] * g
+    }
+    s[0] = 0.0
+    s[n - 1] = 0.0
+}
+
+/// Największy poziom z ważeniem K (ITU-R BS.1770-4, 48 kHz) w oknie 100 ms,
+/// liczony jak dla dwóch jednakowych kanałów `(x, x)`.
+/// Dla samego mono `ffmpeg` pokaże wartość o ok. 3 dB niższą.
+priv fn peak_100ms_k_lufs(mono: [f32]) -> f32 {
+    let n = mono.len()
+    if n == 0 { return -120.0 }
+    // Dokładne współczynniki BS.1770-4 dla 48 kHz (zgodne z `pkg/audio`).
+    let s1_z1: f64 = 0.0
+    let s1_z2: f64 = 0.0
+    let s2_z1: f64 = 0.0
+    let s2_z2: f64 = 0.0
+    let kw: Vec<f64> = Vec.with_capacity(n)
+    for i in 0..n {
+        let x = mono[i].to_f64()
+        let y1 = 1.53512485958697 * x + s1_z1
+        s1_z1 = -2.69169618940638 * x + 1.69065929318241 * y1 + s1_z2
+        s1_z2 = 1.19839281085285 * x - 0.73248077421585 * y1
+        let y2 = y1 + s2_z1
+        s2_z1 = -2.0 * y1 + 1.99004745483398 * y2 + s2_z2
+        s2_z2 = y1 - 0.99007225036621 * y2
+        kw.push(y2 * y2)
+    }
+    let win: u64 = 4800
+    let best_ms: f64 = 0.0
+    if n <= win {
+        let acc: f64 = 0.0
+        for i in 0..n { acc = acc + kw[i] }
+        best_ms = acc / n.to_f64()
+    } else {
+        let acc: f64 = 0.0
+        for i in 0..win { acc = acc + kw[i] }
+        best_ms = acc / win.to_f64()
+        for i in win..n {
+            acc = acc + kw[i] - kw[i - win]
+            let ms = acc / win.to_f64()
+            if ms > best_ms { best_ms = ms }
+        }
+    }
+    // Dwa jednakowe kanały: suma mocy L+R = 2 * mean(y^2).
+    let lr_ms = 2.0 * best_ms
+    if lr_ms <= 1.0e-12 { -120.0 } else { (-0.691 + 10.0 * std.f64.log10(lr_ms)).to_f32() }
+}
+
+priv fn mono_as_stereo(mono: [f32]) -> Vec<f32> {
+    let out: Vec<f32> = Vec.with_capacity(mono.len() * 2)
+    for i in 0..mono.len() {
+        let x = mono[i]
+        out.push(x)
+        out.push(x)
+    }
+    out
+}
+
+/// Finalizuje efekt mono: usuwa DC, wygładza końce, wyrównuje **wszystkie** efekty tą samą
+/// miarą (maksymalne 100 ms ważone K dla dwóch jednakowych kanałów) i ogranicza szczyt prawdziwy
+/// do `-1,5 dBTP`.
+priv fn finalize_cue(move raw: Vec<f32>, target_db: f32, fade_in_ms: f32, fade_out_ms: f32) -> Vec<f32> {
+    dc_block_mono(mut raw)
+    apply_fades_mono(mut raw, fade_in_ms, fade_out_ms)
+
+    // Miękkie nasycenie (jak taśma), żeby ostre szczyty nie ograniczały postrzeganej głośności.
+    let pre_pk: f32 = 0.0
+    for i in 0..raw.len() {
+        let a = raw[i].abs()
+        if a > pre_pk { pre_pk = a }
+    }
+    if pre_pk > 0.05 {
+        let norm = 1.0 / pre_pk
+        let drive: f32 = 1.35
+        for elem in mut raw {
+            elem = audio.tanh7(elem * norm * drive) * pre_pk
+        }
+    }
+
+    let cur_db = peak_100ms_k_lufs(raw.view_of())
+    if cur_db <= -100.0 {
+        return raw
+    }
+
+    let st = mono_as_stereo(raw.view_of())
+    let raw_m = audio.measure_lufs(st.view_of(), SR)
+    let gain_db = audio.clamp_f32(target_db - cur_db, -36.0, 30.0)
+    let lim_ceil_db: f32 = -1.55
+    let pred_tp_db = raw_m.true_peak_dbtp + gain_db
+
+    let mono_out: Vec<f32> = Vec.with_capacity(raw.len())
+    if pred_tp_db > lim_ceil_db {
+        let ceil_lin = std.f64.pow(10.0, (lim_ceil_db.to_f64() - 0.08) / 20.0)
+        let drive_db = gain_db
+        let limited: Vec<f32> = Vec.filled(st.len(), 0.0)
+        // Do dwóch drobnych poprawek, żeby po limiterze poziom mieścił się w ±1 dB od celu.
+        for iter in 0..3 {
+            let drive_mul = std.f64.pow(10.0, audio.clamp_f32(drive_db, -36.0, 30.0).to_f64() / 20.0)
+            audio.apply_true_peak_limiter(st.view_of(), mut limited, SR, drive_mul, ceil_lin)
+            if iter == 2 { break }
+            let probe: Vec<f32> = Vec.with_capacity(raw.len())
+            for i in 0..raw.len() { probe.push(limited[i * 2]) }
+            let err = target_db - peak_100ms_k_lufs(probe.view_of())
+            if err.abs() <= 0.25 { break }
+            drive_db = audio.clamp_f32(drive_db + err * 1.15, -36.0, 30.0)
+        }
+        for i in 0..raw.len() {
+            mono_out.push(audio.clamp_f32(limited[i * 2], -0.99, 0.99))
+        }
+    } else {
+        let gain = audio.db_to_lin(gain_db)
+        for i in 0..raw.len() {
+            mono_out.push(audio.clamp_f32(raw[i] * gain, -0.99, 0.99))
+        }
+    }
+
+    // Usuń ewentualne resztki DC po limiterze i wyrównaj końce do zera.
+    let sum: f64 = 0.0
+    for i in 0..mono_out.len() { sum = sum + mono_out[i].to_f64() }
+    let mean = (sum / mono_out.len().to_f64()).to_f32()
+    for elem in mut mono_out { elem = elem - mean }
+    apply_fades_mono(mut mono_out, 1.0, 6.0)
+    // Bezpieczny zapas na ewentualne drobne przesunięcie DC (tylko gdy blisko progu).
+    if pred_tp_db > lim_ceil_db - 0.15 {
+        let fin_st = mono_as_stereo(mono_out.view_of())
+        let fin_m = audio.measure_lufs(fin_st.view_of(), SR)
+        if fin_m.true_peak_dbtp > -1.52 {
+            let trim = audio.db_to_lin(-1.55 - fin_m.true_peak_dbtp)
+            for elem in mut mono_out { elem = elem * trim }
+        }
+    }
+    mono_out
+}
