@@ -143,7 +143,7 @@ priv fn on_sheet(d: Desk, s: Scene, sheet: Sheet, a: Decision) -> bool {
         .Seat { who, by } => {
             if d.alone || !(d.screen is .Table { .. }) { return false }
             let .Some(v) = s.view else { return false }
-            v.mode != .Over && (who == "enemies" || (by != .Bot && party(v, who)))
+            v.mode != .Over && (if who == "enemies" { by != .Player } else { by != .Bot && party(v, who) })
         }
         _ => false
     }

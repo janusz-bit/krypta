@@ -306,6 +306,7 @@ pub const ENEMIES: str = "enemies"
 
 priv fn control(mut p: Play, who: str, by: Controller) fails { Refusal } {
     if who == ENEMIES {
+        if by == .Player { fail Refusal { why: "Wrogami gra bot albo agent." } }
         p.state.enemies = by
         for u in mut p.state.units { if u.side == .Foes { u.by = by } }
         for board in mut p.state.boards {

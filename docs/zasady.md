@@ -228,6 +228,7 @@ Schemat danych: `core/content.blood`.
 
 ## 11. Boty
 
+- **Kto gra.** Bohaterem gra człowiek albo agent, wrogami bot albo agent. Inne `control` to odmowa: `Wrogami gra bot albo agent.` albo `Bohaterem gra człowiek albo agent, nie bot.`
 - Deterministyczne: ten sam stan daje tę samą czynność. Nie znają niczego, czego nie widzi ich strona.
 - Wróg wybiera z ruchów i ciosów ten o najlepszym wyniku: szansa × obrażenia (z wrażliwością, nie więcej niż PW celu), premia za powalenie, kara za okazyjne ataki i drogę, dla strzelców premia za dystans, dla walczących wręcz za osaczenie. Omija ogień i światło go nie dziwi.
 - Na poziomie „Opowieść” wybiera drugi najlepszy cios, jeśli jest. Na poziomie „Próba” ceni osaczenie cztery razy bardziej i skupia ataki na najciężej rannym.
