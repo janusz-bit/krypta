@@ -199,6 +199,8 @@ pub fn use_thing(w: World, mut p: Play, unit: u64, thing: u64, verb: Verb, spark
     if !why.is_empty() { fail Refusal { why } }
     // Ognia przy dalekich schodach podpowiedź mogła nie znać.
     if burning(w, p.state, t) && !quenches(me, verb) { fail Refusal { why: AFLAME } }
+    // Dopiero teraz: wcześniejsza odmowa mówiłaby o rzeczy, której drużyna nie zna albo nie sięga.
+    if trial(t, verb) is .Some(_) { can_spark(p.state, unit, spark)? } else if spark { fail Refusal { why: NO_ROLL } }
     // Z daleka sięga tylko Zimny płomień i tylko on gasi to, co płonie.
     let cold = me.at.dist(t.at) > 1 || burning(w, p.state, t)
     if p.state.battle is .Some(_) && costly(t, verb) {
@@ -287,8 +289,8 @@ priv fn shift(w: World, mut p: Play, unit: u64, thing: u64) -> bool {
     free
 }
 
-/// Atak wymierzony w znaną rzecz zamiast w istotę, np. ognisty pocisk w oliwę. Akcję zabiera silnik.
-pub fn shoot_thing(w: World, mut p: Play, unit: u64, attack: Attack, thing: u64) fails { Refusal } {
+/// Atak wymierzony w znaną rzecz zamiast w istotę, np. ognisty pocisk w oliwę. Trafia zawsze, więc iskra nie ma tu czego poprawić. Akcję zabiera silnik.
+pub fn shoot_thing(w: World, mut p: Play, unit: u64, attack: Attack, thing: u64, spark: bool) fails { Refusal } {
     let t = p.state.boards[p.state.place].things[thing].clone()
     let me = p.state.units[unit]
     let from = me.at
@@ -298,6 +300,7 @@ pub fn shoot_thing(w: World, mut p: Play, unit: u64, attack: Attack, thing: u64)
     if !in_range(w.grids[p.state.place], p.state.barriers(), from, attack, t.at) { fail Refusal { why: "Coś zasłania cel." } }
     if burning(w, p.state, t) { fail Refusal { why: AFLAME } }
     if from == t.at { fail Refusal { why: STEP_OFF } }
+    if spark { fail Refusal { why: NO_ROLL } }
     let event = Event.Launched { unit: me.id.clone(), attack: .Some(attack.id), at: t.at }
     let line = "${me.name} → ${t.name} (${attack.id.name()})"
     let seen = me.seen

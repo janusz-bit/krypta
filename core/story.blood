@@ -555,6 +555,7 @@ pub fn choose(w: World, mut p: Play, choice: i32, hero: str, spark: bool) fails 
     bear_out(w, mut p, result ?? Outcome {})
 }
 
+/// Iskra przy czynności, w której o niczym nie decyduje kość.
 const NO_ROLL: str = "Tu nie ma rzutu."
 
 /// Czyści ekran rozmowy przed skutkiem nowej odpowiedzi.

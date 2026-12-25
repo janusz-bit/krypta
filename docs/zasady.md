@@ -10,7 +10,7 @@ Drużyna to tylko bohaterowie scenariusza. Istota z listy miejsca albo ze skutku
 
 - **Okoliczności** to liczby z nazwą: ±2 zwykła, ±4 mocna. Sumują się. Ta sama lista zasila rzut i podpowiedź przed rzutem.
 - **Sukces z kosztem:** zabrakło najwyżej 5 i sytuacja przewiduje cenę (rozmowa z polem `cost`, zamek, wyważanie). Ciosy nie mają kosztu.
-- **Iskra:** dwa rzuty, liczy się lepszy. Wydaje się ją przed rzutem. Drużyna ma najwyżej 3. Porażka w próbie poza walką daje iskrę.
+- **Iskra:** dwa rzuty, liczy się lepszy. Wydaje się ją przed rzutem, a przy czynności bez rzutu jest odmowa `Tu nie ma rzutu.`, bez względu na to, ile iskier zostało. Drużyna ma najwyżej 3. Porażka w próbie poza walką daje iskrę.
 - **Cechy** działają w każdym filarze:
 
 | Cecha | Walka | Teren | Rozmowa |
@@ -189,7 +189,7 @@ Schemat danych: `core/content.blood`.
 - **Na ekranie** są kwestie ze skutku poprzedniej odpowiedzi i z bieżącego węzła, razem ze skutkami `say`. Stan trzyma je w `Talk`, więc odświeżona karta pokazuje to samo.
 - **Odpowiedzi** z niespełnionym warunkiem i polem `locked` widać z powodem, bez niego są ukryte. Odpowiedź z `who` widać też z powodem `Nie ma tu: Mira.` albo `Mira leży.` Numer odpowiedzi to miejsce na liście w pliku.
 - **`Dalej`** z numerem 0 to jedyna odpowiedź węzła, który nie ma odpowiedzi albo w którym żadnej nie da się teraz wybrać. Prowadzi do `next` węzła albo kończy rozmowę, więc nikt nie utknie.
-- **Kto odpowiada:** bohater z `who`, wskazany w komendzie albo ten z najlepszą szansą. Iskra bez próby to odmowa `Tu nie ma rzutu.`
+- **Kto odpowiada:** bohater z `who`, wskazany w komendzie albo ten z najlepszą szansą.
 - **`stakes`** zapisują wspomnienia od razu po wyborze, bez względu na wynik próby. Dziennik mówi tylko `Bran to zapamięta.` To samo zdanie nie zapisuje się u bohatera drugi raz.
 - **Kolejność skutków odpowiedzi:** wspomnienia, próba, kwestie, `do`, przejście do `next`. Rachunek próby powstaje przed wspomnieniami: decyzja, która zraża Brana, odbierze jego pomoc dopiero w następnej próbie, bo inaczej podpowiedź by kłamała.
 - **`play`** uruchamia scenę na tych samych warunkach co moment (`if`, `unless`, raz bez `again`). Naraz rozgrywa się najwyżej 8 scen uruchomionych jedna z drugiej: głębiej `play` nic nie robi, a momenty czekają w kolejce. Sceny, które bez końca budzą się nawzajem albo wołają po wiele razy, po 500 krokach kolejki albo 1000 skutkach milkną do końca czynności, żeby ktoś doszedł do głosu. Skutki ponad limit przepadają, a momenty, które nie dotyczą miejsca, np. spełniony cel albo upadek bohatera, poczekają do następnej czynności. Klęska obudzi wtedy drużynę od razu, a jej sceny zagrają potem.
