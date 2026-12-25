@@ -391,7 +391,7 @@ html:is([data-screen='start'], [data-screen='missions'], [data-mode='over']) #hu
 
 /* Na wąskim ekranie karta staje w miejscu paska, a w rozmowie w miejscu jej arkusza. */
 html[data-card] #bar { display: none; }
-html[data-card][data-mode='talk'] #talk { display: none; }
+html[data-card=''][data-mode='talk'] #talk { display: none; }
 
 /* ---------- rozmowa ---------- */
 
@@ -621,6 +621,27 @@ html[data-sheet='talent'] :is(#place, #tools, #order, #labels, #camp, #foot), ht
   /* Cała odpowiedź stoi obok w rozmowie; niżej, gdzie karta ją zastępuje, trzeba ją dać w całości. */
   .card-sub { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
   html[data-mode='talk'] #foot { padding-right: calc(30rem + 1rem); }
+}
+
+/* Wynik niczego nie pyta, więc nie zastępuje rozmowy, która zaczęła się po rzucie: staje nad nią albo obok niej. */
+@container (max-width: 35.99rem) or ((max-width: 53.74rem) and (min-height: 30.01rem)) {
+  html[data-card='result'][data-mode='talk'] #hud { grid-template-rows: auto auto auto minmax(min-content, 1fr) minmax(0, auto); }
+  html[data-card='result'][data-mode='talk'] #foot { grid-area: mid; justify-content: flex-end; margin-bottom: 0.5rem; }
+  html[data-card='result'][data-mode='talk'] #talk { grid-area: foot; position: relative; min-height: 0; max-height: none; }
+}
+/* Telefon poziomo: kwestie z lewej, odpowiedzi z prawej, żeby długa kwestia nie zepchnęła ich pod ekran. */
+@container (min-width: 36rem) and (max-width: 53.74rem) and (max-height: 30rem) {
+  html:not([data-card]) #talk { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto auto 1fr; gap: 0.75rem 1.25rem; }
+  html:not([data-card]) .choices { grid-area: 1 / 2 / 4 / 3; align-content: start; }
+}
+/* Telefon poziomo: na wynik nad rozmową brakuje wysokości, więc dzielą się szerokością. */
+@container (min-width: 36rem) and (max-width: 53.74rem) and (max-height: 30rem) {
+  html[data-card='result'][data-mode='talk'] #foot { padding-right: calc(50% + 0.5rem); }
+  html[data-card='result'][data-mode='talk'] #talk { left: 50%; border-left: var(--line) solid var(--seam); border-radius: var(--r) 0 0 0; }
+}
+@container (min-width: 53.75rem) and (max-width: 63.99rem) {
+  html[data-card='result'][data-mode='talk'] #foot { grid-template-columns: minmax(0, 1fr); padding-right: calc(30rem + 1rem); }
+  html[data-card='result'][data-mode='talk'] #foot > #card { grid-area: 1 / 1 / 4 / 2; }
 }
 
 /* ---------- tablet i telefon poziomo: karta próby nie musi zajmować całej szerokości ---------- */

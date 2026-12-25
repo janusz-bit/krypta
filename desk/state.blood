@@ -61,6 +61,12 @@ pub fn name_of(v: krypta.core.View, id: str) -> str {
     id.clone()
 }
 
+/// Czyje sprawy widać pod odpowiedzią: tylko drużyny. Bohater, który jeszcze nie dołączył, nie zdradza,
+/// kim jest ani że mu zależy, a widok nie zna nawet jego imienia.
+pub fn stakes_of(v: krypta.core.View, c: krypta.core.ChoiceView) -> Vec<krypta.core.StakeView> {
+    [s.clone() for s in c.stakes if v.units.any({ u => u.id == s.hero && u.side == .Party })]
+}
+
 /// Nazwa ataku tak, jak ją pisze katalog: małą literą.
 pub fn attack_word(v: krypta.core.View, unit: str, attack: str) -> str {
     for u in v.units {

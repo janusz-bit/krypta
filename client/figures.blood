@@ -69,6 +69,8 @@ fn App.muster(mut app: App, units: [krypta.core.UnitView]) {
         if app.figures[i].cast != cast_of(u.kind) { app.enter(u, units, .Idle); continue }
         if app.figures[i].x != u.at.x.to_f32() || app.figures[i].y != u.at.y.to_f32() { app.place(u.id, u.at.x.to_f32(), u.at.y.to_f32()) }
         if app.figures[i].lying != lying { app.lay(u.id, lying) }
+        // Przeskok mógł zastać ją w połowie pojawiania się.
+        app.stage.set_scale(u.id, 1.0)
         app.dress(u)
     }
 }

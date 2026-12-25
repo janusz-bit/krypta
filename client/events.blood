@@ -123,7 +123,7 @@ fn App.act_out(mut app: App, i: u64, event: krypta.core.Event) -> Option<Beat> {
         .Remembered { .. } => { app.sound(.Remembered, 0.7, .None); .None }
         .ClockTicked { .. } => { app.sound(.WallCrack, 0.9, .None); app.stage.shake(0.3); wait(0.3) }
         .Supplied { sparks, .. } => { if sparks > 0 { app.sound(.Spark, 0.7, .None) }; .None }
-        .Joined { hero } => { app.come(hero, .Idle); wait(0.3) }
+        .Joined { hero } => { app.come(hero, .Idle); .Some(Beat { doing: .Appear { units: [hero.clone()] }, length: 0.3 }) }
         .Left { hero } => .Some(Beat { doing: .Fade { units: [hero.clone()] }, length: 0.3 })
         .Rested { long } => { app.sound(.Snuff, 0.6, .None); wait(if long { 0.9 } else { 0.5 }) }
         .LevelReached { .. } => { app.sound(.Spark, 0.8, .None); .None }

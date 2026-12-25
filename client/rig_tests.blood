@@ -222,6 +222,7 @@ fn Rig.agrees(mut r: Rig) -> str {
         let .Some(i) = r.app.figure(u.id) else { return "brak figurki ${u.id}" }
         let f = r.app.figures[i]
         if f.x != u.at.x.to_f32() || f.y != u.at.y.to_f32() || f.lying != (u.hp <= 0) || f.torch != u.torch { return "figurka ${u.id}" }
+        if r.app.stage.scale_of(u.id) != 1.0 { return "wielkość ${u.id}" }
         if r.app.ready && r.app.at_table() && v.mode is .Explore | .Battle && !v.safe {
             if !r.part("labels").contains("${std.num.max(u.hp, 0)}/${u.max_hp}") { return "napis ${u.id}" }
         }

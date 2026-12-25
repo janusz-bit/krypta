@@ -88,7 +88,7 @@ Czynność bez próby ma na karcie przycisk nazwany czasownikiem, np. `Zgaś`, `
 - **Podejdź i zrób.** Gdy czynność wymaga innego pola, bohater najpierw idzie (poza walką i razem: marszem), a potem robi ją sam, jeśli nadal jest dozwolona z tą samą albo lepszą szansą; gorsza tylko otwiera kartę, tak samo jak iskra, której już nie ma (karta bez iskry). Przerywa to nowy wróg, rozmowa, walka, cudza tura, utracony cel, klawisz albo klik gracza i zerwane połączenie.
 - **Prośba w drodze** blokuje następną, a karta pokazuje toczącą się kość. Po zerwaniu połączenia czeka; nowy pełny stan ją zamyka i nic nie rusza samo.
 
-**Wynik:** ścianka k20 przez 600 ms, suma i próg (`19 na próg 14`), słowo wyniku (`nie udało się`, `udało się z kosztem`, `udało się`; przy ciosie `pudło`, `trafienie`, `trafienie krytyczne`), jedno zdanie skutku. Nazwa celu pochodzi sprzed rzutu, bo pokonanego nie ma już w widoku. Ten sam wiersz z okolicznościami trafia do dziennika.
+**Wynik:** ścianka k20 przez 600 ms, suma i próg (`19 na próg 14`), słowo wyniku (`nie udało się`, `udało się z kosztem`, `udało się`; przy ciosie `pudło`, `trafienie`, `trafienie krytyczne`), jedno zdanie skutku. Nazwa celu pochodzi sprzed rzutu, bo pokonanego nie ma już w widoku. Ten sam wiersz z okolicznościami trafia do dziennika. Gdy po rzucie zaczyna się rozmowa, wynik jej nie zasłania: na wąskim ekranie stoi nad nią, a szerzej i na telefonie poziomo obok. Na telefonie poziomo odpowiedzi stoją z prawej strony kwestii, więc widać je bez przewijania. Pytanie o rzut nadal zajmuje na wąskim ekranie jej miejsce.
 
 ## 5. Zasady świata na ekranie
 

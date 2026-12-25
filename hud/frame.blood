@@ -84,11 +84,12 @@ priv fn flag(name: str, on: bool) -> Mark { Mark { name: name.clone(), value: if
 pub fn marks(f: Frame) -> Vec<Mark> {
     let screen = match f.desk.screen { .Start => "start", .Missions => "missions", .Table { .. } => "table" }
     let mode: Option<str> = .None
-    let card = false
+    let card: Option<str> = .None
     if f.desk.screen is .Table { play } {
         if f.view is .Some(v) {
             mode = .Some(match v.mode { .Explore => if v.safe { "camp" } else { "explore" }, .Battle => "battle", .Talk => "talk", .Over => "over" })
-            card = krypta.desk.in_turn(v, play).carded().is_some() && v.mode != .Over
+            let now = krypta.desk.in_turn(v, play)
+            if now.carded().is_some() && v.mode != .Over { card = .Some(if now.aim is .Resolved { .. } { "result" } else { "" }) }
         }
     }
     let sheet = open_key(f)
@@ -96,7 +97,8 @@ pub fn marks(f: Frame) -> Vec<Mark> {
         Mark { name: "data-screen", value: .Some(screen) },
         Mark { name: "data-mode", value: move mode },
         Mark { name: "data-sheet", value: move sheet },
-        flag("data-card", card),
+        // Karta z wynikiem niczego już nie pyta, więc rozmowa może stać obok niej także na wąskim ekranie.
+        Mark { name: "data-card", value: move card },
         Mark { name: "data-text", value: .Some("${f.desk.settings.text.percent()}") },
         flag("data-calm", f.desk.settings.calm),
         flag("data-contrast", f.desk.settings.contrast),

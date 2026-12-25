@@ -82,6 +82,17 @@ test "rozmowa: sprawa pod odpowiedzią, a po wyborze „Bran to zapamięta.” p
     assert tip_text(b) != "Bran to zapamięta."
 }
 
+test "sprawa bohatera, który nie dołączył, nie daje wnęki ani wskazówki o niej" {
+    let story = porch()
+    for h in mut story.heroes { if h.id == "bran" { h.present = false } }
+    let b = browse(story, 5)
+    let spot = unit_pos(b, "wit")
+    tap(mut b, spot)
+    tap(mut b, spot)
+    assert view(b).mode == .Talk && shown(b, "talk").contains("Otwórz nam.")
+    assert !shown(b, "talk").contains("przysięga") && !shown(b, "talk").contains("bran") && !tip_text(b).contains("Wnęka")
+}
+
 test "gdy skończył się ruch, a cios jest pod ręką: „Bran ma jeszcze atak.”" {
     let b = duel("bran")
     let i = b.game.state.find("bran") ?? 0

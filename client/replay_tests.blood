@@ -24,6 +24,7 @@ priv fn drift(mut app: App) -> str {
     figures.sort()
     wanted.sort()
     if figures != wanted { return "figurki: $figures i $wanted" }
+    for f in app.figures { if app.stage.scale_of(f.id) != 1.0 { return "figurka ${f.id} ma wielkość ${app.stage.scale_of(f.id)}" } }
     if mid.wires != end.wires { return "linki: ${mid.wires} i ${end.wires}" }
     for i in 0..app.reel.queue[0].records.len() {
         let at: Option<(krypta.core.Pos, bool)> = match app.reel.queue[0].records[i].event { .FireSpread(p) => .Some((p, true)), .FireDied(p) => .Some((p, false)), _ => .None }

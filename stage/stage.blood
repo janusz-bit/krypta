@@ -223,6 +223,9 @@ pub fn Stage.set_scale(mut s: Stage, id: str, scale: f32) {
     if find(s.actors, id) is .Some(i) { s.actors[i].scale = scale }
 }
 
+/// Wielkość figurki; 0, gdy jej nie ma.
+pub fn Stage.scale_of(s: Stage, id: str) -> f32 { if find(s.actors, id) is .Some(i) { s.actors[i].scale } else { 0.0 } }
+
 /// Czyja jest tura; pusty napis gasi świecę na podstawce.
 pub fn Stage.set_acting(mut s: Stage, id: str) { s.acting = id.clone() }
 

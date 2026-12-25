@@ -87,6 +87,19 @@ test "ponad 80 zaległych zdarzeń: przeskok do końca bez dymków, dźwięków 
     for line in ["Bran: „Stać!”", "Narrator: „Wiersz 0.”", "Narrator: „Wiersz 60.”"] { assert r.part("sheet").contains(line) }
 }
 
+test "przeskok w połowie pojawiania się zostawia figurkę w pełnej wielkości" {
+    let r = seated(3)
+    r.play(.Direct { effects: [.Play { scene: "maciej" }] })
+    for _ in 0..200 {
+        r.tick(0.02)
+        if r.app.stage.scale_of("maciej") > 0.0 { break }
+    }
+    assert r.app.stage.scale_of("maciej") < 1.0
+    for i in 0..90 { r.play(.Direct { effects: [.Say { who: "Narrator", text: "Wiersz $i." }] }) }
+    r.settle()
+    assert r.agrees() == "" && r.app.stage.scale_of("maciej") == 1.0
+}
+
 test "długa własna komenda nie jest zaległością" {
     let r = seated(1)
     let long = corridor()

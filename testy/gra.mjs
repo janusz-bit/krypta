@@ -422,6 +422,38 @@ step('przycisk naciska tylko ten, kto na nim zaczął; fokus się nie gubi; dźw
   await p.close();
 });
 
+step('wynik próby nie zasłania rozmowy, która zaczęła się po nim', async browser => {
+  for (const [width, height] of [[390, 844], [844, 390], [900, 700], [1280, 960]]) {
+    await tool('start_mission', { id: MISSION, seed: 5 });
+    const p = await browser.page({ width, height, touch: height < 900 && width < 900, scale: 0.1 });
+    await open(p, table());
+    await p.press('start-continue');
+    await p.wait('stół', "!!document.getElementById('act-torch')", 60000);
+    await idle(p);
+    await pressTarget(p, 'aim-use-unlock-krata');
+    await p.press('card-roll');
+    await p.wait('wynik', "!!document.getElementById('card-result')", 60000);
+    await idle(p);
+    await tool('act', { action: { type: 'march', unit: 'bran', to: [3, 1] } });
+    await tool('act', { action: { type: 'talk', unit: 'bran', to: 'wit' } });
+    await p.wait('rozmowa', "!!document.getElementById('choice-0')", 60000);
+    await idle(p);
+    assert.ok(await has(p, 'card-result'), 'wynik zostaje');
+    // Oba widać naraz i da się nacisnąć: ani karta nie leży na rozmowie, ani rozmowa na karcie.
+    assert.ok(await p.spot('card-close'), `${width}: zamknięcie karty`);
+    assert.ok(await p.spot('choice-1'), `${width}: odpowiedź przy wyniku`);
+    // Sama rozmowa pokazuje pierwszą odpowiedź bez przewijania, także na telefonie poziomo.
+    await p.press('card-close');
+    await p.wait('zamknięty wynik', "!document.getElementById('card-result')");
+    await idle(p);
+    assert.ok(await p.run("(() => { document.getElementById('talk').scrollTop = 0; const b = document.getElementById('choice-0').getBoundingClientRect(); return b.top >= 0 && b.bottom <= innerHeight; })()"), `${width}: odpowiedź bez przewijania`);
+    await p.press('choice-1');
+    await p.wait('koniec rozmowy', "document.documentElement.dataset.mode === 'explore'", 60000);
+    clean(p);
+    await p.close();
+  }
+});
+
 step('błąd startu mówi, co się stało', async browser => {
   const p = await browser.page(SMALL);
   await p.send('Page.addScriptToEvaluateOnNewDocument', { source: 'HTMLCanvasElement.prototype.getContext = () => null;' });

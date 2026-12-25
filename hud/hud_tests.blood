@@ -263,7 +263,7 @@ test "karta próby pokazuje rachunek, stawkę i iskrę" {
     assert !card.contains("Dwa rzuty") && !card.contains("Uderz")
     assert card.contains(doing(.Point { trial: .Use { unit: "ilsa", thing: "krata", verb: .Unlock } }))
     assert card.contains(doing(.Confirm { trial: card_of(f) })) && card.contains(doing(.Spark)) && card.contains(doing(.Cancel))
-    assert root(f).contains("data-card")
+    assert root(f).contains(" data-card data-text")
 
     let lit = part(with_play(krypta.hud.sample.trial(), krypta.desk.Play {
         leader: "bran", aim: .Pointed { trial: .Use { unit: "mira", thing: "krata", verb: .Unlock, spark: true } }
@@ -289,6 +289,12 @@ test "bez iskier karta nie ma przełącznika" {
     }
     let card = part(f, "card")
     assert !card.contains("card-spark") && !card.contains("Użyj iskry") && card.contains(doing(.Confirm { trial: card_of(f) }))
+}
+
+test "strona odróżnia kartę z wynikiem od karty z pytaniem o rzut" {
+    assert root(answering()).contains(" data-card data-text")
+    assert root(resolved()).contains(" data-card=\"result\" data-text")
+    assert !root(krypta.hud.sample.talk()).contains("data-card")
 }
 
 test "wynik na karcie ma kość, sumę z progiem i słowo" {
@@ -715,6 +721,48 @@ test "talenty pokazują wszystkie progi, więc pierwszy da się zmienić po drug
     // Czytnik słyszy, który talent wybiera przycisk i czyj arkusz otwiera.
     assert plain(guard) == "Wybierz: Zasłona"
     assert plain(part(krypta.hud.sample.chapel(), "camp")).contains("Zmień talent: Mira")
+}
+
+/// Ta sama klatka bez istot z listy.
+priv fn without(move f: Frame, gone: Vec<str>) -> Frame {
+    if f.view is .Some(v) {
+        let next = v.clone()
+        next.units.retain { u => !gone.contains(u.id) }
+        f.view = .Some(move next)
+    }
+    f
+}
+
+/// Rozmowa z kimś zza zamkniętych drzwi: nie ma go w widoku, więc zna go tylko jego kwestia.
+priv fn unseen(move said: Vec<krypta.core.Spoken>) -> Frame {
+    let f = krypta.hud.sample.talk()
+    if f.view is .Some(v) {
+        let next = v.clone()
+        next.talk = .Some(krypta.core.TalkView { with: "wiezien", said: move said, choices: [] })
+        f.view = .Some(move next)
+    }
+    f
+}
+
+test "rozmówca, którego nie widać, ma imię ze swojej kwestii, a nie identyfikator" {
+    let bran = krypta.core.Spoken { who: "bran", name: "Bran", text: "Kto cię zamknął?" }
+    let html = part(unseen([bran.clone(), krypta.core.Spoken { who: "wiezien", name: "Więźniarka", text: "Panowie z warty." }]), "talk")
+    assert html.contains("id=\"talk-name\">Więźniarka</h2>") && !html.contains("wiezien")
+    assert html.contains("<p class=\"line\">Panowie z warty.</p>") && html.contains(">Bran</b>")
+
+    // Gdy na ekranie mówi sama drużyna, nagłówek ma pierwszego z mówiących, a jego kwestia jest główna.
+    let ours = part(unseen([bran.clone()]), "talk")
+    assert ours.contains("id=\"talk-name\">Bran</h2>") && !ours.contains("wiezien")
+    assert ours.contains("<p class=\"line\">Kto cię zamknął?</p>")
+}
+
+test "pod odpowiedzią nie ma sprawy bohatera, którego nie ma w drużynie" {
+    let f = krypta.hud.sample.talk()
+    assert part(f, "talk").contains("Mira · wolność")
+    let html = part(without(f.clone(), ["mira"]), "talk")
+    assert !html.contains("wolność") && !html.contains("mira") && html.contains("Bran · przysięga")
+    let stranger = without(f.clone(), ["bran", "ilsa", "mira"])
+    assert !part(stranger, "talk").contains("class=\"stakes\"")
 }
 
 test "w rozmowie z towarzyszem jego kwestie są główne, a wtrąca się reszta" {
