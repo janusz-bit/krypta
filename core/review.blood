@@ -322,7 +322,7 @@ priv fn crowding(place: Place, here: str, mut out: Vec<str>) {
 // --- Nazwy ------------------------------------------------------------------------
 
 /// Wszystko, na co wolno się powołać. Skutki sceny też wprowadzają istoty, cele i fakty.
-priv struct Names {
+pub struct Names {
     heroes: Vec<str>
     /// Istoty ze wszystkich miejsc i ze skutków `spawn`, bez bohaterów.
     cast: Vec<str> = []
@@ -342,7 +342,7 @@ priv struct Names {
     stock: Vec<Vec<PropSpec>>
 }
 
-priv fn Names.of(sc: Scenario) -> Names {
+pub fn Names.of(sc: Scenario) -> Names {
     let n = Names {
         heroes: [h.id.clone() for h in sc.heroes], places: [p.id.clone() for p in sc.places], goals: [g.id.clone() for g in sc.goals]
         clocks: [c.id.clone() for c in sc.clocks], scenes: [s.id.clone() for s in sc.scenes], endings: [e.id.clone() for e in sc.endings]
@@ -361,7 +361,7 @@ priv fn Names.of(sc: Scenario) -> Names {
 }
 
 /// Dopisuje to, co wprowadzają skutki.
-priv fn Names.learn(mut n: Names, effects: Vec<Effect>) {
+pub fn Names.learn(mut n: Names, effects: Vec<Effect>) {
     for effect in effects {
         match effect {
             .Set { fact, .. } | .Add { fact, .. } => n.facts.push(fact.clone())

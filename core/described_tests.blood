@@ -107,6 +107,7 @@ priv fn sample_name(refers: Refers, variant: str) -> str {
         .Value => "przysiega"
         .Fact => "fakt"
         .Attack => "longsword"
+        .Event => "step"
     }
 }
 
@@ -192,7 +193,7 @@ priv fn build(book: Book, name: str, variant: str, want: Want, n: u64) -> str {
     object(members)
 }
 
-priv fn roots() -> Vec<str> { ["Scenario", "Command", "Setup"] }
+priv fn roots() -> Vec<str> { ["Scenario", "Command", "Setup", "Walkthrough"] }
 
 priv fn slots(book: Book) -> Vec<Slot> {
     let out: Vec<Slot> = []
@@ -310,6 +311,7 @@ priv fn canonical(root: str, text: str) -> str {
         "Scenario" => again<Scenario>(text)
         "Command" => again<Command>(text)
         "Setup" => again<Setup>(text)
+        "Walkthrough" => again<Walkthrough>(text)
         _ => "!nieznany korzeń"
     }
 }
@@ -536,7 +538,7 @@ test "księga ma te same typy, warianty i pola co źródło" {
     let book = Book.game()
     let source: Vec<Written> = []
     provide { std.sys.Host } {
-        for file in ["core/content.blood", "core/command.blood", "core/talents.blood"] { written(std.sys.Fs.read_text(file)?, mut source) }
+        for file in ["core/content.blood", "core/command.blood", "core/talents.blood", "core/walkthrough.blood"] { written(std.sys.Fs.read_text(file)?, mut source) }
     }
     let wrong: Vec<str> = []
     let names: Vec<str> = []

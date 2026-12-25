@@ -1,0 +1,306 @@
+/// Nagrane przejścia: co je wywraca, co wtedy mówią, i kontrola, która działa bez grania.
+namespace krypta.core
+
+/// Bran i Ilsa w sali z dźwignią, która zgrzyta i liczy pociągnięcia, i z kufrem. Drugie miejsce kończy opowieść.
+priv fn lever_tale() -> Scenario {
+    let sc = stations([
+        Scene { id: "zgrzyt", on: .Use("d"), again: true, effects: [.Say { who: "Narrator", text: "Zgrzyt." }, .Add { fact: "razy" }] }
+        Scene { id: "final", on: .Enter("dalej"), effects: [.Finish("koniec")] }
+    ])
+    sc.places[0].props = [PropSpec { id: "d", kind: .Lever, at: at(3, 3) }, PropSpec { id: "kufer", kind: .Chest, at: at(1, 1) }]
+    sc.places[0].zones = [Zone { id: "kat", at: at(1, 1), size: at(2, 2) }]
+    sc
+}
+
+priv fn pull() -> Command { .Act(.Use { unit: "bran", thing: "d", verb: .Pull }) }
+
+priv fn step(command: Command) -> Step { Step { command: command.clone() } }
+
+priv fn walk_of(steps: Vec<Step>) -> Walkthrough { Walkthrough { name: "proba", setup: Setup { seed: 1 }, steps: steps.clone() } }
+
+/// Trzy kroki, w których wszystko się zgadza.
+priv fn green() -> Walkthrough {
+    walk_of([
+        Step { command: pull(), expect: [.Fact { id: "razy", at_least: .Some(1) }], unless: [.Fact { id: "razy", at_least: .Some(2) }], log: ["Zgrzyt."], events: ["thing_changed", "noise"] }
+        Step { command: .Act(.Use { unit: "bran", thing: "kufer", verb: .Close }), refused: .Some("Tego się nie da") }
+        Step { command: pull(), expect: [.Fact { id: "razy", at_least: .Some(2) }], log: ["Pociągnięte"] }
+    ])
+}
+
+priv fn played(t: Walkthrough) -> Playback { t.play(World.new(lever_tale())) }
+
+/// Krok i niespełnione oczekiwania.
+priv fn stumbled(t: Walkthrough) -> (Option<u64>, Vec<Unmet>) {
+    match played(t).stumble { .Some(s) => (s.step, s.unmet.clone()), .None => (.None, []) }
+}
+
+test "przejście, w którym wszystko się zgadza, dochodzi do końca" {
+    let got = played(green())
+    assert got.stumble.is_none() && got.journal.len() == 3 && got.trace.name == "proba" && got.trace.steps.len() == 3
+    assert got.opening.any({ row => row.contains("poczatek") }) && got.journal[1].is_empty()
+    assert got.state is .Some(s) && s.fact("razy") == 2
+}
+
+test "każde pole kroku umie wywrócić przejście i mówi, na którym kroku i dlaczego" {
+    let more = Cond.Fact { id: "razy", at_least: .Some(3) }
+    let two = Cond.Fact { id: "razy", at_least: .Some(2) }
+    let t = green()
+    t.steps[2].expect = [two.clone(), more.clone()]
+    assert stumbled(t) == (.Some(2), [.Unfulfilled { index: 1, cond: more.clone() }])
+    let u = green()
+    u.steps[2].unless = [more.clone(), two.clone()]
+    assert stumbled(u) == (.Some(2), [.Fulfilled { index: 1, cond: two.clone() }])
+    let v = green()
+    v.steps[2].log = ["Pociągnięte", "Cisza."]
+    assert stumbled(v) == (.Some(2), [.Unsaid { index: 1, text: "Cisza.", last: .None }])
+    let e = green()
+    e.steps[2].events = ["noise", "joined"]
+    assert stumbled(e) == (.Some(2), [.Missing { index: 1, kind: "joined", last: .None }])
+    let r = green()
+    r.steps[1].refused = .None
+    assert stumbled(r) == (.Some(1), [.Refused("Tego się nie da. Można: Otwórz: Skrzynia.")])
+    let j = green()
+    j.steps[1].refused = .Some("Za daleko")
+    assert stumbled(j) == (.Some(1), [.Misjudged { wanted: "Za daleko", why: "Tego się nie da. Można: Otwórz: Skrzynia." }])
+    let a = green()
+    a.steps[2] = Step { command: pull(), refused: .Some("Za daleko") }
+    assert stumbled(a) == (.Some(2), [.Allowed("Za daleko")])
+    let c = green()
+    c.steps[2].command = .Act(.Rest(false))
+    // Inna komenda pada na wszystkich oczekiwaniach naraz.
+    assert stumbled(c) == (.Some(2), [.Unfulfilled { index: 0, cond: two.clone() }, .Unsaid { index: 0, text: "Pociągnięte", last: .Some(0) }])
+}
+
+test "zakończenie i początek też się sprawdza" {
+    let t = green()
+    t.ending = "koniec"
+    assert stumbled(t) == (.None, [.Ended { wanted: "koniec", got: "" }])
+    t.setup.start = [.Travel { place: "dalej" }]
+    t.steps = []
+    assert played(t).stumble.is_none()
+    t.ending = "victory"
+    assert stumbled(t) == (.None, [.Ended { wanted: "victory", got: "koniec" }])
+    t.setup.start = [.Travel { place: "nigdzie" }]
+    let bad = played(t)
+    assert bad.state.is_none() && bad.stumble is .Some(s) && s.step.is_none() && s.unmet[0] is .Unstarted(why) && why.starts_with("`start`, skutek 1: nieznane miejsce")
+}
+
+test "wynik podaje stan sprzed kroku, na którym przejście stanęło, i to, co było zamiast oczekiwanego" {
+    let t = green()
+    t.steps[2].expect = [.Fact { id: "razy", at_least: .Some(9) }]
+    let got = played(t)
+    assert got.state is .Some(before) && before.fact("razy") == 1
+    let .Some(s) = got.stumble else { assert false; return }
+    assert s.journal == ["Pociągnięte: Dźwignia.", "Narrator: „Zgrzyt.”"] && s.events == ["thing_changed", "noise", "said"]
+    assert got.journal.len() == 2
+}
+
+test "pierwszy krok widzi też otwarcie gry, a następne już nie" {
+    let t = walk_of([Step { command: pull(), log: ["poczatek"], events: ["spotted"] }])
+    t.setup.start = []
+    let sc = lever_tale()
+    sc.places[0].units = [foe("wojt", .Villager, 8, 6, .Watching)]
+    let w = World.new(sc)
+    assert t.play(w).stumble.is_none()
+    t.steps = [step(pull()), Step { command: pull(), log: ["poczatek"], events: ["spotted"] }]
+    let late = t.play(w).stumble
+    assert late is .Some(s) && s.unmet == [.Unsaid { index: 0, text: "poczatek", last: .Some(0) }, .Missing { index: 0, kind: "spotted", last: .Some(0) }]
+}
+
+test "przewidziana odmowa niczego nie zmienia, a krok po niej toczy się dalej" {
+    let sc = lever_tale()
+    let w = World.new(sc)
+    let with = green().play(w)
+    let t = green()
+    t.steps = [t.steps[0].clone(), t.steps[2].clone()]
+    let without = t.play(w)
+    assert with.stumble.is_none() && with.state == without.state && with.trace.steps[1].marks.is_empty() && !with.trace.steps[1].checked
+}
+
+test "wykonanie przejścia daje ten sam stan i dziennik co ta sama lista komend w zwykłej grze" {
+    let refused: u64 = 0
+    for seed in 0..40u32 {
+        let sc = wild_tale(seed)
+        let dice = Rng.new(seed + 900)
+        let (g, opening) = fresh(sc, Setup { seed })
+        let steps: Vec<Step> = []
+        let rows: Vec<Vec<str>> = []
+        for _ in 0..25 {
+            if g.view(.Party).mode == .Over { break }
+            let command: Command = if dice.die(3) == 1 { wild_command(mut dice) } else { .Act(wild_step(g, mut dice)) }
+            try {
+                let log = g.apply(command)?
+                let kinds: Vec<str> = []
+                for r in log { if !kinds.contains(r.event.tag()) && kinds.len() < 20 { kinds.push(r.event.tag()) } }
+                steps.push(Step { command: command.clone(), events: move kinds })
+                rows.push(summarize(log))
+            } catch { Refusal { why } => {
+                refused += 1
+                steps.push(Step { command: command.clone(), refused: .Some(why) })
+                rows.push([])
+            } }
+        }
+        let t = Walkthrough { name: "losowe", setup: Setup { seed }, steps: move steps, ending: g.state.ending.clone() }
+        let got = t.play(World.new(sc))
+        if got.stumble is .Some(s) { assert s.text(t) == ""; continue }
+        assert got.state == .Some(g.state.clone()) && got.opening == summarize(opening)
+        for i in 1..rows.len() { assert got.journal[i] == rows[i] }
+        // Zapis na dysku nie zmienia przejścia.
+        let again: Walkthrough = std.json.decode(std.json.encode(t))?
+        assert again == t
+    }
+    assert refused > 100
+}
+
+test "tekst wyniku mówi, który krok, które oczekiwanie i co było zamiast tego" {
+    let t = green()
+    t.steps[2].expect = [.Fact { id: "razy", at_least: .Some(9) }]
+    t.steps[2].log = ["Tego się nie da", "Zgrzyt!"]
+    t.steps[2].events = ["joined"]
+    let .Some(s) = played(t).stumble else { assert false; return }
+    let rows = s.text(t).lines()
+    assert rows[0] == "Przejście `proba`, krok 3 z 3 (`steps/2`): {\"type\":\"act\",\"action\":{\"type\":\"use\",\"unit\":\"bran\",\"thing\":\"d\",\"verb\":\"pull\",\"spark\":false}}"
+    assert rows[1] == "- nie zachodzi {\"type\":\"fact\",\"id\":\"razy\",\"at_least\":9} (`steps/2/expect/0`)"
+    assert rows[3] == "- w dzienniku nie padło „Zgrzyt!” (`steps/2/log/1`)" && rows[4] == "- nie zaszło zdarzenie `joined` (`steps/2/events/0`)"
+    assert rows[5] == "Dziennik kroku:" && rows[6] == "  Pociągnięte: Dźwignia." && rows[rows.len() - 1] == "Zdarzenia kroku: thing_changed, noise, said."
+    let u = green()
+    u.steps[1] = Step { command: pull(), log: ["Pociągnięte"], unless: [.At("sala")] }
+    u.steps[2].log = ["poczatek"]
+    let .Some(k) = played(u).stumble else { assert false; return }
+    assert k.text(u).contains("- zachodzi {\"type\":\"at\",\"place\":\"sala\"}, a miało nie (`steps/1/unless/0`)")
+    u.steps[1].unless = []
+    let .Some(m) = played(u).stumble else { assert false; return }
+    assert m.text(u).contains("„poczatek” (`steps/2/log/0`); ostatnio w kroku 1")
+    let r = green()
+    r.steps[1].refused = .Some("Za daleko")
+    let .Some(d) = played(r).stumble else { assert false; return }
+    assert d.text(r).ends_with("- odmowa miała mówić „Za daleko” (`steps/1/refused`), a mówi: Tego się nie da. Można: Otwórz: Skrzynia.")
+    let e = green()
+    e.ending = "koniec"
+    let .Some(f) = played(e).stumble else { assert false; return }
+    assert f.text(e) == "Przejście `proba`: opowieść miała skończyć się zakończeniem `koniec` (`ending`), a trwa dalej"
+}
+
+// --- Kontrola bez grania ----------------------------------------------------------------
+
+priv fn walk_notes(t: Walkthrough) -> Vec<str> { review_walks(lever_tale(), [t.clone()]) }
+
+test "dobre przejście nie ma uwag, a zepsute mówi, w którym kroku i co poprawić" {
+    assert walk_notes(green()) == []
+    let wrong: Vec<(Step, str)> = [
+        (Step { command: pull(), expect: [.Down("nikt")] }, "nieznana istota `nikt`. Do wyboru: `bran`, `ilsa`, `mira`, `kosc`.")
+        (Step { command: pull(), unless: [.At("nigdzie")] }, "nieznane miejsce `nigdzie`."), (Step { command: pull(), expect: [.Round(0)] }, "pole `at_least` ma wartość 0")
+        (Step { command: pull(), log: [" "] }, "tekst w `log` jest pusty"), (Step { command: pull(), events: ["wybuch"] }, "nieznany rodzaj zdarzenia `wybuch`. Do wyboru: `battle_started`")
+        (Step { command: pull(), refused: .Some("") }, "powód w `refused` jest pusty")
+        (Step { command: pull(), refused: .Some("Za"), log: ["x"] }, "komenda ma dostać odmowę"), (Step { command: pull(), refused: .Some("Za"), expect: [.NoFoes] }, "komenda ma dostać odmowę")
+        (Step { command: pull(), refused: .Some("Za"), unless: [.NoFoes] }, "komenda ma dostać odmowę"), (Step { command: pull(), refused: .Some("Za"), events: ["step"] }, "komenda ma dostać odmowę")
+        (step(.Act(.Use { unit: "bran", thing: "dzwignia", verb: .Pull })), "nieznana nazwa w polu `thing` `dzwignia`. Do wyboru: `d`, `kufer`.")
+        (step(.Act(.Rest(false))), ""), (step(.Act(.Attack { unit: "bran", attack: "topor", target: "kosc" })), "nieznana nazwa w polu `attack` `topor`.")
+        (step(.Act(.Torch { unit: "kosc", lit: true })), "nieznana nazwa w polu `unit` `kosc`. Do wyboru: `bran`, `ilsa`, `mira`.")
+        (step(.Control { who: "kosc", by: .Agent }), "nieznana nazwa w polu `who` `kosc`. Do wyboru: `enemies`, `bran`, `ilsa`, `mira`.")
+        (step(.Direct([.Tick { clock: "x" }])), "nieznany zegar `x`.")
+    ]
+    for (bad, part) in wrong {
+        let t = green()
+        t.steps.push(bad.clone())
+        let notes = walk_notes(t)
+        if part.is_empty() { assert notes == []; continue }
+        assert "$part ${notes.len()} ${notes[0].starts_with("Przejście `proba`, krok 4: ") && notes[0].contains(part)}" == "$part 1 true"
+        assert !only_notes(notes)
+    }
+    // Nieznana nazwa w komendzie, która ma dostać odmowę, to właśnie to, o co pyta krok.
+    let t = green()
+    t.steps.push(Step { command: .Act(.Talk { unit: "bran", to: "nikt" }), refused: .Some("Nie widać") })
+    assert walk_notes(t) == [] && played(t).stumble.is_none()
+}
+
+test "nazwa wprowadzona po drodze jest znana, także druga istota o tym samym imieniu" {
+    let t = walk_of([Step { command: .Direct([.AddGoal(Goal { id: "nowy", text: "Nowy" })]), unless: [.GoalDone("nowy")] }, Step { command: .Direct([.Set { fact: "nowy" }]), expect: [.Fact { id: "nowy" }] }])
+    assert walk_notes(t) == [] && played(t).stumble.is_none()
+    t.setup.start = [.Spawn(foe("stroz", .Skeleton, 9, 6, .Asleep)), .Spawn(foe("stroz", .Skeleton, 8, 5, .Asleep))]
+    t.steps = [Step { command: pull(), unless: [.Down("stroz-2")] }]
+    assert walk_notes(t) == [] && played(t).stumble.is_none()
+    t.steps = [Step { command: pull(), unless: [.Down("nikt-2")] }]
+    assert walk_notes(t).len() == 1
+}
+
+test "nazwy przejść są różne, zakończenie znane, a start sprawdzony" {
+    let t = green()
+    assert review_walks(lever_tale(), [t.clone(), t.clone()]) == ["Przejścia: powtórzony identyfikator przejścia `proba`. Każdy musi być inny."]
+    t.name = "Zła nazwa"
+    assert walk_notes(t)[0].contains("jest zły")
+    t.name = "proba"
+    t.ending = "x"
+    assert walk_notes(t) == ["Przejście `proba`: nieznane zakończenie `x`. Do wyboru: `koniec`."]
+    for fine in ["koniec", "victory", "defeat"] { t.ending = fine.clone(); assert walk_notes(t) == [] }
+    t.setup.start = [.Join("nikt"), .StandDown("mira")]
+    let notes = walk_notes(t)
+    assert notes[0].starts_with("Przejście `proba`, `start`, skutek 1: nieznany bohater `nikt`")
+    t.setup.start = [.Travel { place: "obok" }, .Set { fact: "x" }, .Light { prop: "kufer" }]
+    assert walk_notes(t).len() == 1
+}
+
+test "przejście, które niczego nie oczekuje, dostaje uwagę, ale nie błąd" {
+    let notes = walk_notes(walk_of([step(pull())]))
+    assert notes.len() == 1 && notes[0].starts_with("Uwaga: Przejście `proba` niczego nie oczekuje") && only_notes(notes)
+    let t = walk_of([])
+    assert walk_notes(t).len() == 1
+    t.ending = "koniec"
+    assert walk_notes(t) == []
+}
+
+test "granice kroku i przejścia są te same co w księdze" {
+    let book = Book.game()
+    let bounded: Vec<str> = []
+    for name in ["Walkthrough", "Step"] {
+        for f in type_of(book, name).fields { if f.least.is_some() || f.most.is_some() { bounded.push("$name.${f.key} ${f.least ?? 0} ${f.most ?? 0}") } }
+    }
+    // Nowa granica musi dostać swój wiersz niżej.
+    assert "$bounded" == "[Walkthrough.name 1 60, Walkthrough.steps 0 2000, Step.expect 0 20, Step.unless 0 20, Step.log 0 20, Step.events 0 20, Step.refused 1 400]"
+    let ascii = letters(60).replace("\"", "")
+    let cases: Vec<(Walkthrough, bool)> = [
+        (Walkthrough { name: ascii.clone(), ..green() }, true), (Walkthrough { name: "a$ascii", ..green() }, false), (Walkthrough { name: "", ..green() }, false)
+        (Walkthrough { steps: [Step { command: pull(), log: ["x"] } for _ in 0..2000], ..green() }, true), (Walkthrough { steps: [Step { command: pull(), log: ["x"] } for _ in 0..2001], ..green() }, false)
+    ]
+    for (count, fine) in [(20u64, true), (21, false)] {
+        cases.push((walk_of([Step { command: pull(), expect: [.NoFoes for _ in 0..count] }]), fine))
+        cases.push((walk_of([Step { command: pull(), unless: [.Round(1) for _ in 0..count] }]), fine))
+        cases.push((walk_of([Step { command: pull(), log: ["x" for _ in 0..count] }]), fine))
+        cases.push((walk_of([Step { command: pull(), events: ["said" for _ in 0..count] }]), fine))
+    }
+    for (count, fine) in [(400u64, true), (401, false)] { cases.push((walk_of([Step { command: pull(), refused: .Some(long_text(count)) }]), fine)) }
+    for i in 0..cases.len() { assert "$i ${walk_notes(cases[i].0) == []}" == "$i ${cases[i].1}" }
+    // Z tysięcy kroków zostaje jedna uwaga, a nie tysiące.
+    assert walk_notes(cases[4].0) == ["Przejście `proba` ma 2001 kroków, a może mieć najwyżej 2000."]
+}
+
+// --- Inne ziarno ------------------------------------------------------------------------------
+
+test "naprawa znajduje pierwsze ziarno, które spełnia oczekiwania, a gdy takiego nie ma, nic nie obiecuje" {
+    let sc = lever_tale()
+    sc.places[0].props = [PropSpec { id: "kufer", kind: .Chest, at: at(3, 3), lock: 18 }]
+    let w = World.new(sc)
+    let t = walk_of([Step { command: .Act(.Use { unit: "bran", thing: "kufer", verb: .Bash }), log: ["świetny rzut"] }])
+    let found = t.reseed(w) ?? 9999
+    assert found > 0 && found < RESEEDS
+    for seed in 0..found + 1 {
+        let u = t.clone()
+        u.setup.seed = seed
+        assert "$seed ${u.play(w).stumble.is_none()}" == "$seed ${seed == found}"
+    }
+    t.steps[0].log = ["Tego nikt nie powie"]
+    assert t.reseed(w).is_none()
+    // Reszta `setup` zostaje.
+    t.steps[0].log = ["świetny rzut"]
+    t.setup.start = [.Travel { place: "obok" }]
+    assert t.reseed(w).is_none()
+}
+
+test "zapis przejścia trzyma się formatu z dokumentu, a nieznane pole jest błędem" {
+    let text = r#"{"name":"a","setup":{"seed":1,"challenge":"journey"},"steps":[{"do":{"type":"act","action":{"type":"rest","long":false}},"expect":[{"type":"no_foes"}],"log":["Krótki"]},{"do":{"type":"control","who":"bran","by":"agent"},"events":["controlled"]},{"do":{"type":"act","action":{"type":"end_turn","unit":"bran"}},"refused":"tylko w walce"}],"ending":"koniec"}"#
+    let t: Walkthrough = std.json.decode(text)?
+    assert std.json.encode(t) == text && t.steps[2].refused == .Some("tylko w walce") && t.steps[1].refused.is_none()
+    for bad in [text.replace("\"log\"", "\"dziennik\""), text.replace("\"ending\"", "\"koniec\""), text.replace("\"do\":{\"type\":\"control\"", "\"command\":{\"type\":\"control\"")] {
+        assert try { let _: Walkthrough = std.json.decode(bad)?; false } catch { std.json.Bad { .. } => true }
+    }
+}

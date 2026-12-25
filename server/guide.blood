@@ -51,7 +51,7 @@ priv fn list_name(r: krypta.core.Refers) -> str {
     match r {
         .Nothing => "", .Unit => "unit", .Npc => "npc", .Hero => "hero", .Foe => "foe", .Target => "target", .Controlled => "controlled"
         .Prop => "prop", .Zone => "zone", .Place => "place", .Entry => "entry", .Scene => "scene", .Node => "node", .Goal => "goal"
-        .Clock => "clock", .Ending => "ending", .Value => "value", .Fact => "fact", .Attack => "attack"
+        .Clock => "clock", .Ending => "ending", .Value => "value", .Fact => "fact", .Attack => "attack", .Event => "event"
     }
 }
 

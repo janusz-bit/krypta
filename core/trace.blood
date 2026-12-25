@@ -59,3 +59,170 @@ pub fn Play.stepped_since(p: Play, since: u64) -> bool {
     for i in since..p.log.len() { if p.log[i].event is .Step { .. } { return true } }
     false
 }
+
+// --- Zapis jednej gry -----------------------------------------------------------------
+
+/// Co zaszło w jednym kroku przejścia. Pierwszy krok niesie też otwarcie gry, bo nie ma ono własnego.
+@derive(Eq, Show)
+pub struct Footprint {
+    /// Komendy, czynności, czasowniki, momenty, skutki, talenty i zdarzenia (`Event.step`), każde raz.
+    pub marks: Vec<str> = []
+    /// Warunki scenariusza, które po kroku zachodzą, i te, które nie zachodzą: `Cond.fact`.
+    pub held: Vec<str> = []
+    pub failed: Vec<str> = []
+    /// Zdarzenia, o których dziennik tego kroku nic nie mówi.
+    pub silent: Vec<str> = []
+    /// Zdarzenia, które krok wymienia w `events`.
+    pub named: Vec<str> = []
+    /// Krok czegoś oczekiwał. Sama przewidziana odmowa się nie liczy: nic wtedy nie zaszło.
+    pub checked: bool = false
+}
+
+/// Zapis całego przejścia.
+@derive(Eq, Show)
+pub struct Trace { pub name: str, pub steps: Vec<Footprint> = [] }
+
+priv fn add_once(mut all: Vec<str>, name: str) { if !all.contains(name) { all.push(name.clone()) } }
+
+/// Ślad kroku z tego, co zostawił silnik, i ze stanu po kroku. `conds` to wszystkie warunki scenariusza.
+pub fn Footprint.of(w: World, s: State, marks: Vec<str>, log: Vec<Record>, conds: Vec<Cond>) -> Footprint {
+    let out = Footprint { marks: marks.clone() }
+    let told: Vec<str> = []
+    for r in log {
+        let name = "Event.${r.event.tag()}"
+        add_once(mut out.marks, name)
+        if r.line.is_empty() { add_once(mut out.silent, name) } else { add_once(mut told, name) }
+    }
+    out.silent.retain { name => !told.contains(name) }
+    for c in conds { out.weigh(w, s, c) }
+    // Cele dodane w trakcie gry, także przez mistrza gry, nie muszą stać w pliku.
+    for q in s.quests { for c in q.goal.done { out.weigh(w, s, c) } }
+    out
+}
+
+priv fn Footprint.weigh(mut f: Footprint, w: World, s: State, c: Cond) {
+    let name = "Cond.${c.tag()}"
+    if holds(w, s, [c.clone()]) { add_once(mut f.held, name) } else { add_once(mut f.failed, name) }
+}
+
+/// Każdy warunek, który stoi gdziekolwiek w scenariuszu.
+pub fn Book.conds(b: Book, sc: Scenario) -> Vec<Cond> {
+    let out: Vec<Cond> = []
+    // Zapis pochodzi z tych samych typów co księga, więc nie ma się tu co nie zgodzić.
+    let all = b.unfold("Scenario", std.json.encode(sc)) catch { std.json.Bad { .. } => [] }
+    for it in all {
+        if it.owner != "Cond" { continue }
+        let .Ok(cond) = try std.json.decode<Cond>(it.value.encode()) else { continue }
+        if !out.contains(cond) { out.push(move cond) }
+    }
+    out
+}
+
+// --- Czego żadna gra nie dotknęła -------------------------------------------------------
+
+/// Coś, co zaszło po raz pierwszy, a nikt na to nie spojrzał: nazwa, przejście i numer kroku od 0.
+@derive(Eq, Show)
+pub struct Unwatched { pub name: str, pub walk: str, pub step: u64 }
+
+@derive(Eq, Show)
+pub struct Gaps {
+    /// Wariantu nie ma w żadnym pliku albo pole ma w nich zawsze wartość domyślną.
+    pub absent: Vec<str> = []
+    /// Nie zaszło w żadnej grze.
+    pub idle: Vec<str> = []
+    /// Warunek, który po żadnym kroku nie był prawdziwy, i taki, który nie był fałszywy.
+    pub never_true: Vec<str> = []
+    pub never_false: Vec<str> = []
+    /// Pierwszy raz zaszło w kroku bez oczekiwań.
+    pub unchecked: Vec<Unwatched> = []
+    /// Zdarzenie, o którym dziennik milczy, a krok, w którym zaszło pierwszy raz, nie wymienia go w `events`.
+    pub unnamed: Vec<Unwatched> = []
+}
+
+/// Typy, których warianty mają zajść w grze. Zdarzenia dochodzą osobno, bo nie da się ich napisać w pliku.
+const HAPPENINGS: [str; 6] = ["Command", "Action", "Verb", "Talent", "Moment", "Effect"]
+
+/// Jedyny wariant, który da się zapisać, a którego kontrola zabrania w każdym miejscu.
+const FORBIDDEN: str = "Side.party"
+
+/// Porównuje język z plikami i z zapisami gier w podanej kolejności. Lista wariantów pochodzi z typów, więc nowy sam
+/// się o siebie upomina.
+pub fn Book.gaps(b: Book, files: Vec<Scenario>, runs: Vec<Trace>) -> Gaps {
+    let out = Gaps {}
+    let written = b.written_in(files)
+    for owner in b.reachable("Scenario") {
+        let .Some(t) = b.find(owner) else { continue }
+        for v in t.variants {
+            let name = "$owner.${v.tag}"
+            if !written.contains(name) { if name != FORBIDDEN { out.absent.push(move name) }; continue }
+            for f in v.fields { if !written.contains("$name.${f.key}") { out.absent.push("$name.${f.key}") } }
+        }
+        // Pól typu, którego nigdzie nie ma, nie wymienia: brakuje już pola, w którym by stał.
+        if written.contains(owner) { for f in t.fields { if !written.contains("$owner.${f.key}") { out.absent.push("$owner.${f.key}") } } }
+    }
+    let seen: Set<str> = Set.new()
+    let held: Set<str> = Set.new()
+    let failed: Set<str> = Set.new()
+    for run in runs {
+        for i in 0..run.steps.len() {
+            let step = run.steps[i]
+            for name in step.held { let _ = held.insert(name.clone()) }
+            for name in step.failed { let _ = failed.insert(name.clone()) }
+            for name in step.marks {
+                if !seen.insert(name.clone()) { continue }
+                if !step.checked { out.unchecked.push(Unwatched { name: name.clone(), walk: run.name.clone(), step: i }) }
+                if step.silent.contains(name) && !step.named.contains(name) { out.unnamed.push(Unwatched { name: name.clone(), walk: run.name.clone(), step: i }) }
+            }
+        }
+    }
+    let due = ["Event.$tag" for tag in Event.tags()]
+    for owner in HAPPENINGS { for v in b.variants_of(owner) { due.push("$owner.$v") } }
+    for name in due { if !seen.contains(name) { out.idle.push(name.clone()) } }
+    for v in b.variants_of("Cond") {
+        if !held.contains("Cond.$v") { out.never_true.push("Cond.$v") }
+        if !failed.contains("Cond.$v") { out.never_false.push("Cond.$v") }
+    }
+    out
+}
+
+priv fn Book.variants_of(b: Book, owner: str) -> Vec<str> { match b.find(owner) { .Some(t) => [v.tag.clone() for v in t.variants], .None => [] } }
+
+/// Typy, warianty i pola z wartością inną niż domyślna, które stoją w plikach.
+priv fn Book.written_in(b: Book, files: Vec<Scenario>) -> Set<str> {
+    let out: Set<str> = Set.new()
+    for sc in files {
+        let all = b.unfold("Scenario", std.json.encode(sc)) catch { std.json.Bad { .. } => [] }
+        for it in all {
+            let name = if it.tag.is_empty() { it.owner.clone() } else { "${it.owner}.${it.tag}" }
+            let _ = out.insert(name.clone())
+            for f in b.fields(it.owner, it.tag) { if filled(f, it.value) { let _ = out.insert("$name.${f.key}") } }
+        }
+    }
+    out
+}
+
+/// Czy pole ma wartość inną niż domyślna. Wymagane ma ją zawsze.
+priv fn filled(f: FieldDoc, owner: std.json.Value) -> bool {
+    if f.required { return true }
+    let .Some(value) = owner.get_view(f.key) else { return false }
+    if f.many { value.len() > 0 } else { value.encode() != f.default }
+}
+
+pub fn Gaps.is_empty(g: Gaps) -> bool {
+    g.absent.is_empty() && g.idle.is_empty() && g.never_true.is_empty() && g.never_false.is_empty() && g.unchecked.is_empty() && g.unnamed.is_empty()
+}
+
+/// Braki słowami, po wierszu na rodzaj. Pusty tekst, gdy niczego nie brakuje.
+pub fn Gaps.text(g: Gaps) -> str {
+    let out: Vec<str> = []
+    let groups: Vec<(str, Vec<str>)> = [
+        ("Nie ma w plikach", g.absent.clone()), ("Nie zaszło w żadnym przejściu", g.idle.clone())
+        ("Warunek nigdy nie był prawdziwy", g.never_true.clone()), ("Warunek nigdy nie był fałszywy", g.never_false.clone())
+        ("Zaszło po raz pierwszy w kroku bez oczekiwań", [u.spot() for u in g.unchecked])
+        ("Dziennik o tym milczy, a krok nie wymienia tego w `events`", [u.spot() for u in g.unnamed])
+    ]
+    for (title, names) in groups { if !names.is_empty() { out.push("$title: ${std.text.join(names, ", ")}.") } }
+    std.text.join(out, "\n")
+}
+
+priv fn Unwatched.spot(u: Unwatched) -> str { "${u.name} (`${u.walk}`, krok ${u.step + 1})" }
