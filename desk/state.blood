@@ -29,7 +29,7 @@ pub enum Trial {
     Shove { unit: str, target: str, spark: bool = false }
     Use { unit: str, thing: str, verb: krypta.core.Verb, spark: bool = false }
     /// Czynność z talentu, która ma rachunek, np. rozpoznanie wroga.
-    Trick { unit: str, talent: krypta.core.Talent, target: str }
+    Trick { unit: str, talent: krypta.core.Talent, target: str, spark: bool = false }
     Choose { choice: i32, hero: str, spark: bool = false }
 }
 
@@ -38,7 +38,7 @@ pub fn Trial.action(t: Trial) -> krypta.core.Action {
         .Attack { unit, attack, target, spark } => .Attack { unit: unit.clone(), attack: attack.clone(), target: target.clone(), spark }
         .Shove { unit, target, spark } => .Shove { unit: unit.clone(), target: target.clone(), spark }
         .Use { unit, thing, verb, spark } => .Use { unit: unit.clone(), thing: thing.clone(), verb, spark }
-        .Trick { unit, talent, target } => .Trick { unit: unit.clone(), talent, target: target.clone() }
+        .Trick { unit, talent, target, spark } => .Trick { unit: unit.clone(), talent, target: target.clone(), spark }
         .Choose { choice, hero, spark } => .Choose { choice, hero: hero.clone(), spark }
     }
 }
@@ -49,7 +49,7 @@ pub fn Trial.from_action(a: krypta.core.Action) -> Option<Trial> {
         .Attack { unit, attack, target, spark } => .Some(.Attack { unit: unit.clone(), attack: attack.clone(), target: target.clone(), spark })
         .Shove { unit, target, spark } => .Some(.Shove { unit: unit.clone(), target: target.clone(), spark })
         .Use { unit, thing, verb, spark } => .Some(.Use { unit: unit.clone(), thing: thing.clone(), verb, spark })
-        .Trick { unit, talent, target, at } => if at.is_none() && !target.is_empty() { .Some(.Trick { unit: unit.clone(), talent, target: target.clone() }) } else { .None }
+        .Trick { unit, talent, target, at, spark } => if at.is_none() && !target.is_empty() { .Some(.Trick { unit: unit.clone(), talent, target: target.clone(), spark }) } else { .None }
         .Choose { choice, hero, spark } => .Some(.Choose { choice, hero: hero.clone(), spark })
         _ => .None
     }

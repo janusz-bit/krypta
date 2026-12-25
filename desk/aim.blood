@@ -49,6 +49,7 @@ priv fn armed(v: krypta.core.View, s: Scene, p: Play, tool: Tool, at: krypta.cor
     match tool {
         .Cast => return if l.aims.contains(at) { .Show { action: .Cast { unit: l.unit.clone(), at } } } else { .Nothing }
         .Throw => return if s.throws.contains(at) { .Show { action: .Throw { unit: l.unit.clone(), at } } } else { .Nothing }
+        .Trick { talent: .Tripwire } => return if s.snares.contains(at) { .Show { action: .Trick { unit: l.unit.clone(), talent: .Tripwire, at: .Some(at) } } } else { .Nothing }
         .Attack { .. } | .Shove | .Help | .Trick { .. } => {}
     }
     let ids = [u.id.clone() for u in v.units if u.at == at]
@@ -281,6 +282,12 @@ priv fn check(v: krypta.core.View, s: Scene, a: krypta.core.Action) -> Option<kr
             if !s.throws.contains(at) || !open_slot(l, .Throw) { fail Denied { why: CANNOT.clone() } }
             .None
         }
+        .Trick { unit, talent: .Tripwire, at, .. } => {
+            let .Some(l) = legal_of(s, unit) else { fail Denied { why: CANNOT.clone() } }
+            let free = if at is .Some(spot) { s.snares.contains(spot) } else { false }
+            if !free || !open_slot(l, .Trick { talent: .Tripwire }) { fail Denied { why: CANNOT.clone() } }
+            .None
+        }
         .Choose { choice, hero, .. } => {
             let .Some(talk) = v.talk else { fail Denied { why: CANNOT.clone() } }
             for c in talk.choices {
@@ -359,6 +366,7 @@ priv fn works(v: krypta.core.View, s: Scene, p: Play, tool: Tool) -> bool {
     match tool {
         .Cast => !l.aims.is_empty() && open_slot(l, tool)
         .Throw => !s.throws.is_empty() && open_slot(l, tool)
+        .Trick { talent: .Tripwire } => !s.snares.is_empty() && open_slot(l, tool)
         .Attack { .. } | .Shove | .Help | .Trick { .. } => open_slot(l, tool)
     }
 }

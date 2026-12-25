@@ -238,7 +238,7 @@ body[data-ready] #loading { opacity: 0; visibility: hidden; pointer-events: none
 .over-hp, .over-state { color: var(--dust); }
 .over-state { display: inline-flex; align-items: center; gap: 0.25rem; white-space: nowrap; }
 .over .icon { width: 1rem; height: 1rem; }
-.over-tag, .over-hear, .over-threat { color: var(--wound); font-weight: 700; white-space: nowrap; }
+.over-tag, .over-hear, .over-threat, .over-intent { color: var(--wound); font-weight: 700; white-space: nowrap; }
 .over-hear { color: var(--candle); }
 .over-odds { color: var(--candle-lit); font-size: 1.375rem; line-height: 1.1; }
 

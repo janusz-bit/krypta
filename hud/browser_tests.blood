@@ -82,9 +82,9 @@ priv fn serve(mut b: Browser, command: krypta.core.Command) {
     b.post.push(.Table { version: b.version })
 }
 
-/// Kość, którą klient odtworzyłby dla tej czynności.
+/// Kość, którą klient odtworzyłby dla tej czynności. Przy rozkazie rzuca towarzysz.
 priv fn rolled(records: Vec<krypta.core.Record>, action: krypta.core.Action) -> Option<krypta.desk.Event> {
-    let who = krypta.desk.actor(action)
+    let who = match action { .Trick { talent: .Command, target, .. } => target.clone(), _ => krypta.desk.actor(action) }
     for r in records {
         let roll: Option<krypta.core.Roll> = match r.event {
             .Checked { unit, roll, .. } if unit == who => .Some(roll.clone())

@@ -8,8 +8,9 @@ pub struct Scene {
     pub view: Option<krypta.core.View> = .None
     /// `Game.legal` bohaterów, którymi gra ten człowiek: w walce działającego, poza nią każdego.
     pub legal: Vec<krypta.core.Legal> = []
-    /// `Game.throws` ręki (`Desk.hand`).
+    /// `Game.throws` i `Game.snares` ręki (`Desk.hand`).
     pub throws: Vec<krypta.core.Pos> = []
+    pub snares: Vec<krypta.core.Pos> = []
     /// Szerokość i wysokość mapy bieżącego miejsca: tak daleko chodzi kursor.
     pub size: krypta.core.Pos = krypta.core.Pos { x: 0, y: 0 }
 }
@@ -22,8 +23,12 @@ pub fn Desk.scene(d: Desk, g: krypta.core.Game) -> Scene {
     let hand = d.hand(v)
     let grid = g.world.grids[g.state.place]
     let throws: Vec<krypta.core.Pos> = []
-    if !hand.is_empty() { throws = g.throws(hand) }
-    Scene { view: .Some(move v), legal: move legal, throws: move throws, size: krypta.core.Pos { x: grid.w, y: grid.h } }
+    let snares: Vec<krypta.core.Pos> = []
+    if !hand.is_empty() {
+        throws = g.throws(hand)
+        snares = g.snares(hand)
+    }
+    Scene { view: .Some(move v), legal: move legal, throws: move throws, snares: move snares, size: krypta.core.Pos { x: grid.w, y: grid.h } }
 }
 
 /// Klawisz, który coś znaczy dla stołu. Kamerę (`WASD`, `Q`, `E`) obsługuje scena.

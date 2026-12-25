@@ -129,8 +129,7 @@ priv fn odds(mut h: Html, p: krypta.core.Preview, spark: bool, strike: bool) {
     h.raw("<p class=\"odds\"><strong id=\"card-chance\">$win%</strong> <span>potrzeba ${p.need} na k20</span>")
     if p.damage > 0 { h.raw(" <span class=\"harm\">ok. ${p.damage} obrażeń</span>") }
     h.raw("</p>")
-    // Trafienie krytyczne to naturalna 20: jedna ścianka z dwudziestu, a z iskrą dwa podejścia.
-    let crit = if strike { std.num.min(win, if spark { 10 } else { 5 }) } else { 0 }
+    let crit = if strike { std.num.min(win, if spark { p.spark_crit } else { p.crit }) } else { 0 }
     let fail = std.num.max(100 - win - cost, 0)
     h.raw("<div class=\"scale\" aria-hidden=\"true\">")
     segment(mut h, "fail", fail)
@@ -176,7 +175,8 @@ priv fn grade_key(grade: krypta.core.Grade) -> str {
 priv fn card(f: Frame, v: krypta.core.View, play: krypta.desk.Play) -> str {
     let .Some(trial) = carded(play) else { return "" }
     let a = trial.action()
-    let strike = a is .Attack { .. }
+    // Rozkaz to cios towarzysza, więc ma pasek i przycisk ciosu.
+    let strike = a is .Attack { .. } | .Trick { talent: .Command, .. }
     let spark = krypta.desk.sparked(a)
     let h = Html {}
     h.raw("<section id=\"card-box\" class=\"card\" tabindex=\"-1\" aria-labelledby=\"card-title\"><header class=\"card-head\"><div class=\"card-what\">")

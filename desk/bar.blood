@@ -50,12 +50,15 @@ pub fn aimed_unit(a: krypta.core.Action) -> str {
 pub fn sparked(a: krypta.core.Action) -> bool {
     match a {
         .Attack { spark, .. } => spark, .Shove { spark, .. } => spark, .Use { spark, .. } => spark, .Choose { spark, .. } => spark
+        .Trick { spark, .. } => spark
         _ => false
     }
 }
 
-/// Czy na tę czynność można wydać iskrę.
-pub fn takes_spark(a: krypta.core.Action) -> bool { a is .Attack { .. } | .Shove { .. } | .Use { .. } | .Choose { .. } }
+/// Czy na tę czynność można wydać iskrę. Z talentów rzut ze wsparciem iskry ma tylko czytanie kości.
+pub fn takes_spark(a: krypta.core.Action) -> bool {
+    a is .Attack { .. } | .Shove { .. } | .Use { .. } | .Choose { .. } | .Trick { talent: .BoneReader, .. }
+}
 
 /// Ta sama czynność z iskrą albo bez.
 pub fn with_spark(a: krypta.core.Action, on: bool) -> krypta.core.Action {
@@ -64,6 +67,7 @@ pub fn with_spark(a: krypta.core.Action, on: bool) -> krypta.core.Action {
         .Shove { unit, target, .. } => .Shove { unit: unit.clone(), target: target.clone(), spark: on }
         .Use { unit, thing, verb, .. } => .Use { unit: unit.clone(), thing: thing.clone(), verb, spark: on }
         .Choose { choice, hero, .. } => .Choose { choice, hero: hero.clone(), spark: on }
+        .Trick { unit, talent, target, at, .. } => .Trick { unit: unit.clone(), talent, target: target.clone(), at, spark: on }
         _ => a.clone()
     }
 }

@@ -214,7 +214,7 @@ priv fn strike_preview() -> krypta.core.Preview {
     krypta.core.Preview {
         who: "bran", chance: 65, spark_chance: 88, need: 8
         modifiers: [modifier("osaczony", 2), modifier("ciemno", -4)]
-        damage: 7
+        damage: 7, crit: 5, spark_crit: 10
     }
 }
 

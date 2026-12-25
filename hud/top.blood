@@ -151,6 +151,7 @@ priv fn labels(f: Frame, v: krypta.core.View, play: krypta.desk.Play) -> str {
         }
         if f.heard.contains(u.id) { h.el("span", "over-hear", "usłyszy") }
         if u.threat is .Some(t) { h.el("span", "over-threat", t.name) }
+        if !u.intent.is_empty() { h.el("span", "over-intent", u.intent) }
         if odds_over(f, v, play, u.id) is .Some(n) { h.el("b", "over-odds", "$n%") }
         h.raw("</div>")
     }
@@ -213,6 +214,8 @@ priv fn target_name(v: krypta.core.View, d: krypta.core.Deed) -> str {
         _ => d.label.clone()
     }
     if d.preview is .Some(p) && p.chance < 100 { out.push(", ${p.chance}%") }
+    let at = unit_at(v, krypta.desk.aimed_unit(d.action))
+    if at is .Some(i) && !v.units[i].intent.is_empty() { out.push(", ${v.units[i].intent}") }
     out
 }
 
