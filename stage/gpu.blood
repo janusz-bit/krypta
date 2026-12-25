@@ -1,0 +1,78 @@
+/// Usługa graficzna: tyle z WebGL2, ile scena potrzebuje.
+/// Numery obiektów nadaje scena, więc po utracie kontekstu te same numery dostają nowe obiekty.
+namespace krypta.stage
+
+pub service Gpu {
+    /// Program z shaderów. Blok `block0` i próbnik `tex3` dostają miejsce według cyfry w nazwie.
+    fn program(id: u32, vertex: str, fragment: str);
+    /// Bufor z gotową zawartością; `kind` to `VERTICES`, `INDICES` albo `BLOCKS`.
+    fn buffer(id: u32, kind: u32, bytes: [u8]);
+    /// Pusty bufor na dane zmieniane co klatkę.
+    fn room(id: u32, kind: u32, size: u32);
+    /// Nadpisuje początek bufora z `room`.
+    fn write(id: u32, data: [f32]);
+    /// Zestaw atrybutów. Każdy to osiem liczb: miejsce, liczba składowych, typ, sposób odczytu
+    /// (0 liczby, 1 znormalizowane, 2 całkowite), krok, przesunięcie, dzielnik kopii, bufor.
+    fn mesh(id: u32, indices: u32, attributes: [i32]);
+    /// Obrazek wczytany przez przeglądarkę, rozpoznawany po nazwie pliku.
+    fn picture(id: u32, name: str);
+    /// Mała tekstura RGBA8 bez wygładzania.
+    fn pixels(id: u32, w: u32, h: u32, bytes: [u8]);
+    /// Cel rysowania z `colors` teksturami RGBA8 od numeru `texture`, a przy zerze z mapą głębi.
+    fn target(id: u32, texture: u32, w: u32, h: u32, colors: u32);
+    /// Zaczyna rysowanie do celu; cel 0 to ekran. Czyści go podaną barwą sRGB.
+    fn pass(target: u32, w: u32, h: u32, r: f32, g: f32, b: f32);
+    /// Sposób rysowania: suma stałych `CULL`…`LIFT`.
+    fn mode(flags: u32);
+    fn shader(id: u32);
+    fn texture(slot: u32, id: u32);
+    fn block(slot: u32, buffer: u32, offset: u32, size: u32);
+    /// Trójkąty z zestawu `mesh`: `count` indeksów, `copies` kopii.
+    fn draw(mesh: u32, count: u32, copies: u32);
+}
+
+const VERTICES: u32 = 0
+const INDICES: u32 = 1
+const BLOCKS: u32 = 2
+
+const CULL: u32 = 1
+const DEPTH_TEST: u32 = 2
+const DEPTH_WRITE: u32 = 4
+const BLEND: u32 = 8
+/// Barwa już pomnożona przez krycie; krycie 0 tylko dodaje światło.
+const GLOW: u32 = 16
+/// Odsuwa głębię, żeby cień nie padał na powierzchnię, która go rzuca.
+const LIFT: u32 = 32
+
+// Typy składowych atrybutu, liczby jak w WebGL.
+const FLOAT: i32 = 5126
+const BYTE: i32 = 5120
+const UNSIGNED_BYTE: i32 = 5121
+const UNSIGNED_SHORT: i32 = 5123
+
+/// Dopisuje opis atrybutu dla `Gpu.mesh`.
+fn attribute(mut out: Vec<i32>, place: i32, parts: i32, kind: i32, read: i32, stride: i32, offset: i32, step: i32, buffer: u32) {
+    out.push(place)
+    out.push(parts)
+    out.push(kind)
+    out.push(read)
+    out.push(stride)
+    out.push(offset)
+    out.push(step)
+    out.push(buffer.to_i32())
+}
+
+/// Atrybuty siatki z pliku `.kmod`.
+fn model_attributes(mut out: Vec<i32>, skinned: bool, buffer: u32) {
+    let stride: i32 = krypta.models.vertex_stride(skinned).to_i32()
+    for a in krypta.models.vertex_layout(skinned) {
+        let kind: i32 = match a.ty {
+            .Float32 => FLOAT,
+            .Int8 => BYTE,
+            .Uint16 => UNSIGNED_SHORT,
+            .Uint8 => UNSIGNED_BYTE,
+        }
+        let read: i32 = match a.format { .Float => 0, .Normalized => 1, .Integer => 2 }
+        attribute(mut out, a.location.to_i32(), a.components.to_i32(), kind, read, stride, a.offset.to_i32(), 0, buffer)
+    }
+}

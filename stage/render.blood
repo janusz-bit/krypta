@@ -1,0 +1,451 @@
+/// Rysowanie klatki: co trzeba wysłać na kartę i w jakiej kolejności rysować.
+namespace krypta.stage
+
+// Numery obiektów na karcie.
+const SHADER_BOARD: u32 = 1
+const SHADER_BOARD_SHADOW: u32 = 2
+const SHADER_ACTOR: u32 = 3
+const SHADER_ACTOR_SHADOW: u32 = 4
+const SHADER_INK: u32 = 5
+const SHADER_SPRITE: u32 = 6
+const SHADER_SHADE: u32 = 7
+
+const BUFFER_QUAD: u32 = 1
+const BUFFER_QUAD_INDICES: u32 = 2
+const BUFFER_FRAME: u32 = 3
+const BUFFER_ACTORS: u32 = 4
+const BUFFER_COPIES: u32 = 5
+const BUFFER_MOVING: u32 = 6
+const BUFFER_MARKS: u32 = 7
+const BUFFER_LIVE: u32 = 8
+const BUFFER_SPRITES: u32 = 9
+/// Dalej po dwa bufory na siatkę planszy, a potem po dwa na model figurki.
+const BUFFER_PARTS: u32 = 10
+const BUFFER_CASTS: u32 = 80
+
+const MESH_COVER: u32 = 1
+const MESH_MARKS: u32 = 2
+const MESH_LIVE: u32 = 3
+const MESH_SPRITES: u32 = 4
+const MESH_PARTS: u32 = 10
+const MESH_MOVING: u32 = 50
+const MESH_CASTS: u32 = 60
+
+const TEXTURE_BOARD: u32 = 1
+const TEXTURE_CELLS: u32 = 2
+const TEXTURE_SHADOW: u32 = 3
+const TEXTURE_SHADE: u32 = 4
+const TEXTURE_CASTS: u32 = 10
+
+const TARGET_SHADOW: u32 = 1
+const TARGET_SHADE: u32 = 2
+
+const SHADOW_SIZE: u32 = 2048
+/// Tyle punktów mapy zasłonięcia przypada na bok pola.
+const SHADE_SCALE: u32 = 6
+
+/// Ruchome siatki: podstawki, strzała, kamyk, pochodnie. Każda ma w buforze stałe miejsce na tyle kopii.
+const MOVING_PARTS: u64 = 7
+const MOVING_ROOM: u64 = 48
+/// Kursor, pierścień tury i fale czaru.
+const LIVE_ROOM: u64 = 12
+
+/// Barwa tła `#11181a` tak, żeby przybliżona krzywa sRGB z shadera oddała ją dokładnie.
+const NIGHT_IN_SHADER: krypta.models.Vec3 = krypta.models.Vec3 { x: 0.00352, y: 0.00706, z: 0.00830 }
+
+/// Co z tego, co scena wie, jest już na karcie, oraz bufory robocze klatki.
+struct Card {
+    /// Programy i stałe bufory.
+    ready: bool
+    rigs: Vec<bool>
+    copies: bool
+    /// Tekstury o rozmiarze planszy.
+    size: bool
+    actor_room: u64
+    mark_room: u64
+    sprite_room: u64
+    frame: Vec<f32>
+    actors: Vec<f32>
+    moving: Vec<f32>
+    moving_count: Vec<u32>
+    live: Vec<f32>
+    /// Liczba indeksów każdej siatki planszy.
+    lengths: Vec<u32>
+    /// Skrót ostatniej narysowanej klatki. Trzymany tylko przy mniejszym ruchu, kiedy dwie klatki bywają takie same.
+    shown: Option<u64>
+}
+
+fn Card.new() -> Card {
+    Card {
+        ready: false, rigs: Vec.filled(CASTS, false), copies: false, size: false, actor_room: 0, mark_room: 0, sprite_room: 0
+        frame: [], actors: [], moving: Vec.filled(MOVING_PARTS * MOVING_ROOM * PLACED_FLOATS, 0.0)
+        moving_count: Vec.filled(MOVING_PARTS, 0), live: [], lengths: Vec.filled(PARTS, 0), shown: .None
+    }
+}
+
+fn Card.forget(mut c: Card) {
+    c.ready = false
+    for i in 0u64..CASTS { c.rigs[i] = false }
+    c.copies = false
+    c.size = false
+    c.actor_room = 0
+    c.mark_room = 0
+    c.sprite_room = 0
+}
+
+priv fn vertices_of(part: u64) -> u32 { BUFFER_PARTS + part.to_u32() * 2 }
+
+/// Atrybuty kopii: czwórki liczb od miejsca 5, przesuwane raz na kopię.
+priv fn copy_attributes(mut out: Vec<i32>, fours: i32, first: u32, buffer: u32) {
+    let stride = fours * 16
+    for i in 0i32..fours {
+        attribute(mut out, 5 + i, 4, FLOAT, 0, stride, first.to_i32() * stride + i * 16, 1, buffer)
+    }
+}
+
+/// Programy, siatki planszy i bufory, które nie zależą od miejsca.
+priv fn prepare(mut c: Card, parts: krypta.models.Model) needs { Gpu } {
+    Gpu.program(SHADER_BOARD, join_shader([FRAME_BLOCK, PLACE, BOARD_VERTEX]), join_shader([FRAME_BLOCK, GRAIN, LIGHT, BOARD_FRAGMENT]))
+    Gpu.program(SHADER_BOARD_SHADOW, join_shader([FRAME_BLOCK, PLACE, BOARD_SHADOW_VERTEX]), join_shader([SHADOW_FRAGMENT]))
+    Gpu.program(SHADER_ACTOR, join_shader([FRAME_BLOCK, SKIN, ACTOR_VERTEX]), join_shader([FRAME_BLOCK, LIGHT, ACTOR_FRAGMENT]))
+    Gpu.program(SHADER_ACTOR_SHADOW, join_shader([FRAME_BLOCK, SKIN, ACTOR_SHADOW_VERTEX]), join_shader([SHADOW_FRAGMENT]))
+    Gpu.program(SHADER_INK, join_shader([FRAME_BLOCK, INK_VERTEX]), join_shader([FRAME_BLOCK, INK_FRAGMENT]))
+    Gpu.program(SHADER_SPRITE, join_shader([FRAME_BLOCK, SPRITE_VERTEX]), join_shader([FRAME_BLOCK, GRAIN, SPRITE_FRAGMENT]))
+    Gpu.program(SHADER_SHADE, join_shader([COVER_VERTEX]), join_shader([FRAME_BLOCK, GRAIN, SHADE_FRAGMENT]))
+
+    let corners: Vec<f32> = [-1.0, -1.0, 1.0, -1.0, 1.0, 1.0, -1.0, 1.0]
+    Gpu.room(BUFFER_QUAD, VERTICES, 32)
+    Gpu.write(BUFFER_QUAD, corners)
+    Gpu.buffer(BUFFER_QUAD_INDICES, INDICES, [0, 0, 1, 0, 2, 0, 0, 0, 2, 0, 3, 0])
+    Gpu.room(BUFFER_FRAME, BLOCKS, FRAME_BYTES)
+    Gpu.room(BUFFER_MOVING, VERTICES, (MOVING_PARTS * MOVING_ROOM * PLACED_FLOATS * 4).to_u32())
+    Gpu.room(BUFFER_LIVE, VERTICES, (LIVE_ROOM * MARK_FLOATS * 4).to_u32())
+    Gpu.target(TARGET_SHADOW, TEXTURE_SHADOW, SHADOW_SIZE, SHADOW_SIZE, 0)
+    Gpu.picture(TEXTURE_BOARD, parts.texture)
+
+    for p in 0u64..FILE_PARTS {
+        c.lengths[p] = 0
+        if parts.find_mesh(PART_NAMES[p]) is .Some(m) {
+            Gpu.buffer(vertices_of(p), VERTICES, parts.meshes[m].vertices)
+            Gpu.buffer(vertices_of(p) + 1, INDICES, parts.meshes[m].indices)
+            c.lengths[p] = parts.meshes[m].index_count
+        }
+    }
+    for p in FILE_PARTS..PARTS {
+        let made = shape(p)
+        Gpu.buffer(vertices_of(p), VERTICES, made.vertices)
+        Gpu.buffer(vertices_of(p) + 1, INDICES, made.indices)
+        c.lengths[p] = made.corners.to_u32()
+    }
+    let list: Vec<i32> = []
+    attribute(mut list, 0, 2, FLOAT, 0, 8, 0, 0, BUFFER_QUAD)
+    Gpu.mesh(MESH_COVER, BUFFER_QUAD_INDICES, list)
+    copy_attributes(mut list, 2, 0, BUFFER_LIVE)
+    Gpu.mesh(MESH_LIVE, BUFFER_QUAD_INDICES, list)
+    for i in 0u64..MOVING_PARTS {
+        list.clear()
+        model_attributes(mut list, false, vertices_of(PART_ROUND + i))
+        copy_attributes(mut list, 3, (i * MOVING_ROOM).to_u32(), BUFFER_MOVING)
+        Gpu.mesh(MESH_MOVING + i.to_u32(), vertices_of(PART_ROUND + i) + 1, list)
+    }
+    c.ready = true
+}
+
+/// Plamki i obszary rosną z potrzebą, a ich zestawy atrybutów trzeba wtedy związać z nowym buforem.
+priv fn grow(room: u64, need: u64, buffer: u32, mesh: u32, fours: i32) -> u64 needs { Gpu } {
+    if need <= room { return room }
+    let size = std.num.max(need, 64) * 2
+    Gpu.room(buffer, VERTICES, size.to_u32() * fours.to_u32() * 16)
+    let list: Vec<i32> = []
+    attribute(mut list, 0, 2, FLOAT, 0, 8, 0, 0, BUFFER_QUAD)
+    copy_attributes(mut list, fours, 0, buffer)
+    Gpu.mesh(mesh, BUFFER_QUAD_INDICES, list)
+    size
+}
+
+/// Wysyła to, co zmieniło się od ostatniej klatki.
+priv fn upload(mut s: Stage) needs { Gpu } {
+    if !s.card.size {
+        Gpu.target(TARGET_SHADE, TEXTURE_SHADE, s.board.w.to_u32() * SHADE_SCALE, s.board.h.to_u32() * SHADE_SCALE, 3)
+        s.card.size = true
+        s.veil.stale = true
+        s.marks.stale = true
+    }
+    if s.veil.stale {
+        Gpu.pixels(TEXTURE_CELLS, s.board.w.to_u32(), s.board.h.to_u32(), s.veil.bytes)
+        s.veil.stale = false
+    }
+    if !s.card.copies {
+        Gpu.room(BUFFER_COPIES, VERTICES, std.num.max(s.layout.copies.len(), 1).to_u32() * 4)
+        Gpu.write(BUFFER_COPIES, s.layout.copies)
+        let list: Vec<i32> = []
+        for p in 0u64..PARTS {
+            if s.layout.count[p] == 0 { continue }
+            list.clear()
+            model_attributes(mut list, false, vertices_of(p))
+            copy_attributes(mut list, 3, s.layout.first[p], BUFFER_COPIES)
+            Gpu.mesh(MESH_PARTS + p.to_u32(), vertices_of(p) + 1, list)
+        }
+        s.card.copies = true
+    }
+    if s.marks.stale {
+        s.marks.rebuild(s.board.w, s.board.h)
+        s.card.mark_room = grow(s.card.mark_room, s.marks.count().to_u64(), BUFFER_MARKS, MESH_MARKS, 2)
+        if s.marks.count() > 0 { Gpu.write(BUFFER_MARKS, s.marks.data) }
+    }
+    let sprites = s.effects.sprites.len() / SPRITE_FLOATS
+    s.card.sprite_room = grow(s.card.sprite_room, sprites, BUFFER_SPRITES, MESH_SPRITES, 3)
+    if sprites > 0 { Gpu.write(BUFFER_SPRITES, s.effects.sprites) }
+
+    for i in 0u64..CASTS {
+        if s.card.rigs[i] { continue }
+        if s.rigs[i] is .Some(r) {
+            if r.model.meshes.is_empty() { continue }
+            let base = BUFFER_CASTS + i.to_u32() * 2
+            Gpu.buffer(base, VERTICES, r.model.meshes[0].vertices)
+            Gpu.buffer(base + 1, INDICES, r.model.meshes[0].indices)
+            let list: Vec<i32> = []
+            model_attributes(mut list, true, base)
+            Gpu.mesh(MESH_CASTS + i.to_u32(), base + 1, list)
+            Gpu.picture(TEXTURE_CASTS + i.to_u32(), r.model.texture)
+            s.card.rigs[i] = true
+        }
+    }
+    if s.actors.len() > s.card.actor_room {
+        s.card.actor_room = std.num.max(s.actors.len(), 12) * 2
+        Gpu.room(BUFFER_ACTORS, BLOCKS, (s.card.actor_room * ACTOR_FLOATS * 4).to_u32())
+    }
+    if !s.actors.is_empty() { Gpu.write(BUFFER_ACTORS, s.card.actors) }
+    Gpu.write(BUFFER_MOVING, s.card.moving)
+    if !s.card.live.is_empty() { Gpu.write(BUFFER_LIVE, s.card.live) }
+    Gpu.write(BUFFER_FRAME, s.card.frame)
+}
+
+/// Liczy wszystko, co zmienia się co klatkę, jeszcze bez karty.
+priv fn compose(mut s: Stage) {
+    let floats = s.actors.len() * ACTOR_FLOATS
+    if s.card.actors.len() != floats { s.card.actors = Vec.filled(floats, 0.0) }
+    for i in 0u64..s.actors.len() { s.actors[i].write(mut s.card.actors, i) }
+    gather_moving(mut s)
+    gather_live(mut s)
+    fill_frame(mut s)
+}
+
+/// Czy na kartę ma pójść coś poza liczbami tej klatki.
+priv fn changed(s: Stage) -> bool {
+    if !s.card.ready || !s.card.size || !s.card.copies || s.veil.stale || s.marks.stale { return true }
+    for i in 0u64..CASTS {
+        if !s.card.rigs[i] && s.rigs[i] is .Some(_) { return true }
+    }
+    false
+}
+
+/// Skrót liczb tej klatki.
+priv fn fingerprint(s: Stage) -> u64 {
+    let h: u64 = 0xcbf29ce484222325
+    h = mix(h, s.card.frame)
+    h = mix(h, s.card.actors)
+    h = mix(h, s.card.live)
+    h = mix(h, s.effects.sprites)
+    for i in 0u64..MOVING_PARTS {
+        let from = i * MOVING_ROOM * PLACED_FLOATS
+        h = mix(h, s.card.moving.view_of()[from..from + s.card.moving_count[i].to_u64() * PLACED_FLOATS])
+    }
+    h
+}
+
+@overflow(wrap)
+priv fn mix(from: u64, data: [f32]) -> u64 {
+    let h = (from ^ data.len()) * 0x100000001b3
+    for x in data { h = (h ^ std.f32.to_bits(x).to_u64()) * 0x100000001b3 }
+    h
+}
+
+priv fn put_moving(mut c: Card, p: Placed) {
+    let i = p.part - PART_ROUND
+    let n = c.moving_count[i].to_u64()
+    if n >= MOVING_ROOM { return }
+    p.write(mut c.moving, (i * MOVING_ROOM + n) * PLACED_FLOATS)
+    c.moving_count[i] += 1
+}
+
+/// Podstawki i lecące przedmioty.
+priv fn gather_moving(mut s: Stage) {
+    for i in 0u64..MOVING_PARTS { s.card.moving_count[i] = 0 }
+    for a in s.actors {
+        if a.torch {
+            let (_, foot) = a.torch_tip()
+            let part: u64 = if a.motion == .Death { PART_DROPPED } else { PART_STICK }
+            put_moving(mut s.card, Placed { part, at: foot, scale: a.scale, turn: a.turn, tint: linear(0x7a4a2a), paint: 0.0 })
+        }
+        if a.motion == .Death { continue }
+        let acting = a.id == s.acting
+        let (part, rgb): (u64, u32) = match a.base {
+            .Party => (PART_ROUND, 0x6fa796), .Foes => (PART_JAGGED, 0xb9523f), .Others => (PART_SQUARE, 0xa9a392)
+        }
+        let color = linear(if acting { 0xe2a24c } else { rgb })
+        put_moving(mut s.card, Placed {
+            part, at: a.at.add(vec3(0.0, 0.03, 0.0)), scale: a.scale, turn: a.turn, glow: if acting { 0.75 } else { 0.3 }, tint: color, paint: 0.0
+        })
+    }
+    for f in s.effects.flights {
+        let way = f.to.sub(f.from)
+        let turn = std.f32.atan2(way.x, way.z)
+        let bone = linear(0xeadfc8)
+        match f.kind {
+            .Arrow => put_moving(mut s.card, Placed { part: PART_ARROW, at: f.at(f.age), turn, glow: 0.5, tint: bone, paint: 0.0 }),
+            .Pebble => put_moving(mut s.card, Placed { part: PART_PEBBLE, at: f.at(f.age), glow: 0.2, tint: linear(0xa9a392), paint: 0.0 }),
+            .Fire | .Cold => {}
+        }
+    }
+}
+
+/// Znaki, które ruszają się co klatkę.
+priv fn gather_live(mut s: Stage) {
+    s.card.live.clear()
+    for a in s.actors {
+        if a.id == s.acting && a.motion != .Death { push_mark(mut s.card.live, a.at, 1.02, STYLE_TURN, 0xefb364, 0.95) }
+    }
+    if s.cursor is .Some(c) { push_mark(mut s.card.live, ground(c.x.to_f32(), c.y.to_f32()), 0.0, STYLE_CURSOR, 0xeadfc8, 1.0) }
+    for w in s.effects.waves {
+        if s.card.live.len() >= LIVE_ROOM * MARK_FLOATS { break }
+        let left = 1.0 - w.age / w.length()
+        let (style, rgb): (f32, u32) = if w.kind == .Spell { (STYLE_WAVE, 0xefb364) } else { (STYLE_RIPPLE, 0xeadfc8) }
+        push_mark(mut s.card.live, w.at, w.reach(s.camera.calm), style, rgb, 0.9 * left)
+    }
+}
+
+const FRAME_BYTES: u32 = 480
+
+priv fn push4(mut out: Vec<f32>, v: krypta.models.Vec3, w: f32) {
+    out.push(v.x)
+    out.push(v.y)
+    out.push(v.z)
+    out.push(w)
+}
+
+priv fn push_matrix(mut out: Vec<f32>, m: krypta.models.Mat4) {
+    let a = m.to_array()
+    for i in 0u64..16 { out.push(a[i]) }
+}
+
+/// Wspólne liczby klatki, ten sam układ co `FRAME_BLOCK` w `shaders.blood`.
+priv fn fill_frame(mut s: Stage) {
+    let shake = s.effects.jolt(s.time)
+    let sun = vec3(11.0, 20.0, 8.0).normalize()
+    let view = s.camera.matrix(shake)
+    let sun_view = sun_matrix(s.board, s.camera, sun)
+    s.card.frame.clear()
+    push_matrix(mut s.card.frame, view)
+    push_matrix(mut s.card.frame, sun_view)
+    push4(mut s.card.frame, s.camera.eye.add(shake), 0.0)
+    push4(mut s.card.frame, s.camera.right, s.flame_time)
+    push4(mut s.card.frame, s.camera.up, 0.0)
+    push4(mut s.card.frame, sun, 1.0 / SHADOW_SIZE.to_f32())
+    push4(mut s.card.frame, linear(0xd8dad0).scale(1.38), 0.0)
+    push4(mut s.card.frame, linear(0xaab4b2).scale(0.56), 0.0)
+    push4(mut s.card.frame, linear(0x7a7f86).scale(0.34), 0.0)
+    push4(mut s.card.frame, vec3(s.board.w.to_f32(), s.board.h.to_f32(), if s.board.dark { 1.0 } else { 0.0 }), s.dim)
+    push4(mut s.card.frame, vec3(s.width * s.ratio, s.height * s.ratio, 1.0 / (s.width * s.ratio)), 1.0 / (s.height * s.ratio))
+    push4(mut s.card.frame, NIGHT_IN_SHADER, 0.0)
+    for i in 0u64..LAMPS { push4(mut s.card.frame, s.lamps.slots[i].at, s.lamps.slots[i].range) }
+    for i in 0u64..LAMPS {
+        let l = s.lamps.slots[i]
+        push4(mut s.card.frame, if l.key == KEY_NONE { krypta.models.Vec3.zero() } else { l.color.scale(l.level) }, 0.0)
+    }
+}
+
+/// Światło główne obejmuje to, co widać. Środek skacze o całe punkty mapy cieni, żeby cień nie pełzał.
+priv fn sun_matrix(b: Board, c: Camera, sun: krypta.models.Vec3) -> krypta.models.Mat4 {
+    let whole = std.f32.hypot(b.w.to_f32(), b.h.to_f32()) * TILE * 0.5 + 1.5
+    let seen = c.near_radius * 1.3
+    let half = std.f32.min(whole, seen)
+    let middle = vec3((b.w - 1).to_f32(), 0.0, (b.h - 1).to_f32())
+    let ahead = c.target.sub(vec3(c.back.x, 0.0, c.back.z).scale(seen * 0.18))
+    let center = if whole <= seen { middle } else { ahead }
+    let right = vec3(0.0, 1.0, 0.0).cross(sun).normalize()
+    let up = sun.cross(right)
+    let texel = 2.0 * half / SHADOW_SIZE.to_f32()
+    let u = std.f32.round(center.dot(right) / texel) * texel
+    let v = std.f32.round(center.dot(up) / texel) * texel
+    let eye = right.scale(u).add(up.scale(v)).add(sun.scale(center.dot(sun)))
+    parallel(half, half + 24.0).mul(view_from(eye, right, up, sun))
+}
+
+priv fn draw_parts(s: Stage, shadow: bool) needs { Gpu } {
+    for p in 0u64..PARTS {
+        if s.layout.count[p] == 0 || (shadow && !casts_shadow(p)) { continue }
+        Gpu.draw(MESH_PARTS + p.to_u32(), s.card.lengths[p], s.layout.count[p])
+    }
+    for i in 0u64..MOVING_PARTS {
+        if s.card.moving_count[i] == 0 { continue }
+        Gpu.draw(MESH_MOVING + i.to_u32(), s.card.lengths[PART_ROUND + i], s.card.moving_count[i])
+    }
+}
+
+priv fn draw_actors(s: Stage, shadow: bool) needs { Gpu } {
+    for i in 0u64..s.actors.len() {
+        let cast = s.actors[i].cast
+        if !s.card.rigs[cast] || !s.actors[i].posed { continue }
+        if s.rigs[cast] is .Some(r) {
+            if !shadow { Gpu.texture(0, TEXTURE_CASTS + cast.to_u32()) }
+            Gpu.block(1, BUFFER_ACTORS, (i * ACTOR_FLOATS * 4).to_u32(), (ACTOR_FLOATS * 4).to_u32())
+            Gpu.draw(MESH_CASTS + cast.to_u32(), r.model.meshes[0].index_count, 1)
+        }
+    }
+}
+
+fn Stage.draw(mut s: Stage) needs { Gpu } {
+    if s.parts is .None { return }
+    compose(mut s)
+    if s.camera.calm {
+        // Bez ruchu na ekranie zostaje poprzednia klatka, a karta odpoczywa.
+        let now = fingerprint(s)
+        if !changed(s) && s.card.shown == .Some(now) { return }
+        s.card.shown = .Some(now)
+    } else {
+        s.card.shown = .None
+    }
+    if s.parts is .Some(m) {
+        if !s.card.ready { prepare(mut s.card, m) }
+    }
+    upload(mut s)
+    let solid = CULL | DEPTH_TEST | DEPTH_WRITE
+    Gpu.block(0, BUFFER_FRAME, 0, FRAME_BYTES)
+    Gpu.texture(1, TEXTURE_CELLS)
+
+    Gpu.pass(TARGET_SHADOW, SHADOW_SIZE, SHADOW_SIZE, 0.0, 0.0, 0.0)
+    Gpu.mode(solid | LIFT)
+    Gpu.shader(SHADER_BOARD_SHADOW)
+    draw_parts(s, true)
+    Gpu.shader(SHADER_ACTOR_SHADOW)
+    draw_actors(s, true)
+
+    Gpu.pass(TARGET_SHADE, s.board.w.to_u32() * SHADE_SCALE, s.board.h.to_u32() * SHADE_SCALE, 1.0, 1.0, 1.0)
+    Gpu.mode(0)
+    Gpu.shader(SHADER_SHADE)
+    Gpu.draw(MESH_COVER, 6, 1)
+
+    Gpu.pass(0, std.f32.round(s.width * s.ratio).to_u32(), std.f32.round(s.height * s.ratio).to_u32(), 0.0667, 0.0941, 0.102)
+    Gpu.mode(solid)
+    Gpu.texture(2, TEXTURE_SHADE)
+    Gpu.texture(3, TEXTURE_SHADE + 1)
+    Gpu.texture(4, TEXTURE_SHADOW)
+    Gpu.texture(5, TEXTURE_SHADE + 2)
+    Gpu.texture(0, TEXTURE_BOARD)
+    Gpu.shader(SHADER_BOARD)
+    draw_parts(s, false)
+    Gpu.shader(SHADER_ACTOR)
+    draw_actors(s, false)
+
+    Gpu.mode(DEPTH_TEST | BLEND)
+    Gpu.shader(SHADER_INK)
+    if s.marks.count() > 0 { Gpu.draw(MESH_MARKS, 6, s.marks.count()) }
+    if !s.card.live.is_empty() { Gpu.draw(MESH_LIVE, 6, (s.card.live.len() / MARK_FLOATS).to_u32()) }
+    let sprites = (s.effects.sprites.len() / SPRITE_FLOATS).to_u32()
+    if sprites > 0 {
+        Gpu.mode(DEPTH_TEST | GLOW)
+        Gpu.shader(SHADER_SPRITE)
+        Gpu.draw(MESH_SPRITES, 6, sprites)
+    }
+}

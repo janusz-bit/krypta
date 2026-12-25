@@ -1,0 +1,326 @@
+/// Stan strony próbnej: dwie plansze i przełączniki.
+namespace krypta.stage.preview
+
+struct Show {
+    stage: krypta.stage.Stage
+    w: i32
+    h: i32
+    rows: Vec<str>
+    things: Vec<krypta.stage.Thing>
+    /// Wszystkie figurki planszy: pole, od którego liczy się mgła, to pierwsza z nich.
+    cast: Vec<(str, krypta.stage.Cell)>
+    dark: bool
+    /// 0 wszystko widać, 1 mgła według wzroku, 2 mgła biegnie w pętli.
+    fog: u32
+    fire: bool
+    /// Ilu pierwszych bohaterów niesie pochodnię.
+    torches: u64
+    opened: bool
+    marks: u32
+    age: f32
+    walk: f32
+    walking: bool
+}
+
+fn Show.new() -> Show {
+    let s = Show {
+        stage: krypta.stage.Stage.new(), w: 0, h: 0, rows: [], things: [], cast: [], dark: false, fog: 0, fire: true, torches: 0
+        opened: false, marks: 0, age: 0.0, walk: 0.0, walking: false
+    }
+    s.everything()
+    s
+}
+
+priv fn cell(x: i32, y: i32) -> krypta.stage.Cell { krypta.stage.Cell { x, y } }
+
+priv fn Show.tile(s: Show, x: i32, y: i32) -> u8 {
+    if x < 0 || y < 0 || x >= s.w || y >= s.h { return '#' }
+    s.rows[y.to_u64()].byte(x.to_u64())
+}
+
+priv fn Show.open(mut s: Show) {
+    s.h = s.rows.len().to_i32()
+    s.w = s.rows[0].len().to_i32()
+    let tiles: Vec<krypta.stage.Tile> = []
+    for y in 0i32..s.h {
+        for x in 0i32..s.w {
+            let t = s.tile(x, y)
+            tiles.push(if t == '#' { .Wall } else if t == '~' { .Rubble } else { .Floor })
+        }
+    }
+    s.stage.open(krypta.stage.Board { w: s.w, h: s.h, tiles: move tiles, dark: s.dark }, s.things)
+    s.cast.clear()
+    s.marks = 0
+    s.walking = false
+}
+
+priv fn Show.enter(mut s: Show, cast: krypta.stage.Cast, base: krypta.stage.Base, x: i32, y: i32, turn: f32) {
+    s.stage.enter(cast.file(), cast, base, x.to_f32(), y.to_f32(), turn, .Idle)
+    s.cast.push((cast.file(), cell(x, y)))
+}
+
+/// Każda rzecz w każdym stanie i osiem istot.
+fn Show.everything(mut s: Show) {
+    s.rows = [
+        "######################",
+        "#......#.........#...#",
+        "#......#.........#...#",
+        "#................+...#",
+        "#......#.........#...#",
+        "#......#.........#...#",
+        "###+####.........##.##",
+        "#......#.........#...#",
+        "#......#....~~...#...#",
+        "#...........~~...#...#",
+        "#......#.........#...#",
+        "#......#.............#",
+        "#......#.........#...#",
+        "######################",
+    ]
+    s.things = [
+        thing(.Altar, 2, 1), thing(.Inscription, 4, 1), thing(.Chest, 6, 1), opened(.Chest, 6, 2)
+        lit(.Brazier, 1, 5), thing(.Brazier, 6, 5), opened(.Door, 3, 6)
+        thing(.Tomb, 1, 8), opened(.Tomb, 1, 10), thing(.Lever, 4, 12), opened(.Lever, 5, 12)
+        thing(.Crates, 9, 1), thing(.Crates, 10, 1), thing(.Barrel, 11, 1), thing(.Crates, 14, 2), thing(.Barrel, 15, 1)
+        lit(.Brazier, 8, 6), thing(.Oil, 9, 9), thing(.Oil, 10, 9), thing(.Oil, 10, 10), thing(.Web, 8, 12), thing(.Web, 9, 12)
+        thing(.Door, 17, 3), thing(.Rope, 19, 6), thing(.StairsDown, 19, 1), thing(.StairsUp, 19, 12), thing(.Rope, 17, 11)
+        burning(.Crates, 15, 11), burning(.Oil, 14, 11), burning(.Web, 13, 12)
+    ]
+    s.open()
+    s.enter(.Fighter, .Party, 11, 6, 0.4)
+    s.enter(.Wizard, .Party, 10, 7, 0.6)
+    s.enter(.Rogue, .Party, 12, 7, 0.2)
+    s.enter(.Villager, .Others, 4, 4, 0.8)
+    s.enter(.Skeleton, .Foes, 12, 4, -0.2)
+    s.enter(.SkeletonArcher, .Foes, 14, 4, -0.6)
+    s.enter(.SkeletonMage, .Foes, 14, 6, -1.0)
+    s.enter(.SkeletonCaptain, .Foes, 10, 3, 0.3)
+    s.stage.set_acting("fighter")
+    s.stage.camera.jump(11.0, 6.5)
+    s.show_world()
+}
+
+/// Ten sam kadr co `docs/walka.png`.
+fn Show.battle(mut s: Show) {
+    s.rows = [
+        "################", "#......#.......#", "#......#.......#", "#..............#", "#......#.......#", "#......#.......#"
+        "####.######.####", "#......#.......#", "#.~~...#..~~...#", "#.~~......~~...#", "#......#.......#", "################"
+    ]
+    s.things = [thing(.Crates, 10, 2), thing(.Crates, 3, 3), thing(.Crates, 4, 3), thing(.Crates, 11, 3)]
+    s.dark = false
+    s.fog = 1
+    s.open()
+    s.enter(.Fighter, .Party, 11, 5, 0.0)
+    s.enter(.SkeletonArcher, .Foes, 11, 4, 0.0)
+    s.stage.enter("wizard", .Wizard, .Party, 11.0, 9.0, 2.6, .Death)
+    s.cast.push(("wizard", cell(11, 9)))
+    s.stage.set_acting("fighter")
+    s.stage.camera.yaw = 0.42
+    s.stage.camera.pitch = 0.88
+    s.stage.camera.radius = 22.0
+    s.stage.camera.jump(11.0, 5.2)
+    s.show_world()
+}
+
+/// Największa mapa, do pomiaru czasu klatki.
+fn Show.large(mut s: Show) {
+    s.rows = []
+    s.things = []
+    for y in 0i32..32 {
+        let row: str = ""
+        for x in 0i32..32 {
+            let edge = x == 0 || y == 0 || x == 31 || y == 31
+            let wall = (x % 8 == 0 && y % 8 != 4) || (y % 8 == 0 && x % 8 != 4)
+            row.push(if edge || wall { "#" } else if (x * 7 + y * 3) % 23 == 0 { "~" } else { "." })
+            if !edge && !wall {
+                if (x * 5 + y * 11) % 17 == 0 { s.things.push(thing(.Crates, x, y)) }
+                if x % 8 == 2 && y % 8 == 2 { s.things.push(lit(.Brazier, x, y)) }
+                if x % 8 == 6 && y % 8 == 6 { s.things.push(burning(.Oil, x, y)) }
+            }
+        }
+        s.rows.push(row)
+    }
+    s.fog = 0
+    s.open()
+    let casts: [krypta.stage.Cast; 8] = [.Fighter, .Wizard, .Rogue, .Villager, .Skeleton, .SkeletonArcher, .SkeletonMage, .SkeletonCaptain]
+    for i in 0u64..20 {
+        let n = i.to_i32()
+        let at = cell(11 + (n % 5) * 2, 11 + (n / 5) * 3)
+        s.stage.enter("m$i", casts[i % 8], if i % 8 < 4 { .Party } else { .Foes }, at.x.to_f32(), at.y.to_f32(), 0.0, if i % 2 == 0 { .Idle } else { .Run })
+        s.cast.push(("m$i", at))
+    }
+    s.stage.camera.jump(15.0, 15.0)
+    s.show_world()
+}
+
+priv fn thing(kind: krypta.stage.Prop, x: i32, y: i32) -> krypta.stage.Thing { krypta.stage.Thing { kind, at: cell(x, y) } }
+priv fn lit(kind: krypta.stage.Prop, x: i32, y: i32) -> krypta.stage.Thing { krypta.stage.Thing { kind, at: cell(x, y), lit: true } }
+priv fn opened(kind: krypta.stage.Prop, x: i32, y: i32) -> krypta.stage.Thing { krypta.stage.Thing { kind, at: cell(x, y), open: true } }
+priv fn burning(kind: krypta.stage.Prop, x: i32, y: i32) -> krypta.stage.Thing { krypta.stage.Thing { kind, at: cell(x, y), burning: true } }
+
+/// Czy ściana nie stoi na linii między środkami pól. Tyle wystarcza stronie próbnej; w grze liczy to rdzeń.
+priv fn Show.sees(s: Show, a: krypta.stage.Cell, b: krypta.stage.Cell) -> bool {
+    for k in 1i32..24 {
+        let t = k.to_f32() / 24.0
+        let x = std.f32.round(a.x.to_f32() + (b.x - a.x).to_f32() * t).to_i32()
+        let y = std.f32.round(a.y.to_f32() + (b.y - a.y).to_f32() * t).to_i32()
+        if (x != b.x || y != b.y) && s.tile(x, y) == '#' { return false }
+    }
+    true
+}
+
+priv fn gap(a: krypta.stage.Cell, b: krypta.stage.Cell) -> i32 { std.num.max((a.x - b.x).abs(), (a.y - b.y).abs()) }
+
+/// Wysyła rzeczy, mgłę i jasność według przełączników.
+fn Show.show_world(mut s: Show) {
+    let things: Vec<krypta.stage.Thing> = []
+    for t in s.things {
+        if t.burning && !s.fire { things.push(krypta.stage.Thing { kind: t.kind, at: t.at }) }
+        else if t.kind == .Door && t.at.x == 17 { things.push(krypta.stage.Thing { kind: .Door, at: t.at, open: s.opened }) }
+        else { things.push(t) }
+    }
+    s.stage.set_things(things, [])
+    let from = s.cast[0].1
+    let shades: Vec<u8> = []
+    let light: Vec<u8> = []
+    for y in 0i32..s.h {
+        for x in 0i32..s.w {
+            let c = cell(x, y)
+            let seen = s.sees(from, c)
+            shades.push(if s.fog == 0 || seen { 2 } else if s.w == 16 || x < 17 { 1 } else { 0 })
+            let bright: u8 = if s.dark { 0 } else { 255 }
+            for i in 0u64..std.num.min(s.torches, s.cast.len()) {
+                let hero = s.cast[i].1
+                if gap(hero, c) <= 5 && s.sees(hero, c) { bright = 255 }
+            }
+            for t in things {
+                let reach: i32 = if t.burning { 4 } else if t.lit { 5 } else { 0 }
+                if reach > 0 && gap(t.at, c) <= reach && s.sees(t.at, c) { bright = 255 }
+            }
+            light.push(bright)
+        }
+    }
+    s.stage.set_fog(shades)
+    s.stage.set_light(light)
+    for i in 0u64..s.cast.len() { s.stage.set_torch(s.cast[i].0, i < s.torches) }
+}
+
+/// Pola zapowiedzi, ruchu i reszty, ułożone tak, żeby każdy obszar miał dziurę, róg albo koniec.
+fn Show.show_marks(mut s: Show, n: u32) {
+    s.marks ^= 1u32 << n
+    let on = s.marks & (1u32 << n) != 0
+    let from = s.cast[0].1
+    let cells: Vec<krypta.stage.Cell> = []
+    let kind: krypta.stage.Region = match n {
+        0 => .Range, 1 => .Move, 2 => .Danger, 3 => .Area, 4 => .Friend, 5 => .Path, 6 => .Threat, 7 => .Burning, _ => .Flammable
+    }
+    if on {
+        for y in 0i32..s.h {
+            for x in 0i32..s.w {
+                let c = cell(x, y)
+                if s.tile(x, y) == '#' { continue }
+                let taken = false
+                for t in s.things {
+                    if t.at == c && !(t.kind is .Oil | .Web | .Rope) { taken = true }
+                }
+                let away = gap(from, c)
+                let add = match n {
+                    0 => away <= 6 && s.sees(from, c),
+                    1 => away <= 3 && !taken && !(x == from.x + 1 && y == from.y - 1),
+                    2 => s.has(c, 4),
+                    3 => gap(cell(13, 5), c) <= 2,
+                    4 => c == cell(12, 7),
+                    6 => gap(cell(11, 7), c) <= 1,
+                    7 => c == cell(15, 11) || c == cell(14, 11) || c == cell(13, 12),
+                    8 => c == cell(9, 9) || c == cell(10, 9) || c == cell(10, 10) || c == cell(9, 1) || c == cell(10, 1) || c == cell(11, 1),
+                    _ => false,
+                }
+                if add { cells.push(c) }
+            }
+        }
+        if n == 5 { cells = [cell(from.x, from.y + 1), cell(from.x, from.y + 2), cell(from.x - 1, from.y + 3), cell(from.x - 2, from.y + 4), cell(from.x - 3, from.y + 4)] }
+    }
+    if n == 9 { s.stage.set_noise(if on { .Some((from, 5.0)) } else { .None }) }
+    else if n == 10 {
+        let rings: Vec<(krypta.stage.Cell, f32)> = if on { [(from, 5.0)] } else { [] }
+        s.stage.set_torch_rings(rings)
+    }
+    else if n == 11 { s.stage.set_cursor(if on { .Some(cell(from.x + 1, from.y + 1)) } else { .None }) }
+    else { s.stage.mark(kind, cells) }
+}
+
+/// Czy na polu stoi istota o numerze od `first` wzwyż.
+priv fn Show.has(s: Show, c: krypta.stage.Cell, first: u64) -> bool {
+    for i in first..s.cast.len() {
+        if s.cast[i].1 == c { return true }
+    }
+    false
+}
+
+/// Przycisk strony.
+fn Show.act(mut s: Show, what: str, value: f32) {
+    let n = value.to_u32()
+    let from = s.cast[0].1
+    match what {
+        "plansza" => if n == 0 { s.fog = 0; s.everything() } else if n == 1 { s.battle() } else { s.large() },
+        "swiatlo" => {
+            s.dark = n == 1
+            // W ciemnym miejscu ktoś musi świecić, żeby było co oglądać.
+            s.torches = if s.dark { 1 } else { 0 }
+            if s.h == 14 { s.everything() } else if s.h == 12 { let fog = s.fog; s.battle(); s.fog = fog } else { s.large() }
+        }
+        "mgla" => { s.fog = n; s.show_world() }
+        "ogien" => { s.fire = n == 1; s.show_world() }
+        "drzwi" => { s.opened = n == 1; s.show_world() }
+        "obszar" => s.show_marks(n),
+        "klip" => {
+            let motion: krypta.stage.Motion = match n {
+                0 => .Idle, 1 => .Run, 2 => .Melee, 3 => .Shoot, 4 => .Cast, 5 => .Hit, 6 => .Death, _ => .Spawn
+            }
+            for c in s.cast { s.stage.play(c.0, motion, if n == 1 { 1.15 } else { 1.0 }) }
+        }
+        "obrot" => { for c in s.cast { s.stage.face(c.0, cell(c.1.x + (if n == 1 { 1 } else { -1 }), c.1.y)) } }
+        "pocisk" => {
+            let kind: krypta.stage.Shot = match n { 0 => .Arrow, 1 => .Pebble, 2 => .Fire, _ => .Cold }
+            let _ = s.stage.shoot(from, cell(from.x + 3, from.y - 2), kind)
+        }
+        "fala" => if n == 0 { s.stage.burst(cell(from.x + 2, from.y - 1), 2.5, .Spell); s.stage.shake(0.8) } else { s.stage.burst(from, 5.0, .Noise) }
+        "pochodnie" => { s.torches = n.to_u64(); s.show_world() }
+        // Jak po wczytaniu zapisu: Ilsa leży od pierwszej klatki.
+        "lezy" => {
+            let at = s.cast[s.cast.find_index({ c => c.0 == "wizard" }) ?? 1].1
+            s.stage.enter("wizard", .Wizard, .Party, at.x.to_f32(), at.y.to_f32(), 0.6, if n == 1 { .Death } else { .Idle })
+            s.show_world()
+        }
+        "blysk" => { for c in s.cast { s.stage.flash(c.0) }; s.stage.shake(0.5) }
+        "marsz" => { s.walking = n == 1 }
+        "spokoj" => s.stage.set_calm(n == 1),
+        "rozmowa" => s.stage.set_dim(if n == 1 { 0.6 } else { 1.0 }),
+        "lot" => { let c = s.cast[n.to_u64() % s.cast.len()].1; s.stage.camera.glide(c.x.to_f32(), c.y.to_f32()) }
+        // Kamera nad pole x + 100·y, dla zrzutów.
+        "pole" => s.stage.camera.jump((n % 100).to_f32(), (n / 100).to_f32()),
+        "obrot_kamery" => { s.stage.camera.yaw = value }
+        "pochylenie" => { s.stage.camera.pitch = value }
+        "odleglosc" => { s.stage.camera.radius = value }
+        _ => {}
+    }
+}
+
+/// Marsz pierwszej figurki tam i z powrotem: światło i mgła idą za nią.
+fn Show.advance(mut s: Show, dt: f32) {
+    s.age += dt
+    if !s.walking { return }
+    let id = s.cast[0].0.clone()
+    s.walk += dt * 2.2
+    let along = std.f32.rem_euclid(s.walk, 12.0)
+    let forth = along < 6.0
+    let y = 5.0 + (if forth { along } else { 12.0 - along })
+    s.stage.play(id, .Run, 1.15)
+    s.stage.move_to(id, 11.0, y)
+    s.stage.face(id, cell(11, if forth { 40 } else { -40 }))
+    let now = cell(11, std.f32.round(y).to_i32())
+    if now != s.cast[0].1 {
+        s.cast[0] = (id, now)
+        s.show_world()
+    }
+}

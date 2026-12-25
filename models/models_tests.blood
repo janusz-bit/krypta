@@ -128,7 +128,7 @@ test "format zapisuje i odczytuje model bez utraty danych" {
     assert encode(back).eq(bytes)
 }
 
-test "format odrzuca uciety, cudzy i zepsuty plik" {
+test "format odrzuca ucięty, cudzy i zepsuty plik" {
     let bytes: Vec<u8> = encode(sample_rigged_model())
     assert_decode_fails(bytes.view_of()[0..bytes.len() - 1])
     let alien: Vec<u8> = b"GLTF\x01\x00\x00\x00"
@@ -141,7 +141,7 @@ test "format odrzuca uciety, cudzy i zepsuty plik" {
     assert_decode_fails(extra)
 }
 
-test "decode odrzuca petle rodzicow, zle dlugosci buforow, zle indeksy, zle kosci i nadmiar kosci" {
+test "decode odrzuca pętle rodziców, złe długości buforów, złe indeksy, złe kości i nadmiar kości" {
     // 1. Pętla rodzica (parent == indeks).
     let bad_self_parent: Model = sample_rigged_model()
     bad_self_parent.bones[0].parent = 0
@@ -192,7 +192,7 @@ test "decode odrzuca petle rodzicow, zle dlugosci buforow, zle indeksy, zle kosc
     assert_decode_fails(encode(too_many))
 }
 
-test "kwantyzacja wag zawsze sumuje sie do 255" {
+test "kwantyzacja wag zawsze sumuje się do 255" {
     let w1: [u8; 4] = quantize_weights([0.333, 0.333, 0.333, 0.0])
     assert w1[0].to_u32() + w1[1].to_u32() + w1[2].to_u32() + w1[3].to_u32() == 255
     let w2: [u8; 4] = quantize_weights([0.25, 0.25, 0.25, 0.25])
@@ -201,7 +201,7 @@ test "kwantyzacja wag zawsze sumuje sie do 255" {
     assert w3[0] == 255 && w3[1] == 0
 }
 
-test "probkowanie klipu z 3 klatkami, skala, najkrotsza droga slerp i mieszaniem 0.25" {
+test "próbkowanie klipu z 3 klatkami, skalą, najkrótszą drogą slerp i mieszaniem 0,25" {
     let m: Model = sample_rigged_model()
     let buf: RigBuffer = RigBuffer.for_model(m)
     // W chwili t = 0 paleta to macierze jednostkowe.
@@ -262,14 +262,14 @@ priv fn run_hot_sample_loop(m: Model, mut buf: RigBuffer) {
     }
 }
 
-test "probkowanie po rozgrzewce nie alokuje na stercie" {
+test "próbkowanie po rozgrzewce nie alokuje na stercie" {
     let m: Model = sample_rigged_model()
     let buf: RigBuffer = RigBuffer.for_model(m)
     run_hot_sample_loop(m, mut buf)
     assert buf.palette.len() == 32
 }
 
-test "opis ukladu wierzcholkow i stale planszy" {
+test "opis układu wierzchołków i stałe planszy" {
     let s: Vec<VertexAttr> = vertex_layout(false)
     let k: Vec<VertexAttr> = vertex_layout(true)
     assert s.len() == 3 && vertex_stride(false) == STATIC_STRIDE

@@ -1,0 +1,10 @@
+/// Strona próbna sceny (`web/podglad/scena.html`): plansza ze wszystkim, co scena umie, bez zasad i serwera.
+Package {
+    name: "krypta.stage.preview"
+    caps: []
+    deps: [
+        Dep { name: "krypta.stage", source: .Path { path: ".." } }
+        Dep { name: "krypta.stage.web", source: .Path { path: "../web" }, allow_ffi: true }
+    ]
+    ffi: Ffi { symbols: ["app_*", "page_*"], common: Link { ld_flags: ["--allow-undefined"] } }
+}

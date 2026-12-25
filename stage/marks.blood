@@ -1,0 +1,140 @@
+/// Obszary na posadzce. Każde pole wie, którzy sąsiedzi należą do tego samego obszaru,
+/// więc shader rysuje jeden obrys zamiast kratek, także wokół dziur.
+namespace krypta.stage
+
+/// Rodzaj obszaru. Każdy ma własną barwę i własny wzór, żeby dało się je odróżnić bez barw.
+@derive(Copy, Eq, Show)
+pub enum Region {
+    /// Skąd można wybierać cel czaru: linia kreskowana.
+    Range
+    /// Dokąd można dojść: cienka ciągła linia.
+    Move
+    /// Wrogowie do zaatakowania: narożniki i wypełnienie.
+    Danger
+    /// Obszar czaru: podwójna linia.
+    Area
+    /// Towarzysz w obszarze czaru: krata.
+    Friend
+    /// Droga: znaki na polach, na końcu pierścień.
+    Path
+    /// Zapowiedziany cios: ukośne kreski.
+    Threat
+    /// Płonące pola: kreski w drugą stronę.
+    Burning
+    /// Rzeczy, które się zapalą: linia kropkowana.
+    Flammable
+}
+
+const REGIONS: u64 = 9
+const PATH: u64 = 5
+const STYLE_NOISE: f32 = 9.0
+const STYLE_TORCH: f32 = 10.0
+const STYLE_CURSOR: f32 = 11.0
+const STYLE_WAVE: f32 = 12.0
+const STYLE_TURN: f32 = 13.0
+const STYLE_RIPPLE: f32 = 14.0
+
+fn Region.index(r: Region) -> u64 {
+    match r {
+        .Range => 0, .Move => 1, .Danger => 2, .Area => 3, .Friend => 4
+        .Path => 5, .Threat => 6, .Burning => 7, .Flammable => 8
+    }
+}
+
+priv fn region_color(r: u64) -> u32 {
+    match r { 1 | 5 => 0xeadfc8, 2 | 4 | 6 => 0xb9523f, 7 => 0xefb364, _ => 0xe2a24c }
+}
+
+const MARK_FLOATS: u64 = 8
+
+struct Marks {
+    cells: Vec<Vec<Cell>>
+    /// Gotowe kopie: x, z, sąsiedzi albo promień, wzór, barwa sRGB, moc.
+    data: Vec<f32>
+    /// Które pola należą do obszaru, używane przy liczeniu obrysu.
+    inside: Vec<bool>
+    noise: Option<(Cell, f32)>
+    torches: Vec<(Cell, f32)>
+    stale: bool
+}
+
+fn Marks.new() -> Marks {
+    let cells: Vec<Vec<Cell>> = []
+    for _ in 0u64..REGIONS { cells.push([]) }
+    Marks { cells: move cells, data: [], inside: [], noise: .None, torches: [], stale: true }
+}
+
+fn Marks.set(mut m: Marks, kind: Region, cells: [Cell]) {
+    let i = kind.index()
+    m.cells[i].clear()
+    for c in cells { m.cells[i].push(c) }
+    m.stale = true
+}
+
+fn Marks.clear(mut m: Marks) {
+    for i in 0u64..REGIONS { m.cells[i].clear() }
+    m.noise = .None
+    m.torches.clear()
+    m.stale = true
+}
+
+fn Marks.count(m: Marks) -> u32 { (m.data.len() / MARK_FLOATS).to_u32() }
+
+/// Sąsiad należy do obszaru: 1 góra, 2 prawo, 4 dół, 8 lewo, dalej skosy od prawego górnego
+/// zgodnie z ruchem wskazówek: 16, 32, 64, 128.
+fn neighbours(inside: [bool], w: i32, h: i32, c: Cell) -> u32 {
+    let has = 0u32
+    let bit: u32 = 1
+    for s in [(0i32, -1i32), (1, 0), (0, 1), (-1, 0), (1, -1), (1, 1), (-1, 1), (-1, -1)] {
+        let x = c.x + s.0
+        let y = c.y + s.1
+        if x >= 0 && y >= 0 && x < w && y < h && inside[(y * w + x).to_u64()] { has |= bit }
+        bit <<= 1
+    }
+    has
+}
+
+fn push_mark(mut out: Vec<f32>, at: krypta.models.Vec3, param: f32, style: f32, rgb: u32, alpha: f32) {
+    out.push(at.x)
+    out.push(at.z)
+    out.push(param)
+    out.push(style)
+    out.push(((rgb >> 16) & 255).to_f32() / 255.0)
+    out.push(((rgb >> 8) & 255).to_f32() / 255.0)
+    out.push((rgb & 255).to_f32() / 255.0)
+    out.push(alpha)
+}
+
+/// Przelicza obszary po zmianie. Pola spoza mapy są pomijane.
+fn Marks.rebuild(mut m: Marks, w: i32, h: i32) {
+    m.data.clear()
+    m.stale = false
+    if m.noise is .Some(n) { push_mark(mut m.data, ground(n.0.x.to_f32(), n.0.y.to_f32()), n.1 * TILE, STYLE_NOISE, 0xeadfc8, 1.0) }
+    for i in 0u64..m.torches.len() {
+        let t = m.torches[i]
+        push_mark(mut m.data, ground(t.0.x.to_f32(), t.0.y.to_f32()), t.1 * TILE, STYLE_TORCH, 0xefb364, 1.0)
+    }
+    for r in 0u64..REGIONS {
+        if m.cells[r].is_empty() { continue }
+        if r == PATH {
+            let last = m.cells[r].len() - 1
+            for i in 0u64..last + 1 {
+                let c = m.cells[r][i]
+                push_mark(mut m.data, ground(c.x.to_f32(), c.y.to_f32()), if i == last { 1.0 } else { 0.0 }, r.to_f32(), region_color(r), 1.0)
+            }
+            continue
+        }
+        m.inside.clear()
+        for _ in 0u64..(w * h).to_u64() { m.inside.push(false) }
+        for c in m.cells[r] {
+            if c.x >= 0 && c.y >= 0 && c.x < w && c.y < h { m.inside[(c.y * w + c.x).to_u64()] = true }
+        }
+        for y in 0i32..h {
+            for x in 0i32..w {
+                if !m.inside[(y * w + x).to_u64()] { continue }
+                let around = neighbours(m.inside, w, h, Cell { x, y })
+                push_mark(mut m.data, ground(x.to_f32(), y.to_f32()), around.to_f32(), r.to_f32(), region_color(r), 1.0)
+            }
+        }
+    }
+}

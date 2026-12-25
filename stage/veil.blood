@@ -1,0 +1,78 @@
+/// Mgła i jasność pól: co drużyna widzi, co pamięta i co jest oświetlone. Zmiany płyną w czasie.
+namespace krypta.stage
+
+/// Tyle światła zostaje na polu, które drużyna tylko pamięta.
+const REMEMBERED: f32 = 0.32
+
+struct Veil {
+    fog: Vec<f32>
+    fog_goal: Vec<f32>
+    light: Vec<f32>
+    light_goal: Vec<f32>
+    /// Cztery bajty na pole: mgła, jasność, przesłona, znak ściany.
+    bytes: Vec<u8>
+    /// Przy nowej planszy mgła nie płynie od zera.
+    snap: bool
+    /// Tekstura nie zgadza się z tym, co jest na karcie.
+    stale: bool
+}
+
+fn Veil.new() -> Veil {
+    Veil { fog: [], fog_goal: [], light: [], light_goal: [], bytes: [], snap: true, stale: true }
+}
+
+/// Nowa plansza o `cells` polach, wszystkie nieznane i jasne.
+fn Veil.reset(mut v: Veil, cells: u64) {
+    v.fog = Vec.filled(cells, 0.0)
+    v.fog_goal = Vec.filled(cells, 0.0)
+    v.light = Vec.filled(cells, 1.0)
+    v.light_goal = Vec.filled(cells, 1.0)
+    v.bytes = Vec.filled(cells * 4, 0)
+    v.snap = true
+    v.stale = true
+}
+
+/// Pamięć pól: 0 nieznane, 1 zapamiętane, 2 widoczne.
+fn Veil.set_fog(mut v: Veil, shades: [u8]) {
+    for i in 0u64..std.num.min(shades.len(), v.fog_goal.len()) {
+        v.fog_goal[i] = match shades[i] { 0 => 0.0, 1 => REMEMBERED, _ => 1.0 }
+    }
+}
+
+fn Veil.set_light(mut v: Veil, light: [u8]) {
+    for i in 0u64..std.num.min(light.len(), v.light_goal.len()) {
+        v.light_goal[i] = light[i].to_u32().to_f32() / 255.0
+    }
+}
+
+/// Przesłony pól i znaki ścian.
+fn Veil.set_cover(mut v: Veil, cover: [u8], b: Board) {
+    for i in 0u64..std.num.min(cover.len(), b.tiles.len()) {
+        v.bytes[i * 4 + 2] = cover[i]
+        v.bytes[i * 4 + 3] = if b.tiles[i] == .Wall { 255 } else { 0 }
+    }
+    v.stale = true
+}
+
+fn Veil.update(mut v: Veil, dt: f32) {
+    let part: f32 = if v.snap { 1.0 } else { ease(6.0, dt) }
+    v.snap = false
+    for i in 0u64..v.fog.len() {
+        if v.fog[i] != v.fog_goal[i] || v.light[i] != v.light_goal[i] || v.stale {
+            v.fog[i] = settle(v.fog[i], v.fog_goal[i], part)
+            v.light[i] = settle(v.light[i], v.light_goal[i], part)
+            v.bytes[i * 4] = to_byte(v.fog[i])
+            v.bytes[i * 4 + 1] = to_byte(v.light[i])
+            v.stale = true
+        }
+    }
+}
+
+priv fn settle(now: f32, goal: f32, part: f32) -> f32 {
+    if std.f32.abs(goal - now) < 0.01 { goal } else { toward(now, goal, part) }
+}
+
+priv fn to_byte(x: f32) -> u8 { (x * 255.0 + 0.5).to_u8() }
+
+/// Jak dobrze widać pole: światło z zapamiętanego świeci słabiej, a z nieznanego wcale.
+fn Veil.at(v: Veil, i: u64) -> f32 { v.fog.get_cloned(i) ?? 0.0 }

@@ -1,0 +1,21 @@
+/// Kontrola scenariusza: wszystko, co da się stwierdzić bez grania.
+///
+/// Gniazdo: sygnatura jest ostateczna. Na razie wyłapuje tylko to, przez co rdzeń nie umiałby
+/// zacząć gry; resztę reguł (P3 w `docs/parytet.md`) opisuje pozycja o kontroli scenariuszy.
+namespace krypta.core
+
+/// Uwagi dla autora, każda z nazwą miejsca, sceny albo osoby, której dotyczy. Pusta lista znaczy,
+/// że scenariusz można zagrać.
+pub fn review(scenario: Scenario) -> Vec<str> {
+    let out: Vec<str> = []
+    if scenario.heroes.is_empty() { out.push("Scenariusz nie ma żadnego bohatera.") }
+    if scenario.places.is_empty() { out.push("Scenariusz nie ma żadnego miejsca.") }
+    for place in scenario.places {
+        let width = if place.map.is_empty() { 0u64 } else { place.map[0].len() }
+        if width == 0 { out.push("Miejsce `${place.id}` nie ma mapy.") }
+        for row in place.map {
+            if row.len() != width { out.push("Miejsce `${place.id}`: wiersze mapy mają różną długość."); break }
+        }
+    }
+    out
+}
