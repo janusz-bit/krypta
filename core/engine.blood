@@ -8,7 +8,12 @@ namespace krypta.core
 pub struct World { pub scenario: Scenario, pub grids: Vec<Grid> }
 
 /// Komenda w toku: zmieniany stan i zdarzenia, które z niej wynikły.
-pub struct Play { pub state: State, pub log: Vec<Record> = [] }
+pub struct Play {
+    pub state: State
+    pub log: Vec<Record> = []
+    /// Ile scen właśnie się rozgrywa, jedna uruchomiona z drugiej.
+    pub depth: u64 = 0
+}
 
 pub struct Game { pub world: World, pub state: State }
 
@@ -29,10 +34,11 @@ pub fn Play.emit(mut p: Play, move event: Event, seen: bool, move line: str) {
 pub fn Play.left(p: Play, place: u64) -> bool { p.state.place != place || !p.state.ending.is_empty() }
 
 /// Szuka scen na moment, który właśnie nadszedł. W trakcie rozmowy albo za starszymi momentami
-/// czeka na swoją kolej w `State.due`, a po końcu opowieści już się nie liczy.
+/// czeka na swoją kolej w `State.due`, a po końcu opowieści już się nie liczy. Czeka też moment ze zbyt
+/// głęboko zagnieżdżonej sceny: dwie sceny, które budzą się nawzajem, nie zatrzymają gry.
 pub fn trigger(w: World, mut p: Play, move moment: Moment) {
     if !p.state.ending.is_empty() { return }
-    if p.state.talk is .None && p.state.due.is_empty() { return happen(w, mut p, moment) }
+    if p.state.talk is .None && p.state.due.is_empty() && p.depth < MAX_NESTED { return happen(w, mut p, moment) }
     let place = p.state.place
     p.state.due.push(Due { moment: move moment, place })
 }

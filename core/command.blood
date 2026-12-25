@@ -111,6 +111,8 @@ pub enum Event {
     Checked { unit: str, what: str, roll: Roll }
     Burned { unit: str, damage: i32, hp: i32 }
     Healed { unit: str, hp: i32 }
+    /// Rana, która nie jest ciosem, czarem ani ogniem, np. przy wyważaniu.
+    Hurt { unit: str, damage: i32, hp: i32 }
     /// Bohater leży i czeka na pomoc; inna istota ginie.
     Downed { unit: str }
     Raised { unit: str, by: str }

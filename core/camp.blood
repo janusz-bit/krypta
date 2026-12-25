@@ -1,24 +1,112 @@
-/// Postój, nocleg, wybór talentów i klęska.
-///
-/// Gniazdo: sygnatury są ostateczne. Klęska umie na razie tylko zakończyć opowieść; pobudkę
-/// w bezpiecznym miejscu i odpoczynek opisuje `docs/zasady.md` 6 i 7.
+/// Postój, nocleg, wybór talentów i klęska (`docs/zasady.md` 6 i 7).
 namespace krypta.core
 
-pub fn rest(_w: World, mut _p: Play, _long: bool) fails { Refusal } {
-    fail Refusal { why: "Nie da się jeszcze odpoczywać." }
+/// Krótki postój przy świecy albo, w bezpiecznym miejscu, nocleg.
+pub fn rest(w: World, mut p: Play, long: bool) fails { Refusal } {
+    if p.state.battle is .Some(_) { fail Refusal { why: "W walce nie ma czasu na odpoczynek." } }
+    let safe = w.scenario.places[p.state.place].safe
+    if long && !safe { fail Refusal { why: "Nocuje się tylko w bezpiecznym miejscu." } }
+    if !long && safe { fail Refusal { why: "Tu jest bezpiecznie, więc zamiast postoju wybierzcie nocleg." } }
+    let why = restless(p.state, long)
+    if !why.is_empty() { fail Refusal { why } }
+    if long { sleep(w, mut p) } else { pause(mut p) }
+}
+
+/// Dlaczego nie da się teraz odpocząć; pusty tekst, gdy się da.
+priv fn restless(s: State, long: bool) -> str {
+    if s.units.any({ u => u.up() && u.side == .Foes && u.stance is .Wary | .Alert }) { return "Ktoś was szuka." }
+    if !long && s.candles <= 0 { "Brak świec." } else { "" }
+}
+
+priv fn pause(mut p: Play) {
+    p.state.candles -= 1
+    p.emit(.Rested(false), true, "Krótki postój. Świeca się dopala.")
+    p.emit(.Supplied { candles: -1, sparks: 0 }, true, "")
+    for i in 0..p.state.units.len() {
+        let u = p.state.units[i]
+        if u.side != .Party || !u.up() { continue }
+        let half = (u.max_hp() + 1) / 2
+        let slots = std.num.min(u.slots + 1, most_slots(u))
+        p.state.units[i].slots = slots
+        mend(mut p, i, half)
+    }
+}
+
+/// Sceny `rested` ruszają dopiero po odnowieniu: to one mówią, co nocleg kosztował.
+priv fn sleep(w: World, mut p: Play) {
+    p.emit(.Rested(true), true, "Nocleg: ${w.scenario.places[p.state.place].name}.")
+    for i in 0..p.state.units.len() {
+        let u = p.state.units[i]
+        if u.side != .Party || !u.up() { continue }
+        let wounds = if p.state.challenge == .Trial { std.num.max(u.wounds - 1, 0) } else { 0 }
+        let slots = most_slots(u)
+        p.state.units[i].wounds = wounds
+        p.state.units[i].slots = slots
+        let missing = p.state.units[i].max_hp() - p.state.units[i].hp
+        mend(mut p, i, missing)
+    }
+    let found = w.scenario.candles - p.state.candles
+    // Świece znalezione ponad stan początkowy zostają.
+    if found > 0 {
+        p.state.candles += found
+        p.emit(.Supplied { candles: found, sparks: 0 }, true, "")
+    }
+    trigger(w, mut p, .Rested)
+}
+
+priv fn most_slots(u: Unit) -> i32 { match u.kind.stats().spell { .Some(spell) => spell.slots, .None => 0 } }
+
+/// Cena noclegu słowami. Zegary bierze z nocy przespanej na kopii stanu, więc mówi o tych samych scenach
+/// `rested`, które potem ruszą.
+priv fn night_price(w: World, s: State) -> str {
+    let out = if s.challenge == .Trial { "Zniknie jedna rana." } else { "Rany znikną." }
+    let night = Play { state: s.clone() }
+    // Trwająca rozmowa odłożyłaby sceny, a przycisk i tak mówi wtedy, że trzeba ją dokończyć.
+    night.state.talk = .None
+    night.state.due = []
+    sleep(w, mut night)
+    for i in 0..s.clocks.len() {
+        if night.state.clocks[i] != s.clocks[i] { out.push(" ${clock_line(w.scenario.clocks[i], night.state.clocks[i])}") }
+    }
+    out
 }
 
 pub fn learn(_w: World, mut _p: Play, _hero: str, _talent: Talent) fails { Refusal } {
     fail Refusal { why: "Nie da się jeszcze wybierać talentów." }
 }
 
-/// Nie ma przytomnego bohatera. Po powrocie albo ktoś stoi na nogach, albo opowieść ma zakończenie:
-/// inaczej silnik pytałby bez końca.
-pub fn defeat(_w: World, mut p: Play) {
-    p.state.battle = .None
-    p.state.ending = "defeat"
-    p.emit(.Finished("defeat"), true, "Drużyna poległa.")
+/// Nie ma przytomnego bohatera. Najpierw mówi scenariusz; gdy sam nie przeniósł drużyny ani nie skończył
+/// opowieści, budzi się ona w ostatnim bezpiecznym miejscu. Po powrocie albo ktoś stoi na nogach, albo
+/// opowieść ma zakończenie: inaczej silnik pytałby bez końca.
+pub fn defeat(w: World, mut p: Play) {
+    let from = p.log.len()
+    happen(w, mut p, .PartyDown)
+    if !p.state.ending.is_empty() { return }
+    // Samo miejsce nie wystarczy za odpowiedź: scena mogła przenieść drużynę na inne wejście tego samego.
+    for i in from..p.log.len() { if p.log[i].event is .Travelled(_) { return } }
+    if !w.scenario.places[p.state.refuge].safe { return conclude(w, mut p, DEFEAT) }
+    for i in 0..w.scenario.heroes.len() {
+        if !p.state.units[i].present { continue }
+        p.state.units[i].hp = 1
+        p.state.units[i].wounds += 1
+        let line = "${p.state.units[i].name} przeżywa z nową raną."
+        let event = Event.Raised { unit: p.state.units[i].id.clone(), by: "" }
+        p.emit(move event, true, move line)
+    }
+    if p.state.candles > 0 {
+        p.state.candles -= 1
+        p.emit(.Supplied { candles: -1, sparks: 0 }, true, "Przepada jedna świeca.")
+    }
+    if !travel(w, mut p, w.scenario.places[p.state.refuge].id, "") { conclude(w, mut p, DEFEAT) }
 }
 
 /// Postój, nocleg i talenty, gotowe do `Legal`.
-pub fn camping(_w: World, _s: State, _unit: u64) -> Vec<Deed> { [] }
+pub fn camping(w: World, s: State, unit: u64) -> Vec<Deed> {
+    let me = s.units[unit]
+    if me.side != .Party || s.battle is .Some(_) { return [] }
+    let long = w.scenario.places[s.place].safe
+    [Deed {
+        action: .Rest(long), label: if long { "Nocleg" } else { "Postój" }, from: me.at, reason: restless(s, long)
+        price: if long { night_price(w, s) } else { "spala świecę" }
+    }]
+}
