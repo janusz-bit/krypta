@@ -283,6 +283,26 @@ test "nowe miejsce zaczyna od czystej sceny" {
     assert s.veil.fog.len() == 64
 }
 
+test "odkryte pole zmienia planszę, ale nie rusza figurek, obszarów ani mgły" {
+    provide { std.sys.Host } {
+        let s = loaded(16, 12)?
+        s.mark(.Move, [Cell { x: 3, y: 3 }])
+        s.advance(0.1)
+        let copies = s.layout.copies.len()
+        let tiles = s.board.tiles.clone()
+        let door = s.board.index(Cell { x: 8, y: 3 })
+        assert tiles[door] == .Wall && s.veil.bytes[door * 4 + 3] == 255
+        tiles[door] = .Floor
+        s.retile(tiles)
+        s.advance(0.1)
+        assert s.board.tile(Cell { x: 8, y: 3 }) == .Floor && s.veil.bytes[door * 4 + 3] == 0 && s.layout.copies.len() != copies
+        assert s.actors.len() == 2 && s.acting == "bran" && s.marks.cells[1].len() == 1 && s.veil.fog[door] == 1.0
+        // Lista innej długości nie należy do tej planszy.
+        s.retile([.Floor])
+        assert s.board.tiles.len() == tiles.len()
+    }
+}
+
 test "zły czas klatki niczego nie rusza" {
     provide { std.sys.Host } {
         let s = loaded(16, 12)?
