@@ -489,6 +489,21 @@ test "Zimny płomień w walce kosztuje akcję, a po zgaszeniu znicza cel stoi w 
     assert refusal(mut g, swing("ilsa", "fire_bolt", "wrog")) == "Nie widać przeciwnika `wrog`."
 }
 
+test "zapalenie znicza w ciemności widać: ma animację i wiersz" {
+    let sc = hall(OPEN, at(1, 1), [hero("ilsa", .Wizard)], [])
+    sc.places[0].dark = true
+    sc.places[0].props = [PropSpec { id: "znicz", kind: .Brazier, at: at(9, 2) }]
+    for shot in [false, true] {
+        let (g, _) = fresh(sc, Setup { seed: 1 })
+        know_all(mut g)
+        teach(mut g, "ilsa", [.Snuffer])
+        let action: Action = if shot { swing("ilsa", "fire_bolt", "znicz") } else { .Use { unit: "ilsa", thing: "znicz", verb: .Light } }
+        let log = act_now(mut g, action)
+        assert log.any({ r => r.seen && r.event is .ThingChanged { thing } && thing == "znicz" })
+        assert lines(log).contains("Zapalone: Znicz.")
+    }
+}
+
 // --- Czytanie kości ---------------------------------------------------------------
 
 priv fn read_hall() -> Scenario { hall(OPEN, at(2, 3), [hero("ilsa", .Wizard), hero("bran", .Fighter)], [foe("wrog", .SkeletonCaptain, 6, 3, .Alert)]) }

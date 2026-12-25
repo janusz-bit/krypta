@@ -564,6 +564,8 @@ pub fn set_lit(w: World, mut p: Play, id: str, lit: bool) -> bool {
     if p.state.boards[here].things[i].kind != .Brazier { return false }
     if p.state.boards[here].things[i].lit == lit { return true }
     p.state.boards[here].things[i].lit = lit
+    // Zapalenie najpierw rozjaśnia pole, żeby drużyna je zobaczyła. Gaszenie widać jeszcze przy starym świetle.
+    if lit { relight(w, mut p) }
     changed(w, mut p, i, if lit { "Zapalone" } else { "Zgaszone" })
     look(w, mut p)
     true
