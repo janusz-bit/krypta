@@ -8,7 +8,6 @@ Pełny stary kod: commit `cd3939d`. Lista powstała z audytu 2026-12-25. Skreśl
 **Rozgrywka i dane**
 
 - P1. Rdzeń bez wejścia-wyjścia i zegara: scenariusz, ziarno i lista komend odtwarzają stan. Klient i serwer porównują skróty.
-- P2. Komenda jest niepodzielna; błąd niczego nie zmienia.
 - P3. Kontrola scenariusza zgłasza wszystkie błędy naraz i wskazuje je po nazwie. Limity: `id` 1-60 znaków a-z0-9-, tytuł do 60, wstęp do 600, kwestia do 400, mapa 8-32, do 4 bohaterów, do 16 wrogów w miejscu.
 - P4. 200 gier botami i raport: wygrane, nierozstrzygnięte, średnie rundy i ocalali, na czym gra się zacina.
 - P5. Mapa tekstowa dla agentów: współrzędne na brzegach, drużyna wielkimi literami, reszta małymi, legenda, `?` dla nieznanych pól.
@@ -40,13 +39,6 @@ Pełny stary kod: commit `cd3939d`. Lista powstała z audytu 2026-12-25. Skreśl
 
 ## Błędy, których nie wolno przenieść
 
-1. Pudło z daleka nie budziło wroga i dawało nieskończone strzały z ułatwieniem.
-2. Czar obejmował pola dalej niż opisane 2.
-3. Osłona liczyła się na innej linii niż wzrok, więc strzał omijał skrzynie.
-4. Przejście przez towarzysza kosztowało 1, a cofnięcie z jego pola zabierało ruch.
-5. Droga, która dwa razy wychodziła z zasięgu tego samego wroga, liczyła dwa okazyjne ataki.
-6. Powtórzone identyfikatory przybyszów psuły nazwy (`x-2-3`), a przybysz mistrza gry mógł zająć nazwę z wyzwalacza.
-7. Bot nie doliczał wrażliwości, nie rzucał czaru między dwóch wrogów i nie sprintował z resztką ruchu przed gruzem.
 8. Boty w symulacji znały całą mapę, więc przechodziły misje, w których człowiek nie miałby wskazówki.
 9. Mapa tekstowa gubiła istoty powyżej 25.
 10. Serwer wpuszczał każdą stronę z `localhost` na innym porcie. Sprawdzaj cały `Origin` i `Host`.

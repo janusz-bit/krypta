@@ -1,0 +1,81 @@
+/// Obszary: jeden obrys, także wokół dziury.
+namespace krypta.stage
+
+const N: u32 = 1
+const E: u32 = 2
+const S: u32 = 4
+const W: u32 = 8
+
+/// Ile krawędzi pól trafia do obrysu.
+priv fn edges(m: Marks) -> u32 {
+    let sum: u32 = 0
+    for i in 0u64..m.count().to_u64() {
+        let around = m.data[i * MARK_FLOATS + 2].to_u32()
+        for side in [N, E, S, W] {
+            if around & side == 0 { sum += 1 }
+        }
+    }
+    sum
+}
+
+/// Sąsiedzi pola zapisani w buforze.
+priv fn around(m: Marks, x: i32, y: i32) -> u32 {
+    let at = ground(x.to_f32(), y.to_f32())
+    for i in 0u64..m.count().to_u64() {
+        if m.data[i * MARK_FLOATS] == at.x && m.data[i * MARK_FLOATS + 1] == at.z { return m.data[i * MARK_FLOATS + 2].to_u32() }
+    }
+    std.u32.MAX
+}
+
+priv fn square(from: i32, to: i32, hole: Option<Cell>) -> Vec<Cell> {
+    let out: Vec<Cell> = []
+    for y in from..to {
+        for x in from..to {
+            if hole != .Some(Cell { x, y }) { out.push(Cell { x, y }) }
+        }
+    }
+    out
+}
+
+test "obszar z dziurą ma obrys zewnętrzny i obrys dziury, bez kratek w środku" {
+    let m = Marks.new()
+    m.set(.Move, square(1, 6, .None))
+    m.rebuild(10, 10)
+    assert m.count() == 25 && edges(m) == 20
+    assert around(m, 3, 3) == 255
+    m.set(.Move, square(1, 6, .Some(Cell { x: 3, y: 3 })))
+    m.rebuild(10, 10)
+    // 20 krawędzi na zewnątrz i 4 wokół dziury.
+    assert m.count() == 24 && edges(m) == 24
+    // Pole nad dziurą ma krawędź tylko od dołu.
+    assert around(m, 3, 2) & 15 == N | E | W
+    // Pole po skosie od dziury nie ma krawędzi, ale wie o jej narożniku.
+    assert around(m, 2, 2) & 15 == 15 && around(m, 2, 2) & 32 == 0
+}
+
+test "pola spoza mapy i powtórzone nie psują obrysu" {
+    let m = Marks.new()
+    m.set(.Area, [Cell { x: 0, y: 0 }, Cell { x: 0, y: 0 }, Cell { x: -1, y: 0 }, Cell { x: 4, y: 0 }])
+    m.rebuild(4, 4)
+    assert m.count() == 1 && edges(m) == 4
+    m.set(.Area, [])
+    m.rebuild(4, 4)
+    assert m.count() == 0
+}
+
+test "droga zachowuje kolejność i wyróżnia koniec" {
+    let m = Marks.new()
+    m.set(.Path, [Cell { x: 3, y: 1 }, Cell { x: 2, y: 1 }, Cell { x: 1, y: 1 }])
+    m.rebuild(4, 4)
+    assert m.count() == 3
+    assert m.data[2] == 0.0 && m.data[2 * MARK_FLOATS + 2] == 1.0
+    assert m.data[2 * MARK_FLOATS] == 2.0
+}
+
+test "każdy rodzaj obszaru ma inny wzór" {
+    let seen = Vec.filled(REGIONS, false)
+    for r in [Region.Range, Region.Move, Region.Danger, Region.Area, Region.Friend, Region.Path, Region.Threat, Region.Burning, Region.Flammable] {
+        assert !seen[r.index()]
+        seen[r.index()] = true
+    }
+}

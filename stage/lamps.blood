@@ -1,0 +1,149 @@
+/// Światła punktowe: karta liczy ich najwyżej sześć, więc scena wybiera te, które widać najlepiej.
+/// Światło, które wypada z wyboru, gaśnie płynnie i dopiero wtedy oddaje miejsce.
+namespace krypta.stage
+
+const LAMPS: u64 = 6
+const KEY_NONE: i32 = -1
+/// Łagodne światło, które w jasnym miejscu idzie za drużyną.
+const KEY_LANTERN: i32 = -2
+/// Błysk czaru.
+const KEY_BURST: i32 = -3
+/// Od tej liczby w dół: pochodnie figurek, każda pod własnym numerem.
+const KEY_ACTORS: i32 = -10
+/// Tyle razy pewniej o miejsce wśród sześciu świateł walczy pochodnia bohatera niż światło planszy.
+const TORCH_PULL: f32 = 4.0
+
+@derive(Copy)
+struct Lamp {
+    key: i32
+    at: krypta.models.Vec3
+    color: krypta.models.Vec3
+    range: f32
+    level: f32
+    wanted: bool
+}
+
+fn Lamp.dead() -> Lamp {
+    let zero = krypta.models.Vec3.zero()
+    Lamp { key: KEY_NONE, at: zero, color: zero, range: 1.0, level: 0.0, wanted: false }
+}
+
+struct Lamps {
+    slots: Vec<Lamp>
+    /// Światła planszy i figurek tej klatki, z których wybiera się najlepsze.
+    offered: Vec<Source>
+    picked: Vec<bool>
+    lantern: krypta.models.Vec3
+    lantern_goal: krypta.models.Vec3
+    lantern_on: bool
+}
+
+fn Lamps.new() -> Lamps {
+    let zero = krypta.models.Vec3.zero()
+    Lamps { slots: Vec.filled(LAMPS, Lamp.dead()), offered: [], picked: [], lantern: zero, lantern_goal: zero, lantern_on: false }
+}
+
+fn Lamps.reset(mut l: Lamps) {
+    for i in 0u64..LAMPS { l.slots[i] = Lamp.dead() }
+    l.lantern_on = false
+}
+
+/// Za kim idzie łagodne światło; `None` je gasi.
+fn Lamps.carry(mut l: Lamps, at: Option<krypta.models.Vec3>) {
+    if at is .Some(p) {
+        l.lantern_goal = p.add(vec3(0.0, 3.4, 0.6))
+        if !l.lantern_on { l.lantern = l.lantern_goal }
+        l.lantern_on = true
+    } else {
+        l.lantern_on = false
+    }
+}
+
+/// Migotanie: dwa niewspółmierne rytmy, żeby nie było widać powtórzeń.
+priv fn flicker(time: f32, key: i32) -> f32 {
+    let phase: f32 = key.to_f32()
+    1.0 + std.f32.sin(time * 11.0 + phase) * 0.05 + std.f32.sin(time * 27.0 + phase * 1.7) * 0.03
+}
+
+/// `flash` to błysk czaru, jeśli właśnie trwa. `time` stoi, gdy gracz chce mniej ruchu.
+fn Lamps.update(
+    mut l: Lamps, sources: [Source], torches: [Source], veil: Veil, focus: krypta.models.Vec3, flash: Option<Source>, time: f32, dt: f32,
+) {
+    l.lantern = l.lantern.lerp(l.lantern_goal, ease(8.0, dt))
+    for i in 0u64..LAMPS { l.slots[i].wanted = false }
+    l.offered.clear()
+    l.picked.clear()
+    for s in sources {
+        // Zapamiętane pole samo jest ciemne, więc jego pochodnia nie może gasnąć po raz drugi.
+        let seen = std.f32.min(veil.at(s.key.to_u64()) * 2.8, 1.0)
+        l.offered.push(Source { color: s.color.scale(seen), pull: seen, ..s })
+        l.picked.push(seen <= 0.0)
+    }
+    for t in torches {
+        l.offered.push(t)
+        l.picked.push(false)
+    }
+    let free: u64 = LAMPS
+    if flash is .Some(s) {
+        l.want(s, 1.0)
+        free -= 1
+    }
+    if l.lantern_on {
+        l.want(Source { key: KEY_LANTERN, at: l.lantern, color: linear(0xffc27a).scale(10.6), range: 14.0 }, flicker(time, 0))
+        free -= 1
+    }
+    while free > 0 {
+        let best: u64 = l.offered.len()
+        let best_score: f32 = 0.0
+        for i in 0u64..l.offered.len() {
+            if l.picked[i] { continue }
+            let o = l.offered[i]
+            let away = o.at.sub(focus)
+            let score = o.range * o.pull / (1.0 + away.dot(away) / 150.0)
+            if score > best_score {
+                best = i
+                best_score = score
+            }
+        }
+        if best == l.offered.len() { break }
+        let s = l.offered[best]
+        l.picked[best] = true
+        // Sąsiednie płonące pola świecą jednym, a nie kilkoma światłami. Pochodnie zostają osobno, bo się rozchodzą.
+        for i in 0u64..sources.len() {
+            let gap = l.offered[i].at.sub(s.at)
+            if s.key >= 0 && gap.dot(gap) < 3.0 * TILE * TILE { l.picked[i] = true }
+        }
+        l.want(s, flicker(time, s.key))
+        free -= 1
+    }
+    for i in 0u64..LAMPS {
+        if l.slots[i].key == KEY_NONE || l.slots[i].wanted { continue }
+        l.slots[i].level = toward(l.slots[i].level, 0.0, ease(9.0, dt))
+        if l.slots[i].level < 0.02 { l.slots[i] = Lamp.dead() }
+    }
+    for i in 0u64..LAMPS {
+        if !l.slots[i].wanted { continue }
+        l.slots[i].level = toward(l.slots[i].level, 1.0, ease(9.0, dt))
+        // Bez tego światło dochodzi do pełni bez końca, a scena bez ruchu rysuje się od nowa.
+        if l.slots[i].level > 0.995 { l.slots[i].level = 1.0 }
+    }
+}
+
+/// Prosi o miejsce dla światła. Gdy wszystkie są zajęte przez gasnące, światło poczeka na następną klatkę.
+priv fn Lamps.want(mut l: Lamps, s: Source, power: f32) {
+    let place: u64 = LAMPS
+    for i in 0u64..LAMPS {
+        if l.slots[i].key == s.key { place = i }
+    }
+    if place == LAMPS {
+        for i in 0u64..LAMPS {
+            if l.slots[i].key == KEY_NONE { place = i }
+        }
+        if place == LAMPS { return }
+        l.slots[place] = Lamp { key: s.key, at: s.at, color: s.color, range: s.range, level: if s.key == KEY_BURST { 1.0 } else { 0.0 }, wanted: true }
+    }
+    l.slots[place].wanted = true
+    l.slots[place].at = s.at
+    l.slots[place].color = s.color.scale(power)
+    l.slots[place].range = s.range
+}

@@ -1,0 +1,17 @@
+/// Kontrola scenariusza wyłapuje to, czego rdzeń by nie przeżył.
+namespace krypta.core
+
+test "scenariusz bez mapy, miejsca albo bohatera wraca do autora z nazwą miejsca" {
+    let good = hall(OPEN, at(1, 1), [hero("bran", .Fighter)], [])
+    assert review(good).is_empty()
+    let ragged = good.clone()
+    ragged.places[0].map[2] = "####"
+    assert review(ragged) == ["Miejsce `sala`: wiersze mapy mają różną długość."]
+    let blank = good.clone()
+    blank.places[0].map = []
+    assert review(blank) == ["Miejsce `sala` nie ma mapy."]
+    let empty = good.clone()
+    empty.places = []
+    empty.heroes = []
+    assert review(empty).len() == 2
+}

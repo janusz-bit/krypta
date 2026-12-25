@@ -1,0 +1,471 @@
+/// Cała scena na zapisującej warstwie `Gpu`: ile rysuje, czy alokuje i czy wraca po utracie kontekstu.
+namespace krypta.stage
+
+/// Co scena zrobiła z kartą. Tablice stałej długości, żeby sam zapis nie alokował.
+priv struct Log {
+    programs: u32
+    meshes: u32
+    draws: u32
+    copies: u32
+    passes: u32
+    pixels: u32
+    /// Obiekty, które istnieją od ostatniej utraty kontekstu; przy buforach ich rozmiar w bajtach.
+    shaders: [bool; 16]
+    known: [bool; 128]
+    rooms: [u32; 128]
+    textures: [bool; 32]
+    /// Użycie obiektu, którego nie ma, albo zapis poza bufor.
+    broken: u32
+}
+
+priv fn Log.new() -> Log {
+    Log {
+        programs: 0, meshes: 0, draws: 0, copies: 0, passes: 0, pixels: 0, broken: 0
+        shaders: [false; 16], known: [false; 128], rooms: [0; 128], textures: [false; 32]
+    }
+}
+
+priv layer Gpu.Record(log: view Shared<Mutex<Log>>): Gpu {
+    fn program(id: u32, vertex: str, fragment: str) {
+        Shared.with_mutex(log) { mut l => l.programs += 1; l.shaders[id.to_u64()] = true }
+    }
+    fn buffer(id: u32, _kind: u32, bytes: [u8]) { Shared.with_mutex(log) { mut l => l.rooms[id.to_u64()] = bytes.len().to_u32() } }
+    fn room(id: u32, _kind: u32, size: u32) { Shared.with_mutex(log) { mut l => l.rooms[id.to_u64()] = size } }
+    fn write(id: u32, data: [f32]) {
+        Shared.with_mutex(log) { mut l => if l.rooms[id.to_u64()] < data.len() * 4 { l.broken += 1 } }
+    }
+    fn mesh(id: u32, indices: u32, attributes: [i32]) {
+        Shared.with_mutex(log) { mut l =>
+            l.meshes += 1
+            l.known[id.to_u64()] = true
+            if l.rooms[indices.to_u64()] == 0 { l.broken += 1 }
+            for i in 0u64..attributes.len() / 8 {
+                if l.rooms[attributes[i * 8 + 7].to_u64()] == 0 { l.broken += 1 }
+            }
+        }
+    }
+    fn picture(id: u32, _name: str) { Shared.with_mutex(log) { mut l => l.textures[id.to_u64()] = true } }
+    fn pixels(id: u32, _w: u32, _h: u32, _bytes: [u8]) {
+        Shared.with_mutex(log) { mut l => l.pixels += 1; l.textures[id.to_u64()] = true }
+    }
+    fn target(_id: u32, texture: u32, _w: u32, _h: u32, colors: u32) {
+        Shared.with_mutex(log) { mut l =>
+            for i in 0u64..std.num.max(colors, 1).to_u64() { l.textures[texture.to_u64() + i] = true }
+        }
+    }
+    fn pass(_target: u32, _w: u32, _h: u32, _r: f32, _g: f32, _b: f32) { Shared.with_mutex(log) { mut l => l.passes += 1 } }
+    fn mode(_flags: u32) {}
+    fn shader(id: u32) {
+        Shared.with_mutex(log) { mut l => if !l.shaders[id.to_u64()] { l.broken += 1 } }
+    }
+    fn texture(_slot: u32, id: u32) {
+        Shared.with_mutex(log) { mut l => if !l.textures[id.to_u64()] { l.broken += 1 } }
+    }
+    fn block(_slot: u32, buffer: u32, offset: u32, size: u32) {
+        Shared.with_mutex(log) { mut l => if l.rooms[buffer.to_u64()] < offset + size { l.broken += 1 } }
+    }
+    fn draw(mesh: u32, count: u32, copies: u32) {
+        Shared.with_mutex(log) { mut l =>
+            l.draws += 1
+            l.copies += copies
+            if count == 0 || copies == 0 || !l.known[mesh.to_u64()] { l.broken += 1 }
+        }
+    }
+}
+
+/// Mapa z murem dookoła i murem co ósme pole, z przejściami.
+priv fn rooms(w: i32, h: i32, dark: bool) -> Board {
+    let tiles: Vec<Tile> = []
+    for y in 0i32..h {
+        for x in 0i32..w {
+            let edge = x == 0 || y == 0 || x == w - 1 || y == h - 1
+            let wall = (x % 8 == 0 && y % 8 != 4) || (y % 8 == 0 && x % 8 != 4)
+            tiles.push(if edge || wall { .Wall } else if (x * 7 + y * 3) % 23 == 0 { .Rubble } else { .Floor })
+        }
+    }
+    Board { w, h, tiles: move tiles, dark }
+}
+
+priv fn some_things() -> Vec<Thing> {
+    [
+        Thing { kind: .Crates, at: Cell { x: 2, y: 2 } },
+        Thing { kind: .Brazier, at: Cell { x: 3, y: 5 }, lit: true },
+        Thing { kind: .Oil, at: Cell { x: 5, y: 5 }, burning: true },
+        Thing { kind: .Door, at: Cell { x: 8, y: 4 } },
+    ]
+}
+
+/// Scena z prawdziwymi modelami i dwiema figurkami.
+priv fn loaded(w: i32, h: i32) -> Stage needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, bind.TooLarge } {
+    let s = Stage.new()
+    s.resize(1440.0, 900.0, 1.0)
+    let _ = s.load("board", std.sys.Fs.read("assets/models/board.kmod")?)?
+    let _ = s.load("fighter", std.sys.Fs.read("assets/models/fighter.kmod")?)?
+    let _ = s.load("skeleton", std.sys.Fs.read("assets/models/skeleton.kmod")?)?
+    s.open(rooms(w, h, false), some_things())
+    s.set_fog(Vec.filled((w * h).to_u64(), 2u8))
+    s.set_light(Vec.filled((w * h).to_u64(), 255u8))
+    s.enter("bran", .Fighter, .Party, 4.0, 4.0, 0.0, .Idle)
+    s.enter("stroz", .Skeleton, .Foes, 6.0, 4.0, 0.0, .Run)
+    s.set_acting("bran")
+    s
+}
+
+priv fn mark_everything(mut s: Stage) {
+    s.mark(.Move, [Cell { x: 3, y: 3 }, Cell { x: 4, y: 3 }])
+    s.mark(.Path, [Cell { x: 3, y: 3 }])
+    s.set_noise(.Some((Cell { x: 4, y: 4 }, 5.0)))
+    s.set_cursor(.Some(Cell { x: 5, y: 3 }))
+    let _ = s.shoot(Cell { x: 4, y: 4 }, Cell { x: 6, y: 4 }, .Arrow)
+    let _ = s.shoot(Cell { x: 4, y: 4 }, Cell { x: 6, y: 4 }, .Fire)
+    s.burst(Cell { x: 5, y: 4 }, 2.5, .Spell)
+    s.burst(Cell { x: 5, y: 4 }, 5.0, .Noise)
+    s.set_torch("bran", true)
+    s.flash("stroz")
+}
+
+test "liczba rysowań nie zależy od wielkości mapy" {
+    provide { std.sys.Host } {
+        let small = loaded(16, 12)?
+        let large = loaded(32, 32)?
+        let small_log = Shared.new_mutex(Log.new())
+        provide { Gpu.Record(small_log) } {
+            small.frame(0.016)
+        }
+        let large_log = Shared.new_mutex(Log.new())
+        provide { Gpu.Record(large_log) } {
+            large.frame(0.016)
+        }
+        let a = Shared.with_mutex(small_log) { mut l => (l.draws, l.copies, l.broken, l.passes, l.programs) }
+        let b = Shared.with_mutex(large_log) { mut l => (l.draws, l.copies, l.broken, l.passes, l.programs) }
+        assert a.2 == 0 && b.2 == 0
+        assert a.3 == 3 && b.3 == 3 && a.4 == 7
+        // Mapa ma 5,3 raza więcej pól, a rysowań najwyżej o kilka siatek więcej.
+        assert b.1 > a.1 * 3
+        assert a.0 <= 40 && b.0 <= 40
+        assert b.0 <= a.0 + 6
+        Shared.release_mutex(move small_log)
+        Shared.release_mutex(move large_log)
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn many_frames(mut s: Stage) needs { Gpu } {
+    for i in 0u64..30 {
+        s.play("bran", if i % 10 == 0 { .Melee } else { .Run }, 1.0)
+        s.move_to("bran", 4.0 + i.to_f32() * 0.02, 4.0)
+        s.frame(0.016)
+    }
+}
+
+test "klatka po rozgrzewce nie alokuje, także z efektami, obszarami i zmianą klipu" {
+    provide { std.sys.Host } {
+        let s = loaded(32, 32)?
+        let log = Shared.new_mutex(Log.new())
+        provide { Gpu.Record(log) } {
+            mark_everything(mut s)
+            for _ in 0..3 { s.frame(0.016) }
+            many_frames(mut s)
+        }
+        assert Shared.with_mutex(log) { mut l => l.broken } == 0
+        Shared.release_mutex(move log)
+    }
+}
+
+test "po utracie kontekstu następna klatka odtwarza całą scenę" {
+    provide { std.sys.Host } {
+        let s = loaded(16, 12)?
+        let log = Shared.new_mutex(Log.new())
+        provide { Gpu.Record(log) } {
+            mark_everything(mut s)
+            s.frame(0.016)
+            let first = Shared.with_mutex(log) { mut l => (l.draws, l.meshes, l.programs) }
+            // Przeglądarka gubi wszystkie obiekty, a scena jeszcze o tym nie wie.
+            Shared.with_mutex(log) { mut l => l = Log.new() }
+            s.frame(0.001)
+            assert Shared.with_mutex(log) { mut l => l.broken } > 0
+            Shared.with_mutex(log) { mut l => l = Log.new() }
+            s.lose_gpu()
+            s.frame(0.001)
+            let again = Shared.with_mutex(log) { mut l => (l.draws, l.meshes, l.programs, l.broken, l.pixels) }
+            assert again.3 == 0
+            assert again.0 == first.0 && again.1 == first.1 && again.2 == first.2 && again.4 == 1
+        }
+        Shared.release_mutex(move log)
+    }
+}
+
+test "scena bez wczytanej planszy niczego nie rysuje" {
+    let log = Shared.new_mutex(Log.new())
+    let s = Stage.new()
+    provide { Gpu.Record(log) } { s.frame(0.016) }
+    assert Shared.with_mutex(log) { mut l => l.draws + l.passes } == 0
+    Shared.release_mutex(move log)
+}
+
+test "nieznany plik jest pomijany, a zepsuty zgłoszony" {
+    let s = Stage.new()
+    assert !s.load("smok", b"KMOD")?
+    let refused = try {
+        let _ = s.load("fighter", b"KMOD")?
+        false
+    } catch {
+        std.Malformed { .. } => true
+        bind.TooLarge { .. } => true
+    }
+    assert refused
+}
+
+test "po długiej przerwie w klatkach nic nie przeskakuje" {
+    provide { std.sys.Host } {
+        let s = loaded(16, 12)?
+        s.advance(0.016)
+        s.shoot(Cell { x: 1, y: 1 }, Cell { x: 9, y: 9 }, .Pebble)
+        s.camera.glide(9.0, 9.0)
+        let before = s.camera.target
+        let clock = s.actors[0].clock
+        // Karta była ukryta przez minutę; `frame` podaje najwyżej LONGEST_STEP.
+        let log = Shared.new_mutex(Log.new())
+        provide { Gpu.Record(log) } { s.frame(60.0) }
+        Shared.release_mutex(move log)
+        assert s.actors[0].clock - clock <= LONGEST_STEP + 0.001
+        assert s.effects.flights.len() == 1
+        assert s.camera.target.sub(before).len() < ground(9.0, 9.0).sub(before).len() * 0.5
+    }
+}
+
+test "wskazanie: posadzka, figurka przed polem za nią i punkt poza mapą" {
+    let s = Stage.new()
+    s.resize(1440.0, 900.0, 1.0)
+    s.open(rooms(16, 12, false), [])
+    s.camera.jump(4.0, 4.0)
+    s.camera.update(0.0)
+    let .Some(p) = s.project(4.0, 3.0, 0.05) else { assert false; return }
+    assert s.pick(p.x, p.y) == .Some(Cell { x: 4, y: 3 })
+    // Figurka na (4, 4) zasłania tułowiem pole za sobą.
+    s.enter("bran", .Fighter, .Party, 4.0, 4.0, 0.0, .Idle)
+    let .Some(chest) = s.project(4.0, 4.0, 1.4) else { assert false; return }
+    assert s.camera.floor_at(chest.x, chest.y) != .Some(Cell { x: 4, y: 4 })
+    assert s.pick(chest.x, chest.y) == .Some(Cell { x: 4, y: 4 })
+    // Powalona już nie zasłania.
+    s.play("bran", .Death, 1.0)
+    assert s.pick(chest.x, chest.y) != .Some(Cell { x: 4, y: 4 })
+    let .Some(out) = s.project(-3.0, 4.0, 0.05) else { assert false; return }
+    assert s.pick(out.x, out.y) is .None
+}
+
+test "etykieta istoty za kamerą znika" {
+    let s = Stage.new()
+    s.resize(1440.0, 900.0, 1.0)
+    s.open(rooms(32, 32, false), [])
+    s.enter("daleko", .Skeleton, .Foes, 5.0, 30.0, 0.0, .Idle)
+    s.camera.yaw = 0.0
+    s.camera.radius = 11.0
+    s.camera.jump(5.0, 5.0)
+    s.camera.update(1.0)
+    assert s.head("daleko") is .None
+    s.camera.jump(5.0, 28.0)
+    s.camera.update(1.0)
+    assert s.head("daleko") is .Some(_)
+    assert s.head("nikt") is .None
+}
+
+test "nowe miejsce zaczyna od czystej sceny" {
+    let s = Stage.new()
+    s.open(rooms(16, 12, false), [])
+    s.enter("bran", .Fighter, .Party, 4.0, 4.0, 0.0, .Idle)
+    s.mark(.Move, [Cell { x: 1, y: 1 }])
+    s.burst(Cell { x: 1, y: 1 }, 2.0, .Spell)
+    s.set_noise(.Some((Cell { x: 1, y: 1 }, 3.0)))
+    s.open(rooms(8, 8, true), [])
+    s.marks.rebuild(8, 8)
+    assert s.actors.is_empty() && s.effects.waves.is_empty() && s.marks.count() == 0
+    assert s.veil.fog.len() == 64
+}
+
+test "zły czas klatki niczego nie rusza" {
+    provide { std.sys.Host } {
+        let s = loaded(16, 12)?
+        let log = Shared.new_mutex(Log.new())
+        provide { Gpu.Record(log) } {
+            s.frame(0.016)
+            s.camera.glide(9.0, 9.0)
+            let clock = s.actors[0].clock
+            let target = s.camera.target
+            for dt in [-5.0f32, std.f32.NAN, std.f32.INFINITY, std.f32.NEG_INFINITY] {
+                s.frame(dt)
+                assert s.actors[0].clock == clock && s.camera.target.sub(target).len() == 0.0
+            }
+            s.frame(0.016)
+            assert s.actors[0].clock > clock
+        }
+        Shared.release_mutex(move log)
+    }
+}
+
+test "wynik rzutu, który nie jest liczbą, chowa etykietę" {
+    let s = Stage.new()
+    s.resize(1440.0, 900.0, 1.0)
+    assert s.project(std.f32.NAN, 1.0, 0.0) is .None
+    assert s.project(1.0, std.f32.INFINITY, 0.0) is .None
+    assert s.project(0.0, 0.0, 0.0) is .Some(_)
+}
+
+test "z dwóch figurek pod kursorem wygrywa bliższa, niezależnie od kolejności" {
+    for near_first in [true, false] {
+        let s = Stage.new()
+        s.resize(1440.0, 900.0, 1.0)
+        s.open(rooms(16, 12, false), [])
+        s.camera.yaw = 0.0
+        s.camera.pitch = 0.4
+        s.camera.jump(4.0, 4.0)
+        s.camera.update(1.0)
+        if near_first { s.enter("bliska", .Fighter, .Party, 4.0, 5.0, 0.0, .Idle) }
+        s.enter("daleka", .Skeleton, .Foes, 4.0, 4.0, 0.0, .Idle)
+        if !near_first { s.enter("bliska", .Fighter, .Party, 4.0, 5.0, 0.0, .Idle) }
+        let .Some(p) = s.project(4.0, 5.0, 1.8) else { assert false; return }
+        // Ten sam piksel przechodzi też przez tułów dalszej.
+        s.leave("bliska")
+        assert s.pick(p.x, p.y) == .Some(Cell { x: 4, y: 4 })
+        s.enter("bliska", .Fighter, .Party, 4.0, 5.0, 0.0, .Idle)
+        assert s.pick(p.x, p.y) == .Some(Cell { x: 4, y: 5 })
+        s.leave("daleka")
+        s.enter("daleka", .Skeleton, .Foes, 4.0, 4.0, 0.0, .Idle)
+        assert s.pick(p.x, p.y) == .Some(Cell { x: 4, y: 5 })
+    }
+}
+
+test "przy mniejszym ruchu nieruchoma scena nie rysuje się od nowa" {
+    provide { std.sys.Host } {
+        let s = loaded(16, 12)?
+        s.play("stroz", .Idle, 1.0)
+        s.set_torch("bran", true)
+        let log = Shared.new_mutex(Log.new())
+        provide { Gpu.Record(log) } {
+            s.frame(0.016)
+            s.set_calm(true)
+            for _ in 0..600 { s.frame(0.016) }
+            let still = Shared.with_mutex(log) { mut l => l.draws }
+            for _ in 0..20 { s.frame(0.016) }
+            assert Shared.with_mutex(log) { mut l => l.draws } == still
+            // Każda zmiana znów rysuje, a potem scena cichnie.
+            s.set_cursor(.Some(Cell { x: 2, y: 3 }))
+            s.frame(0.016)
+            let cursor = Shared.with_mutex(log) { mut l => l.draws }
+            assert cursor > still
+            s.mark(.Move, [Cell { x: 3, y: 3 }])
+            s.frame(0.016)
+            let marked = Shared.with_mutex(log) { mut l => l.draws }
+            assert marked > cursor
+            s.camera.orbit(40.0, 0.0)
+            s.frame(0.016)
+            let turned = Shared.with_mutex(log) { mut l => l.draws }
+            assert turned > marked
+            // Klip z informacją gra dalej.
+            s.play("stroz", .Hit, 1.0)
+            for _ in 0..5 { s.frame(0.016) }
+            assert Shared.with_mutex(log) { mut l => l.draws } >= turned + 5 * 10
+            // Zmiana rozmiaru czyści płótno, a utrata kontekstu wszystko, więc obie muszą narysować klatkę.
+            for _ in 0..600 { s.frame(0.016) }
+            let quiet = Shared.with_mutex(log) { mut l => l.draws }
+            s.resize(1440.0, 900.0, 1.0)
+            s.frame(0.016)
+            let sized = Shared.with_mutex(log) { mut l => l.draws }
+            assert sized > quiet
+            Shared.with_mutex(log) { mut l => l = Log.new() }
+            s.lose_gpu()
+            s.frame(0.016)
+            assert Shared.with_mutex(log) { mut l => l.broken == 0 && l.draws > 0 }
+            s.set_calm(false)
+            let before = Shared.with_mutex(log) { mut l => l.passes }
+            for _ in 0..3 { s.frame(0.016) }
+            assert Shared.with_mutex(log) { mut l => l.passes } == before + 9
+        }
+        Shared.release_mutex(move log)
+    }
+}
+
+priv fn torch_lamps(s: Stage) -> u64 {
+    let n: u64 = 0
+    for l in s.lamps.slots {
+        if l.key <= KEY_ACTORS && l.wanted { n += 1 }
+    }
+    n
+}
+
+priv fn lowest_torch(s: Stage) -> f32 {
+    let y: f32 = 100.0
+    for l in s.lamps.slots {
+        if l.key <= KEY_ACTORS { y = std.f32.min(y, l.at.y) }
+    }
+    y
+}
+
+test "każdy niesie własną pochodnię, także leżący, a światło idzie za figurką" {
+    let s = Stage.new()
+    s.open(rooms(16, 12, true), [])
+    s.set_fog(Vec.filled(192, 2u8))
+    s.enter("bran", .Fighter, .Party, 2.0, 2.0, 0.0, .Idle)
+    s.enter("ilsa", .Wizard, .Party, 6.0, 2.0, 0.0, .Idle)
+    s.enter("mira", .Rogue, .Party, 6.0, 6.0, 0.0, .Idle)
+    s.advance(0.016)
+    // W ciemnym miejscu bez pochodni drużyna nie świeci.
+    assert lit_count(s.lamps) == 0
+    for id in ["bran", "ilsa", "mira"] { s.set_torch(id, true) }
+    for _ in 0..60 { s.advance(0.016) }
+    assert torch_lamps(s) == 3 && lit_count(s.lamps) == 3
+    let high = lowest_torch(s)
+    s.play("bran", .Death, 1.4)
+    for _ in 0..120 { s.advance(0.016) }
+    assert torch_lamps(s) == 3
+    assert high > 3.0 && lowest_torch(s) < high - 1.0
+    s.move_to("mira", 1.0, 6.0)
+    s.advance(0.016)
+    let followed = false
+    for l in s.lamps.slots {
+        if l.key <= KEY_ACTORS && l.at.x == 2.0 { followed = true }
+    }
+    assert followed
+    s.set_torch("ilsa", false)
+    s.leave("mira")
+    for _ in 0..90 { s.advance(0.016) }
+    assert lit_count(s.lamps) == 1
+}
+
+test "w jasnym miejscu łagodne światło idzie za tym, kto działa, dopóki nikt nie niesie pochodni" {
+    let s = Stage.new()
+    s.open(Board { w: 16, h: 3, tiles: Vec.filled(48, Tile.Floor) }, [])
+    s.set_fog(Vec.filled(48, 2u8))
+    s.enter("bran", .Fighter, .Party, 2.0, 1.0, 0.0, .Idle)
+    s.enter("ilsa", .Wizard, .Party, 12.0, 1.0, 0.0, .Idle)
+    s.enter("stroz", .Skeleton, .Foes, 8.0, 1.0, 0.0, .Idle)
+    s.set_acting("ilsa")
+    for _ in 0..200 { s.advance(0.016) }
+    assert lit_count(s.lamps) == 1 && std.f32.abs(s.lamps.lantern.x - 24.0) < 0.1
+    // Tura wroga zostawia światło przy drużynie.
+    s.set_acting("stroz")
+    for _ in 0..200 { s.advance(0.016) }
+    assert std.f32.abs(s.lamps.lantern.x - 4.0) < 0.1
+    s.set_torch("ilsa", true)
+    for _ in 0..200 { s.advance(0.016) }
+    assert lit_count(s.lamps) == 1 && torch_lamps(s) == 1
+}
+
+test "leżący ma etykietę nad sobą, a nie na wysokości stojącego" {
+    let s = Stage.new()
+    s.resize(1440.0, 900.0, 1.0)
+    s.open(rooms(16, 12, false), [])
+    s.camera.jump(4.0, 4.0)
+    s.camera.update(0.0)
+    s.enter("stoi", .Fighter, .Party, 4.0, 4.0, 0.0, .Idle)
+    s.enter("lezy", .Fighter, .Party, 4.0, 4.0, 0.0, .Death)
+    let .Some(up) = s.head("stoi") else { assert false; return }
+    let .Some(down) = s.head("lezy") else { assert false; return }
+    let .Some(floor) = s.project(4.0, 4.0, 0.0) else { assert false; return }
+    assert down.y > up.y + 30.0 && down.y < floor.y - 10.0
+    // Upadek zniża etykietę płynnie.
+    s.play("stoi", .Death, 1.4)
+    s.advance(0.05)
+    let .Some(falling) = s.head("stoi") else { assert false; return }
+    assert falling.y > up.y && falling.y < down.y
+}

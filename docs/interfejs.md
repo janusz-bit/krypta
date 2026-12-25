@@ -21,7 +21,7 @@ Wygląd zostaje z pierwszej wersji: krypta przy świecach, paleta i kroje Alegre
 | czeka na agenta | zamiast czynności jeden wiersz z wnęką i płomieniem; po 8 s przycisk `Przejmij` |
 
 Powody: `Za daleko.` `Bran nie ma już akcji w tej turze.` `Brak komórek czaru.` `Teraz tura: Mira.` `Bran leży. Nikogo nie zostawicie.`
-Czekanie: `Mira wybiera…` (gra nią agent), `Strażnicy wybierają…`. Pod imieniem bohatera agenta stoi słowo `agent`.
+Czekanie: `Mira wybiera…` (gra nią agent), `Strażnicy wybierają…`. Pod imieniem bohatera agenta stoi słowo `agent`. W turze agenta znika karta próby, cele i wybrane narzędzie.
 
 ## 2. Stałe obszary
 
@@ -33,7 +33,9 @@ Czekanie: `Mira wybiera…` (gra nią agent), `Strażnicy wybierają…`. Pod im
 | pasek (dół) | wyśrodkowany, do 1040 px | cała szerokość, w trzech rzędach |
 
 - **Pasek:** wnęki drużyny (56×68 px, imię i `18/28`), iskry (płomień i liczba), świece (świeca i liczba), czynności (112×72 px, ikona nad napisem), na końcu przycisk główny.
-- **Pasek na 390 px:** wnęki i zapasy (72 px), czynności po trzy w rzędzie (56 px), przycisk główny na całą szerokość.
+- **Pasek na 390 px:** razem do 320 px. Wnęki z imieniem pod spodem i zapasy, czynności po cztery w rzędzie (56 px), przycisk główny w tej samej siatce.
+- **Telefon poziomo (844×390):** pasek w jednym rzędzie, inicjatywa w górnym rzędzie między miejscem a narzędziami. Przy tekście 125% czynności stoją po cztery w dwóch rzędach.
+- Nic nie jest przyklejone nad treścią. Gdy przy dużym tekście coś się nie mieści, przewija się cały dół ekranu.
 - **Dziennik:** arkusz na całą wysokość (420 px z prawej, na telefonie cały ekran) z zakładkami `Zdarzenia`, `Fakty`, `Zasady`. Nic nie przewija się w ramce wewnątrz strony.
 
 ## 3. Tryby
@@ -66,14 +68,15 @@ Jeden wzór dla ciosu, zamka i perswazji.
 3. **Pasek wyniku** 12 px: kreskowany `nie uda się`, kropkowany `uda się z kosztem`, pełny `uda się`. Przy ciosie `pudło`, `trafienie`, `trafienie krytyczne`.
 4. **Okoliczności**, najwyżej cztery: `▲ osaczony +2`, `▼ ciemno −4`, `Bran nie pomaga: złamane słowo`.
 5. **Stawka:** rodzaj skutku, nie treść: `Z kosztem: zamek zgrzytnie.` `Hałas obudzi strażnika przy bramie.` Przy ciosie `ok. 7 obrażeń`.
-6. **Iskra:** przełącznik `Użyj iskry (masz 2)`; po włączeniu `Dwa rzuty, liczy się lepszy: 88%`.
+6. **Iskra:** przełącznik `Użyj iskry (masz 2)`; po włączeniu `Dwa rzuty, liczy się lepszy: 88%`. Stoi obok przycisku głównego.
 7. **`Rzuć`**, przy ciosie `Uderz`.
 
-Od 860 px karta ma 340 px i stoi z prawej nad paskiem, nigdy na celu. Na telefonie to arkusz do 340 px w miejscu paska, a kamera odsuwa cel nad niego.
+Od 860 px karta ma 340 px szerokości i stoi z prawej nad paskiem, nigdy na celu. Na telefonie to arkusz w miejscu paska, a kamera odsuwa cel nad niego: cios ma do 280 px, próba z wyborem osoby i ostrzeżeniami do 460 px. W rozmowie karta stoi obok niej od 1024 px, a niżej ją zastępuje i pokazuje wtedy całą wybraną odpowiedź.
+Bez iskier przełącznika nie ma.
 
 **Najpierw spojrzenie, potem decyzja.** Mysz: hover pokazuje kartę i `65%` nad celem, klik rzuca. Dotyk: pierwsze dotknięcie otwiera kartę, drugie w ten sam cel albo `Rzuć` zatwierdza, dotknięcie obok anuluje. Klawiatura: Tab po celach od najbliższego, Enter rzuca, `I` przełącza iskrę, Esc anuluje.
 
-**Wynik:** ścianka k20 przez 600 ms, suma i próg, słowo wyniku, jedno zdanie skutku. Ten sam wiersz z okolicznościami trafia do dziennika.
+**Wynik:** ścianka k20 przez 600 ms, suma i próg (`19 na próg 14`), słowo wyniku (`nie udało się`, `udało się z kosztem`, `udało się`; przy ciosie `pudło`, `trafienie`, `trafienie krytyczne`), jedno zdanie skutku. Nazwa celu pochodzi sprzed rzutu, bo pokonanego nie ma już w widoku. Ten sam wiersz z okolicznościami trafia do dziennika.
 
 ## 5. Zasady świata na ekranie
 
@@ -126,6 +129,17 @@ Klik albo dotyk: patrz karta próby. Przeciąganie obraca kamerę, prawy przycis
 - `Wyzwanie` stoi osobno: `Opowieść` (wrogowie popełniają błędy, dwie iskry więcej), `Wyprawa`, `Próba` (wrogowie współpracują, nocleg leczy jedną ranę).
 - `Stół`: każdy bohater i wrogowie mają przełącznik `Ty` / `Agent`, a wrogowie także `Bot`.
 
-## 10. Kontrola przed oddaniem
+## 10. Pozostałe napisy
 
-Zrzuty przy szerokości 1440, 1024, 768 i 390 px oraz przy tekście 150%. Nic się nie nakłada, nie ucina i nie przewija w bok. Cała pierwsza walka i jedna rozmowa samą klawiaturą.
+- **Stół:** `Runda 2`, `rany: 1`, `Kość się toczy.` (dla czytnika), `Dalej` na dymku, który czeka na kliknięcie.
+- **Karta próby:** `Bran atakuje`, `odpycha`, `pomaga`, `otwiera zamek`, `odpowiada`, a przy talencie jego nazwa.
+- **Mapa zejścia:** `Zejdź`, `tu jesteście`, `Stąd nie ma powrotu.`
+- **Arkusze:** `Wróć`, `Zamknij`, `Wyjdź do początku`, `zrobione` przy spełnionym celu, `Bran pamięta`.
+- **Ustawienia:** `Rozmiar tekstu`, `Tempo animacji`, `Głośność`, `Wrogowie`.
+- **Wczytywanie:** `Spróbuj ponownie` po błędzie.
+
+## 11. Kontrola przed oddaniem
+
+Zrzuty przy szerokości 1440, 1024, 768 i 390 px, telefon poziomo (844×390) i tekst 150%. Nic się nie nakłada, nie ucina i nie przewija w bok. Kontrast tekstu co najmniej 4,5:1, także po najechaniu myszą na wybrany przycisk. Cała pierwsza walka i jedna rozmowa samą klawiaturą.
+
+Ekrany bez gry: `blood run krypta.hud.preview.main -- KATALOG`, a potem `python3 -m http.server` w tym katalogu. Sama scena: komentarz na górze `web/podglad/scena.html`.

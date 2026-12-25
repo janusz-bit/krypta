@@ -1,0 +1,36 @@
+namespace krypta.stage.web
+
+/// Funkcje z sekcji „Grafika” w `web/host.js`.
+pub extern service Gl {
+    fn program(id: u32, vertex: [u8], fragment: [u8]) = "gl_program";
+    fn buffer(id: u32, kind: u32, bytes: [u8]) = "gl_buffer";
+    fn room(id: u32, kind: u32, size: u32) = "gl_room";
+    fn write(id: u32, data: [f32]) = "gl_write";
+    fn mesh(id: u32, indices: u32, attributes: [i32]) = "gl_mesh";
+    fn picture(id: u32, name: [u8]) = "gl_picture";
+    fn pixels(id: u32, w: u32, h: u32, bytes: [u8]) = "gl_pixels";
+    fn target(id: u32, texture: u32, w: u32, h: u32, colors: u32) = "gl_target";
+    fn pass(target: u32, w: u32, h: u32, r: f32, g: f32, b: f32) = "gl_pass";
+    fn mode(flags: u32) = "gl_mode";
+    fn shader(id: u32) = "gl_shader";
+    fn texture(slot: u32, id: u32) = "gl_texture";
+    fn block(slot: u32, buffer: u32, offset: u32, size: u32) = "gl_block";
+    fn draw(mesh: u32, count: u32, copies: u32) = "gl_draw";
+}
+
+pub layer krypta.stage.Gpu.Web: krypta.stage.Gpu needs { Gl } {
+    fn program(id: u32, vertex: str, fragment: str) { Gl.program(id, vertex, fragment) }
+    fn buffer(id: u32, kind: u32, bytes: [u8]) { Gl.buffer(id, kind, bytes) }
+    fn room(id: u32, kind: u32, size: u32) { Gl.room(id, kind, size) }
+    fn write(id: u32, data: [f32]) { Gl.write(id, data) }
+    fn mesh(id: u32, indices: u32, attributes: [i32]) { Gl.mesh(id, indices, attributes) }
+    fn picture(id: u32, name: str) { Gl.picture(id, name) }
+    fn pixels(id: u32, w: u32, h: u32, bytes: [u8]) { Gl.pixels(id, w, h, bytes) }
+    fn target(id: u32, texture: u32, w: u32, h: u32, colors: u32) { Gl.target(id, texture, w, h, colors) }
+    fn pass(target: u32, w: u32, h: u32, r: f32, g: f32, b: f32) { Gl.pass(target, w, h, r, g, b) }
+    fn mode(flags: u32) { Gl.mode(flags) }
+    fn shader(id: u32) { Gl.shader(id) }
+    fn texture(slot: u32, id: u32) { Gl.texture(slot, id) }
+    fn block(slot: u32, buffer: u32, offset: u32, size: u32) { Gl.block(slot, buffer, offset, size) }
+    fn draw(mesh: u32, count: u32, copies: u32) { Gl.draw(mesh, count, copies) }
+}

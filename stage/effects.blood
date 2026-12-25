@@ -1,0 +1,149 @@
+/// Krótkie efekty, które same znikają: pociski, fala czaru, wstrząs, iskry i poświata.
+namespace krypta.stage
+
+@derive(Copy, Eq, Show)
+pub enum Shot { Arrow, Pebble, Fire, Cold }
+
+@derive(Copy)
+struct Flight { from: krypta.models.Vec3, to: krypta.models.Vec3, age: f32, length: f32, kind: Shot }
+
+/// Co się rozchodzi po posadzce: fala czaru, która świeci, albo hałas, który tylko pokazuje swój zasięg.
+@derive(Copy, Eq, Show)
+pub enum Blast { Spell, Noise }
+
+@derive(Copy)
+struct Wave { at: krypta.models.Vec3, radius: f32, age: f32, kind: Blast }
+
+fn Wave.length(w: Wave) -> f32 { if w.kind == .Spell { 0.42 } else { 0.9 } }
+
+/// Promień w tej chwili. Przy `calm` fala ma od razu pełny zasięg i tylko blednie.
+fn Wave.reach(w: Wave, calm: bool) -> f32 {
+    if calm { return w.radius }
+    let left = 1.0 - w.age / w.length()
+    0.2 + (w.radius - 0.2) * (1.0 - left * left * left)
+}
+const SPRITE_FLOATS: u64 = 12
+/// Rodzaje plamek: poświata, iskra unosząca się nad ogniem, pocisk, płomień.
+const SPRITE_HALO: f32 = 0.0
+const SPRITE_EMBER: f32 = 1.0
+const SPRITE_BOLT: f32 = 2.0
+const SPRITE_FLAME: f32 = 3.0
+const EMBERS_PER_FLAME: u64 = 4
+
+struct Effects {
+    flights: Vec<Flight>
+    waves: Vec<Wave>
+    /// Siła wstrząsu, od 1 do 0.
+    shake: f32
+    /// Poświaty i iskry ognia stojącego na planszy; zmieniają się tylko z planszą.
+    fixed: Vec<f32>
+    /// Plamki tej klatki: najpierw `fixed`, potem pociski.
+    sprites: Vec<f32>
+}
+
+fn Effects.new() -> Effects { Effects { flights: [], waves: [], shake: 0.0, fixed: [], sprites: [] } }
+
+fn Effects.clear(mut e: Effects) {
+    e.flights.clear()
+    e.waves.clear()
+    e.shake = 0.0
+}
+
+/// Wystrzeliwuje pocisk między środkami pól i zwraca czas lotu w sekundach.
+fn Effects.shoot(mut e: Effects, from: krypta.models.Vec3, to: krypta.models.Vec3, kind: Shot) -> f32 {
+    let end: f32 = if kind == .Pebble { 0.1 } else { 1.2 }
+    let f = Flight { from: from.add(vec3(0.0, 1.35, 0.0)), to: to.add(vec3(0.0, end, 0.0)), age: 0.0, length: 0.0, kind }
+    let away = f.to.sub(f.from).len()
+    f.length = if kind == .Pebble { std.f32.max(away * 0.06, 0.4) } else { std.f32.max(away * 0.024, 0.13) }
+    e.flights.push(f)
+    f.length
+}
+
+fn Flight.at(f: Flight, age: f32) -> krypta.models.Vec3 {
+    let t = std.f32.clamp(age / f.length, 0.0, 1.0)
+    let arc: f32 = match f.kind { .Arrow => 0.5, .Pebble => 2.0, .Fire => 0.0, .Cold => 0.0 }
+    f.from.lerp(f.to, t).add(vec3(0.0, std.f32.sin(t * std.f32.PI) * arc, 0.0))
+}
+
+fn Effects.update(mut e: Effects, dt: f32) {
+    for f in mut e.flights { f.age += dt }
+    e.flights.retain { f => f.age < f.length }
+    for w in mut e.waves { w.age += dt }
+    e.waves.retain { w => w.age < w.length() }
+    e.shake = std.f32.max(e.shake - dt * 3.2, 0.0)
+}
+
+/// O ile wstrząs przesuwa oko kamery.
+fn Effects.jolt(e: Effects, time: f32) -> krypta.models.Vec3 {
+    let force = e.shake * e.shake * 0.45
+    vec3(std.f32.sin(time * 71.0) * force, std.f32.sin(time * 83.0 + 1.0) * force, std.f32.sin(time * 97.0 + 2.0) * force)
+}
+
+/// Światło ostatniej fali czaru albo lecącego czaru, jeśli jeszcze trwa.
+fn Effects.flash(e: Effects) -> Option<Source> {
+    for i in 0u64..e.waves.len() {
+        let w = e.waves[e.waves.len() - 1 - i]
+        if w.kind != .Spell { continue }
+        let left = 1.0 - w.age / w.length()
+        return .Some(Source { key: KEY_BURST, at: w.at.add(vec3(0.0, 2.4, 0.0)), color: linear(0xffb066).scale(26.0 * left * left), range: 16.0 })
+    }
+    for f in e.flights {
+        let color: u32 = match f.kind { .Fire => 0xffa050, .Cold => 0x8fe0cc, .Arrow | .Pebble => { continue } }
+        return .Some(Source { key: KEY_BURST, at: f.at(f.age), color: linear(color).scale(7.0), range: 8.0 })
+    }
+    .None
+}
+
+fn push_sprite(mut out: Vec<f32>, at: krypta.models.Vec3, size: f32, color: krypta.models.Vec3, alpha: f32, kind: f32, seed: f32) {
+    out.push(at.x)
+    out.push(at.y)
+    out.push(at.z)
+    out.push(size)
+    out.push(color.x)
+    out.push(color.y)
+    out.push(color.z)
+    out.push(alpha)
+    out.push(kind)
+    out.push(seed)
+    out.push(0.0)
+    out.push(0.0)
+}
+
+/// Płomienie, poświaty i iskry ułożonej planszy.
+fn Effects.light_up(mut e: Effects, flames: [Flame]) {
+    e.fixed.clear()
+    let glow = vec3(1.0, 0.45, 0.14)
+    for m in flames {
+        push_sprite(mut e.fixed, m.at.add(vec3(0.0, m.size * 0.7, 0.0)), 0.55 + 1.9 * m.size, glow, 0.36, SPRITE_HALO, m.seed)
+        // Świeca nie sypie iskrami.
+        if m.size < 0.2 { continue }
+        for i in 0u64..EMBERS_PER_FLAME {
+            push_sprite(mut e.fixed, m.at.add(vec3(0.0, m.size, 0.0)), 0.4 + 0.6 * m.size, vec3(1.0, 0.62, 0.25), 0.9, SPRITE_EMBER, m.seed * 6.0 + i.to_f32() * 1.37)
+        }
+    }
+    // Płomienie na końcu, bo zasłaniają to, co za nimi.
+    for m in flames { push_sprite(mut e.fixed, m.at, m.size, vec3(1.0, 1.0, 1.0), 1.0, SPRITE_FLAME, m.seed) }
+}
+
+/// Składa plamki tej klatki. Przy `calm` nie ma iskier, zostają same poświaty.
+fn Effects.gather(mut e: Effects, calm: bool) {
+    e.sprites.clear()
+    for i in 0u64..e.fixed.len() / SPRITE_FLOATS {
+        if calm && e.fixed[i * SPRITE_FLOATS + 8] == SPRITE_EMBER { continue }
+        for k in 0u64..SPRITE_FLOATS { e.sprites.push(e.fixed[i * SPRITE_FLOATS + k]) }
+    }
+    for f in e.flights {
+        let color: krypta.models.Vec3 = match f.kind {
+            .Fire => vec3(1.0, 0.56, 0.2)
+            .Cold => vec3(0.42, 0.85, 0.74)
+            .Arrow | .Pebble => { continue }
+        }
+        // Ogon to te same położenia sprzed chwili, więc idzie po torze lotu.
+        for i in 0u64..12 {
+            let back = i.to_f32() / 12.0
+            let kind: f32 = if i == 0 { SPRITE_BOLT } else { SPRITE_HALO }
+            push_sprite(mut e.sprites, f.at(f.age - back * 0.09), 0.62 - back * 0.42, color, 0.9 * (1.0 - back), kind, back)
+        }
+        push_sprite(mut e.sprites, f.at(f.age), 1.9, color, 0.4, SPRITE_HALO, 0.0)
+    }
+}

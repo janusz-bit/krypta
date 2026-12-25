@@ -15,14 +15,6 @@ Dokumenty z `docs/` są specyfikacją: pozycja mówi, co i w jakim zakresie, a s
 
 ## Backlog
 
-- **Interfejs: ekrany, karta próby i styl** *(orkiestrator, 2026-12-25)*
-  - **Scope:** `hud/`, `desk/package.blood`, `desk/state.blood` (same typy stanu ekranu), `web/index.html`, `web/style.css`, `web/podglad/`, wpisy w `workspace.blood`.
-  - **Requires:** –
-  - **Problem:** stary pasek jest rysowany na płótnie i nie zna eksploracji, rozmów, kaplicy ani prób. Widok (`core/view.blood`) jest gotowy.
-  - **Done when:** `krypta.hud` zamienia `View`, `Legal` i stan ekranu na HTML wszystkich trybów z `docs/interfejs.md` 1-6: miejsce, narzędzia, pasek, inicjatywa, karta próby, rozmowa, kaplica, mapa zejścia, dziennik, początek, koniec, ustawienia, źródła. Styl z rozdz. 1, stałe `id`, `data-do`, etykiety nad figurkami. Ekran wczytywania z postępem i błędem (P17). Strona `web/podglad/` pokazuje każdy ekran z danymi z Blood, bez serwera i bez sceny 3D.
-  - **Tests:** HTML z przykładowych widoków: każdy stan przycisku, powód przy niedostępnych, brak kierunku przy `stakes`, ucieczka znaków w tekstach ze scenariusza; brak powtórzonych `id`. Zrzuty wszystkich ekranów przy 1440, 1024, 768 i 390 px oraz przy tekście 150%.
-  - **Model:** `claudeAgent/claude-fable-5-2` (effort medium); recenzja `antigravity/gemini-4-neon` (high).
-
 - **Rdzeń: marsz, hałas, ogień i rzeczy** *(orkiestrator, 2026-12-25)*
   - **Scope:** `core/{field,things}.blood`, testy obok; w `core/battle.blood` tylko odwrót i rezygnacja z pościgu; w `core/{path,bot}.blood` tylko drzwi otwierane przez wrogów; w `core/{view,sheet}.blood` tylko mapa zejścia i wrogowie w zasięgu kroku.
   - **Requires:** –
@@ -38,14 +30,6 @@ Dokumenty z `docs/` są specyfikacją: pozycja mówi, co i w jakim zakresie, a s
   - **Done when:** działa `docs/zasady.md` 7, 9, 10 i klęska z 6, a próby w rozmowie idą przez gotowy `core/attempt.blood`. Rozmowa trzyma stan w `Talk`, więc odświeżona karta pokazuje to samo. Skutki na rzeczach i podróż już działają; klęska budzi drużynę przez `travel`. Postój i nocleg mają w `Legal` cenę słowami, z zegarem, który przesuną sceny `rested`; na poziomie „Próba” cena mówi o jednej ranie.
   - **Tests:** każdy warunek i każdy skutek przez małe scenariusze; sukces, koszt i porażka tej samej odpowiedzi; wspomnienia zapisane mimo porażki; scena jednorazowa nie wraca nawet przy zagnieżdżeniu; cel dodający następny cel; granice mistrza gry z cofnięciem całej komendy; klęska z bezpiecznym miejscem i bez niego.
   - **Model:** `claudeAgent/claude-opus-5-6` (high); recenzja `antigravity/gemini-4-neon` (high).
-
-- **Scena 3D: plansza, światło i figurki w WebGL2** *(orkiestrator, 2026-12-25)*
-  - **Scope:** `stage/`, `web/host.js`, `web/podglad/scena.html`, wpis w `workspace.blood`.
-  - **Requires:** –
-  - **Problem:** obraz robił Bevy. Potrzebna jest własna scena w Blood z cienkim pośrednikiem JS.
-  - **Done when:** `krypta.stage` według `docs/architektura.md` rysuje planszę i rzeczy (kopie w grupach), mgłę i światło z płynnym przejściem, cień od światła głównego, do 6 świateł punktowych, ogień, figurki ze szkieletem i przejściem 120 ms między klipami, podstawki, obszary z jednym obrysem (P19), krąg hałasu, pociski i falę czaru (P21), kamerę z P18, pole pod kursorem i położenie punktu na ekranie. Obraz jest nie gorszy niż `docs/walka.png`. Utrata kontekstu WebGL odtwarza scenę.
-  - **Tests:** warstwa zapisująca wywołania GPU: liczba rysowań, brak alokacji na klatkę po rozgrzewce; macierze i wybór pola na znanych punktach; zrzuty planszy ze wszystkimi rzeczami i figurkami obok `docs/walka.png`; pomiar czasu klatki.
-  - **Model:** `claudeAgent/claude-opus-5-6` (high); recenzja `antigravity/gemini-helium` (high).
 
 - **Serwer: strona, wypychanie zmian i MCP przy jednym stole** *(orkiestrator, 2026-12-25)*
   - **Scope:** `server/`, wpis w `workspace.blood`, `package.lock`.
@@ -75,23 +59,23 @@ Dokumenty z `docs/` są specyfikacją: pozycja mówi, co i w jakim zakresie, a s
   - **Scope:** `core/{text,review,sim}.blood`, drużyna w `core/bot.blood`, `tools/scenario.blood`, testy obok.
   - **Requires:** Rdzeń: marsz, hałas, ogień i rzeczy; Rdzeń: opowieść, rozmowy, cele i klęska
   - **Problem:** autor scenariusza, człowiek albo agent, nie wie, czy jego opowieść da się przejść.
-  - **Done when:** `Game.describe` i `summarize` spełniają P5-P7; `review` spełnia P3 i sprawdza też sceny, węzły bez wyjścia, próby bez `fail`, nieznane identyfikatory i nieosiągalne pola; bot drużyny gra według `docs/zasady.md` 11, bez wiedzy spoza widoku; `simulate` zwraca zakończenia, wynik każdego starcia, noclegi, sceny i odpowiedzi, których nikt nie zobaczył, oraz zapętlenia z ziarnem do odtworzenia. `krypta.tools.scenario PLIK` drukuje raport.
+  - **Done when:** `Game.describe` i `summarize` spełniają P5-P7; `review` spełnia P3 i sprawdza też sceny, węzły bez wyjścia, próby bez `fail`, nieznane identyfikatory i nieosiągalne pola; bot drużyny gra według `docs/zasady.md` 11, bez wiedzy spoza widoku; `Report` zbiera zakończenia, wynik każdego starcia, noclegi, sceny i odpowiedzi, których nikt nie zobaczył, oraz zapętlenia z ziarnem do odtworzenia. `krypta.tools.scenario PLIK` drukuje raport.
   - **Tests:** scenariusze z jednym celowym błędem każdy; misja nie do wygrania i misja ze ślepym zaułkiem są odrzucone; ten sam raport z tego samego ziarna; 200 gier małej misji poniżej 5 s z `--release`.
   - **Model:** `claudeAgent/claude-opus-5-6` (high); recenzja `antigravity/gemini-4-neon` (high).
 
 - **Stół gracza: wejście, karta próby i wskazówki** *(orkiestrator, 2026-12-25)*
   - **Scope:** `desk/`, testy obok; w `hud/` tylko przejście `Frame` na pola, które doszły w rdzeniu.
-  - **Requires:** Interfejs: ekrany, karta próby i styl; Rdzeń: marsz, hałas, ogień i rzeczy; Rdzeń: opowieść, rozmowy, cele i klęska
-  - **Problem:** nie ma logiki między kliknięciem a komendą.
-  - **Done when:** maszyna stanów z `docs/interfejs.md` 3, 4, 7 i 8: mysz, dotyk na dwa dotknięcia, klawiatura z kursorem pola, prowadzący, razem i osobno, podejdź i zrób (P8), iskra, powody, wskazówki pierwszych dziesięciu minut, ustawienia, czekanie na agenta. Błędy 15, 17, 18, 22 i 23 z `docs/parytet.md` są niemożliwe.
+  - **Requires:** Rdzeń: marsz, hałas, ogień i rzeczy; Rdzeń: opowieść, rozmowy, cele i klęska
+  - **Problem:** nie ma logiki między kliknięciem a komendą. Typy stanu (`desk/state.blood`) i HTML są gotowe.
+  - **Done when:** maszyna stanów z `docs/interfejs.md` 3, 4, 7 i 8: mysz, dotyk na dwa dotknięcia, klawiatura z kursorem pola, prowadzący, razem i osobno, podejdź i zrób (P8), iskra, powody, wskazówki pierwszych dziesięciu minut, ustawienia, czekanie na agenta. Błędy 15, 17, 18, 22 i 23 z `docs/parytet.md` są niemożliwe. `hud.Frame` bierze z rdzenia mapę zejścia, palność rzeczy, kto usłyszy krok i cenę czynności, a jego własne pola na to znikają.
   - **Tests:** ciągi wejścia → komenda i stan karty dla każdego trybu; ruch agenta w trakcie celowania; zerwane połączenie z komendą w drodze; cała walka klawiaturą.
   - **Model:** `claudeAgent/claude-sonnet-5-6` (high); recenzja `antigravity/gemini-4-neon` (high).
 
 - **Klient WASM: odtwarzanie zdarzeń, połączenie i gra lokalna** *(orkiestrator, 2026-12-25)*
   - **Scope:** `client/`, `web/host.js`, `web/index.html`, `build-gry.sh`, `testy/`, wpis w `workspace.blood`.
-  - **Requires:** Scena 3D: plansza, światło i figurki w WebGL2; Serwer: strona, wypychanie zmian i MCP przy jednym stole; Stół gracza: wejście, karta próby i wskazówki; Dźwięk: efekty i tło z syntezy
+  - **Requires:** Serwer: strona, wypychanie zmian i MCP przy jednym stole; Stół gracza: wejście, karta próby i wskazówki; Dźwięk: efekty i tło z syntezy
   - **Problem:** części nie tworzą jeszcze gry.
-  - **Done when:** `./build-gry.sh` składa `dist/`, które działa z serwerem i bez niego, w podkatalogu i po odświeżeniu (zapis lokalny). P15, P16, P20 i P22 spełnione, budżety z `docs/architektura.md` dotrzymane.
+  - **Done when:** `./build-gry.sh` składa `dist/`, które działa z serwerem i bez niego, w podkatalogu i po odświeżeniu (zapis lokalny). Eksporty `app_*` są takie jak w `stage/preview/app.blood`. Napisy nad figurkami idą za sceną i nie nachodzą na siebie, na pasek ani na wskazówkę. P15, P16, P20 i P22 spełnione, budżety z `docs/architektura.md` dotrzymane.
   - **Tests:** zgodność skrótu natywnie i w WASM na 50 nagranych rozgrywkach; Chromium bez okna wczytuje grę, wygrywa krótką misję, przeżywa zerwanie połączenia i restart serwera, nie ma błędów w konsoli; zrzuty przy czterech szerokościach. Testy działają w CI.
   - **Model:** `claudeAgent/claude-opus-5-6` (high); recenzja `antigravity/gemini-4-neon` (high).
 
