@@ -294,3 +294,18 @@ test "za duża mapa i liczby spoza zakresu wracają z uwagą, zanim rdzeń zbudu
         assert use_tool(mut lab, "list_missions", "{}")?.text.contains("Nie ma jeszcze scenariuszy")
     }
 }
+
+test "powitanie pomija tylko treść, która sama niesie wersję w _meta" {
+    provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
+        let lab = Lab.open()?
+        defer lab.close()
+        let bare = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_state","arguments":{}}}"#
+        let modern = r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_state","arguments":{},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}"#
+        for version in ["2025-06-18", "2026-07-28"] {
+            for body in [bare.clone(), modern.clone()] {
+                let got = lab.call("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:8787\r\nContent-Type: application/json\r\nMCP-Protocol-Version: $version\r\nContent-Length: ${body.len()}\r\n\r\n$body")?
+                assert "$version ${got.body.contains("Nie ma rozpoczętej gry")}" == "$version true"
+            }
+        }
+    }
+}

@@ -232,10 +232,10 @@ test "scenariusze i zapis nie idą za dowiązaniem poza swój katalog" {
         // Zapisem stołu nie nadpisuje się też niczego na zewnątrz.
         let t = Table {}
         let scenario: krypta.core.Scenario = std.json.decode(EXAMPLE)?
-        let before = try { std.sys.Fs.read_text("/obcy/stol.json")? } catch { _ => "" }
+        let before = std.sys.Fs.read_text("/obcy/stol.json")?
         link("saves/stol.json.tmp", "/obcy/stol.json")
         try { let _ = start(mut t, ROOT, move scenario, krypta.core.Setup { seed: 9 })? } catch { krypta.core.Refusal { why } => assert why == "" }
-        let after = try { std.sys.Fs.read_text("/obcy/stol.json")? } catch { _ => "" }
+        let after = std.sys.Fs.read_text("/obcy/stol.json")?
         assert !before.is_empty() && before == after
         assert slurp("saves/stol.json").contains("\"seed\":9")
     }

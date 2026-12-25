@@ -27,7 +27,7 @@ pub fn port_from(setting: Option<str>) -> Option<u16> {
 pub fn main() -> u8 {
     provide { std.sys.Host } {
         let setting = std.sys.Env.var("KRYPTA_PORT")
-        let .Some(port) = port_from(setting.clone()) else {
+        let .Some(port) = port_from(setting) else {
             std.sys.Stdio.eprintln("Serwer nie działa: KRYPTA_PORT to nie numer portu od 1 do 65535: ${setting ?? ""}")
             return 1
         }

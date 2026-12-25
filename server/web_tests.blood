@@ -257,3 +257,59 @@ test "teksty mówią, w jakim są kodowaniu, także ściśnięte" {
         assert wasm.head.contains("Content-Type: application/wasm\r\n")
     }
 }
+
+test "Content-Type przechodzi w dowolnej wielkości liter" {
+    provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
+        let lab = Lab.open()?
+        defer lab.close()
+        for kind in ["Application/JSON", "APPLICATION/json; Charset=UTF-8"] {
+            let request = "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:8787\r\nContent-Type: $kind\r\nContent-Length: 2\r\n\r\n{}"
+            assert status_of(mut lab, request)? == 200
+        }
+    }
+}
+
+test "gzip dostaje tylko ten, kto go przyjmuje, a przy zakresie idzie oryginał" {
+    provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
+        put("dist/a.wasm", "oryginał")
+        put("dist/a.wasm.gz", "ściśnięty")
+        let lab = Lab.open()?
+        defer lab.close()
+        for (accept, packed) in [("gzip", true), ("br, GZIP ; q=0.5", true), ("*", true), ("gzip;q=0", false), ("gzip; q=0.000, br", false),
+            ("x-gzip-nie", false), ("*;q=0", false), ("*, gzip;q=0", false), ("identity", false), ("", false)] {
+            let got = lab.call("GET /a.wasm HTTP/1.1\r\nHost: 127.0.0.1:8787\r\nAccept-Encoding: $accept\r\n\r\n")?
+            assert "$accept: ${got.head.contains("Content-Encoding: gzip")}" == "$accept: $packed"
+        }
+        let part = lab.call("GET /a.wasm HTTP/1.1\r\nHost: 127.0.0.1:8787\r\nAccept-Encoding: gzip\r\nRange: bytes=0-3\r\n\r\n")?
+        assert part.status == 206 && part.body == "oryg" && !part.head.contains("Content-Encoding")
+    }
+}
+
+test "każda metoda poza POST na /mcp dostaje 405 z Allow: POST" {
+    provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
+        let lab = Lab.open()?
+        defer lab.close()
+        for method in ["GET", "HEAD", "PUT", "DELETE", "PATCH", "OPTIONS"] {
+            let got = lab.call("$method /mcp HTTP/1.1\r\nHost: 127.0.0.1:8787\r\nContent-Length: 0\r\n\r\n")?
+            assert "$method ${got.status} ${got.head.contains("Allow: POST\r\n")}" == "$method 405 true"
+        }
+    }
+}
+
+test "stron HTML nie da się osadzić w cudzej ramce" {
+    provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
+        let lab = Lab.open()?
+        defer lab.close()
+        let guard = ["X-Frame-Options: DENY\r\n", "Content-Security-Policy: frame-ancestors 'none'\r\n"]
+        let unbuilt = lab.call(browser_get("/"))?
+        for line in guard { assert unbuilt.head.contains(line) }
+        put("dist/index.html", "<p>Krypta</p>")
+        put("dist/index.html.gz", "ściśnięte")
+        put("dist/pomoc.html", "<p>Pomoc</p>")
+        for request in [browser_get("/"), browser_get("/pomoc.html"), "GET / HTTP/1.1\r\nHost: 127.0.0.1:8787\r\nAccept-Encoding: gzip\r\n\r\n"] {
+            let got = lab.call(request)?
+            assert got.status == 200
+            for line in guard { assert got.head.contains(line) }
+        }
+    }
+}
