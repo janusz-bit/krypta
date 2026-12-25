@@ -679,3 +679,55 @@ test "powalenie wszystkich w trakcie rozmowy nie zatrzymuje jej" {
     let _ = act_now(mut g, .Choose { choice: 0 })
     assert (g.view(.Party).ending ?? EndingView { id: "", title: "", lines: [] }).id == "defeat"
 }
+
+test "po podróży moment miejsca przestaje szukać scen, a moment opowieści szuka dalej" {
+    let away = Effect.Travel { place: "kaplica" }
+    let goal = Scene { id: "cel-a", on: .GoalDone("a"), effects: [away.clone()] }
+    let sc = stage([cue("proba", [.AddGoal(Goal { id: "a", text: "A" }), .FinishGoal("a")]), move goal, says("cel-b", .GoalDone("a"))])
+    let (g, _) = fresh(sc, Setup { seed: 3 })
+    assert said(step_in(mut g)) == ["cel-b"] && g.view(.Party).place == "kaplica"
+    let (h, _) = fresh(stage([cue("wyjscie", [move away]), says("strefa", .Zone(LINE))]), Setup { seed: 3 })
+    assert said(step_in(mut h)).is_empty()
+    // Po końcu opowieści nie szuka już żaden.
+    let last = Scene { id: "koniec", on: .GoalDone("a"), effects: [.Finish("imiona")] }
+    let (k, _) = fresh(stage([cue("proba", [.AddGoal(Goal { id: "a", text: "A" }), .FinishGoal("a")]), move last, says("po", .GoalDone("a"))]), Setup { seed: 3 })
+    assert said(step_in(mut k)).is_empty() && k.view(.Party).mode == .Over
+}
+
+test "przy równej szansie pierwszy jest ten, kto stoi wcześniej w drużynie" {
+    let scene = cue("proba", [.Travel { place: "kaplica" }])
+    // Zwinność: Ilsa +1, Bran 0. Okoliczność spycha obie szanse na dno, gdzie są równe.
+    scene.nodes = [Node { id: "n", say: [], choices: [Choice { text: "Skok.", check: .Some(CheckSpec { skill: .Agility, dc: 60 }), then: Outcome {} }, Choice { text: "Czekać.", then: Outcome {} }] }]
+    let (g, _) = fresh(stage([move scene]), Setup { seed: 1 })
+    let _ = step_in(mut g)
+    let previews = talking(g).choices[0].previews
+    assert previews[0].chance == previews[1].chance && [p.who.clone() for p in previews] == ["bran", "ilsa"]
+    // Nikogo nie wskazano, więc rzuca pierwszy.
+    let log = act_now(mut g, .Choose { choice: 0 })
+    assert log.any({ r => if r.event is .Checked { unit, .. } { unit == "bran" } else { false } })
+}
+
+test "odstępujący mag porzuca zapowiedź, a gracz to widzi" {
+    let sc = hall(OPEN, at(2, 3), [hero("bran", .Fighter), hero("ilsa", .Wizard)], [foe("mag", .SkeletonMage, 9, 3, .Alert)])
+    let g = duel(sc, "bran")
+    until(mut g, "mag")
+    let _ = act_now(mut g, .Cast { unit: "mag", at: at(2, 3) })
+    assert someone(g, "mag").threat is .Some(_)
+    let log = run(mut g, .Direct([.StandDown("mag")]))
+    assert someone(g, "mag").threat is .None && lines(log)[0] == "Zimny krąg przepada."
+    assert log.any({ r => if r.event is .Threatened { tiles, .. } { tiles.is_empty() && r.seen } else { false } })
+}
+
+test "odstąpienie i usunięcie sięgają też istot z innego miejsca" {
+    let (g, _) = after([.Travel { place: "kaplica" }, .StandDown("kosc"), .Remove("wojt"), .Travel { place: "sala" }])
+    assert someone(g, "kosc").stance == .Yielded && !g.view(.Director).units.any({ u => u.id == "wojt" })
+}
+
+test "spełnionego celu nie da się skreślić, a bohater z zerem PW dołącza na nogach" {
+    let (g, log) = after([.AddGoal(Goal { id: "a", text: "A" }), .FinishGoal("a"), .DropGoal("a")])
+    assert g.view(.Party).goals.len() == 1 && !log.any({ r => r.event is .GoalDropped(_) })
+    let (h, _) = fresh(stage([cue("proba", [.Join("mira")])]), Setup { seed: 3 })
+    h.state.units[2].hp = 0
+    let _ = step_in(mut h)
+    assert someone(h, "mira").hp == 1 && someone(h, "mira").wounds == 0
+}

@@ -188,6 +188,12 @@ pub struct State {
 
 pub fn State.find(s: State, id: str) -> Option<u64> { s.units.find_index { u => u.id == id } }
 
+/// Czy na mapie jest przytomny bohater scenariusza. Bohaterowie są zawsze na początku listy istot.
+pub fn State.standing(s: State, w: World) -> bool {
+    for i in 0..w.scenario.heroes.len() { if s.units[i].up() { return true } }
+    false
+}
+
 /// Zamknięte drzwi bieżącego miejsca. Lista powstaje raz na pytanie o wiele pól naraz.
 pub fn State.shut_doors(s: State) -> Vec<Pos> {
     [t.at for t in s.boards[s.place].things if t.shut()]

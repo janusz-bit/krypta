@@ -57,14 +57,16 @@ priv fn sleep(w: World, mut p: Play) {
 priv fn most_slots(u: Unit) -> i32 { match u.kind.stats().spell { .Some(spell) => spell.slots, .None => 0 } }
 
 /// Cena noclegu słowami. Zegary bierze z nocy przespanej na kopii stanu, więc mówi o tych samych scenach
-/// `rested`, które potem ruszą.
+/// `rested` i o tym, co z nich wyniknie: o celach, kolejce i klęsce.
 priv fn night_price(w: World, s: State) -> str {
     let out = if s.challenge == .Trial { "Zniknie jedna rana." } else { "Rany znikną." }
     let night = Play { state: s.clone() }
     // Trwająca rozmowa odłożyłaby sceny, a przycisk i tak mówi wtedy, że trzeba ją dokończyć.
     night.state.talk = .None
+    night.state.waiting = []
     night.state.due = []
     sleep(w, mut night)
+    settle(w, mut night)
     for i in 0..s.clocks.len() {
         if night.state.clocks[i] != s.clocks[i] { out.push(" ${clock_line(w.scenario.clocks[i], night.state.clocks[i])}") }
     }
@@ -75,15 +77,22 @@ pub fn learn(_w: World, mut _p: Play, _hero: str, _talent: Talent) fails { Refus
     fail Refusal { why: "Nie da się jeszcze wybierać talentów." }
 }
 
-/// Nie ma przytomnego bohatera. Najpierw mówi scenariusz; gdy sam nie przeniósł drużyny ani nie skończył
-/// opowieści, budzi się ona w ostatnim bezpiecznym miejscu. Po powrocie albo ktoś stoi na nogach, albo
-/// opowieść ma zakończenie: inaczej silnik pytałby bez końca.
+/// Nie ma przytomnego bohatera. Skutki scen dzieją się od razu, a ich rozmowy dopiero po przebudzeniu.
+/// Gdy scena znowu wszystkich powali, silnik zapyta jeszcze raz.
 pub fn defeat(w: World, mut p: Play) {
+    p.asleep = true
+    wake(w, mut p)
+    p.asleep = false
+    if p.state.standing(w) { next_talk(w, mut p) }
+}
+
+/// Najpierw mówi scenariusz; gdy sam nie przeniósł drużyny ani nie skończył opowieści, budzi się ona
+/// w ostatnim bezpiecznym miejscu, a gdy takiego nie ma, opowieść się kończy.
+priv fn wake(w: World, mut p: Play) {
     let from = p.log.len()
     happen(w, mut p, .PartyDown)
     if !p.state.ending.is_empty() { return }
-    // Samo miejsce nie wystarczy za odpowiedź: scena mogła przenieść drużynę na inne wejście tego samego.
-    for i in from..p.log.len() { if p.log[i].event is .Travelled(_) { return } }
+    if p.travelled(from) { return }
     if !w.scenario.places[p.state.refuge].safe { return conclude(w, mut p, DEFEAT) }
     for i in 0..w.scenario.heroes.len() {
         if !p.state.units[i].along() { continue }

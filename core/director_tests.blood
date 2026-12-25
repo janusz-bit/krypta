@@ -175,3 +175,69 @@ test "kwestia mistrza gry w trakcie rozmowy trafia na jej ekran" {
     let words = spoken(g)
     assert words[words.len() - 1] == "Nie wierzcie mu."
 }
+
+test "przybysz nie weźmie nazwy rzeczy ze znaku mapy ani celu" {
+    let sc = hall("############\n#.....#....#\n#.....+....#\n#..o..#....#\n############", at(1, 1), [hero("bran", .Fighter)], [])
+    let next = sc.places[0].clone()
+    next.id = "obok"
+    next.map[3] = "#....o#....#"
+    sc.places.push(move next)
+    sc.goals = [Goal { id: "cel", text: "Cel" }]
+    sc.director_budget = 3
+    let (g, _) = fresh(sc, Setup { seed: 1 })
+    let _ = grant(mut g, [.AddGoal(Goal { id: "nocny", text: "Drugi" })])
+    // Tu, w innym miejscu i u mistrza gry.
+    for id in ["drzwi-6-2", "skrzynie-3-3", "skrzynie-5-3", "nocny", "cel"] { assert denied(mut g, [.Spawn(foe(id, .Skeleton, 9, 1, .Alert))]).contains("jest zajęty") }
+    let _ = grant(mut g, [.Spawn(foe("nowy", .Skeleton, 9, 1, .Alert))])
+}
+
+test "warunek celu, który nie może się zdarzyć, to odmowa" {
+    let g = directed()
+    let wrong: Vec<(Cond, str)> = [
+        (.Fact { id: "x", at_least: .Some(3), at_most: .Some(2) }, "`at_least` nie może być większe"), (.Fact { id: "x", at_least: .Some(1000) }, "od -999 do 999")
+        (.Fact { id: "x", at_most: .Some(-1000) }, "od -999 do 999"), (.Round(0), "Runda: od 1 do 50"), (.Round(51), "Runda: od 1 do 50")
+        (.Honoured { hero: "bran", times: 0 }, "od 1 do 50"), (.Wronged { hero: "bran", times: 51 }, "od 1 do 50")
+        (.Candles(-1), "Liczba świec: od 0 do 20"), (.Candles(21), "Liczba świec: od 0 do 20")
+    ]
+    for pair in wrong { assert denied(mut g, [.AddGoal(Goal { id: "b", text: "B", done: [pair.0.clone()] })]).contains(pair.1) }
+    let edge: Vec<Cond> = [
+        .Fact { id: "x", at_least: .Some(-999), at_most: .Some(-999) }, .Fact { id: "x", at_most: .Some(999) }, .Round(50), .Round(1), .Honoured { hero: "bran", times: 50 }
+        .Wronged { hero: "bran" }, .Candles(20), .Candles(0), .NoFoes, .At("obok")
+    ]
+    let crowd = edge.clone()
+    crowd.push(.NoFoes)
+    assert denied(mut g, [.AddGoal(Goal { id: "b", text: "B", done: move crowd })]).contains("najwyżej 10 warunków")
+    // Dziesięć warunków na skraju zakresu i cel, który skończy dopiero `finish_goal`.
+    let _ = grant(mut g, [.AddGoal(Goal { id: "b", text: "B", done: move edge }), .AddGoal(Goal { id: "c", text: "C" }), .FinishGoal("c")])
+    assert [q.done for q in g.view(.Party).goals] == [false, false, true]
+}
+
+test "postronny szkielet nie kosztuje nic, także bez budżetu" {
+    let g = directed()
+    g.state.budget = 0
+    let friend = foe("dobry", .SkeletonCaptain, 8, 5, .Watching)
+    friend.side = .Some(.Others)
+    let _ = grant(mut g, [.Spawn(move friend)])
+    assert g.view(.Director).budget == 0 && someone(g, "dobry").side == .Others && g.view(.Party).mode == .Explore
+    assert denied(mut g, [.Spawn(foe("zly", .Skeleton, 9, 4, .Alert))]).contains("zostało 0")
+}
+
+test "teksty mistrza gry nie mają znaków sterujących ani odwracających kierunek" {
+    let g = directed()
+    for c in ["\n", "\t", "\u{0}", "\u{1f}", "\u{7f}", "\u{9f}", "\u{2028}", "\u{2029}", "\u{202a}", "\u{202e}", "\u{2066}", "\u{2069}"] {
+        let bad = "a${c}b"
+        let named = foe("nowy", .Skeleton, 9, 5, .Alert)
+        named.name = bad.clone()
+        for effect in [Effect.Say { who: "Głos", text: bad.clone() }, .Say { who: bad.clone(), text: "x" }, .AddGoal(Goal { id: "b", text: bad.clone() }), .Spawn(named.clone())] {
+            assert denied(mut g, [effect.clone()]).contains("bez znaków sterujących")
+        }
+    }
+    let _ = grant(mut g, [.Say { who: "Głos", text: "Zażółć „gęślą” – jaźń… ⚔ \u{2027}\u{202f}\u{2065}\u{206a}\u{a0}" }])
+}
+
+test "odmowa podaje najbliższe dobre pole, a zegar ma granice jak fakt" {
+    let g = directed()
+    let why = denied(mut g, [.Spawn(foe("nowy", .Skeleton, 11, 1, .Alert))])
+    assert why.contains("Najbliższe takie: [10, 1].")
+    assert denied(mut g, [.Tick { clock: "mur", by: 1000 }]).starts_with("Zmiana zegara: od -999 do 999") && denied(mut g, [.Tick { clock: "mur", by: -1000 }]).contains("a jest -1000")
+}

@@ -306,7 +306,7 @@ priv fn play(w: World, mut p: Play, i: u64) {
     p.depth += 1
     affect_all(w, mut p, scene.effects)
     if !scene.nodes.is_empty() && p.state.ending.is_empty() {
-        if p.state.talk is .Some(_) { p.state.waiting.push(i) } else { open_talk(w, mut p, i) }
+        if p.asleep || p.state.talk is .Some(_) { p.state.waiting.push(i) } else { open_talk(w, mut p, i) }
     }
     p.depth -= 1
 }
@@ -314,13 +314,13 @@ priv fn play(w: World, mut p: Play, i: u64) {
 /// Szuka scen na podany moment i rozgrywa je. Reszta rdzenia woła to przez `trigger`, który czeka
 /// na koniec rozmowy.
 /// Scena może zmienić wszystko, łącznie z miejscem, więc po powrocie nie wolno ufać starym numerom.
+/// Po podróży szuka dalej tylko moment, który nie dotyczy miejsca (`Moment.local`).
 pub fn happen(w: World, mut p: Play, moment: Moment) {
     let place = p.state.place
     for i in 0..w.scenario.scenes.len() {
         if w.scenario.scenes[i].on != moment || !fits(w, p.state, i) { continue }
         play(w, mut p, i)
-        // Skutki po podróży należą do tej sceny, ale następnych scen moment już tu nie szuka.
-        if p.left(place) || moment is .Talk(_) | .Use(_) { return }
+        if !p.state.ending.is_empty() || (p.state.place != place && moment.local()) || moment is .Talk(_) | .Use(_) { return }
     }
 }
 
@@ -411,6 +411,11 @@ priv fn advance(w: World, mut p: Play, next: str) {
     if w.scenario.scenes[talk.scene].nodes.find_index({ n => !next.is_empty() && n.id == next }) is .Some(node) { return enter(w, mut p, node) }
     p.state.talk = .None
     p.emit(.TalkEnded, true, "")
+    next_talk(w, mut p)
+}
+
+/// Zaczyna najstarszą z czekających rozmów.
+pub fn next_talk(w: World, mut p: Play) {
     if p.state.waiting.is_empty() { return }
     let scene = p.state.waiting[0]
     p.state.waiting.drop_front(1)
@@ -418,8 +423,8 @@ priv fn advance(w: World, mut p: Play, next: str) {
 }
 
 /// Dlaczego na tę odpowiedź nie ma teraz kto się zdobyć; pusty tekst, gdy ma.
-priv fn silenced(s: State, choice: Choice) -> str {
-    if choice.who.is_empty() { return if s.units.any({ u => u.side == .Party && u.up() }) { "" } else { "Nikt z was nie może odpowiedzieć." } }
+priv fn silenced(w: World, s: State, choice: Choice) -> str {
+    if choice.who.is_empty() { return if s.standing(w) { "" } else { "Nikt z was nie może odpowiedzieć." } }
     absent(s, choice.who)
 }
 
@@ -453,7 +458,7 @@ priv fn replies(w: World, s: State, node: Node) -> Vec<ChoiceView> {
         let choice = node.choices[i]
         let open = allows(w, s, choice.needs, choice.unless)
         if !open && choice.locked.is_empty() { continue }
-        let locked = if open { silenced(s, choice) } else { choice.locked.clone() }
+        let locked = if open { silenced(w, s, choice) } else { choice.locked.clone() }
         let previews: Vec<Preview> = []
         if choice.check is .Some(check) && locked.is_empty() {
             for u in 0..w.scenario.heroes.len() {

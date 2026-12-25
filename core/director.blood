@@ -7,6 +7,9 @@ const MAX_GOAL: u64 = 120
 /// Nazwa istoty i każdy identyfikator.
 const MAX_NAME: u64 = 60
 const MAX_FACT: i32 = 999
+/// Tyle rund i tyle wspomnień jednego rodzaju może wymagać cel.
+const MAX_TIMES: i32 = 50
+const MAX_CANDLES: i32 = 20
 /// Najgłośniejsza rzecz w zasadach to Roztrzaskanie.
 const MAX_LOUD: i32 = 12
 /// Tyle propozycji mieści się w odmowie.
@@ -95,8 +98,16 @@ priv fn bestow(w: World, mut p: Play, effect: Effect) fails { Refusal } {
 
 priv fn sized(what: str, text: str, most: u64) fails { Refusal } {
     let n: u64 = 0
-    for _ in text.chars() { n += 1 }
+    for c in text.chars() {
+        n += 1
+        if unprintable(c) { fail Refusal { why: "$what: bez znaków sterujących i końców wiersza." } }
+    }
     if n == 0 || n > most || text.trim().is_empty() { fail Refusal { why: "$what: od 1 do $most znaków, a jest $n." } }
+}
+
+/// Znaki, które psują dziennik albo odwracają kierunek tekstu.
+priv fn unprintable(c: u32) -> bool {
+    c < 0x20 || (c >= 0x7f && c <= 0x9f) || (c >= 0x2028 && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069)
 }
 
 /// Tekst nie wraca w odmowie: mógłby być dowolnie długi.
@@ -128,20 +139,32 @@ priv fn on_map(w: World, s: State, at: Pos) fails { Refusal } {
 
 priv fn open_goals(s: State) -> Vec<str> { [q.goal.id.clone() for q in s.quests if !q.done] }
 
-/// Czy warunek celu mówi o czymś, co istnieje. Cel z literówką nigdy by się nie spełnił.
+/// Czy warunek celu mówi o czymś, co istnieje i może się zdarzyć. Cel z literówką nigdy by się nie spełnił.
+/// Sprzecznych par warunków nie szuka: taki cel zdejmuje `drop_goal`.
 priv fn knowable(w: World, s: State, need: Cond) fails { Refusal } {
     match need {
-        .Fact { id, .. } => identifier(id)?
+        .Fact { id, at_least, at_most } => {
+            identifier(id)?
+            bounded("`at_least`", at_least ?? 0, -MAX_FACT, MAX_FACT)?
+            bounded("`at_most`", at_most ?? 0, -MAX_FACT, MAX_FACT)?
+            if (at_least ?? -MAX_FACT) > (at_most ?? MAX_FACT) { fail Refusal { why: "`at_least` nie może być większe od `at_most`." } }
+        }
         .Down { unit } => listed_in("Nieznana istota", unit, everyone(s))?
         .PartyIn { zone } => {
             let zones: Vec<str> = []
             for place in w.scenario.places { for z in place.zones { zones.push(z.id.clone()) } }
             listed_in("Nieznana strefa", zone, zones)?
         }
-        .With { hero } | .Honoured { hero, .. } | .Wronged { hero, .. } => listed_in("Nieznany bohater", hero, [h.id.clone() for h in w.scenario.heroes])?
+        .With { hero } => listed_in("Nieznany bohater", hero, [h.id.clone() for h in w.scenario.heroes])?
+        .Honoured { hero, times } | .Wronged { hero, times } => {
+            listed_in("Nieznany bohater", hero, [h.id.clone() for h in w.scenario.heroes])?
+            bounded("`times`", times, 1, MAX_TIMES)?
+        }
         .GoalDone { goal } => listed_in("Nieznany cel", goal, [q.goal.id.clone() for q in s.quests])?
         .At { place } => listed_in("Nieznane miejsce", place, [there.id.clone() for there in w.scenario.places])?
-        .NoFoes | .Round { .. } | .Candles { .. } => {}
+        .Round { at_least } => bounded("Runda", at_least, 1, MAX_TIMES)?
+        .Candles { at_least } => bounded("Liczba świec", at_least, 0, MAX_CANDLES)?
+        .NoFoes => {}
     }
 }
 
@@ -156,12 +179,16 @@ priv fn everyone(s: State) -> Vec<str> {
 priv fn guest(w: World, s: State, spawn: Spawn) -> i32 fails { Refusal } {
     identifier(spawn.id)?
     if !spawn.name.is_empty() { sized("Nazwa istoty", spawn.name, MAX_NAME)? }
-    if everyone(s).contains(spawn.id) || mentions(w.scenario, spawn.id) { fail Refusal { why: "Identyfikator `${spawn.id}` jest zajęty. Podaj inny." } }
+    // Rzeczy ze znaków mapy, np. `drzwi-6-3`, i cele mistrza gry nie stoją w pliku.
+    let thing = s.boards.any { b => b.things.any({ t => t.id == spawn.id }) }
+    let goal = s.quests.any { q => q.goal.id == spawn.id }
+    if everyone(s).contains(spawn.id) || thing || goal || mentions(w.scenario, spawn.id) { fail Refusal { why: "Identyfikator `${spawn.id}` jest zajęty. Podaj inny." } }
     let stats = spawn.kind.stats()
     let side = spawn.side ?? stats.side
     if side == .Party { fail Refusal { why: "Drużyna to tylko bohaterowie scenariusza. Podaj `side`: `foes` albo `others`." } }
     if side == .Foes && stats.threat == 0 { fail Refusal { why: "Tylko szkielety mogą być dodanymi wrogami: `skeleton`, `skeleton_archer`, `skeleton_mage`, `skeleton_captain`." } }
-    if stats.threat > s.budget { fail Refusal { why: "To zagrożenie ${stats.threat}, a w budżecie zostało ${s.budget}." } }
+    let threat = if side == .Foes { stats.threat } else { 0 }
+    if threat > s.budget { fail Refusal { why: "To zagrożenie $threat, a w budżecie zostało ${s.budget}." } }
     on_map(w, s, spawn.at)?
     let near = approaches(w, s)
     if !ambush_spot(w, s, near, spawn.at) {
@@ -175,7 +202,7 @@ priv fn guest(w: World, s: State, spawn: Spawn) -> i32 fails { Refusal } {
         let hint = match best { .Some(at) => "Najbliższe takie: ${at.label()}.", .None => "Teraz nie ma takiego." }
         fail Refusal { why: "Pole ${spawn.at.label()} się nie nadaje: ma być wolne, poza wzrokiem drużyny i z drogą do niej. $hint" }
     }
-    stats.threat
+    threat
 }
 
 /// Czy scenariusz używa gdzieś tego identyfikatora: w miejscu, skutku, warunku albo momencie. Pyta o zapis
