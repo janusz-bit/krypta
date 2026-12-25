@@ -875,3 +875,20 @@ test "rozmowa, która przenosi drużynę, może mieć dalej skutki w nowym miejs
 test "rozmowa przy schodach, która sama zabiera drużynę, niczego nie zamyka" {
     spoiled([]) { mut s => s.scenes.push(Scene { id: "prog", on: .Use("w-dol"), again: true, nodes: [Node { id: "n", say: [], effects: [.Travel { place: "krypta" }] }] }) }
 }
+
+test "pierścień `play` ze sceną, która ma warunek, sam się nie nakręca" {
+    spoiled([]) { mut s =>
+        s.scenes.append_move([
+            Scene { id: "a", on: .Start, again: true, effects: [.Play("b")] }
+            Scene { id: "b", on: .Start, again: true, needs: [.Fact { id: "list" }], effects: [.Play("a")] }
+        ])
+    }
+}
+
+test "zła nazwa faktu w warunku to błąd, skrócony i w jednym wierszu" {
+    let s = chapter()
+    s.scenes[4].needs = [.Fact { id: "zly\nfakt-${long(5000)}", at_least: .Some(3), at_most: .Some(1) }]
+    let notes = review(s)
+    assert !playable(s) && notes.len() == 2 && notes.all { n => n.len() < 400 && !n.contains("\n") }
+    assert notes[0].starts_with("Scena `cisza`: nazwa faktu `zly") && notes[0].ends_with("jest zła. To 1-60 znaków: małe litery a-z, cyfry i myślniki.")
+}

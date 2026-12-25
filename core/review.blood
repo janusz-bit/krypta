@@ -407,8 +407,8 @@ priv fn check_conds(mut out: Vec<str>, name: str, n: Names, conds: Vec<Cond>) {
     for c in conds {
         match c {
             .Fact { id, at_least, at_most } => {
-                if !n.facts.contains(id) { out.push("$NOTE$name: warunek pyta o fakt `$id`, którego nic nie ustawia. Dodaj skutek `set` albo popraw nazwę.") }
-                if at_least is .Some(low) && at_most is .Some(high) && low > high { out.push("$name: warunek na fakt `$id` ma `at_least` $low większe od `at_most` $high.") }
+                if check_fact(name, id, mut out) && !n.facts.contains(id) { out.push("$NOTE$name: warunek pyta o fakt `$id`, którego nic nie ustawia. Dodaj skutek `set` albo popraw nazwę.") }
+                if at_least is .Some(low) && at_most is .Some(high) && low > high { out.push("$name: warunek na fakt `${clipped(id)}` ma `at_least` $low większe od `at_most` $high.") }
             }
             .Down(unit) => known_as(mut out, name, NO_UNIT, unit, n.anyone())
             .PartyIn(zone) => known_as(mut out, name, "nieznana strefa", zone, n.zones)
@@ -424,6 +424,13 @@ priv fn check_conds(mut out: Vec<str>, name: str, n: Names, conds: Vec<Cond>) {
             .NoFoes => {}
         }
     }
+}
+
+/// Czy fakt ma dobrą nazwę. Złej nie szuka się już wśród ustawianych.
+priv fn check_fact(name: str, fact: str, mut out: Vec<str>) -> bool {
+    if well_named(fact) { return true }
+    out.push("$name: nazwa faktu `${clipped(fact)}` jest zła. To 1-$MAX_NAME znaków: małe litery a-z, cyfry i myślniki.")
+    false
 }
 
 priv fn cast_and_goals(sc: Scenario, n: Names, mut out: Vec<str>) {
@@ -553,7 +560,7 @@ priv fn check_effects(sc: Scenario, n: Names, effects: Vec<Effect>, name: str, m
     for effect in effects {
         match effect {
             .Say { who, text } => check_speech(mut out, name, n, who, text)
-            .Set { fact, .. } | .Add { fact, .. } => if !well_named(fact) { out.push("$name: nazwa faktu `${clipped(fact)}` jest zła. To 1-$MAX_NAME znaków: małe litery a-z, cyfry i myślniki.") }
+            .Set { fact, .. } | .Add { fact, .. } => { let _ = check_fact(name, fact, mut out) }
             .Tick { clock, .. } => known_as(mut out, name, "nieznany zegar", clock, n.clocks)
             .Remember { hero, text, .. } => {
                 known_as(mut out, name, NO_HERO, hero, n.heroes)
