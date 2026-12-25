@@ -81,7 +81,7 @@ Jedynym źródłem są typy (`content`, `command`, `talents`). Każdy, który da
 | Atrybut | Co znaczy |
 |---|---|
 | `rename` | klucz JSON inny niż nazwa pola; powtarza `@std.Json(rename:)`, bo tamtych atrybutów wyprowadzenie nie widzi |
-| `refers` | na którą listę wskazuje identyfikator (`krypta.core.Refers`); literówkę odrzuca kompilator |
+| `refers` | na którą listę wskazuje identyfikator (`krypta.core.Refers`); literówkę odrzuca kompilator. `Speaker` to lista otwarta, a `Refers.builtins` dodaje nazwy, które gra zna sama |
 | `min`, `max` | granice liczby, te same co w `review` |
 | `most` | najwięcej znaków tekstu albo elementów listy, jak w `review` |
 | `default` | domyślna wartość wyliczenia jako napis; bez niej takie pole nie skompiluje się |

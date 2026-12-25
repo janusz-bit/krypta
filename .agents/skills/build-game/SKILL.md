@@ -15,7 +15,7 @@ Scenariusz to jeden plik JSON. Silnik daje zasady, scenę 3D, dźwięk, zapis, b
 
 | Chcesz | Z podłączonym MCP `krypta` | Z terminala |
 |---|---|---|
-| poznać format | `mission_guide` | to samo w `server/guide.blood`; typy z komentarzami w `core/content.blood` |
+| poznać format | `mission_guide`, potem tematy `catalog`, `rules` i `example` | te same opisy w komentarzach `core/content.blood`, liczby w `core/catalog.blood`, przykład to `EXAMPLE` w `server/guide.blood` |
 | sprawdzić plik i zagrać 200 gier botami | `check_mission` | `blood run --release krypta.tools.scenario.main -- PLIK` |
 | obejrzeć przebieg jednej gry | – | jw. z `--zagraj ZIARNO` |
 | zagrać samemu | `start_mission`, potem `get_state` i `act` | test z komendami (niżej) |
