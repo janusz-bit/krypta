@@ -100,11 +100,10 @@ priv fn stops(w: World, s: State, all: bool) -> Vec<StopView> {
     for i in 0..count {
         if !s.boards[i].visited { continue }
         for t in s.boards[i].things {
-            let seen = t.kind == .Stairs && !t.gone && t.hidden == 0 && s.boards[i].explored[w.grids[i].index(t.at)]
-            if seen && landing(w, t) is .Some(to) { shown[to] = true }
+            if signposted(w, s, i, t) && landing(w, t) is .Some(to) { shown[to] = true }
         }
     }
-    let depth = descent(w, s, 0)
+    let depth = descent(w, s, 0, if all { .Standing } else { .Known })
     let lowest: i32 = 0
     for d in depth { lowest = std.num.max(lowest, d) }
     let out: Vec<StopView> = []
@@ -114,18 +113,27 @@ priv fn stops(w: World, s: State, all: bool) -> Vec<StopView> {
         let (go, why) = if here { (Option<Action>.None, "") } else { way_to(w, s, i) }
         out.push(StopView {
             place: w.scenario.places[i].id.clone(), name: w.scenario.places[i].name.clone(), known: hearsay(w, s, i, all)
-            // Miejsce, do którego trafia się tylko ze sceny, stoi pod wszystkimi.
+            // Miejsce, do którego trafiło się bez znanych schodów, stoi pod wszystkimi.
             depth: if depth[i] < 0 { lowest + 1 } else { depth[i] }
-            here, go: move go, why: move why, one_way: descent(w, s, i)[s.place] < 0
+            here, go: move go, why: move why, one_way: descent(w, s, i, .Every)[s.place] < 0
         })
     }
     out.sort_by { a, b => a.depth.cmp(b.depth) }
     out
 }
 
-/// Ile schodów dzieli każde miejsce od `from`; -1, gdy schody tam nie prowadzą. Liczą się także ukryte, bo
-/// pytanie brzmi, czy droga jest, a nie, czy drużyna ją zna.
-priv fn descent(w: World, s: State, from: u64) -> Vec<i32> {
+/// Czy drużyna wie o schodach w podanym miejscu.
+priv fn signposted(w: World, s: State, place: u64, t: Thing) -> bool {
+    t.kind == .Stairs && !t.gone && t.hidden == 0 && s.boards[place].visited && s.boards[place].explored[w.grids[place].index(t.at)]
+}
+
+/// Które schody liczą się w drodze: znane drużynie, istniejące albo wszystkie. O brak powrotu pyta się
+/// wszystkich, bo ważne jest, czy droga jest, a nie, czy drużyna ją zna.
+@derive(Copy, Eq)
+priv enum Route { Known, Standing, Every }
+
+/// Ile schodów dzieli każde miejsce od `from`; -1, gdy schody tam nie prowadzą.
+priv fn descent(w: World, s: State, from: u64, route: Route) -> Vec<i32> {
     let out = Vec.filled(w.scenario.places.len(), -1i32)
     out[from] = 0
     let queue: Vec<u64> = [from]
@@ -134,7 +142,7 @@ priv fn descent(w: World, s: State, from: u64) -> Vec<i32> {
         let i = queue[next]
         next += 1
         for t in s.boards[i].things {
-            if t.kind != .Stairs { continue }
+            if t.kind != .Stairs || (route == .Known && !signposted(w, s, i, t)) || (route == .Standing && t.gone) { continue }
             let .Some(to) = landing(w, t) else { continue }
             if out[to] >= 0 { continue }
             out[to] = out[i] + 1

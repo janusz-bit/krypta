@@ -522,7 +522,7 @@ priv fn lose_trail(w: World, mut p: Play) {
 priv fn regroup(w: World, mut p: Play) {
     for i in 0..w.scenario.heroes.len() {
         if !p.state.units[i].out { continue }
-        let at = free_near(w, p.state, p.state.units[i].at) ?? p.state.units[i].at
+        let at = beside_stairs(w, p.state, p.state.units[i].at)
         p.state.units[i].at = at
         p.state.units[i].out = false
         p.state.units[i].present = true
@@ -533,6 +533,15 @@ priv fn regroup(w: World, mut p: Play) {
     }
     let _ = raise_fallen(w, mut p)
     look(w, mut p)
+}
+
+/// Wolne pole obok schodów, a gdy ich otoczenie jest zajęte, najbliższe wolne.
+priv fn beside_stairs(w: World, s: State, stairs: Pos) -> Pos {
+    for by in AROUND {
+        let at = stairs.step(by)
+        if can_step(w, s, stairs, at) && walkable(w, s, at) && !taken(s, at) { return at }
+    }
+    free_near(w, s, stairs) ?? stairs
 }
 
 /// Kto leżałby na mapie sam, gdyby bohater wyszedł z niej z pola `from`. Dopóki stoi ktoś przytomny, jest
@@ -549,7 +558,7 @@ pub fn left_behind(w: World, s: State, unit: u64, from: Pos) -> Option<u64> {
 
 /// Odwrót: bohater schodzi z mapy razem z leżącymi obok i czeka za progiem. Gdy nie ma już na niej nikogo
 /// z drużyny, wszyscy idą dalej tam, dokąd prowadzą te schody.
-pub fn withdraw(w: World, mut p: Play, unit: u64, to: str, entry: str) {
+pub fn withdraw(w: World, mut p: Play, unit: u64, stairs: Thing) {
     let from = p.state.units[unit].at
     let party = w.scenario.heroes.len()
     let leaving: Vec<u64> = [unit]
@@ -560,11 +569,11 @@ pub fn withdraw(w: World, mut p: Play, unit: u64, to: str, entry: str) {
         let line = if i == unit { "${u.name} wychodzi." } else { "Za próg trafia też ${u.name}." }
         p.state.units[i].present = false
         p.state.units[i].out = true
-        // Gdy walka skończy się wcześniej, wyniesiony wraca razem z tym, kto go wyniósł.
-        p.state.units[i].at = from
+        // Gdy walka skończy się wcześniej, wrócą obok tych schodów, choćby wyniesiony leżał dalej.
+        p.state.units[i].at = stairs.at
         p.emit(move event, true, move line)
     }
     let empty = true
     for i in 0..party { empty = empty && !p.state.units[i].present }
-    if empty { let _ = travel(w, mut p, to, entry) } else { look(w, mut p) }
+    if empty { let _ = travel(w, mut p, stairs.to, stairs.entry) } else { look(w, mut p) }
 }

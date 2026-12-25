@@ -311,6 +311,73 @@ test "losowe komendy: odmowa nie zmienia skrótu, a podpowiedziane czynności za
     assert refused > 20
 }
 
+/// Rzut, który istota wykonała tą czynnością; okazyjny atak po drodze nim nie jest.
+priv fn own_roll(log: Vec<Record>, id: str) -> Option<Roll> {
+    for r in log {
+        match r.event {
+            .Checked { unit, roll, .. } | .Shoved { unit, roll, .. } => if unit == id { return .Some(roll.clone()) }
+            .Attacked { unit, roll, reaction, .. } => if unit == id && !reaction { return .Some(roll.clone()) }
+            _ => {}
+        }
+    }
+    .None
+}
+
+/// Wykonuje podpowiedzianą czynność na kopii stanu i sprawdza, czy podpowiedź mówiła prawdę.
+priv fn assert_honest(g: Game, id: str, d: Deed) {
+    let p = Play { state: g.state.clone() }
+    let why = try { perform(g.world, mut p, .Act(d.action.clone()))?; "" } catch { Refusal { why } => why }
+    assert "${d.label}: $why" == "${d.label}: "
+    // Szansa: rzut miał ten sam próg, a bez próby nie było go wcale.
+    match own_roll(p.log, id) {
+        .Some(roll) => {
+            let need = std.num.clamp(roll.dc - (roll.total - roll.kept), 2, 20)
+            assert d.preview is .Some(sheet) && sheet.need == need && sheet.chance == (21 - need) * 5
+        }
+        .None => assert d.preview is .None || d.preview is .Some(sheet) && sheet.chance == 100
+    }
+    let heard = ""
+    if d.preview is .Some(sheet) { for text in sheet.warnings { if text.starts_with("Usłyszy: ") { heard = text.clone() } } }
+    let shot = d.action is .Attack { target, .. } && g.state.find(target) is .None
+    let loud = shot || (d.action is .Use { verb, .. } && verb is .Open | .Unlock | .Bash | .Push | .Pull)
+    if !loud { assert heard == ""; return }
+    let first = p.log.find_index { r => r.event is .Noise { .. } }
+    if first is .None || p.log.any({ r => r.line.starts_with("Zablokowane") }) { return }
+    // Kto z widzianych nasłuchuje od tego hałasu, stał w ostrzeżeniu.
+    for k in ((first ?? 0) + 1)..p.log.len() {
+        if p.log[k].event is .Noise { .. } { break }
+        if p.log[k].event is .Sensed { unit, stance } && stance == .Wary && g.state.units.any({ u => u.id == unit && u.seen }) { assert heard.contains(unit) }
+    }
+    // Kto stał w ostrzeżeniu, usłyszał. Tylko zamek, który puścił bez kosztu, jest cichszy, niż mógł być.
+    if d.action is .Use { verb, .. } && verb == .Unlock && own_roll(p.log, id) is .Some(roll) && roll.grade is .Success | .Triumph { return }
+    for u in g.state.units {
+        if !(u.stance is .Asleep | .Watching) || !heard.contains(u.id) || p.state.place != g.state.place { continue }
+        assert p.state.units.any { v => v.id == u.id && (v.stance != u.stance || !v.up()) }
+    }
+}
+
+test "każda podpowiedź na bieżącym polu mówi prawdę: szansa, kto usłyszy i brak odmowy" (seed: u64) {
+    let dice = Rng.new(seed.to_u32() + 500)
+    let (g, _) = fresh(crypt(dice, seed % 2 == 0), Setup { seed: seed.to_u32() })
+    let compared: u64 = 0
+    for _ in 0..60 {
+        let v = g.view(.Party)
+        if v.mode == .Over { break }
+        for u in v.units {
+            if u.side != .Party { continue }
+            for d in g.legal(u.id).deeds {
+                // Marsz i czar mają w `Legal` pole zastępcze; ich pola sprawdza `offered`.
+                if !d.reason.is_empty() || d.from != u.at || d.action is .March { .. } | .Cast { .. } { continue }
+                assert_honest(g, u.id, d)
+                compared += 1
+            }
+        }
+        let action = offered(g, mut dice)
+        let _ = act_now(mut g, action)
+    }
+    assert compared > 20
+}
+
 test "losowe podpowiedzi prowadzą przez schody, ogień, zamki, odwrót i zgubiony trop, a gra nigdy nie staje" {
     // Bez tego poprzedni test mógłby omijać rzeczy i nikt by nie zauważył.
     let count: [i32; 6] = [0, 0, 0, 0, 0, 0]

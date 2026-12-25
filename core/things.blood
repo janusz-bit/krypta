@@ -11,6 +11,9 @@ const PUSH_NOISE: i32 = 5
 const BASH_NOISE: i32 = 8
 /// Obrażenia tego, kto wyważył z kosztem.
 const BASH_COST: i32 = 4
+const AFLAME: str = "Tu płonie ogień."
+/// Kto podpala, nie robi tego pod własnymi nogami.
+const STEP_OFF: str = "Najpierw zejdź z tego pola."
 /// Z tylu pól przytomny bohater zauważa ukryte rzeczy.
 const SPOT_RANGE: i32 = 5
 
@@ -86,7 +89,7 @@ priv fn beyond(t: Thing, from: Pos) -> Pos { Pos { x: 2 * t.at.x - from.x, y: 2 
 priv fn stops_crates(t: Thing) -> bool { !t.gone && !(t.kind is .Oil | .Web) }
 
 /// Czy na pole za rzeczą da się ją przepchnąć, o ile drużyna wie. Czego nie wie, o tym się nie dowie z odmowy.
-priv fn has_room(w: World, s: State, t: Thing, from: Pos) -> bool {
+priv fn has_room(w: World, s: State, unit: u64, t: Thing, from: Pos) -> bool {
     let g = w.grids[s.place]
     let to = beyond(t, from)
     if !g.contains(to) { return false }
@@ -94,9 +97,18 @@ priv fn has_room(w: World, s: State, t: Thing, from: Pos) -> bool {
     if !board.explored[g.index(to)] { return true }
     let one = Pos { x: t.at.x, y: to.y }
     let two = Pos { x: to.x, y: t.at.y }
-    if g.tile(to) == .Wall || g.tile(one) == .Wall || g.tile(two) == .Wall || board.fire[g.index(to)] > 0 { return false }
+    if g.tile(to) == .Wall || g.tile(one) == .Wall || g.tile(two) == .Wall || (board.fire[g.index(to)] > 0 && party_sees(w, s, to)) { return false }
     if board.things.any({ o => o.hidden == 0 && ((o.at == to && stops_crates(o)) || (o.at != t.at && (o.at == one || o.at == two) && (o.covers() || o.shut()))) }) { return false }
-    !s.units.any { u => u.stands() && u.at == to && (u.side == .Party || u.seen) }
+    !in_the_way(s, unit, from, to)
+}
+
+/// Czy na polu stoi ktoś, o kim drużyna wie. Wykonawcę liczy się tam, gdzie stanie, a nie tam, skąd przyjdzie.
+priv fn in_the_way(s: State, unit: u64, from: Pos, at: Pos) -> bool {
+    for i in 0..s.units.len() {
+        let u = s.units[i]
+        if (if i == unit { from } else { u.at }) == at && u.stands() && (u.side == .Party || u.seen) { return true }
+    }
+    false
 }
 
 /// Miejsce i wejście, do których prowadzą schody. Puste, gdy scenariusz ich nie ma.
@@ -108,16 +120,18 @@ priv fn landing(w: World, t: Thing) -> Option<u64> {
 /// Czy ze schodów korzysta się z każdego pola: w bezpiecznym miejscu i nie w walce.
 priv fn from_afar(w: World, s: State, verb: Verb) -> bool { verb == .Go && w.scenario.places[s.place].safe && s.battle is .None }
 
+priv fn burning(w: World, s: State, t: Thing) -> bool { s.boards[s.place].fire[w.grids[s.place].index(t.at)] > 0 }
+
 /// Dlaczego nie da się tego zrobić z pola `from`, nawet stojąc obok; pusty tekst, gdy się da. Tę samą
-/// odpowiedź dostaje podpowiedź i komenda.
+/// odpowiedź dostaje podpowiedź i komenda. Mówi tylko o tym, co drużyna wie.
 priv fn obstacle(w: World, s: State, unit: u64, from: Pos, t: Thing, verb: Verb) -> str {
     let me = s.units[unit]
-    if s.boards[s.place].fire[w.grids[s.place].index(t.at)] > 0 && party_sees(w, s, t.at) { return "Tu płonie ogień." }
+    if burning(w, s, t) && party_sees(w, s, t.at) { return AFLAME }
     match verb {
         .Light if !me.torch && me.kind != .Wizard => "Potrzebna pochodnia."
-        .Light if t.flammable() && from == t.at => "Najpierw zejdź z tego pola."
-        .Close if taken(s, t.at) => "Ktoś stoi w przejściu."
-        .Push if t.kind != .Tomb && !has_room(w, s, t, from) => "Nie ma dokąd przepchnąć."
+        .Light if t.flammable() && from == t.at => STEP_OFF
+        .Close if in_the_way(s, unit, from, t.at) => "Ktoś stoi w przejściu."
+        .Push if t.kind != .Tomb && !has_room(w, s, unit, t, from) => "Nie ma dokąd przepchnąć."
         .Go if landing(w, t) is .None => "Te schody donikąd nie prowadzą."
         .Go if s.battle is .Some(_) => match left_behind(w, s, unit, from) { .Some(i) => "${s.units[i].name} leży. Nikogo nie zostawicie.", .None => "" }
         _ => ""
@@ -137,6 +151,8 @@ pub fn use_thing(w: World, mut p: Play, unit: u64, thing: u64, verb: Verb, spark
     if me.at.dist(t.at) > 1 && !from_afar(w, p.state, verb) { fail Refusal { why: "Za daleko." } }
     let why = obstacle(w, p.state, unit, me.at, t, verb)
     if !why.is_empty() { fail Refusal { why } }
+    // Ognia przy dalekich schodach podpowiedź mogła nie znać.
+    if burning(w, p.state, t) { fail Refusal { why: AFLAME } }
     if p.state.battle is .Some(_) && costly(t, verb) {
         can_act(p.state, unit)?
         p.state.units[unit].action = false
@@ -156,7 +172,12 @@ priv fn work(w: World, mut p: Play, unit: u64, thing: u64, t: Thing, verb: Verb,
     let won = grade != .Failure
     match verb {
         .Open | .Unlock | .Bash => { if won { let _ = set_open(w, mut p, t.id, true) } }
-        .Close => { let _ = set_open(w, mut p, t.id, false) }
+        .Close => if !set_open(w, mut p, t.id, false) {
+            // W przejściu stoi ktoś, o kim drużyna nie wie, inaczej byłaby odmowa.
+            changed(w, mut p, thing, "Coś nie daje się domknąć")
+            noise(w, mut p, t.at, DOOR_NOISE)
+            return false
+        }
         .Push => if t.kind != .Tomb { return shift(w, mut p, unit, thing) } else if won { let _ = set_open(w, mut p, t.id, true) }
         .Light => if t.kind == .Brazier { let _ = set_lit(w, mut p, t.id, true) } else { ignite(w, mut p, t.at) }
         .Snuff => { let _ = set_lit(w, mut p, t.id, false) }
@@ -207,7 +228,8 @@ pub fn shoot_thing(w: World, mut p: Play, unit: u64, attack: Attack, thing: u64)
     if !kindles(t) { fail Refusal { why: "${t.name}: to się nie zapali." } }
     if from.dist(t.at) > attack.long { fail Refusal { why: "Za daleko." } }
     if !in_range(w.grids[p.state.place], p.state.shut_doors(), from, attack, t.at) { fail Refusal { why: "Coś zasłania cel." } }
-    if p.state.boards[p.state.place].fire[w.grids[p.state.place].index(t.at)] > 0 { fail Refusal { why: "Tu płonie ogień." } }
+    if burning(w, p.state, t) { fail Refusal { why: AFLAME } }
+    if from == t.at { fail Refusal { why: STEP_OFF } }
     let event = Event.Launched { unit: me.id.clone(), attack: .Some(attack.id), at: t.at }
     let line = "${me.name} → ${t.name} (${attack.id.name()})"
     let seen = me.seen
@@ -283,16 +305,16 @@ priv fn shot_deed(w: World, s: State, unit: u64, ways: Reach, t: Thing, attack: 
     let shut = s.shut_doors()
     let best: Option<u64> = .None
     for i in 0..g.len() {
-        if !ways.stops(i) || (best is .Some(old) && detour(ways, i) >= detour(ways, old)) || !in_range(g, shut, g.pos(i), attack, t.at) { continue }
+        if !ways.stops(i) || g.pos(i) == t.at || (best is .Some(old) && detour(ways, i) >= detour(ways, old)) || !in_range(g, shut, g.pos(i), attack, t.at) { continue }
         best = .Some(i)
     }
     let from = match best { .Some(i) => g.pos(i), .None => me.at }
-    let burning = s.boards[s.place].fire[g.index(t.at)] > 0 && party_sees(w, s, t.at)
+    let aflame = burning(w, s, t) && party_sees(w, s, t.at)
     let warnings = overheard(w, s, from, SHOT_NOISE)
     if t.flammable() { warnings.append_move(also_burns(w, s, t.at)) }
     Deed {
         action: .Attack { unit: me.id.clone(), attack: attack.id.key(), target: t.id.clone() }, label: "${t.name}: ${attack.id.name()}", from
-        reason: if !me.action { spent(me) } else if best is .None { unreachable(s) } else if burning { "Tu płonie ogień." } else { "" }
+        reason: if !me.action { spent(me) } else if aflame { AFLAME } else if best is .Some(_) { "" } else if me.at == t.at { STEP_OFF } else { unreachable(s) }
         preview: warned(me.id, .None, move warnings, ways.provokes[g.index(from)])
     }
 }
@@ -320,7 +342,7 @@ priv fn also_burns(w: World, s: State, at: Pos) -> Vec<str> {
             if reached[i] || !things[i].flammable() || !familiar(w, s, things[i]) { continue }
             for k in 0..things.len() {
                 if !reached[k] || !things[k].flammable() || !familiar(w, s, things[k]) { continue }
-                if reaches(w.grids[s.place], things[k], things[i].at) {
+                if reaches(w, s, things[k], things[i].at) {
                     reached[i] = true
                     grew = true
                     break
@@ -334,12 +356,15 @@ priv fn also_burns(w: World, s: State, at: Pos) -> Vec<str> {
 }
 
 /// Czy ogień z rzeczy dojdzie na pole. Beczka zapala też posadzkę wokół siebie, a stamtąd idzie on dalej.
-priv fn reaches(g: Grid, t: Thing, to: Pos) -> bool {
+priv fn reaches(w: World, s: State, t: Thing, to: Pos) -> bool {
     if t.at.dist_sq(to) <= 1 { return true }
     if t.kind != .Barrel || t.at.dist(to) > 2 { return false }
-    for by in AROUND { if t.at.step(by).dist_sq(to) <= 1 && g.tile(t.at.step(by)) != .Wall { return true } }
+    for by in AROUND { if t.at.step(by).dist_sq(to) <= 1 && bursts_onto(w, s, t.at, t.at.step(by)) { return true } }
     false
 }
+
+/// Czy wybuch na polu `from` obejmie sąsiednie. Rogów nie ścina, tak jak ruch.
+priv fn bursts_onto(w: World, s: State, from: Pos, to: Pos) -> bool { w.grids[s.place].tile(to) != .Wall && open_corner(w, s, from, to) }
 
 /// Odsłania ukryte rzeczy, które właśnie zauważył przytomny bohater (`docs/zasady.md` 2).
 /// `look` woła to po odświeżeniu światła i mgły, więc samo `look` jest tu zakazane.
@@ -348,8 +373,10 @@ pub fn spot(w: World, mut p: Play) {
     for i in 0..p.state.boards[here].things.len() {
         let t = p.state.boards[here].things[i]
         if t.gone || t.hidden == 0 { continue }
-        let found = p.state.units.any({ u => u.side == .Party && u.up() && 10 + u.kind.stats().skills.wits >= t.hidden && u.at.dist(t.at) <= SPOT_RANGE && sees(w, p.state, u.at, t.at) })
-        if found { let _ = reveal(w, mut p, p.state.boards[here].things[i].id.clone()) }
+        let bright = p.state.boards[here].lit[w.grids[here].index(t.at)]
+        let found = p.state.units.any({ u => u.side == .Party && u.up() && 10 + u.kind.stats().skills.wits >= t.hidden && u.at.dist(t.at) <= SPOT_RANGE && (bright || u.at.dist(t.at) <= NEAR) && sees(w, p.state, u.at, t.at) })
+        // Otwartych drzwi nie trzeba szukać: wystarczy zobaczyć przejście.
+        if found || (t.kind == .Door && t.open && party_sees(w, p.state, t.at)) { let _ = reveal(w, mut p, p.state.boards[here].things[i].id.clone()) }
     }
 }
 
@@ -400,7 +427,7 @@ priv fn kindle(w: World, mut p: Play, move queue: Vec<Pos>) {
         if !burst { continue }
         for by in AROUND {
             let q = at.step(by)
-            if g.tile(q) == .Wall || p.state.boards[place].fire[g.index(q)] > 0 { continue }
+            if !bursts_onto(w, p.state, at, q) || p.state.boards[place].fire[g.index(q)] > 0 { continue }
             if p.state.boards[place].things.any({ t => t.at == q && t.flammable() }) { queue.push(q); continue }
             p.state.boards[place].fire[g.index(q)] = 1
             fresh.push((q, ""))
@@ -428,10 +455,11 @@ pub fn fire_spreads(w: World, mut p: Play) {
     kindle(w, mut p, move next)
     let fight = p.state.battle is .Some(_)
     for i in 0..p.state.units.len() {
-        if p.left(place) { return }
+        // Śmierć w ogniu mogła zabrać drużynę albo zacząć rozmowę: wtedy reszta chwili przepada.
+        if p.left(place) || p.state.talk is .Some(_) { return }
         if !fight || !ready(p.state.units[i]) { burn(w, mut p, i) }
     }
-    if p.left(place) { return }
+    if p.left(place) || p.state.talk is .Some(_) { return }
     for i in old {
         if p.state.boards[place].fire[i] == 0 { continue }
         p.state.boards[place].fire[i] -= 1
@@ -526,14 +554,14 @@ pub fn reveal(w: World, mut p: Play, id: str) -> bool {
 // --- Schody i podróż ------------------------------------------------------------
 
 /// Bohater wchodzi na schody. Scena `use` rusza przed odejściem, bo potem jej miejsce byłoby już za drużyną;
-/// gdy zacznie rozmowę, schody poczekają na jej koniec.
+/// gdy zacznie rozmowę albo walkę, drużyna zostaje i schodów trzeba użyć jeszcze raz.
 priv fn climb(w: World, mut p: Play, unit: u64, t: Thing) {
     let place = p.state.place
     trigger(w, mut p, .Use(t.id.clone()))
     if p.left(place) || p.state.talk is .Some(_) || !p.state.units[unit].up() { return }
-    if p.state.battle is .None {
-        let _ = travel(w, mut p, t.to, t.entry)
-    } else if left_behind(w, p.state, unit, p.state.units[unit].at) is .None { withdraw(w, mut p, unit, t.to, t.entry) }
+    if p.state.battle is .Some(_) {
+        if left_behind(w, p.state, unit, p.state.units[unit].at) is .None { withdraw(w, mut p, unit, t) }
+    } else if !p.state.units.any({ u => u.fighting() }) { let _ = travel(w, mut p, t.to, t.entry) }
 }
 
 /// Prowadzi całą drużynę do miejsca `to`, na wejście `entry` (puste: pierwsze). Zwraca `false` i niczego nie

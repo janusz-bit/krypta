@@ -34,7 +34,7 @@ Drużyna to tylko bohaterowie scenariusza. Istota z listy miejsca albo ze skutku
 - **Czuwający** i **nasłuchujący** wróg zauważa bohatera w linii wzroku do 12 pól, jeśli bohater stoi w świetle, a do 2 pól zawsze. **Śpiący** nie widzi nic.
 - Kto zauważy drużynę, podnosi alarm: wrogowie do 5 pól w jego linii wzroku też ruszają do walki, śpiący również. Alarm przechodzi dalej łańcuchem. Podnosi go w tej jednej chwili każdy, kto zaczyna walczyć: zauważył, oberwał albo został poderwany przez scenę.
 - Zauważenie przez drużynę nowej wrogiej istoty przerywa ruch na pierwszym polu, na którym można stanąć. Nowa to także ta, która wyszła zza rogu ponownie. Tak samo przerywa ruch początek walki, a rozmowa zatrzymuje go od razu, choćby na cudzym polu. Niewykorzystany ruch zostaje.
-- Rzeczy z `hidden` odsłaniają się same, gdy przytomny bohater ma je w linii wzroku do 5 pól i `10 + czujność ≥ hidden`.
+- Rzeczy z `hidden` odsłaniają się same, gdy przytomny bohater widzi ich pole (w świetle albo do 2 pól), najdalej z 5 pól, i `10 + czujność ≥ hidden`. Ukryte drzwi, które ktoś otworzył, odkrywa każdy, kto zobaczy przejście.
 
 ## 3. Hałas
 
@@ -62,12 +62,12 @@ Hałas rzeczy powstaje na jej polu, a skrzyń tam, dokąd wjechały. Samotny pro
 ## 4. Ogień
 
 - Palne są: oliwa, pajęczyna, skrzynie, beczka i drzwi. Podpala je ognisty pocisk, bohater obok (z pochodnią albo jako Ilsa), płonący sąsiad i skutek `ignite`. Ognistym pociskiem można celować w rzecz: trafia zawsze, zapala też znicz i robi hałas strzału.
-- Płonie się: pajęczyna 1 chwilę, oliwa 2, skrzynie i drzwi 3. Potem rzecz znika. Beczka wybucha: znika i zapala od razu wszystkie sąsiednie pola na 1 chwilę, a palne rzeczy na nich na ich własny czas.
+- Płonie się: pajęczyna 1 chwilę, oliwa 2, skrzynie i drzwi 3. Potem rzecz znika. Beczka wybucha: znika i zapala od razu wszystkie sąsiednie pola na 1 chwilę, a palne rzeczy na nich na ich własny czas. Rogów wybuch nie ścina, tak jak ruch.
 - Co chwilę ogień przechodzi na palne rzeczy stojące obok w linii prostej (nie na skos). Najpierw rozchodzi się ogień istniejący, potem ubywa mu czasu; świeżemu dopiero w następnej chwili, więc obejmie cały łańcuch.
 - Kto wejdzie na płonące pole albo zacznie na nim turę, dostaje 1k6 od ognia. Nikt nie wchodzi w ogień z własnej woli; wpycha się tam innych. Kto już stoi w ogniu, może z niego wyjść. Kto nie ma własnej tury (poza walką każdy, w walce śpiący, nasłuchujący i postronny), płonie co chwilę, zanim ubędzie jej ogniowi.
-- Płonącej rzeczy nie da się użyć, a pola pod własnymi nogami podpalić.
+- Płonącej rzeczy nie da się użyć, a pola pod własnymi nogami podpalić ani pochodnią, ani pociskiem.
 
-**Chwila** to runda walki, a poza walką każda czynność oraz każde 6 kroków. Kroki liczy się osobno dla każdego bohatera i sumuje między ruchami, więc krótki ruch nie jest ani czynnością, ani darmowy. Rozmowa i podróż nie zużywają chwili.
+**Chwila** to runda walki, a poza walką każda czynność oraz każde 6 kroków. Kroki liczy się osobno dla każdego bohatera i sumuje między ruchami, więc krótki ruch nie jest ani czynnością, ani darmowy. Rozmowa, podróż (także na inne wejście tego samego miejsca) i czynność, która zaczęła walkę, nie zużywają chwili. Gdy w jej trakcie zacznie się rozmowa albo drużyna opuści miejsce, reszta chwili przepada.
 
 ## 5. Eksploracja
 
@@ -87,12 +87,12 @@ Hałas rzeczy powstaje na jej polu, a skrzyń tam, dokąd wjechały. Samotny pro
 | dźwignia, ołtarz, inskrypcja | pociągnij, przeszukaj, przeczytaj |
 | schody | przejdź: cała drużyna zmienia miejsce, gdziekolwiek stoi reszta; w bezpiecznym miejscu z każdego pola |
 
-- Próba zamka i wyważania z porażką nie blokuje rzeczy, ale hałas zostaje. Udane użycie, także bez próby, uruchamia sceny `use`, a porażka nie. Przy schodach scena rusza przed odejściem; gdy zacznie rozmowę, schody czekają na jej koniec.
-- Gdy skrzynie blokuje ktoś, o kim drużyna nie wie, odmowy nie ma: robią hałas i stoją dalej.
-- Po każdej chwili, także w walce, nasłuchujący idą do 3 pól ruchu w stronę hałasu.
+- Próba zamka i wyważania z porażką nie blokuje rzeczy, ale hałas zostaje. Udane użycie, także bez próby, uruchamia sceny `use`, a porażka nie. Przy schodach scena rusza przed odejściem; gdy zacznie rozmowę albo walkę, drużyna zostaje i schodów trzeba użyć jeszcze raz.
+- Gdy skrzynie blokuje coś albo ktoś, o kim drużyna nie wie, odmowy nie ma: robią hałas i stoją dalej. Tak samo drzwi, które nie dają się domknąć: hałas 2.
+- Po każdej chwili, także w walce, nasłuchujący idą do 3 pól ruchu w stronę hałasu. Kto po drodze zauważy drużynę, staje i walczy od swojej tury.
 - Atak albo czar na wroga, który nie walczy, to **zasadzka**: rozstrzyga się od razu, a dopiero potem zaczyna się walka. Bohater, który zaatakował, nie ma akcji w pierwszej turze.
 
-**Mapa zejścia** pokazuje miejsca, w których drużyna była, i te, do których widziała schody. O wrogu mówi to, co robił, gdy widziano go ostatnio; po odejściu drużyny walczący i nasłuchujący liczą się jako czuwający. Miejsce jest bez powrotu, gdy żadne schody, także przez inne miejsca, nie prowadzą stamtąd tutaj.
+**Mapa zejścia** pokazuje miejsca, w których drużyna była, i te, do których widziała schody. Głębokość liczy się po schodach, które zna. O wrogu mówi to, co robił, gdy widziano go ostatnio; po odejściu drużyny walczący i nasłuchujący liczą się jako czuwający. Miejsce jest bez powrotu, gdy żadne schody, także przez inne miejsca, nie prowadzą stamtąd tutaj.
 
 ## 6. Walka
 

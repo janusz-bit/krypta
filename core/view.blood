@@ -85,7 +85,7 @@ pub struct StopView {
     pub name: str
     /// Co drużyna o nim wie, np. „ciemno · śpi: 2, czuwa: 1”. Puste, gdy jeszcze w nim nie była.
     pub known: str
-    /// Ile schodów dzieli je od pierwszego miejsca scenariusza.
+    /// Ile schodów, które drużyna zna, dzieli je od pierwszego miejsca scenariusza.
     pub depth: i32
     pub here: bool
     /// Zejście, które można wykonać teraz; bez niego powód stoi w `why`.

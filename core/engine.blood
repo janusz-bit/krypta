@@ -28,6 +28,12 @@ pub fn Play.emit(mut p: Play, move event: Event, seen: bool, move line: str) {
 /// trzeba o to zapytać: w nowym miejscu numery istot i rzeczy znaczą co innego.
 pub fn Play.left(p: Play, place: u64) -> bool { p.state.place != place || !p.state.ending.is_empty() }
 
+/// Czy od wpisu `since` drużyna podróżowała, choćby na inne wejście tego samego miejsca.
+pub fn Play.travelled(p: Play, since: u64) -> bool {
+    for i in since..p.log.len() { if p.log[i].event is .Travelled(_) { return true } }
+    false
+}
+
 /// Szuka scen na moment, który właśnie nadszedł. W trakcie rozmowy albo za starszymi momentami
 /// czeka na swoją kolej w `State.due`, a po końcu opowieści już się nie liczy.
 pub fn trigger(w: World, mut p: Play, move moment: Moment) {
@@ -124,9 +130,10 @@ priv fn opening(w: World, setup: Setup) -> State {
         u.action = true
         s.units.push(move u)
     }
-    gather(w, mut s, [hero.present for hero in sc.heroes], door)
+    // Najpierw istoty miejsca, żeby nikt z drużyny nie stanął na zajętym polu.
     let first = std.mem.take(mut s.boards[0].away)
     s.units.append_move(move first)
+    gather(w, mut s, [hero.present for hero in sc.heroes], door)
     s.boards[0].visited = true
     s
 }
@@ -247,14 +254,15 @@ priv fn act(w: World, mut p: Play, action: Action) fails { Refusal } {
     if p.state.talk is .Some(_) { fail Refusal { why: "Najpierw dokończcie rozmowę." } }
     let fight = p.state.battle is .Some(_)
     let place = p.state.place
+    let since = p.log.len()
     match action {
         .Rest(long) => return rest(w, mut p, long)?
         .Learn { hero, talent } => return learn(w, mut p, hero, talent)?
         _ => deed(w, mut p, action)?
     }
-    // Kroki liczą się osobno, co szósty, a rozmowa i podróż nie zużywają chwili.
+    // Kroki liczą się osobno, co szósty, a rozmowa, podróż i czynność, która zaczęła walkę, nie zużywają chwili.
     let counts = !(action is .Move { .. } | .March { .. } | .Talk { .. })
-    if counts && !fight && !p.left(place) && p.state.talk is .None { moment_passes(w, mut p) }
+    if counts && !fight && !p.left(place) && !p.travelled(since) && p.state.talk is .None && !p.state.units.any({ u => u.fighting() }) { moment_passes(w, mut p) }
 }
 
 /// Czynność jednej istoty.

@@ -429,6 +429,11 @@ test "sala prób, wyjście drugie: zwabić strażnika kamykiem w oliwę i podpal
     let shown = g.legal("ilsa").deeds.find { d => d.action == action }
     assert shown is .Some(d) && d.label == "Oliwa: ognisty pocisk" && warnings(d) == ["Zapali się też: Oliwa."]
     let log = act_now(mut g, action)
+    // Blask zdradził drużynę, więc walka zaczyna się od razu, a ogień parzy strażnika na początku jego tury.
+    while g.view(.Party).round == 1 {
+        let now = g.view(.Director).current
+        log.append_move(act_now(mut g, .EndTurn(move now)))
+    }
     assert log.any({ r => r.event is .Burned { unit, .. } && unit == "straz" }) && !log.any { r => r.event is .Attacked { unit, .. } && unit != "straz" }
     assert someone(g, "straz").hp < 13 && log.any { r => r.event is .BattleStarted }
 }
@@ -453,4 +458,85 @@ test "sala prób, wyjście trzecie: zasadzka z cienia i walka" {
         if log.any({ r => r.event is .BattleWon }) { won += 1 }
     }
     assert won > 0
+}
+
+// --- Usterki z recenzji ------------------------------------------------------------
+
+test "czynność, która zaczęła walkę, nie zużywa chwili" {
+    let sc = hall(OPEN, at(1, 1), [hero("bran", .Fighter)], [foe("kosc", .SkeletonCaptain, 5, 1, .Asleep)])
+    let g = game_of(sc)
+    let _ = run(mut g, .Control { who: "enemies", by: .Agent })
+    let i = g.world.grids[0].index(at(5, 1))
+    // Cel śpi w ogniu: parzy go dopiero jego własna tura.
+    g.state.boards[0].fire[i] = 9
+    let log = act_now(mut g, .Attack { unit: "bran", attack: "javelin", target: "kosc" })
+    let begun = log.find_index({ r => r.event is .BattleStarted }) ?? 0
+    assert begun > 0 && g.state.boards[0].fire[i] == 9
+    for k in 0..begun { assert !(log[k].event is .Burned { .. }) }
+    // Tak samo szósty krok, na którym drużynę zauważono.
+    let h = game_of(hall(SPLIT, at(1, 6), [hero("bran", .Fighter)], [foe("straz", .SkeletonCaptain, 10, 1, .Watching)]))
+    let _ = run(mut h, .Control { who: "enemies", by: .Agent })
+    let k = h.world.grids[0].index(at(1, 1))
+    h.state.boards[0].fire[k] = 9
+    h.state.units[0].walked = 5
+    for _ in 0..8 {
+        if h.view(.Party).mode == .Battle { break }
+        h.state.units[0].walked = 5
+        let x = someone(h, "bran").at.x
+        let before = h.state.boards[0].fire[k]
+        let _ = act_now(mut h, .Move { unit: "bran", to: at(x + 1, 6) })
+        assert h.state.boards[0].fire[k] == (if h.view(.Party).mode == .Battle { before } else { before - 1 })
+    }
+    assert h.view(.Party).mode == .Battle
+}
+
+test "nasłuchujący, który w trakcie walki zauważył drużynę, staje" {
+    let sc = hall(CORRIDOR, at(3, 1), [hero("bran", .Fighter)], [foe("wrog", .SkeletonCaptain, 1, 1, .Alert), foe("drugi", .SkeletonCaptain, 9, 1, .Asleep)])
+    sc.places[0].dark = true
+    let g = duel(sc, "bran")
+    know_all(mut g)
+    assert someone(g, "drugi").stance == .Wary
+    let seen: Vec<(i32, Stance)> = []
+    for _ in 0..2 {
+        let round = g.view(.Party).round
+        while g.view(.Party).round == round {
+            let now = g.view(.Director).current
+            let _ = act_now(mut g, .EndTurn(move now))
+        }
+        let u = someone(g, "drugi")
+        seen.push((u.at.x, u.stance))
+    }
+    assert seen == [(6, .Wary), (5, .Alert)]
+}
+
+test "nasłuchujący, któremu w walce został ruch, nie ma go na potem" {
+    let sc = hall(CORRIDOR, at(3, 1), [hero("bran", .Fighter)], [foe("wrog", .SkeletonCaptain, 5, 1, .Alert), foe("drugi", .SkeletonCaptain, 8, 1, .Asleep)])
+    sc.places[0].dark = true
+    let g = duel(sc, "bran")
+    while g.view(.Party).round == 1 {
+        let now = g.view(.Director).current
+        let _ = act_now(mut g, .EndTurn(move now))
+    }
+    // Do hałasu miał dwa pola, a w chwili ma ich trzy.
+    let u = someone(g, "drugi")
+    assert u.stance == .Wary && u.at == at(6, 1) && u.movement == 0
+}
+
+test "własny hałas przy drzwiach nie odciąga nasłuchującego od celu" {
+    let sc = hall(CORRIDOR, at(1, 1), [hero("bran", .Fighter)], [foe("straz", .SkeletonCaptain, 12, 1, .Asleep)])
+    sc.places[0].dark = true
+    sc.places[0].props = [PropSpec { id: "krata", kind: .Door, at: at(11, 1) }]
+    sc.places[0].zones = [Zone { id: "tu", at: at(2, 1), size: at(1, 1) }]
+    sc.scenes = [Scene { id: "huk", on: .Zone("tu"), effects: [.Noise { at: at(7, 1), loud: 12 }] }]
+    let g = game_of(sc)
+    know_all(mut g)
+    let _ = act_now(mut g, .Move { unit: "bran", to: at(2, 1) })
+    for _ in 0..2 { let _ = act_now(mut g, .Throw { unit: "bran", at: at(1, 1) }) }
+    assert g.state.boards[0].things[0].open && someone(g, "straz").at == at(7, 1)
+}
+
+test "wróg stojący na wejściu zostaje, a drużyna staje obok" {
+    let g = game_of(hall(OPEN, at(5, 3), trio(), [foe("kosc", .Skeleton, 5, 3, .Asleep)]))
+    assert someone(g, "kosc").at == at(5, 3)
+    assert_sane(g)
 }

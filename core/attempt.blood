@@ -12,6 +12,8 @@ pub fn State.resents(s: State, hero: str) -> bool { s.remembered(hero, false) > 
 
 /// Kto pomoże w próbie z pola `from` i kto by pomógł, gdyby nie uraza. Z równie dobrych pierwszeństwo ma wcześniejszy.
 priv fn helpers(w: World, s: State, unit: u64, from: Pos, skill: Skill) -> (Option<u64>, Option<u64>) {
+    // W walce pomaga się czynnością, która kosztuje akcję.
+    if s.battle is .Some(_) { return (.None, .None) }
     let safe = w.scenario.places[s.place].safe
     let willing: Option<u64> = .None
     let resentful: Option<u64> = .None
