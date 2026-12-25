@@ -4,7 +4,7 @@ namespace krypta.scenarios
 /// Zdania, które mają sens tylko wtedy, gdy ta osoba żyje. Dopisz tu każde nowe.
 priv fn as_if_alive(id: str) -> Vec<str> {
     match id {
-        "wiezien" => ["w celi dalej tam siedzi", "dalej ktoś siedzi i liczy", "Ten pod drzwiami", "Imię za darmo"]
+        "wiezien" => ["w celi dalej tam siedzi", "dalej ktoś siedzi i liczy", "Warta nie szura", "Imię za darmo"]
         "sobek" => ["Na górze otwiera wójt", "Wójt na mnie patrzy", "leży u wójta", "Wójt powiedział wsi", "Wójt ćwiczy", "Pytają wójta"]
         // O Odźwiernym po bramie mówi się tylko w czasie przeszłym, więc pilnuje go samo milczenie.
         _ => []
@@ -66,6 +66,11 @@ test "więźniarka zabita, zanim ktoś do niej podszedł, nie odzywa się pod ce
             assert tries(mut g, "ilsa", "Otwórz zamek: Drzwi celi", .Success).is_empty() && !talking(g) && !along(g, "mira")
             chapel(mut g)
             assert !heard(does(mut g, "bran", "Porozmawiaj: o jego bramie"), "w celi")
+            let _ = answer(mut g, "Miałeś rozkaz.")
+            // Zza drzwi nikt już nie woła, ani po powrocie z góry, ani przy schodach.
+            let lines = does(mut g, "bran", "Przejdź: Schody do kruchty")
+            for to in [at(22, 7), at(22, 10)] { lines.append_move(walks(mut g, "bran", to)) }
+            assert !heard(lines, "Warta nie szura")
         }
     }
 }
