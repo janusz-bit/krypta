@@ -1,0 +1,173 @@
+/// Jedna mała opowieść zagrana od początku do końca samymi komendami, dwiema drogami i losowo.
+namespace krypta.core
+
+/// Dwoje ludzi, brama i pytanie, czy przysiąc na kłamstwo. Kto skłamie, przejdzie od razu, ale Bran nie weźmie
+/// potem warty; kto odmówi, musi przeczekać noc, a noc przesuwa zegar.
+const TALE: str = """
+    {"id":"brama","title":"Brama","intro":"Odźwierny pilnuje przejścia od stu lat.",
+     "values":[{"id":"przysiega","name":"przysięga"},{"id":"prawda","name":"prawda"}],
+     "heroes":[{"id":"bran","kind":"fighter","name":"Bran","value":"przysiega"},{"id":"ilsa","kind":"wizard","name":"Ilsa","value":"prawda"}],
+     "places":[
+      {"id":"kaplica","name":"Kaplica","safe":true,"entries":[{"id":"oltarz","at":[2,2]}],"zones":[{"id":"w-dol","at":[8,1],"size":[1,4]}],
+       "map":["##########","#........#","#........#","#........#","#........#","##########"]},
+      {"id":"sala","name":"Sala stróżów","entries":[{"id":"schody","at":[3,2]}],
+       "map":["##############","#.......#....#","#.......#....#","#............#","#.......#....#","#.......#....#","##############"],
+       "props":[{"id":"krata","kind":"door","at":[8,3],"lock":30}],
+       "zones":[{"id":"w-gore","at":[1,1],"size":[1,5]},{"id":"za-brama","at":[11,1],"size":[1,5]}],
+       "units":[{"id":"odzwierny","kind":"villager","name":"Odźwierny","at":[7,2]},{"id":"kosc","kind":"skeleton_captain","name":"Kapitan","at":[6,5],"stance":"asleep"},{"id":"straznik","kind":"skeleton","name":"Strażnik","at":[4,5],"stance":"asleep"}]}],
+     "goals":[{"id":"przejscie","text":"Przejdźcie za bramę.","done":[{"type":"party_in","zone":"za-brama"}]}],
+     "clocks":[{"id":"mur","name":"Mur pęka","size":3}],
+     "scenes":[
+      {"id":"poczatek","on":{"type":"start"},"nodes":[{"id":"n","say":[{"who":"ilsa","text":"Słyszysz pukanie?"},{"who":"bran","text":"Słyszę bramę."}]}]},
+      {"id":"zejscie","on":{"type":"zone","zone":"w-dol"},"again":true,"do":[{"type":"travel","place":"sala"}]},
+      {"id":"powrot","on":{"type":"zone","zone":"w-gore"},"again":true,"do":[{"type":"travel","place":"kaplica"}]},
+      {"id":"po-nocy","on":{"type":"talk","unit":"odzwierny"},"topic":"o wczorajszej odmowie","if":[{"type":"fact","id":"odmowa"},{"type":"fact","id":"noc"}],
+       "nodes":[{"id":"n","say":[{"who":"odzwierny","text":"Nikt mi od stu lat nie odmówił. Idźcie."}],"do":[{"type":"open","prop":"krata"},{"type":"set","fact":"otwarta"}]}]},
+      {"id":"przysiega","on":{"type":"talk","unit":"odzwierny"},"topic":"o bramie","again":true,"unless":[{"type":"fact","id":"otwarta"}],
+       "nodes":[
+        {"id":"pytanie","say":[{"who":"odzwierny","text":"Przysięgnijcie, że nie podejdziecie do muru."},{"who":"bran","text":"Przysięga to przysięga."}],
+         "choices":[
+          {"text":"Przysięgamy. (Kłamiecie.)","stakes":[{"hero":"bran","honoured":false,"text":"Przysięgliście na kłamstwo."}],
+           "check":{"skill":"voice","dc":11,"factors":[{"text":"już wam nie ufa","by":-2,"if":[{"type":"fact","id":"nieufny"}]}]},
+           "then":{"say":[{"who":"odzwierny","text":"Niech tak będzie."}],"next":"otwarcie"},
+           "cost":{"say":[{"who":"odzwierny","text":"Długo się wahaliście. Mur nie czeka."}],"do":[{"type":"tick","clock":"mur"}],"next":"otwarcie"},
+           "fail":{"say":[{"who":"odzwierny","text":"Kłamiecie. Straż!"}],"do":[{"type":"set","fact":"nieufny"},{"type":"rouse"}]}},
+          {"text":"Nie przysięgniemy.","stakes":[{"hero":"bran","honoured":true,"text":"Nie przysięgliście na kłamstwo."},{"hero":"ilsa","honoured":true,"text":"Powiedzieliście mu prawdę."}],
+           "then":{"say":[{"who":"odzwierny","text":"Wróćcie rano."}],"do":[{"type":"set","fact":"odmowa"}]}},
+          {"text":"Pokażcie mu kronikę.","if":[{"type":"fact","id":"kronika"}],"locked":"Nie macie kroniki.","then":{}}]},
+        {"id":"otwarcie","say":[],"do":[{"type":"open","prop":"krata"},{"type":"set","fact":"otwarta"}]}]},
+      {"id":"swieca","on":{"type":"talk","unit":"bran"},"topic":"o warcie",
+       "nodes":[{"id":"n","say":[{"who":"bran","text":"Stałbym na warcie.","if":[{"type":"honoured","hero":"bran"}]},{"who":"bran","text":"Zostawcie mnie.","unless":[{"type":"honoured","hero":"bran"}]}]}]},
+      {"id":"noc","on":{"type":"rested"},"again":true,"do":[{"type":"set","fact":"noc"},{"type":"tick","clock":"mur"}]},
+      {"id":"mur-puscil","on":{"type":"clock","clock":"mur"},"do":[{"type":"set","fact":"otwarta"},{"type":"set","fact":"runelo"}]},
+      {"id":"gruz","on":{"type":"enter","place":"sala"},"if":[{"type":"fact","id":"runelo"}],"do":[{"type":"open","prop":"krata"}]},
+      {"id":"final","on":{"type":"goal_done","goal":"przejscie"},"do":[{"type":"stand_down"}],
+       "nodes":[{"id":"n","say":[{"who":"Głosy zza muru","text":"Czy ktoś nas słyszy?"}],
+        "choices":[
+         {"text":"Biorę wartę.","who":"bran","if":[{"type":"honoured","hero":"bran"}],"locked":"Bran nie weźmie warty po tamtej przysiędze.","then":{"do":[{"type":"finish","ending":"warta"}]}},
+         {"text":"Czytam imiona.","then":{"do":[{"type":"finish","ending":"imiona"}]}}]}]}],
+     "endings":[
+      {"id":"warta","title":"Nowa warta","lines":[{"text":"Bran stanął przy gromnicy.","hero":"bran"},{"text":"Mur ledwo stoi.","if":[{"type":"fact","id":"noc"}]}]},
+      {"id":"imiona","title":"Imiona","lines":[{"text":"Wieś usłyszała imiona."},{"text":"Bran o przysiędze nie mówi.","hero":"bran","if":[{"type":"wronged","hero":"bran"}]}]}]}
+    """
+
+priv fn told(seed: u32) -> Game { fresh((try { std.json.decode<Scenario>(TALE)? } catch { e => { assert e.format() == ""; stage([]) } }), Setup { seed }).0 }
+
+/// Gra listę czynności i zwraca kwestie, które padły.
+priv fn perform_all(mut g: Game, script: Vec<Action>) -> Vec<str> {
+    let out: Vec<str> = []
+    for action in script { for text in said(act_now(mut g, action)) { out.push(text.clone()) } }
+    out
+}
+
+priv fn epilogue(g: Game) -> str {
+    let end = g.view(.Party).ending ?? EndingView { id: "", title: "", lines: [] }
+    "${end.title}: ${std.text.join([l.text.clone() for l in end.lines], " ")}"
+}
+
+priv fn next_answer() -> Action { .Choose { choice: 0 } }
+
+/// Zejście do sali, rozmowa z Odźwiernym i odpowiedź.
+priv fn to_the_gate(answer: Action) -> Vec<Action> {
+    [next_answer(), .Move { unit: "bran", to: at(8, 2) }, .Move { unit: "bran", to: at(6, 2) }, .Talk { unit: "bran", to: "odzwierny" }, answer.clone()]
+}
+
+priv fn lying() -> Vec<Action> {
+    let out = to_the_gate(.Choose { choice: 0, hero: "bran", spark: true })
+    let rest: Vec<Action> = [next_answer(), .Move { unit: "bran", to: at(11, 3) }, .Move { unit: "ilsa", to: at(11, 2) }]
+    out.append_move(move rest)
+    out
+}
+
+priv fn refusing() -> Vec<Action> {
+    let out = to_the_gate(.Choose { choice: 1 })
+    let rest: Vec<Action> = [
+        .Move { unit: "ilsa", to: at(1, 2) }, .Talk { unit: "bran", to: "bran" }, next_answer(), .Rest(true)
+        .Move { unit: "ilsa", to: at(8, 2) }, .Move { unit: "bran", to: at(6, 2) }, .Talk { unit: "bran", to: "odzwierny" }, next_answer()
+        .Move { unit: "bran", to: at(11, 3) }, .Move { unit: "ilsa", to: at(11, 2) }
+    ]
+    out.append_move(move rest)
+    out
+}
+
+test "kłamstwo otwiera bramę od razu, ale Bran je pamięta i nie weźmie warty" {
+    let g = told(1)
+    let texts = perform_all(mut g, lying())
+    assert texts == ["Przysięgnijcie, że nie podejdziecie do muru.", "Przysięga to przysięga.", "Niech tak będzie.", "Czy ktoś nas słyszy?"]
+    assert g.view(.Party).clocks[0].value == 0 && g.view(.Party).goals[0].done
+    let t = talking(g)
+    assert t.with == "Głosy zza muru" && t.choices[0].locked == "Bran nie weźmie warty po tamtej przysiędze."
+    assert refusal(mut g, .Choose { choice: 0 }) == t.choices[0].locked
+    let _ = act_now(mut g, .Choose { choice: 1 })
+    assert epilogue(g) == "Imiona: Wieś usłyszała imiona. Bran o przysiędze nie mówi."
+}
+
+test "odmowa kosztuje noc i zegar, za to Bran może przejąć wartę" {
+    let g = told(1)
+    let texts = perform_all(mut g, refusing())
+    assert [texts[i].clone() for i in 2..texts.len()] == ["Wróćcie rano.", "Stałbym na warcie.", "Nikt mi od stu lat nie odmówił. Idźcie.", "Czy ktoś nas słyszy?"]
+    assert g.view(.Party).clocks[0].value == 1 && talking(g).choices[0].locked.is_empty()
+    let _ = act_now(mut g, .Choose { choice: 0 })
+    assert epilogue(g) == "Nowa warta: Bran stanął przy gromnicy. Mur ledwo stoi."
+}
+
+test "ta sama lista komend daje ten sam skrót, a inna decyzja inny" {
+    let sums: Vec<str> = []
+    for lie in [true, true, false] {
+        let g = told(1)
+        let _ = perform_all(mut g, if lie { lying() } else { refusing() })
+        sums.push(g.checksum())
+    }
+    assert sums[0] == sums[1] && sums[0] != sums[2]
+}
+
+/// Następny krok gracza, który nie zna opowieści: losuje z tego, co pokazuje gra.
+priv fn wander(g: Game, mut dice: Rng) -> Action {
+    let v = g.view(.Party)
+    if v.talk is .Some(t) {
+        let open = [c.clone() for c in t.choices if c.locked.is_empty()]
+        assert !open.is_empty()
+        let c = open[pick(mut dice, open.len())]
+        return .Choose { choice: c.index, hero: if c.previews.is_empty() { "" } else { c.previews[pick(mut dice, c.previews.len())].who.clone() }, spark: !c.previews.is_empty() && v.sparks > 0 && dice.die(2) == 1 }
+    }
+    if v.mode == .Battle { return sensible(g, v, mut dice) }
+    let party = [u.id.clone() for u in v.units if u.side == .Party]
+    let unit = party[pick(mut dice, party.len())].clone()
+    let legal = g.legal(unit)
+    let here = someone(g, unit).at
+    let options: Vec<Action> = []
+    for d in legal.deeds {
+        // Nocleg jest kuszący, więc losowy gracz przespałby całą opowieść.
+        if !d.reason.is_empty() || !(d.action is .Talk { .. } | .Rest(_)) || (d.action is .Rest(_) && dice.die(8) > 1) { continue }
+        options.push(if d.from == here { d.action.clone() } else { .Move { unit: unit.clone(), to: d.from } })
+    }
+    for zone in g.world.scenario.places[g.state.place].zones {
+        for m in legal.moves { if zone.contains(m.to) { options.push(.Move { unit: unit.clone(), to: m.to }); break } }
+    }
+    if options.is_empty() { return .Move { unit, to: legal.moves[pick(mut dice, legal.moves.len())].to } }
+    options[pick(mut dice, options.len())].clone()
+}
+
+test "dwieście losowych gier: żadna nie utyka, a oba zakończenia się zdarzają" {
+    let oath: i32 = 0
+    let names: i32 = 0
+    let woke: i32 = 0
+    let burst: i32 = 0
+    for seed in 0..200u32 {
+        let g = told(seed)
+        let dice = Rng.new(seed + 1000)
+        let steps: i32 = 0
+        while g.view(.Party).mode != .Over {
+            steps += 1
+            assert steps < 1500
+            let log = act_now(mut g, wander(g, mut dice))
+            if log.any({ r => r.line.contains("przeżywa z nową raną") }) { woke += 1 }
+        }
+        let end = epilogue(g)
+        if end.starts_with("Nowa warta") { oath += 1 } else if end.starts_with("Imiona") { names += 1 }
+        if g.state.fact("runelo") == 1 { burst += 1 }
+    }
+    assert oath + names == 200 && oath > 10 && names > 10
+    // Losowi gracze trafiają też na klęskę i na mur, który puścił.
+    assert woke > 0 && burst > 0
+}
