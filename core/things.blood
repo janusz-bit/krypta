@@ -1,0 +1,46 @@
+/// Rzeczy na mapie: czasowniki, ogień i schody.
+///
+/// Gniazdo: sygnatury są ostateczne. Działa tylko to, czego potrzebuje walka: oparzenie i rozbicie.
+/// Resztę opisuje `docs/zasady.md` 4 i 5.
+namespace krypta.core
+
+const BURN: Dice = Dice { count: 1, sides: 6 }
+
+/// Czynności na rzeczach w zasięgu istoty, z rachunkiem i ostrzeżeniami, gotowe do `Legal`.
+pub fn verbs(_w: World, _s: State, _unit: u64) -> Vec<Deed> { [] }
+
+/// Używa rzeczy. W walce samo zabiera akcję, jeśli czasownik jej wymaga.
+pub fn use_thing(_w: World, mut _p: Play, _unit: u64, _thing: str, _verb: Verb, _spark: bool) fails { Refusal } {
+    fail Refusal { why: "Tej rzeczy nie da się jeszcze użyć." }
+}
+
+/// Atak wymierzony w rzecz zamiast w istotę, np. ognisty pocisk w oliwę. Akcję zabiera silnik.
+pub fn shoot_thing(_w: World, mut _p: Play, _unit: u64, _attack: Attack, thing: str) fails { Refusal } {
+    fail Refusal { why: "Nie widać przeciwnika `$thing`." }
+}
+
+/// Podpala palną rzecz na polu.
+pub fn ignite(_w: World, mut _p: Play, _at: Pos) {}
+
+/// Parzy istotę, która właśnie weszła w ogień albo zaczyna w nim turę.
+pub fn burn(w: World, mut p: Play, unit: u64) {
+    let u = p.state.units[unit]
+    if !u.up() || p.state.boards[p.state.place].fire[w.grids[p.state.place].index(u.at)] == 0 { return }
+    let damage = p.state.rng.dice(BURN.count, BURN.sides)
+    let event = Event.Burned { unit: u.id.clone(), damage, hp: std.num.max(u.hp - damage, 0) }
+    let line = "${u.name} płonie: $damage obr."
+    let seen = u.seen
+    p.emit(move event, seen, move line)
+    hurt(w, mut p, unit, damage)
+}
+
+/// Rozbija rzecz o podanym numerze: przestaje zasłaniać, świecić i zagradzać drogę.
+pub fn smash(w: World, mut p: Play, thing: u64) {
+    let here = p.state.place
+    p.state.boards[here].things[thing].gone = true
+    let t = p.state.boards[here].things[thing]
+    let line = "Rozbite: ${t.name}."
+    let event = Event.ThingChanged { thing: t.id.clone() }
+    let seen = party_sees(w, p.state, t.at)
+    p.emit(move event, seen, move line)
+}

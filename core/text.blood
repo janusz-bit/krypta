@@ -1,0 +1,14 @@
+/// Opis dla agentów i dziennik.
+///
+/// Gniazdo: sygnatury są ostateczne. Mapa tekstowa (P5) i łączenie kroków w jeden wiersz (P6) dojdą
+/// razem z symulacją scenariuszy.
+namespace krypta.core
+
+/// Stan stołu słowami, z danej perspektywy.
+pub fn Game.describe(g: Game, perspective: Perspective) -> str {
+    let v = g.view(perspective)
+    "${v.title}: ${v.place_name}"
+}
+
+/// Dziennik: opisy zdarzeń, które go mają.
+pub fn summarize(records: Vec<Record>) -> Vec<str> { [r.line.clone() for r in records if !r.line.is_empty()] }

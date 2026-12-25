@@ -1,0 +1,34 @@
+/// Opowieść: warunki, skutki, sceny, rozmowy i cele.
+///
+/// Gniazdo: sygnatury są ostateczne, a silnik woła je we właściwej kolejności. Treść dojdzie
+/// razem z regułami z `docs/zasady.md` 9.
+namespace krypta.core
+
+/// Czy zachodzą wszystkie warunki.
+pub fn holds(_w: World, _s: State, needs: Vec<Cond>) -> bool { needs.is_empty() }
+
+/// Czy coś jest dostępne: zachodzą wszystkie `needs` i żaden z `unless`.
+pub fn allows(w: World, s: State, needs: Vec<Cond>, unless: Vec<Cond>) -> bool { holds(w, s, needs) && unless.is_empty() }
+
+/// Wykonuje jeden skutek.
+pub fn affect(_w: World, mut _p: Play, _effect: Effect) {}
+
+/// Szuka scen na podany moment i rozgrywa je. Silnik woła to po zdarzeniu, które moment opisuje.
+/// Scena może zmienić wszystko, łącznie z miejscem, więc po powrocie nie wolno ufać starym numerom.
+pub fn happen(_w: World, mut _p: Play, _moment: Moment) {}
+
+/// Zaczyna rozmowę z istotą.
+pub fn talk(_w: World, mut _p: Play, _unit: u64, _to: str) fails { Refusal } {
+    fail Refusal { why: "Nie da się jeszcze rozmawiać." }
+}
+
+/// Odpowiedź w trwającej rozmowie.
+pub fn choose(_w: World, mut _p: Play, _choice: i32, _hero: str, _spark: bool) fails { Refusal } {
+    fail Refusal { why: "Nikt teraz z wami nie rozmawia." }
+}
+
+/// Sprawdza cele i zakończenia. Zwraca `true`, gdy coś się zmieniło; silnik pyta, aż przestanie.
+pub fn check_goals(_w: World, mut _p: Play) -> bool { false }
+
+/// Rozmowy, które istota może teraz zacząć, gotowe do `Legal`.
+pub fn topics(_w: World, _s: State, _unit: u64) -> Vec<Deed> { [] }

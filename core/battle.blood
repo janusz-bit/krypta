@@ -1,0 +1,473 @@
+/// Walka: inicjatywa, tury, ciosy, czar, pomoc, odpychanie, zapowiedzi i powalenie.
+namespace krypta.core
+
+const BATTLE_NOISE: i32 = 8
+const MELEE_NOISE: i32 = 6
+const SHOT_NOISE: i32 = 3
+/// Kości ciosu Miry.
+const SNEAK: Dice = Dice { count: 2, sides: 6 }
+
+/// Okoliczności ciosu w kolejności z zasad. Tekst i liczba stoją tylko tutaj.
+@derive(Copy, Eq)
+pub enum Edge { Surprised, Helped, Flanked, Read, Dark, Pressed, Far, Cover, Shielded }
+
+const EDGES: [Edge; 9] = [.Surprised, .Helped, .Flanked, .Read, .Dark, .Pressed, .Far, .Cover, .Shielded]
+
+priv fn Edge.by(e: Edge) -> i32 {
+    match e { .Surprised | .Helped => 4, .Flanked | .Read => 2, .Dark | .Pressed | .Far => -4, .Cover | .Shielded => -2 }
+}
+
+priv fn Edge.text(e: Edge) -> str {
+    match e {
+        .Surprised => "zaskoczenie", .Helped => "pomoc", .Flanked => "osaczony", .Read => "rozpoznany", .Dark => "ciemno"
+        .Pressed => "wróg tuż obok", .Far => "za daleko", .Cover => "osłona", .Shielded => "za tarczą"
+    }
+}
+
+/// Które okoliczności zachodzą. Z tej samej listy powstaje rzut, podpowiedź i wybór bota.
+@derive(Copy, Eq)
+pub struct Edges { priv on: [bool; 9] }
+
+pub fn Edges.has(e: Edges, edge: Edge) -> bool {
+    for i in 0..9u64 { if EDGES[i] == edge { return e.on[i] } }
+    false
+}
+
+pub fn Edges.sum(e: Edges) -> i32 {
+    let sum: i32 = 0
+    for i in 0..9u64 { if e.on[i] { sum += EDGES[i].by() } }
+    sum
+}
+
+pub fn Edges.modifiers(e: Edges) -> Vec<Modifier> {
+    [Modifier { text: EDGES[i].text(), by: EDGES[i].by() } for i in 0..9u64 if e.on[i]]
+}
+
+/// Cios do rozpatrzenia: kto, skąd, kogo i czym.
+@derive(Copy)
+pub struct Aim { pub unit: u64, pub from: Pos, pub target: u64, pub attack: Attack }
+
+/// Czy cios sięga celu z pola `from`.
+pub fn in_range(g: Grid, shut: Vec<Pos>, from: Pos, attack: Attack, to: Pos) -> bool {
+    from.dist(to) <= attack.long && g.sees_past(shut, from, to)
+}
+
+/// Okoliczności ciosu. `aware` mówi, kogo zna strona atakującego: kapitan stojący w ciemności
+/// nie liczy się, dopóki go nie widać, więc podpowiedź nikogo nie zdradza, a rzut się z nią zgadza.
+pub fn edges(w: World, s: State, shut: Vec<Pos>, aware: Vec<bool>, aim: Aim) -> Edges {
+    let me = s.units[aim.unit]
+    let target = s.units[aim.target]
+    let far = aim.from.dist(target.at)
+    let flanked = false
+    let pressed = false
+    let shielded = false
+    for i in 0..s.units.len() {
+        let u = s.units[i]
+        if i == aim.unit || i == aim.target || !aware[i] || !u.up() || !ready(u) { continue }
+        let beside = u.at.dist(target.at) == 1
+        flanked = flanked || (beside && u.side == me.side)
+        shielded = shielded || (beside && u.side == target.side && u.kind == .SkeletonCaptain)
+        pressed = pressed || (u.at.dist(aim.from) == 1 && hostile(u, me))
+    }
+    pressed = pressed || (far == 1 && ready(target))
+    let ranged = aim.attack.ranged
+    let on = [
+        target.side == .Foes && target.stance != .Alert
+        me.helped
+        !ranged && flanked
+        me.side == .Party && target.read
+        far > 1 && !lit_after(w, s, shut, aim.unit, aim.from, target.at)
+        ranged && pressed
+        ranged && far > aim.attack.range
+        ranged && covered(w, s, shut, aim.from, target.at)
+        shielded
+    ]
+    Edges { on }
+}
+
+/// Czy na linii strzału stoją skrzynie albo beczka.
+priv fn covered(w: World, s: State, shut: Vec<Pos>, from: Pos, to: Pos) -> bool {
+    let ray = w.grids[s.place].line_of_sight(shut, from, to)
+    let things = s.boards[s.place].things
+    while ray.next() is .Some(at) {
+        if things.any({ t => t.at == at && t.covers() }) { return true }
+    }
+    false
+}
+
+/// Rachunek ciosu z pola `aim.from`.
+pub fn attack_odds(w: World, s: State, aim: Aim) -> Odds {
+    let all = edges(w, s, s.shut_doors(), known(w, s, s.units[aim.unit].side), aim)
+    Odds { bonus: aim.attack.bonus, dc: s.units[aim.target].kind.stats().ac, modifiers: all.modifiers(), cost: false }
+}
+
+/// Cios Miry: łotrzyk zna słaby punkt osaczonego i zaskoczonego. Raz na turę pilnuje się sam,
+/// bo nikt nie bije dwa razy w tej samej turze: jest jedna akcja i jedna reakcja.
+priv fn sneaks(u: Unit, all: Edges) -> bool { u.kind == .Rogue && (all.has(.Surprised) || all.has(.Flanked)) }
+
+/// Średnie obrażenia ciosu z wrażliwością celu.
+pub fn expected_damage(u: Unit, target: Unit, attack: Attack, all: Edges) -> i32 {
+    let base = attack.dice.average() + if sneaks(u, all) { SNEAK.average() } else { 0 }
+    if target.kind.stats().vulnerable == .Some(attack.damage) { base * 2 } else { base }
+}
+
+/// Jak pada cios: zwyczajnie, z iskrą drużyny wydaną przed rzutem albo jako okazyjny atak.
+@derive(Copy, Eq)
+pub enum Swing { Plain, Spark, Reaction }
+
+/// Rozstrzyga cios.
+pub fn strike(w: World, mut p: Play, unit: u64, target: u64, attack: Attack, swing: Swing) {
+    let aim = Aim { unit, from: p.state.units[unit].at, target, attack }
+    let all = edges(w, p.state, p.state.shut_doors(), known(w, p.state, p.state.units[unit].side), aim)
+    let odds = Odds { bonus: attack.bonus, dc: p.state.units[target].kind.stats().ac, modifiers: all.modifiers(), cost: false }
+    if swing == .Spark { p.state.sparks -= 1 }
+    p.state.units[unit].helped = false
+    let roll = odds.roll(mut p.state.rng, swing == .Spark)
+    let crit = roll.grade == .Triumph
+    let damage: i32 = 0
+    if crit || roll.grade == .Success {
+        let times: i32 = if crit { 2 } else { 1 }
+        damage = p.state.rng.dice(attack.dice.count * times, attack.dice.sides) + attack.dice.bonus
+        if sneaks(p.state.units[unit], all) { damage += p.state.rng.dice(SNEAK.count * times, SNEAK.sides) }
+        if p.state.units[target].kind.stats().vulnerable == .Some(attack.damage) { damage *= 2 }
+    }
+    let me = p.state.units[unit]
+    let foe = p.state.units[target]
+    let result = if crit { "trafienie krytyczne, $damage obr." } else if damage > 0 { "$damage obr." } else { "pudło" }
+    let start = if swing == .Reaction { "Okazyjny atak! " } else { "" }
+    // Drużyna widzi, że ktoś oberwał, ale nie wie, kto strzelił z ciemności.
+    let name = if me.seen { me.name.clone() } else { "Ktoś z ciemności" }
+    let line = "$start$name → ${foe.name} (${attack.id.name()}): ${roll.total} na KP ${roll.dc}${listed(odds.modifiers)}, $result"
+    let seen = me.seen || foe.seen
+    let loud = if attack.ranged { SHOT_NOISE } else { MELEE_NOISE }
+    let from = me.at
+    let event = Event.Attacked {
+        unit: me.id.clone(), target: foe.id.clone(), attack: attack.id, reaction: swing == .Reaction
+        roll: move roll, crit, damage, hp: std.num.max(foe.hp - damage, 0)
+    }
+    p.emit(move event, seen, move line)
+    hurt(w, mut p, target, damage)
+    // Pudło też zdradza, że ktoś atakuje.
+    rouse(w, mut p, target)
+    noise(w, mut p, from, loud)
+}
+
+/// Okoliczności w wierszu dziennika, np. „ (osaczony +2, ciemno −4)”.
+pub fn listed(modifiers: Vec<Modifier>) -> str {
+    if modifiers.is_empty() { return "" }
+    let parts = [if m.by < 0 { "${m.text} −${m.by.abs()}" } else { "${m.text} +${m.by}" } for m in modifiers]
+    " (${std.text.join(parts, ", ")})"
+}
+
+/// Zabiera PW. Ranny wróg rusza do walki, a mag traci zapowiedź. Zero PW to powalenie albo śmierć.
+pub fn hurt(w: World, mut p: Play, unit: u64, damage: i32) {
+    if damage <= 0 || !p.state.units[unit].up() { return }
+    p.state.units[unit].hp = std.num.max(p.state.units[unit].hp - damage, 0)
+    break_threat(mut p, unit)
+    if p.state.units[unit].hp > 0 {
+        rouse(w, mut p, unit)
+        return
+    }
+    p.state.units[unit].helped = false
+    let u = p.state.units[unit]
+    let line = if u.side == .Party { "${u.name} pada i czeka na pomoc." } else { "${u.name} ginie." }
+    let id = u.id.clone()
+    let seen = u.seen
+    p.emit(.Downed(id.clone()), seen, move line)
+    let _ = look(w, mut p)
+    happen(w, mut p, .Down(move id))
+}
+
+priv fn break_threat(mut p: Play, unit: u64) {
+    if !(p.state.units[unit].threat is .Some(t) && !t.tiles.is_empty()) { return }
+    p.state.units[unit].threat = .Some(Threat { name: COLD_NAME, tiles: [], dice: COLD_DICE })
+    let u = p.state.units[unit]
+    let line = "$COLD_NAME przepada."
+    let event = Event.Threatened { unit: u.id.clone(), name: COLD_NAME, tiles: [] }
+    p.emit(move event, true, move line)
+}
+
+/// Czy na pole można rzucić Roztrzaskanie.
+pub fn can_aim(w: World, s: State, unit: u64, spell: Spell, at: Pos) -> bool {
+    let g = w.grids[s.place]
+    let from = s.units[unit].at
+    g.tile(at) != .Wall && from.dist(at) <= spell.range && s.boards[s.place].explored[g.index(at)] && sees(w, s, from, at)
+}
+
+/// Czy obszar o danym promieniu i środku obejmuje pole: koło w linii wzroku środka.
+pub fn in_blast(g: Grid, shut: Vec<Pos>, spell: Spell, at: Pos, p: Pos) -> bool {
+    at.dist_sq(p) <= spell.radius * spell.radius && g.sees_past(shut, at, p)
+}
+
+/// Roztrzaskanie: jeden rzut obrażeń, potem obrony w kolejności listy istot.
+pub fn cast(w: World, mut p: Play, unit: u64, spell: Spell, at: Pos) {
+    let g = w.grids[p.state.place]
+    let shut = p.state.shut_doors()
+    let inside = [i for i in 0..p.state.units.len() if p.state.units[i].up() && in_blast(g, shut, spell, at, p.state.units[i].at)]
+    let broken: Vec<u64> = []
+    let things = p.state.boards[p.state.place].things
+    for i in 0..things.len() {
+        if !things[i].gone && things[i].kind is .Crates | .Barrel | .Brazier | .Door && in_blast(g, shut, spell, at, things[i].at) { broken.push(i) }
+    }
+    blast(w, mut p, unit, "Roztrzaskanie", at, inside, spell.dice, spell.dc)
+    for i in broken { smash(w, mut p, i) }
+    let _ = look(w, mut p)
+    noise(w, mut p, at, spell.loud)
+}
+
+/// Obrażenia obszarowe: obrona na krzepę zmniejsza je o połowę.
+priv fn blast(w: World, mut p: Play, unit: u64, name: str, at: Pos, inside: Vec<u64>, dice: Dice, dc: i32) {
+    let rolled = p.state.rng.dice(dice.count, dice.sides) + dice.bonus
+    let open: Vec<Hit> = []
+    let hidden: Vec<Hit> = []
+    let owed: Vec<i32> = []
+    for i in inside {
+        let u = p.state.units[i]
+        let save = Odds { bonus: u.kind.stats().skills.might, dc, modifiers: [], cost: false }.roll(mut p.state.rng, false)
+        let saved = save.grade is .Success | .Triumph
+        let damage = if saved { rolled / 2 } else { rolled }
+        let hit = Hit { unit: u.id.clone(), save: save.total, saved, damage, hp: std.num.max(u.hp - damage, 0) }
+        owed.push(damage)
+        if u.seen { open.push(move hit) } else { hidden.push(move hit) }
+    }
+    let line = blast_line(p.state, name, open)
+    let id = p.state.units[unit].id.clone()
+    // Kogo drużyna nie widzi, o tym się nie dowie; mistrz gry dostaje resztę osobno.
+    if !hidden.is_empty() {
+        let rest = blast_line(p.state, "$name poza wzrokiem drużyny", hidden)
+        p.emit(.Cast { unit: id.clone(), at, hits: move hidden }, false, move rest)
+    }
+    p.emit(.Cast { unit: move id, at, hits: move open }, true, move line)
+    for i in 0..inside.len() { hurt(w, mut p, inside[i], owed[i]) }
+}
+
+priv fn blast_line(s: State, name: str, hits: Vec<Hit>) -> str {
+    if hits.is_empty() { return "$name nikogo nie sięga." }
+    let parts: Vec<str> = []
+    for h in hits {
+        let .Some(i) = s.find(h.unit) else { continue }
+        parts.push("${s.units[i].name} ${h.damage}${if h.saved { " (obrona)" } else { "" }}")
+    }
+    "$name: ${std.text.join(parts, ", ")} obr."
+}
+
+/// Rachunek odpychania: krzepa przeciw wyższej z krzepy i zwinności celu.
+pub fn shove_odds(s: State, unit: u64, target: u64) -> Odds {
+    let grip = s.units[target].kind.stats().skills
+    let modifiers: Vec<Modifier> = []
+    if s.units[unit].helped { modifiers.push(Modifier { text: Edge.Helped.text(), by: Edge.Helped.by() }) }
+    Odds { bonus: s.units[unit].kind.stats().skills.might, dc: 10 + std.num.max(grip.might, grip.agility), modifiers: move modifiers, cost: false }
+}
+
+/// Odpycha sąsiada o pole od siebie. Zajęte pole albo mur zatrzymuje cel i zabiera mu reakcję.
+pub fn shove(w: World, mut p: Play, unit: u64, target: u64, spark: bool) {
+    let odds = shove_odds(p.state, unit, target)
+    if spark { p.state.sparks -= 1 }
+    p.state.units[unit].helped = false
+    let roll = odds.roll(mut p.state.rng, spark)
+    let won = roll.grade is .Success | .Triumph
+    let me = p.state.units[unit]
+    let foe = p.state.units[target]
+    let from = foe.at
+    let back = Pos { x: 2 * from.x - me.at.x, y: 2 * from.y - me.at.y }
+    let free = can_step(w, p.state, from, back) && !p.state.units.any({ u => u.stands() && u.at == back })
+    let to = if won && free { back } else { from }
+    let result = if !won { "nieudane" } else if free { "udane" } else { "nie ma dokąd, traci reakcję" }
+    let line = "${me.name} odpycha: ${foe.name}, ${roll.total} przeciw ${roll.dc}${listed(odds.modifiers)}, $result"
+    let seen = me.seen || foe.seen
+    p.emit(.Shoved { unit: me.id.clone(), target: foe.id.clone(), roll: move roll, to }, seen, move line)
+    if won { break_threat(mut p, target) }
+    if won && !free { p.state.units[target].reaction = false }
+    if to != from {
+        p.state.units[target].at = to
+        burn(w, mut p, target)
+        let _ = look(w, mut p)
+        enter_zones(w, mut p, target, from)
+    }
+    rouse(w, mut p, target)
+}
+
+/// Stawia na nogi leżącego sąsiada albo daje sąsiadowi +4 do następnego rzutu.
+pub fn help(w: World, mut p: Play, unit: u64, target: u64) {
+    if p.state.units[target].fallen() {
+        raise(mut p, target, p.state.units[unit].id.clone())
+        let _ = look(w, mut p)
+        return
+    }
+    p.state.units[target].helped = true
+    let me = p.state.units[unit]
+    let friend = p.state.units[target]
+    let line = "${me.name} pomaga: ${friend.name} ma +4 do następnego rzutu."
+    let event = Event.Helped { unit: me.id.clone(), target: friend.id.clone() }
+    let seen = me.seen
+    p.emit(move event, seen, move line)
+}
+
+/// Leżący wstaje z 1 PW i raną. Ruch odzyska na początku swojej tury.
+priv fn raise(mut p: Play, unit: u64, move by: str) {
+    p.state.units[unit].hp = 1
+    p.state.units[unit].wounds += 1
+    p.state.units[unit].movement = 0
+    let u = p.state.units[unit]
+    let event = Event.Raised { unit: u.id.clone(), by: move by }
+    let line = "${u.name} wstaje z raną."
+    p.emit(move event, true, move line)
+}
+
+/// Po walce leżący wstają sami. Zwraca `true`, gdy ktoś wstał.
+pub fn raise_fallen(w: World, mut p: Play) -> bool {
+    let any = false
+    for i in 0..p.state.units.len() {
+        if p.state.units[i].fallen() {
+            raise(mut p, i, "")
+            any = true
+        }
+    }
+    if any { let _ = look(w, mut p) }
+    any
+}
+
+/// Pola kręgu o środku `at`, środek pierwszy.
+priv fn circle(g: Grid, at: Pos) -> Vec<Pos> {
+    let out: Vec<Pos> = [at]
+    for by in AROUND { if g.tile(at.step(by)) != .Wall { out.push(at.step(by)) } }
+    out
+}
+
+/// Czy mag może teraz zapowiedzieć krąg o tym środku: widzi w nim co najmniej dwóch bohaterów.
+pub fn can_announce(w: World, s: State, unit: u64, at: Pos) -> bool {
+    let me = s.units[unit]
+    let g = w.grids[s.place]
+    if me.kind != .SkeletonMage || me.threat is .Some(_) || g.tile(at) == .Wall { return false }
+    me.at.dist(at) <= COLD_RANGE && sees(w, s, me.at, at) && caught(w, s, at) >= 2
+}
+
+/// Ilu przytomnych bohaterów, których widzą wrogowie, stoi w kręgu.
+pub fn caught(w: World, s: State, at: Pos) -> u64 {
+    let aware = known(w, s, .Foes)
+    let n: u64 = 0
+    for i in 0..s.units.len() { if aware[i] && s.units[i].side == .Party && s.units[i].up() && s.units[i].at.dist(at) <= 1 { n += 1 } }
+    n
+}
+
+pub fn announce(w: World, mut p: Play, unit: u64, at: Pos) {
+    let tiles = circle(w.grids[p.state.place], at)
+    let u = p.state.units[unit]
+    let name = if u.seen { u.name.clone() } else { "Ktoś z ciemności" }
+    let line = "$name zapowiada: $COLD_NAME ${at.label()}"
+    let event = Event.Threatened { unit: u.id.clone(), name: COLD_NAME, tiles: tiles.clone() }
+    p.state.units[unit].threat = .Some(Threat { name: COLD_NAME, tiles: move tiles, dice: COLD_DICE })
+    // Pola widać od razu, nawet gdy mag stoi w ciemności.
+    p.emit(move event, true, move line)
+}
+
+/// Krąg spada na każdego, kto w nim został.
+priv fn land_threat(w: World, mut p: Play, unit: u64) {
+    let .Some(cold) = p.state.units[unit].threat.clone() else { return }
+    p.state.units[unit].threat = .Some(Threat { name: COLD_NAME, tiles: [], dice: COLD_DICE })
+    if cold.tiles.is_empty() { return }
+    let inside = [i for i in 0..p.state.units.len() if p.state.units[i].up() && cold.tiles.contains(p.state.units[i].at)]
+    blast(w, mut p, unit, cold.name, cold.tiles[0], inside, cold.dice, COLD_DC)
+}
+
+/// Zaczyna walkę: inicjatywa w kolejności listy istot, a pierwszą rundę otwiera `next_turn`.
+pub fn start_battle(w: World, mut p: Play) {
+    p.state.battle = .Some(Battle { order: [], round: 0 })
+    for u in mut p.state.units {
+        u.walked = 0
+        u.reaction = true
+    }
+    p.emit(.BattleStarted, true, "Zaczyna się walka.")
+    let first = p.state.units.find_index { u => u.fighting() }
+    let _ = enlist(mut p)
+    if first is .Some(i) { noise(w, mut p, p.state.units[i].at, BATTLE_NOISE) }
+    happen(w, mut p, .BattleStarted(w.scenario.places[p.state.place].id.clone()))
+}
+
+/// Dopisuje do kolejki tych, którzy właśnie dołączyli. Trwająca tura zostaje przy tym, czyja jest.
+pub fn enlist(mut p: Play) -> bool {
+    let .Some(battle) = p.state.battle.clone() else { return false }
+    let any = false
+    for i in 0..p.state.units.len() {
+        if !p.state.units[i].up() || !ready(p.state.units[i]) || battle.order.contains(i) { continue }
+        any = true
+        let initiative = p.state.rng.die(20) + p.state.units[i].kind.stats().skills.wits
+        p.state.units[i].initiative = initiative
+        battle.order.push(i)
+        let place = battle.order.len() - 1
+        while place > 0 {
+            let other = p.state.units[battle.order[place - 1]].initiative
+            if other > initiative || (other == initiative && battle.order[place - 1] < i) { break }
+            battle.order.swap(place, place - 1)
+            place -= 1
+        }
+        if place <= battle.turn && battle.acting { battle.turn += 1 }
+    }
+    p.state.battle = .Some(move battle)
+    any
+}
+
+/// Oddaje turę następnemu, kto może działać, i otwiera kolejne rundy. Wykonuje jeden krok kolejki,
+/// bo początek rundy i tury może zmienić wszystko, łącznie z samą kolejką.
+pub fn next_turn(w: World, mut p: Play) {
+    let .Some(battle) = p.state.battle else { return }
+    if battle.round == 0 || battle.turn >= battle.order.len() {
+        let round = battle.round + 1
+        p.state.battle = .Some(Battle { order: battle.order.clone(), turn: 0, round })
+        p.emit(.RoundStarted(round), true, "Runda $round")
+        // Chwila między rundami; pierwszą rundę otwiera czynność, która już się policzyła.
+        if round > 1 { moment_passes(w, mut p) }
+        happen(w, mut p, .Round(round))
+        return
+    }
+    let unit = battle.order[battle.turn]
+    if p.state.units[unit].up() && ready(p.state.units[unit]) { begin_turn(w, mut p, unit) } else { pass_turn(mut p) }
+}
+
+priv fn begin_turn(w: World, mut p: Play, unit: u64) {
+    let first = p.state.battle is .Some(b) && b.round == 1
+    if p.state.battle is .Some(b) { p.state.battle = .Some(Battle { order: b.order.clone(), turn: b.turn, round: b.round, acting: true }) }
+    let speed = p.state.units[unit].kind.stats().speed
+    p.state.units[unit].movement = speed
+    p.state.units[unit].walked = 0
+    p.state.units[unit].reaction = true
+    // Akcję wydaną na zasadzkę odzyskuje się dopiero w drugiej rundzie.
+    if !first || p.state.units[unit].side != .Party { p.state.units[unit].action = true }
+    let u = p.state.units[unit]
+    let seen = u.seen
+    p.emit(.TurnStarted(u.id.clone()), seen, "")
+    land_threat(w, mut p, unit)
+    burn(w, mut p, unit)
+}
+
+/// Kończy turę istoty, której kolej trwa.
+pub fn end_turn(mut p: Play) {
+    let .Some(unit) = p.state.current() else { return }
+    p.state.units[unit].movement = 0
+    p.state.units[unit].action = false
+    // Zapowiedź, która spadła w tej turze, przestaje blokować następną.
+    if p.state.units[unit].threat is .Some(t) && t.tiles.is_empty() { p.state.units[unit].threat = .None }
+    pass_turn(mut p)
+}
+
+priv fn pass_turn(mut p: Play) {
+    let .Some(b) = p.state.battle else { return }
+    p.state.battle = .Some(Battle { order: b.order.clone(), turn: b.turn + 1, round: b.round })
+}
+
+/// Nikt już nie walczy: znikają pomoc, rozpoznanie i zapowiedzi, a leżący wstają.
+pub fn end_battle(w: World, mut p: Play) {
+    p.state.battle = .None
+    for u in mut p.state.units {
+        u.helped = false
+        u.read = false
+        u.threat = .None
+        u.movement = 0
+        u.walked = 0
+        u.reaction = true
+        u.action = u.side == .Party
+    }
+    p.emit(.BattleWon, true, "Koniec walki.")
+    let _ = raise_fallen(w, mut p)
+    happen(w, mut p, .BattleWon(w.scenario.places[p.state.place].id.clone()))
+}

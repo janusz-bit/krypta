@@ -1,7 +1,9 @@
 /// Stan gry. Zmieniają go tylko komendy, więc klient i serwer liczą to samo.
 namespace krypta.core
 
-/// Zapowiedziany cios: spadnie na te pola na początku następnej tury istoty.
+/// Zapowiedziany cios: spadnie na te pola na początku następnej tury istoty. Środek jest pierwszy.
+/// Pusta lista to cios, który już spadł albo został przerwany; znika na końcu tury i do tego czasu
+/// nie pozwala zapowiedzieć następnego.
 @derive(Eq, Show, bind.Pack)
 pub struct Threat { pub name: str, pub tiles: Vec<Pos>, pub dice: Dice }
 
@@ -68,6 +70,17 @@ pub struct Thing {
     pub gone: bool = false
     pub to: str = ""
     pub entry: str = ""
+}
+
+/// Zamknięte drzwi: nie przepuszczają ani wzroku, ani nikogo.
+pub fn Thing.shut(t: Thing) -> bool { !t.gone && t.kind == .Door && !t.open }
+
+/// Daje osłonę przed strzałem.
+pub fn Thing.covers(t: Thing) -> bool { !t.gone && t.kind is .Crates | .Barrel }
+
+/// Zajmuje całe pole, więc nikt na nim nie stanie.
+pub fn Thing.solid(t: Thing) -> bool {
+    t.covers() || t.shut() || (!t.gone && t.kind is .Chest | .Tomb | .Altar | .Brazier)
 }
 
 /// Zapamiętany stan jednego miejsca.
@@ -143,6 +156,19 @@ pub struct State {
 }
 
 pub fn State.find(s: State, id: str) -> Option<u64> { s.units.find_index { u => u.id == id } }
+
+/// Zamknięte drzwi bieżącego miejsca. Lista powstaje raz na pytanie o wiele pól naraz.
+pub fn State.shut_doors(s: State) -> Vec<Pos> {
+    [t.at for t in s.boards[s.place].things if t.shut()]
+}
+
+/// Istota, której trwa tura.
+pub fn State.current(s: State) -> Option<u64> {
+    match s.battle {
+        .Some(b) if b.acting => .Some(b.order[b.turn])
+        _ => .None
+    }
+}
 
 pub fn State.fact(s: State, id: str) -> i32 {
     for f in s.facts { if f.id == id { return f.value } }

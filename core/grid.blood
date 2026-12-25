@@ -48,7 +48,7 @@ pub fn Grid.pos(g: Grid, i: u64) -> Pos { Pos { x: i.to_i32() % g.w, y: i.to_i32
 /// Poza mapą są ściany.
 pub fn Grid.tile(g: Grid, p: Pos) -> Tile { if g.contains(p) { g.tiles[g.index(p)] } else { .Wall } }
 
-/// Czy ściany pozwalają widzieć jedno pole z drugiego. Drzwi i światło sprawdza `krypta.core.sees`.
+/// Czy ściany pozwalają widzieć jedno pole z drugiego. Zamknięte drzwi uwzględnia `Grid.sees_past`.
 pub fn Grid.sees(g: Grid, a: Pos, b: Pos) -> bool {
     g.contains(a) && g.contains(b) && g.sight[g.index(a) * g.len() + g.index(b)]
 }
@@ -73,29 +73,58 @@ pub fn Ray.next(mut r: Ray) -> Option<Pos> {
     if r.at == r.to { .None } else { .Some(r.at) }
 }
 
-priv fn walls_apart(g: Grid, from: Pos, to: Pos) -> bool {
+/// Czy na linii od `from` do `to` stoi mur albo zamknięte drzwi z listy `shut`.
+priv fn blocked(g: Grid, shut: Vec<Pos>, from: Pos, to: Pos) -> bool {
     let ray = Ray.between(from, to)
     while ray.next() is .Some(p) {
-        if g.tile(p) == .Wall { return true }
+        if g.tile(p) == .Wall || shut.contains(p) { return true }
     }
     false
 }
 
+priv fn within(p: Pos, a: Pos, b: Pos) -> bool {
+    p.x >= std.num.min(a.x, b.x) && p.x <= std.num.max(a.x, b.x) && p.y >= std.num.min(a.y, b.y) && p.y <= std.num.max(a.y, b.y)
+}
+
+/// Czy widać jedno pole z drugiego, gdy zamknięte są drzwi z listy `shut`. Same drzwi widać.
+pub fn Grid.sees_past(g: Grid, shut: Vec<Pos>, a: Pos, b: Pos) -> bool {
+    if !g.sees(a, b) { return false }
+    for door in shut {
+        // Linię liczy się tylko wtedy, gdy drzwi w ogóle mogą na niej leżeć.
+        if door != a && door != b && within(door, a, b) { return !blocked(g, shut, a, b) || !blocked(g, shut, b, a) }
+    }
+    true
+}
+
 /// Linia, którą naprawdę biegnie wzrok: tam i z powrotem Bresenham może iść innymi polami.
 /// Osłonę liczy się na tej samej linii, inaczej strzał omijałby skrzynie albo szedł przez mur.
-pub fn Grid.line_of_sight(g: Grid, from: Pos, to: Pos) -> Ray {
-    if walls_apart(g, from, to) { Ray.between(to, from) } else { Ray.between(from, to) }
+pub fn Grid.line_of_sight(g: Grid, shut: Vec<Pos>, from: Pos, to: Pos) -> Ray {
+    if blocked(g, shut, from, to) { Ray.between(to, from) } else { Ray.between(from, to) }
+}
+
+/// Mapa z wierszy scenariusza: `#` to ściana, `~` gruz, a wszystko inne stoi na podłodze.
+/// Brakujący koniec wiersza jest ścianą, więc nierówna mapa nie wywraca gry.
+pub fn Grid.from_rows(rows: Vec<str>) -> Grid {
+    let w: u64 = 1
+    for row in rows { w = std.num.max(w, row.len()) }
+    let h = std.num.max(rows.len(), 1)
+    let tiles = Vec.filled(w * h, Tile.Wall)
+    for y in 0..rows.len() {
+        for x in 0..rows[y].len() { tiles[y * w + x] = match rows[y].byte(x) { '#' => .Wall, '~' => .Rubble, _ => .Floor } }
+    }
+    Grid.new(w.to_i32(), h.to_i32(), move tiles)
 }
 
 pub fn Grid.new(w: i32, h: i32, move tiles: Vec<Tile>) -> Grid requires w > 0 && h > 0 {
     let g = Grid { w, h, tiles: move tiles, sight: [] }
     let n = g.len()
     let sight = Vec.filled(n * n, false)
+    let open: Vec<Pos> = []
     for a in 0..n {
         for b in a..n {
             let p = g.pos(a)
             let q = g.pos(b)
-            if !walls_apart(g, p, q) || !walls_apart(g, q, p) {
+            if !blocked(g, open, p, q) || !blocked(g, open, q, p) {
                 sight[a * n + b] = true
                 sight[b * n + a] = true
             }

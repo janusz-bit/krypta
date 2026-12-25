@@ -1,0 +1,180 @@
+/// Co istota może teraz zrobić, z rachunkiem przed rzutem. Rachunek liczą te same funkcje co rzut.
+namespace krypta.core
+
+/// Droga istoty na pole `to`, razem z polem, na którym stoi. Pusta, gdy nie da się tam stanąć.
+pub fn Game.path(g: Game, unit: str, to: Pos) -> Vec<Pos> {
+    let s = g.state
+    let grid = g.world.grids[s.place]
+    let .Some(u) = s.find(unit) else { return [] }
+    if !grid.contains(to) || !s.units[u].up() { return [] }
+    let ways = reach(g.world, s, u, budget(s, u))
+    if !ways.stops(grid.index(to)) { return [] }
+    let out: Vec<Pos> = [s.units[u].at]
+    for i in ways.path(grid.index(to)) { out.push(grid.pos(i)) }
+    out
+}
+
+/// Pola, które obejmie Roztrzaskanie rzucone na `at`. Nieznanych pól nie zdradza.
+pub fn Game.blast(g: Game, at: Pos) -> Vec<Pos> {
+    let s = g.state
+    let grid = g.world.grids[s.place]
+    if !grid.contains(at) { return [] }
+    let shut = s.shut_doors()
+    let explored = s.boards[s.place].explored
+    [grid.pos(i) for i in 0..grid.len() if explored[i] && grid.tile(grid.pos(i)) != .Wall && in_blast(grid, shut, SHATTER, at, grid.pos(i))]
+}
+
+/// Wszystko, co może teraz zrobić istota. Gdy to nie jej chwila, czynności zostają na liście z powodem.
+pub fn Game.legal(g: Game, unit: str) -> Legal {
+    let w = g.world
+    let s = g.state
+    let grid = w.grids[s.place]
+    let found = s.find(unit)
+    let .Some(u) = found else { return Legal { unit: unit.clone(), moves: [], aims: [], deeds: [] } }
+    let me = s.units[u]
+    let why = not_now(s, unit)
+    let ways = reach(w, s, u, budget(s, u))
+    let deeds: Vec<Deed> = []
+    attacks(w, s, u, ways, mut deeds)
+    if me.kind.stats().spell is .Some(spell) {
+        // Środek wybiera się z `aims`; tu stoi pole rzucającego, żeby przycisk miał gotową czynność.
+        let reason = if !me.action { spent(me) } else if me.slots <= 0 { "Brak komórek czaru." } else { "" }
+        deeds.push(Deed { action: .Cast { unit: me.id.clone(), at: me.at }, label: "Roztrzaskanie", from: me.at, reason })
+    }
+    if s.battle is .Some(_) { teamwork(w, s, u, ways, mut deeds) }
+    if me.side == .Party {
+        deeds.push(Deed { action: .Torch { unit: me.id.clone(), lit: !me.torch }, label: if me.torch { "Zgaś pochodnię" } else { "Zapal pochodnię" }, from: me.at })
+    }
+    deeds.append_move(errands(w, s, u))
+    deeds.append_move(verbs(w, s, u))
+    deeds.append_move(topics(w, s, u))
+    deeds.append_move(camping(w, s, u))
+    deeds.append_move(tricks(w, s, u))
+    if s.battle is .Some(_) { deeds.push(Deed { action: .EndTurn(me.id.clone()), label: "Zakończ turę", from: me.at }) }
+    if !why.is_empty() {
+        for d in mut deeds { d.reason = why.clone() }
+        return Legal { unit: me.id.clone(), moves: [], aims: [], deeds: move deeds }
+    }
+    let moves: Vec<MoveOption> = []
+    for i in 0..grid.len() {
+        if ways.stops(i) && grid.pos(i) != me.at { moves.push(MoveOption { to: grid.pos(i), cost: ways.cost[i], provokes: ways.provokes[i] }) }
+    }
+    Legal { unit: me.id.clone(), moves: move moves, aims: aims(w, s, u), deeds: move deeds }
+}
+
+/// Dlaczego istota nie może teraz nic zrobić; pusty tekst, gdy może.
+priv fn not_now(s: State, unit: str) -> str {
+    if !s.ending.is_empty() { return "Opowieść już się skończyła." }
+    if s.talk is .Some(_) { return "Najpierw dokończcie rozmowę." }
+    try { let _ = actor(s, unit)?; "" } catch { Refusal { why } => why }
+}
+
+priv fn budget(s: State, unit: u64) -> i32 { if s.battle is .Some(_) { s.units[unit].movement } else { ANY_DISTANCE } }
+
+priv fn spent(u: Unit) -> str { "${u.name} nie ma już akcji w tej turze." }
+
+/// Środki, na które można teraz rzucić czar albo zapowiedź.
+priv fn aims(w: World, s: State, unit: u64) -> Vec<Pos> {
+    let g = w.grids[s.place]
+    let me = s.units[unit]
+    if !me.action { return [] }
+    if me.kind == .SkeletonMage { return [g.pos(i) for i in 0..g.len() if can_announce(w, s, unit, g.pos(i))] }
+    let .Some(spell) = me.kind.stats().spell else { return [] }
+    if me.slots <= 0 { return [] }
+    [g.pos(i) for i in 0..g.len() if g.pos(i).dist(me.at) <= spell.range && can_aim(w, s, unit, spell, g.pos(i))]
+}
+
+/// Rachunek w postaci dla gracza.
+pub fn preview(who: str, odds: Odds) -> Preview {
+    Preview {
+        who: who.clone(), chance: odds.chance(false), spark_chance: odds.chance(true)
+        cost_chance: odds.cost_chance(false), spark_cost_chance: odds.cost_chance(true)
+        need: odds.need(), modifiers: odds.modifiers.clone()
+    }
+}
+
+/// Każdy atak na każdego znanego przeciwnika, z najtańszego pola, z którego sięga.
+priv fn attacks(w: World, s: State, u: u64, ways: Reach, mut deeds: Vec<Deed>) {
+    let g = w.grids[s.place]
+    let me = s.units[u]
+    let fight = s.battle is .Some(_)
+    let aware = known(w, s, me.side)
+    let shut = s.shut_doors()
+    for attack in me.kind.stats().attacks {
+        for t in 0..s.units.len() {
+            let target = s.units[t]
+            if !aware[t] || !target.up() || !hostile(me, target) { continue }
+            let action = Action.Attack { unit: me.id.clone(), attack: attack.id.key(), target: target.id.clone() }
+            let label = "${target.name}: ${attack.id.name()}"
+            let best: Option<Spot> = .None
+            for i in 0..g.len() {
+                let from = g.pos(i)
+                if !ways.stops(i) || !in_range(g, shut, from, attack, target.at) { continue }
+                let all = edges(w, s, shut, aware, Aim { unit: u, from, target: t, attack })
+                let spot = Spot { from, provokes: ways.provokes[i], cost: ways.cost[i], sum: all.sum() }
+                if best is .Some(old) && !spot.beats(old) { continue }
+                best = .Some(spot)
+            }
+            let .Some(spot) = best else {
+                deeds.push(Deed { action: move action, label, from: me.at, reason: if !me.action { spent(me) } else { "Za daleko." } })
+                continue
+            }
+            let aim = Aim { unit: u, from: spot.from, target: t, attack }
+            let sheet = preview(me.id, attack_odds(w, s, aim))
+            sheet.damage = expected_damage(me, target, attack, edges(w, s, shut, aware, aim))
+            if spot.provokes > 0 { sheet.warnings.push("Okazyjne ataki po drodze: ${spot.provokes}.") }
+            if !fight { sheet.warnings.push("Zacznie się walka.") }
+            deeds.push(Deed { action: move action, label, from: spot.from, reason: if !me.action { spent(me) } else { "" }, preview: .Some(move sheet) })
+        }
+    }
+}
+
+/// Pole do ataku: najpierw bezpieczne, potem bliskie, na końcu z lepszą szansą.
+@derive(Copy)
+priv struct Spot { from: Pos, provokes: i32, cost: i32, sum: i32 }
+
+priv fn Spot.beats(a: Spot, b: Spot) -> bool {
+    if a.provokes != b.provokes { return a.provokes < b.provokes }
+    if a.cost != b.cost { return a.cost < b.cost }
+    a.sum > b.sum
+}
+
+/// Najtańsze pole obok `at`.
+priv fn beside(g: Grid, ways: Reach, at: Pos) -> Option<Pos> {
+    let best: Option<Spot> = .None
+    for by in AROUND {
+        let from = at.step(by)
+        if !g.contains(from) || !ways.stops(g.index(from)) { continue }
+        let spot = Spot { from, provokes: ways.provokes[g.index(from)], cost: ways.cost[g.index(from)], sum: 0 }
+        if best is .Some(old) && !spot.beats(old) { continue }
+        best = .Some(spot)
+    }
+    match best { .Some(spot) => .Some(spot.from), .None => .None }
+}
+
+/// Sprint, odpychanie i pomoc.
+priv fn teamwork(w: World, s: State, u: u64, ways: Reach, mut deeds: Vec<Deed>) {
+    let g = w.grids[s.place]
+    let me = s.units[u]
+    let tired = if me.action { "" } else { spent(me) }
+    deeds.push(Deed { action: .Dash(me.id.clone()), label: "Sprint", from: me.at, reason: tired.clone() })
+    let aware = known(w, s, me.side)
+    for t in 0..s.units.len() {
+        let other = s.units[t]
+        if t == u || !aware[t] || !other.stands() { continue }
+        let enemy = other.up() && hostile(me, other)
+        let friend = other.side == me.side && ready(other)
+        if !enemy && !friend { continue }
+        let from = beside(g, ways, other.at)
+        let reason = if !me.action { tired.clone() } else if from is .None { "Za daleko." } else if friend && other.helped { "${other.name} ma już pomoc." } else { "" }
+        if enemy {
+            deeds.push(Deed {
+                action: .Shove { unit: me.id.clone(), target: other.id.clone() }, label: "Odepchnij: ${other.name}", from: from ?? me.at, reason
+                preview: .Some(preview(me.id, shove_odds(s, u, t)))
+            })
+        } else {
+            let label = if other.fallen() { "Podnieś: ${other.name}" } else { "Pomóż: ${other.name}" }
+            deeds.push(Deed { action: .Help { unit: me.id.clone(), target: other.id.clone() }, label, from: from ?? me.at, reason })
+        }
+    }
+}

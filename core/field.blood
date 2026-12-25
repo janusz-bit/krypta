@@ -1,0 +1,25 @@
+/// Eksploracja: marsz drużyny, chwila świata i hałas.
+///
+/// Gniazdo: sygnatury są ostateczne, a silnik woła je we właściwej kolejności. Treść dojdzie
+/// razem z regułami z `docs/zasady.md` 3 i 5.
+namespace krypta.core
+
+/// Marsz drużyny za jednym bohaterem. Prowadzący idzie przez `walk` z siłą kroku 3.
+pub fn march(_w: World, mut _p: Play, _unit: u64, _to: Pos) fails { Refusal } {
+    fail Refusal { why: "Drużyna nie umie jeszcze iść razem. Prowadź bohaterów osobno." }
+}
+
+/// Kamyk rzucony na pole: hałas 5.
+pub fn throw_stone(_w: World, mut _p: Play, _unit: u64, _at: Pos) fails { Refusal } {
+    fail Refusal { why: "Nie da się jeszcze rzucać kamyków." }
+}
+
+/// Mija chwila: ogień się rozchodzi, a nasłuchujący idą w stronę hałasu. Silnik woła ją po każdej
+/// czynności poza walką, co 6 kroków bohatera i na początku każdej rundy oprócz pierwszej.
+pub fn moment_passes(_w: World, mut _p: Play) {}
+
+/// Hałas o sile `loud` na polu `at`. Kto go usłyszy, zaczyna nasłuchiwać.
+pub fn noise(_w: World, mut _p: Play, _at: Pos, _loud: i32) {}
+
+/// Marsz i kamyk z rachunkiem ostrzeżeń, gotowe do `Legal`.
+pub fn errands(_w: World, _s: State, _unit: u64) -> Vec<Deed> { [] }
