@@ -30,8 +30,11 @@ const SCENARIO_GUIDE: str = """
 
     Granice: mapa od 8 do 32 pól w każdą stronę; 1-12 miejsc, 1-4 bohaterów; w miejscu do 16 istot i 64 rzeczy
     (razem ze znakami mapy `o % + *`); do 200 scen; candles 0-20, sparks 0-3, director_budget 0-50; lock i hidden
-    0-30; zegar size 2-12; próg dc 5-20, okoliczność by od -20 do 20; loud 1-12; round i times 1-50. Tytuł do 60 znaków,
-    intro do 600, kwestia do 400, cel do 120, nazwy do 60.
+    0-30; zegar size 2-12; próg dc 5-20, okoliczność by od -20 do 20; loud 1-12; round i times 1-50.
+    hidden mają tylko door, chest, tomb, stairs, lever, altar, inscription.
+    Teksty w znakach: intro do 600; kwestia i epilog do 400; about do 300; odpowiedź i wspomnienie do 160; cel i locked
+    do 120; tytuł, topic, who, okoliczność i wszystkie nazwy do 60. Bez końców wiersza i znaków sterujących.
+    Imię bohatera i nazwa miejsca nie mogą być puste.
     Wejścia, rzeczy i istoty stoją na podłodze, każda na swoim polu; każde miejsce ma co najmniej jedno wejście, a pola
     w spawn, ignite i noise leżą na mapie miejsca, w którym rusza scena.
 
@@ -56,7 +59,8 @@ const SCENARIO_GUIDE: str = """
     Kontrola (check_mission) zwraca wszystko naraz. Błędy trzeba poprawić, żeby zapisać: złe nazwy i liczby, próba bez fail,
     rozmowa bez wyjścia, sceny w kółko, schody zamknięte powtarzaną rozmową, brak osiągalnego końca. Wiersz od „Uwaga:”
     mówi, co jest martwe, np. scena, która nigdy nie ruszy; nie blokuje zapisu. Potem boty grają 200 razy, a raport mówi,
-    ile kończy się czym, jak idą starcia, czego nikt nie zobaczył i które gry utknęły. Gdy nie uda się żadna, zapisu nie ma.
+    ile kończy się czym, jak idą starcia, czego nikt nie zobaczył i które gry utknęły. Po 45 sekundach raport obejmuje
+    tyle gier, ile zdążyło się rozegrać. Gdy nie uda się żadna, zapisu nie ma.
     `battle_won` nie pada, gdy ostatni wróg ginie w zasadzce, zanim zacznie się walka: zakończenie wieszaj na `down`.
     Boty znają tylko to, co widać w grze: strefa, o której nic nie mówi, bywa nie do znalezienia.
     """

@@ -35,7 +35,7 @@ Drużyna to tylko bohaterowie scenariusza. Istota z listy miejsca albo ze skutku
 - Kto zauważy drużynę, podnosi alarm: wrogowie do 5 pól w jego linii wzroku też ruszają do walki, śpiący również. Alarm przechodzi dalej łańcuchem. Podnosi go w tej jednej chwili każdy, kto zaczyna walczyć: zauważył, oberwał albo został poderwany przez scenę.
 - Zauważenie przez drużynę nowej wrogiej istoty przerywa ruch na pierwszym polu, na którym można stanąć. Nowa to także ta, która wyszła zza rogu ponownie. Tak samo przerywa ruch początek walki, a rozmowa zatrzymuje go od razu, choćby na cudzym polu. Niewykorzystany ruch zostaje.
 - Rzeczy z `hidden` odsłaniają się same, gdy przytomny bohater widzi ich pole (w świetle albo do 2 pól), najdalej z 5 pól, i `10 + czujność ≥ hidden`. Ukryte drzwi, które ktoś otworzył, odkrywa każdy, kto zobaczy przejście.
-- Nieodkryta rzecz, która zajmuje pole, wygląda dla drużyny jak ściana: na mapie, w opisie i na planszy. Mistrz gry widzi prawdę.
+- Nieodkryta rzecz, która zajmuje pole, jest dla drużyny ścianą we wszystkim: na mapie, w opisie i na planszy, w drodze i na rogu, dla wzroku, czaru, kamyka i obszaru, w ostrzeżeniach i odmowach. Czar i kamyk naprawdę zatrzymują się na niej jak na murze, więc wynik też jej nie zdradza. Mistrz gry widzi prawdę.
 
 ## 3. Hałas
 
@@ -65,7 +65,7 @@ Hałas rzeczy powstaje na jej polu, a skrzyń tam, dokąd wjechały. Samotny pro
 - Palne są: oliwa, pajęczyna, skrzynie, beczka i drzwi. Podpala je ognisty pocisk, bohater obok (z pochodnią albo jako Ilsa), płonący sąsiad i skutek `ignite`. Ognistym pociskiem można celować w rzecz: trafia zawsze, zapala też znicz i robi hałas strzału.
 - Płonie się: pajęczyna 1 chwilę, oliwa 2, skrzynie i drzwi 3. Potem rzecz znika. Beczka wybucha: znika i zapala od razu wszystkie sąsiednie pola na 1 chwilę, a palne rzeczy na nich na ich własny czas. Rogów wybuch nie ścina, tak jak ruch.
 - Co chwilę ogień przechodzi na palne rzeczy stojące obok w linii prostej (nie na skos). Najpierw rozchodzi się ogień istniejący, potem ubywa mu czasu; świeżemu dopiero w następnej chwili, więc obejmie cały łańcuch.
-- Kto wejdzie na płonące pole albo zacznie na nim turę, dostaje 1k6 od ognia. Nikt nie wchodzi w ogień z własnej woli; wpycha się tam innych. Kto już stoi w ogniu, może z niego wyjść. Kto nie ma własnej tury (poza walką każdy, w walce śpiący, nasłuchujący i postronny), płonie co chwilę, zanim ubędzie jej ogniowi.
+- Kto wejdzie na płonące pole albo zacznie na nim turę, dostaje 1k6 od ognia. Nikt nie wchodzi w ogień z własnej woli; wpycha się tam innych. Kto już stoi w ogniu, może z niego wyjść. Ogień, którego drużyna nie widzi, nie zmienia ani listy pól, ani drogi: kto w niego wejdzie, płonie. Kto nie ma własnej tury (poza walką każdy, w walce śpiący, nasłuchujący i postronny), płonie co chwilę, zanim ubędzie jej ogniowi.
 - Płonącej rzeczy nie da się użyć, a pola pod własnymi nogami podpalić ani pochodnią, ani pociskiem.
 
 **Chwila** to runda walki, a poza walką każda czynność oraz każde 6 kroków. Kroki liczy się osobno dla każdego bohatera i sumuje między ruchami, więc krótki ruch nie jest ani czynnością, ani darmowy. Rozmowa, podróż (także na inne wejście tego samego miejsca) i czynność, która zaczęła walkę, nie zużywają chwili. Gdy w jej trakcie zacznie się rozmowa, podróż albo klęska, reszta chwili przepada. Nie zaczyna się też, gdy nikt z drużyny już nie stoi.
@@ -143,7 +143,7 @@ Podpowiedź liczona z pola, na które bohater dopiero dojdzie, nie uwzględnia k
 
 - **Krótki postój** (poza walką i poza bezpiecznym miejscem): spala świecę, leczy połowę maksimum PW w górę i oddaje Ilsie komórkę.
 - **Nocleg** (tylko w bezpiecznym miejscu): pełne PW, komórki i świece do stanu początkowego, rany znikają. Świec znalezionych ponad ten stan nie zabiera. Potem sceny `rested`; to one przesuwają zegar.
-- Powody odmowy: `Ktoś was szuka.` (w miejscu ktoś nasłuchuje; dotyczy też noclegu) i `Brak świec.`
+- Powody odmowy: `Ktoś was szuka.` (w miejscu ktoś nasłuchuje; dotyczy też noclegu) i `Brak świec.` Pierwszy z nich to jedyna wiadomość o kimś, kogo drużyna nie widzi, i jest świadoma: słychać, że ktoś chodzi. Nie mówi, kto ani gdzie.
 - **Cena jest znana przed odpoczynkiem:** `spala świecę` albo `Rany znikną. Mur pęka: 2 z 3.` Liczy ją cała noc przespana na kopii stanu: wymienia zegary, które przesuną sceny `rested` pasujące w tej chwili i to, co z nich wyniknie, czyli cele, następne sceny i klęska. Zmian z odpowiedzi w rozmowie po noclegu nie zapowiada.
 - Na poziomie „Próba” nocleg leczy jedną ranę, a cena mówi `Zniknie jedna rana.` Na poziomie „Opowieść” drużyna zaczyna z dwiema iskrami więcej.
 
@@ -241,11 +241,11 @@ Schemat danych: `core/content.blood`.
   - Linka: na pierwszym polu drogi do najbliższego wroga walczącego wręcz, gdy nie ma jeszcze żadnej. Tylko wtedy, gdy zostaje strzał z szansą poniżej 50% albo gdy wróg z co najmniej 16 PW, który umie bić tylko wręcz, nie stoi jeszcze przy nikim.
   - Kształt czaru: Roztrzaskanie liczy wtedy samych wrogów, więc leci też w tłok z towarzyszami.
   - Znikam: po ciosie odskakuje na pole najdalsze od wrogów, na które dojdzie bez okazyjnych ataków.
-- **Poza walką** robi pierwszą rzecz, która jest do zrobienia: talent, odpoczynek (poniżej połowy PW; gdy brak świec, wraca do kaplicy), rozmowy, rzeczy i zamki, najbliższy skraj mgły, krótki spacer, nieznane schody, miejsca nieodwiedzone od ostatniej nowiny. Widzianych wrogów, którzy jeszcze nie walczą, w trzech grach na cztery zaczepia od razu, a w pozostałych dopiero po zwiedzeniu reszty. Kto ma Zimny płomień, raz próbuje każdego znicza, którego sięga z miejsca. Potem losuje między spacerem, powtórką, przepychaniem skrzyń, podpalaniem i noclegiem.
+- **Poza walką** robi pierwszą rzecz, która jest do zrobienia: talent, odpoczynek (poniżej połowy PW; gdy brak świec, wraca do kaplicy), rozmowy, rzeczy i zamki, najbliższy skraj mgły, krótki spacer, nieznane schody, miejsca nieodwiedzone od ostatniej nowiny. Widzianych wrogów, którzy jeszcze nie walczą, w trzech grach na cztery zaczepia od razu, a w pozostałych dopiero po zwiedzeniu reszty. Do zasadzki liczy czterech najbliższych i tylko pola najwyżej o 3 droższe od najtańszego, z którego sięga cios. Kto ma Zimny płomień, raz próbuje każdego znicza, którego sięga z miejsca. Potem losuje między spacerem, powtórką, przepychaniem skrzyń, podpalaniem i noclegiem. W jasnym miejscu zapala pochodnię, gdy drogę zastawia coś palnego, a nie ma jej czym podpalić.
 - **W rozmowie** losuje odpowiedź: próby mają podwójną wagę, a to, co już wybierał, coraz mniejszą.
 - Czynności bez rzutu, po której nic się nie zmieniło, nie powtarza, dopóki drużyna nie dowie się czegoś nowego.
 
-**Symulacja** to 200 gier. Gra utknęła po 4000 komendach albo po 200 z rzędu, po których stan był już wcześniej taki sam. Położenie istot, licznik powyżej 9 i kolejna rana powyżej czwartej nie są zmianą, bo inaczej chodzenie w kółko wyglądałoby na postęp. Gra jest zapętlona, gdy sceny choć raz zamilkły (rozdz. 9). Starcie to wygrana (`battle_won` albo koniec opowieści, gdy nikt już nie walczy), odwrót (drużyna opuściła miejsce), klęska albo zgubiony trop.
+**Symulacja** to 200 gier. Każdą można rozgrywać po kawałku, a raport nie zależy od podziału ani od kolejności gier. Gra utknęła po 4000 komendach albo po 200 z rzędu, po których stan był już wcześniej taki sam. Położenie istot, licznik powyżej 9 i kolejna rana powyżej czwartej nie są zmianą, bo inaczej chodzenie w kółko wyglądałoby na postęp. Gra jest zapętlona, gdy sceny choć raz zamilkły (rozdz. 9). Starcie to wygrana (`battle_won` albo koniec opowieści, gdy nikt już nie walczy), odwrót (drużyna opuściła miejsce), klęska albo zgubiony trop.
 
 ## 12. Kontrakty, których łatwo nie dotrzymać
 
@@ -264,10 +264,12 @@ Sprawdza je `review`, zanim ktokolwiek zbuduje świat: poza nimi rdzeń zjada ca
 - Mapa od 8 do 32 pól w każdą stronę; od 1 do 12 miejsc i od 1 do 4 bohaterów.
 - W miejscu najwyżej 16 istot i 64 rzeczy, licząc te ze znaków mapy. Scen najwyżej 200.
 - `candles` 0-20, `sparks` 0-3, `director_budget` 0-50, `lock` i `hidden` 0-30, rozmiar zegara 2-12.
-- Tytuł do 60 znaków, wstęp do 600, kwestia do 400, cel do 120, nazwy do 60. Identyfikatory jak w rozdz. 10; istoty i bohaterowie nie powtarzają się w całym scenariuszu, a wejścia, strefy i rzeczy w jednym miejscu. Rzecz nie ma identyfikatora istoty.
+- Teksty: wstęp do 600 znaków, kwestia i epilog do 400, `about` do 300, odpowiedź i wspomnienie (`stakes`, `remember`) do 160, cel i powód `locked` do 120, a do 60 wszystko, co jest nazwą: tytuł, imię, istota (także ze `spawn`), rzecz, miejsce, wartość, zegar, `topic`, okoliczność i `who`. Obowiązują je te same znaki co w rozdz. 10. Imię bohatera i nazwa miejsca nie mogą być puste.
+- `hidden` mają tylko drzwi, skrzynia, grobowiec, schody, dźwignia, ołtarz i inskrypcja. Skrzynie, beczka, oliwa, pajęczyna i znicz działają same z siebie (płoną, zasłaniają, świecą), więc ukryte zdradzałyby się skutkiem.
+- Identyfikatory jak w rozdz. 10; istoty i bohaterowie nie powtarzają się w całym scenariuszu, a wejścia, strefy i rzeczy w jednym miejscu. Rzecz nie ma identyfikatora istoty, a `spawn` nie bierze identyfikatora bohatera ani rzeczy.
 - Próg próby 5-20, okoliczność od -20 do 20, siła hałasu 1-12, runda i `times` 1-50.
 - Każde miejsce ma wejście. Wejścia, rzeczy, istoty i całe strefy leżą na mapie, nie na ścianie, a istoty i rzeczy każda na swoim polu; wejście może być na schodach. Pola w skutkach `spawn`, `ignite` i `noise` (także w rozmowach) leżą na mapie miejsca, w którym rusza scena, a gdy nie wynika ono z jej momentu, na którejkolwiek.
 - Próba ma `fail`, a z każdego węzła rozmowy da się dojść do jej końca.
-- Sceny bez warunków nie wołają się w kółko, nie przenoszą drużyny tam i z powrotem, nie przekraczają limitu skutków i nie zamykają schodów rozmową, która wraca za każdym razem. Pętle z warunkami wykrywa dopiero symulacja.
+- Sceny bez warunków nie wołają się w kółko (także przez `play` w rozmowie, w której nie ma innej odpowiedzi), nie przenoszą drużyny tam i z powrotem, nie przekraczają limitu skutków i nie zamykają schodów rozmową, która wraca za każdym razem. Pętle z warunkami wykrywa dopiero symulacja.
 - Opowieść ma osiągalny koniec: scenę z `finish`, a bez `endings` komplet celów do spełnienia.
-- Osiągalność liczy się z góry: każda próba może się udać, zamek puścić, a skrzynie ustąpić. Ukrytą rzecz znajduje najlepsza czujność w drużynie albo skutek `reveal`. Co mimo to jest nieosiągalne (miejsce, pole, rzecz, istota, strefa, scena, węzeł, zakończenie, cel), dostaje uwagę. Sprawdza się to dopiero w scenariuszu bez błędów, bo z jednej literówki wynikałoby, że połowa opowieści jest martwa.
+- Osiągalność liczy się z góry: każda próba może się udać, zamek puścić, a skrzynie ustąpić. Ukrytą rzecz znajduje najlepsza czujność w drużynie albo skutek `reveal`. Ukryte drzwi może też otworzyć skutek `open`, a scena wołana przez `play` działa tam, gdzie ją zawołano. Cele, które czekają na siebie nawzajem, nie spełnią się nigdy. Co mimo to jest nieosiągalne (miejsce, pole, rzecz, istota, strefa, scena, węzeł, zakończenie, cel), dostaje uwagę. Sprawdza się to dopiero w scenariuszu bez błędów, bo z jednej literówki wynikałoby, że połowa opowieści jest martwa.
