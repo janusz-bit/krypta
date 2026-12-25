@@ -204,7 +204,7 @@ Schemat danych: `core/content.blood`.
 - **Rzeczy i podróż w skutkach.** `light`, `open` i `reveal` dotyczą bieżącego miejsca. `open` zdejmuje zamek na dobre, a drzwi, w których ktoś stoi, nie zamknie. `travel`, także na inne wejście tego samego miejsca, przerywa resztę tego, co je wywołało: ciosu, czaru, odepchnięcia, okazyjnych ataków, kroku w strefy i skutku, który rani po kolei. Kończy też walkę bez zwycięstwa: leżący wstają z raną, wrogowie z opuszczonego miejsca wracają na posterunki, a poza tym zostaje ono takie, jakie było.
 - **Pozostałe skutki.**
   - `tick` zatrzymuje zegar na `size` i na zerze; moment `clock` pada raz, w chwili zapełnienia.
-  - `spawn` nie doda do miejsca trzydziestej trzeciej żywej istoty spoza drużyny.
+  - `spawn` nie doda do miejsca trzydziestej trzeciej żywej istoty spoza drużyny. Pod identyfikatorem zajętym w tym miejscu, także przez kogoś zabitego albo usuniętego, przychodzi `gosc-2`, potem `gosc-3`. `remove`, `hurt` i `stand_down` dotyczą dokładnie podanego, więc `gosc-2` zostaje; wszystkich wrogów naraz odwołuje `stand_down` bez `unit`.
   - `join` stawia bohatera obok drużyny, a gdy jest tam pełno, na najbliższym wolnym polu; w walce od razu daje mu inicjatywę. `leave` nie zabierze ostatniego bohatera z mapy.
   - `hurt` z ujemną wartością leczy do maksimum i nie stawia leżących na nogi. `supply` nie schodzi poniżej zera, a iskier jest najwyżej 3.
   - `milestone` działa najwyżej do poziomu 2. `add_goal` o znanym identyfikatorze nic nie robi, a `drop_goal` nie skreśla spełnionego celu.
