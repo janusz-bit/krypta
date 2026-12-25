@@ -15,22 +15,6 @@ Dokumenty z `docs/` są specyfikacją: pozycja mówi, co i w jakim zakresie, a s
 
 ## Backlog
 
-- **Rdzeń: talenty** *(orkiestrator, 2026-12-25)*
-  - **Scope:** `core/talents.blood`, punkty zaczepienia w `core/{battle,field,things,camp,legal}.blood`, testy obok.
-  - **Requires:** –
-  - **Problem:** 12 talentów ma opis (`core/talents.blood`), ale żaden nie działa.
-  - **Done when:** każdy talent robi dokładnie to, co mówi jego jedno zdanie; `learn` działa tylko w bezpiecznym miejscu i od progu; `Legal` pokazuje czynności z talentów z rachunkiem, a rachunek ciosu podaje szansę na trafienie krytyczne (Z cienia zmienia ją w pewność).
-  - **Tests:** dla każdego talentu ta sama sytuacja z nim i bez niego, z różnym wynikiem; Zasłona, Szarża i Linka współdziałają z ogniem i okazyjnym atakiem.
-  - **Model:** `claudeAgent/claude-sonnet-5-6` (high); recenzja `antigravity/gemini-4-neon` (high).
-
-- **Rdzeń: opis dla agentów, kontrola i symulacja scenariuszy** *(orkiestrator, 2026-12-25)*
-  - **Scope:** `core/{text,review,sim}.blood`, drużyna w `core/bot.blood`, `tools/scenario.blood`, testy obok.
-  - **Requires:** –
-  - **Problem:** autor scenariusza, człowiek albo agent, nie wie, czy jego opowieść da się przejść.
-  - **Done when:** `Game.describe` i `summarize` spełniają P5-P7; `review` spełnia P3 i sprawdza też sceny, węzły bez wyjścia, próby bez `fail`, nieznane identyfikatory i nieosiągalne pola; bot drużyny gra według `docs/zasady.md` 11, bez wiedzy spoza widoku; `Report` zbiera zakończenia, wynik każdego starcia, noclegi, sceny i odpowiedzi, których nikt nie zobaczył, oraz zapętlenia z ziarnem do odtworzenia. `krypta.tools.scenario PLIK` drukuje raport.
-  - **Tests:** scenariusze z jednym celowym błędem każdy; misja nie do wygrania i misja ze ślepym zaułkiem są odrzucone; ten sam raport z tego samego ziarna; 200 gier małej misji poniżej 5 s z `--release`.
-  - **Model:** `claudeAgent/claude-opus-5-6` (high); recenzja `antigravity/gemini-4-neon` (high).
-
 - **Stół gracza: wejście, karta próby i wskazówki** *(orkiestrator, 2026-12-25)*
   - **Scope:** `desk/`, testy obok; w `hud/` tylko przejście `Frame` na pola, które doszły w rdzeniu.
   - **Requires:** –
@@ -49,15 +33,15 @@ Dokumenty z `docs/` są specyfikacją: pozycja mówi, co i w jakim zakresie, a s
 
 - **Scenariusze: kaplica, kruchta, sala stróżów i krótkie misje** *(orkiestrator, 2026-12-25)*
   - **Scope:** `scenarios/`, `scenarios/*_tests.blood`, wpis w `workspace.blood`.
-  - **Requires:** Rdzeń: opis dla agentów, kontrola i symulacja scenariuszy
+  - **Requires:** –
   - **Problem:** w nowym formacie nie ma żadnej opowieści.
   - **Done when:** `ostatnia-warta.json` ma pierwszą połowę kampanii z `docs/projekt.md`: kaplicę z rozmowami przy świecy, kruchtę jako wdrożenie z rozdz. 7 interfejsu, salę stróżów z Odźwiernym, dylematy 1, 2 i 4, dwa tropy, zegar i pierwszy talent. `krypta-strozow.json` i `relikwia-kaplicy.json` zachowują mapy, imiona i teksty ze starych plików. Proza po polsku: krótka, każda osoba mówi swoim głosem, żadna odpowiedź nie jest oczywiście zła, każda porażka ma ciekawy skutek.
   - **Tests:** `review` bez uwag, 200 gier każdego scenariusza bez zapętleń, cele kalibracji starć, każda scena i odpowiedź osiągalna.
   - **Model:** `claudeAgent/claude-opus-5-6` (high); recenzja prozy i logiki `claudeAgent/claude-fable-5-2` (medium).
 
 - **Scenariusze: skryptorium, ossuarium, mur i zakończenia** *(orkiestrator, 2026-12-25)*
-  - **Scope:** `scenarios/ostatnia-warta.json`, `scenarios/*_tests.blood`.
-  - **Requires:** Scenariusze: kaplica, kruchta, sala stróżów i krótkie misje; Rdzeń: talenty
+  - **Scope:** `scenarios/ostatnia-warta.json`, `scenarios/*_tests.blood`, `docs/projekt.md`; w `core/` tylko warunek „rzecz świeci” (`lit`), bez którego znicze maga nie mają znaczenia.
+  - **Requires:** Scenariusze: kaplica, kruchta, sala stróżów i krótkie misje
   - **Problem:** kampania nie ma drugiej połowy ani finału.
   - **Done when:** trzy starcia, dylematy 3 i 5, wszystkie cztery tropy, trzy drogi do muru, pięć zakończeń i epilog z faktów. Punkt bez powrotu jest nazwany. Żadna śmierć ani porażka nie zamyka finału.
   - **Tests:** każde zakończenie osiągnięte w symulacji i osobno nagraną listą komend; finał dostępny z każdym pojedynczym tropem; cele kalibracji z `docs/projekt.md`.
