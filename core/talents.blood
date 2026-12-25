@@ -316,7 +316,7 @@ priv fn snares(w: World, s: State, unit: u64) -> Vec<Pos> {
     if !me.knows(.Tripwire) || !me.up() { return out }
     for by in AROUND {
         let at = me.at.step(by)
-        if can_step(w, s, me.at, at) && walkable(w, s, at) && !taken(s, at) && !s.boards[s.place].wires.contains(at) { out.push(at) }
+        if can_step(w, s, me.at, at) && open_as_known(w, s, me.at, at) && walkable(w, s, at) && !taken(s, at) && !s.boards[s.place].wires.contains(at) { out.push(at) }
     }
     out
 }

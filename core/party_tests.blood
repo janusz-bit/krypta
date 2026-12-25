@@ -27,25 +27,6 @@ priv fn table_at(g: Game) -> Table {
     Table { mind: Mind.new(world, 1), world: move world, play: Play { state: g.state.clone() } }
 }
 
-/// Ten sam stan po zmianie wszystkiego, czego drużyna nie widziała.
-priv fn disguised(w: World, from: State) -> State {
-    let s = from.clone()
-    let g = w.grids[s.place]
-    for u in mut s.units {
-        if u.side == .Party || u.seen || !u.up() { continue }
-        u.hp = 1
-        u.at = Pos { x: g.w - 1 - u.at.x, y: u.at.y }
-    }
-    let explored = s.boards[s.place].explored.clone()
-    for t in mut s.boards[s.place].things {
-        if t.hidden == 0 && explored[g.index(t.at)] { continue }
-        t.lock = 7
-        t.lit = !t.lit
-        if t.hidden > 0 { t.hidden = 29 }
-    }
-    s
-}
-
 /// Ten sam świat z inną mapą tam, gdzie drużyna jeszcze nie była.
 priv fn rebuilt(w: World, s: State) -> World {
     let sc = w.scenario.clone()

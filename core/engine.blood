@@ -21,6 +21,8 @@ pub struct Play {
     pub spent: u64 = 0
     /// Sceny zamilkły w tej czynności choć raz, także po limicie kroków kolejki, po którym mówią znowu.
     pub looped: bool = false
+    /// Pola drogi, na których płonął ogień niewidziany, gdy drużyna ruszała.
+    pub blind: Vec<Pos> = []
 }
 
 pub struct Game { pub world: World, pub state: State }
@@ -122,6 +124,7 @@ pub fn perform(w: World, mut p: Play, command: Command) fails { Refusal } {
     p.spent = 0
     p.muted = false
     p.looped = false
+    p.blind.clear()
     match command {
         .Act(action) => act(w, mut p, action)?
         .Direct(effects) => {

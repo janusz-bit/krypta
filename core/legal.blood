@@ -19,12 +19,13 @@ pub fn Game.path(g: Game, unit: str, to: Pos) -> Vec<Pos> {
 pub fn Game.blast(g: Game, unit: str, at: Pos) -> Vec<Pos> {
     let s = g.state
     let grid = g.world.grids[s.place]
-    let shut = s.shut_doors()
     let .Some(u) = s.find(unit) else { return [] }
-    if !grid.contains(at) || shut.contains(at) { return [] }
+    let party = s.units[u].side == .Party
+    let shut = barriers(s, s.units[u].side)
+    if !grid.contains(at) || shut.contains(at) || grid.tile(at) == .Wall { return [] }
     let explored = s.boards[s.place].explored
     let spared = [s.units[i].at for i in 0..s.units.len() if s.units[i].stands() && spares(s, u, i)]
-    [grid.pos(i) for i in 0..grid.len() if explored[i] && grid.tile(grid.pos(i)) != .Wall && !spared.contains(grid.pos(i)) && in_blast(grid, shut, SHATTER, at, grid.pos(i))]
+    [grid.pos(i) for i in 0..grid.len() if explored[i] && grid.tile(grid.pos(i)) != .Wall && !(party && secret(s, grid.pos(i))) && !spared.contains(grid.pos(i)) && in_blast(grid, shut, SHATTER, at, grid.pos(i))]
 }
 
 /// Wszystko, co może teraz zrobić istota. Niedostępna czynność zostaje na liście z powodem, także gdy to

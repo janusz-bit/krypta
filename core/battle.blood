@@ -103,7 +103,7 @@ priv fn covered(w: World, s: State, shut: Vec<Pos>, from: Pos, to: Pos) -> bool 
     let ray = w.grids[s.place].line_of_sight(shut, from, to)
     let things = s.boards[s.place].things
     while ray.next() is .Some(at) {
-        if things.any({ t => t.at == at && t.covers() }) { return true }
+        if things.any({ t => t.at == at && t.hidden == 0 && t.covers() }) { return true }
     }
     false
 }
@@ -242,7 +242,8 @@ pub fn can_aim(w: World, s: State, unit: u64, spell: Spell, at: Pos) -> bool {
     let g = w.grids[s.place]
     let from = s.units[unit].at
     // Z progu zamkniętych drzwi czar szedłby na obie strony naraz.
-    g.tile(at) != .Wall && !s.shut_doors().contains(at) && from.dist(at) <= spell.range && s.boards[s.place].explored[g.index(at)] && sees(w, s, from, at)
+    let closed = barriers(s, s.units[unit].side)
+    g.tile(at) != .Wall && !closed.contains(at) && from.dist(at) <= spell.range && s.boards[s.place].explored[g.index(at)] && g.sees_past(closed, from, at)
 }
 
 /// Czy obszar o danym promieniu i środku obejmuje pole: koło w linii wzroku środka.
@@ -254,7 +255,7 @@ pub fn in_blast(g: Grid, shut: Vec<Pos>, spell: Spell, at: Pos, p: Pos) -> bool 
 pub fn cast(w: World, mut p: Play, unit: u64, spell: Spell, at: Pos) {
     let place = p.state.place
     let g = w.grids[p.state.place]
-    let shut = p.state.shut_doors()
+    let shut = barriers(p.state, p.state.units[unit].side)
     let inside = [i for i in 0..p.state.units.len() if p.state.units[i].up() && in_blast(g, shut, spell, at, p.state.units[i].at) && !spares(p.state, unit, i)]
     let broken: Vec<u64> = []
     let things = p.state.boards[p.state.place].things

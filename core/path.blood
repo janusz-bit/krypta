@@ -67,14 +67,16 @@ priv fn ground(w: World, s: State, unit: u64, aware: Vec<bool>) -> Ground {
         let tile = g.tile(g.pos(i))
         // Rogu, którego bohater nie zna, też się nie ścina: inaczej lista pól zdradzałaby mur we mgle.
         jam[i] = tile == .Wall || (me.side == .Party && !board.explored[i])
-        // Bohater nie zaplanuje drogi przez pola, których nie zna, i nikt nie wejdzie w ogień z własnej woli.
-        if tile != .Wall && board.fire[i] == 0 && (me.side != .Party || board.explored[i]) { toll[i] = tile.cost() }
+        // Bohater nie zaplanuje drogi przez pola, których nie zna, i nikt nie wejdzie w ogień z własnej woli. O ogniu,
+        // którego drużyna nie widzi, lista pól milczy.
+        let fire = board.fire[i] > 0 && (me.side != .Party || party_sees(w, s, g.pos(i)))
+        if tile != .Wall && !fire && (me.side != .Party || board.explored[i]) { toll[i] = tile.cost() }
     }
     for t in board.things {
         if !t.solid() || !g.contains(t.at) { continue }
         let at = g.index(t.at)
         if !(t.unbarred() && opens_doors(me)) { toll[at] = 0 } else if toll[at] > 0 { toll[at] += DOOR_TOLL }
-        if t.jams() { jam[g.index(t.at)] = true }
+        if t.jams() || (me.side == .Party && t.hidden > 0) { jam[g.index(t.at)] = true }
     }
     for i in 0..s.units.len() {
         let other = s.units[i]
@@ -228,6 +230,7 @@ pub fn walk(w: World, mut p: Play, unit: u64, tiles: Vec<Pos>, loud: i32, led: b
     if tiles.is_empty() { return true }
     let place = p.state.place
     let party = p.state.units[unit].side == .Party
+    if party { p.overlook(w, tiles) }
     let fight = p.state.battle is .Some(_)
     let start = p.log.len()
     let calm = !p.state.units[unit].fighting()
@@ -242,7 +245,7 @@ pub fn walk(w: World, mut p: Play, unit: u64, tiles: Vec<Pos>, loud: i32, led: b
         let from = p.state.units[unit].at
         let since = p.log.len()
         if !open_way(w, mut p, unit, to) { halt = true; break }
-        let toll = enter_cost(w, p.state, unit, from, to)
+        let toll = enter_cost(w, p.state, unit, from, to, p.blind.contains(to))
         if toll == 0 || (fight && toll > p.state.units[unit].movement) { break }
         let held = provoke(w, mut p, unit, from, to)
         if gone(p.state, unit, place) || p.travelled(start) || p.state.talk is .Some(_) { break }
@@ -324,17 +327,24 @@ priv fn open_way(w: World, mut p: Play, unit: u64, to: Pos) -> bool {
 /// Czy istota nie może iść dalej: padła, zniknęła, zmieniła miejsce albo opowieść się skończyła.
 priv fn gone(s: State, unit: u64, place: u64) -> bool { !s.ending.is_empty() || s.place != place || !s.units[unit].up() }
 
-/// Prawdziwy koszt kroku, razem z tym, czego idący nie widział przy planowaniu; 0 oznacza przeszkodę.
-priv fn enter_cost(w: World, s: State, unit: u64, from: Pos, to: Pos) -> i32 {
+/// Prawdziwy koszt kroku, razem z tym, czego idący nie widział przy planowaniu; 0 oznacza przeszkodę. `blind` to
+/// ogień, o którym nie wiedział, gdy ruszał: wchodzi w niego i płonie.
+priv fn enter_cost(w: World, s: State, unit: u64, from: Pos, to: Pos, blind: bool) -> i32 {
     let g = w.grids[s.place]
     // Scena mogła w tym czasie przestawić idącego na inne wejście tego samego miejsca.
-    if from.dist(to) != 1 || !can_step(w, s, from, to) || s.boards[s.place].fire[g.index(to)] > 0 { return 0 }
+    if from.dist(to) != 1 || !can_step(w, s, from, to) || (s.boards[s.place].fire[g.index(to)] > 0 && !blind) { return 0 }
     for i in 0..s.units.len() {
         let other = s.units[i]
         if i == unit || other.at != to || !other.stands() { continue }
         return if bars(s.units[unit], other) { 0 } else { SQUEEZE }
     }
     g.tile(to).cost()
+}
+
+/// Zapamiętuje ogień na drodze, którego drużyna nie widzi, gdy rusza.
+pub fn Play.overlook(mut p: Play, w: World, tiles: Vec<Pos>) {
+    let g = w.grids[p.state.place]
+    for at in tiles { if p.state.boards[p.state.place].fire[g.index(at)] > 0 && !p.blind.contains(at) && !party_sees(w, p.state, at) { p.blind.push(at) } }
 }
 
 /// Czy nikt inny nie zajmuje pola istoty.

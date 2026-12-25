@@ -38,9 +38,16 @@ pub fn Game.view(g: Game, perspective: Perspective) -> View {
 /// Jak wygląda pole. Rzecz, która je zajmuje, a której drużyna nie odkryła, to dla niej ściana: podłoga, na którą
 /// nie da się wejść, zdradzałaby sekret. Mistrz gry widzi prawdę. O polach we mgle mówi `Game.fog`.
 pub fn Game.looks(g: Game, at: Pos, perspective: Perspective) -> Tile {
-    let s = g.state
-    let secret = perspective == .Party && s.boards[s.place].things.any { t => t.at == at && t.hidden > 0 && t.solid() }
-    if secret { .Wall } else { g.world.grids[s.place].tile(at) }
+    if perspective == .Party && secret(g.state, at) { .Wall } else { g.world.grids[g.state.place].tile(at) }
+}
+
+/// Czy na polu stoi rzecz, która je zajmuje, a której drużyna nie odkryła. Takie pole jest dla niej ścianą
+/// we wszystkim: w drodze, celowaniu, rzucie, obszarze czaru i ostrzeżeniach.
+pub fn secret(s: State, at: Pos) -> bool { s.boards[s.place].things.any { t => t.at == at && t.hidden > 0 && t.solid() } }
+
+/// Pola, które zatrzymują czar i kamyk tej strony: zamknięte drzwi, a dla drużyny też nieodkryte rzeczy.
+pub fn barriers(s: State, side: Side) -> Vec<Pos> {
+    [t.at for t in s.boards[s.place].things if t.shut() || (side == .Party && t.hidden > 0 && t.solid())]
 }
 
 /// Zapowiedzi istot, których nie ma w widoku. Pola widać i tak, bo cios ma dać się ominąć.

@@ -98,6 +98,17 @@ priv fn beyond(t: Thing, from: Pos) -> Pos { Pos { x: 2 * t.at.x - from.x, y: 2 
 /// Rzecz, przez którą nie przepchnie się skrzyń. Oliwa i pajęczyna leżą na posadzce i nie przeszkadzają.
 priv fn stops_crates(t: Thing) -> bool { !t.gone && !(t.kind is .Oil | .Web) }
 
+/// Czy drużyna wie, że na polu jest ściana, albo widzi ją tam, gdzie stoi nieodkryta rzecz.
+priv fn known_wall(w: World, s: State, at: Pos) -> bool {
+    let g = w.grids[s.place]
+    s.boards[s.place].explored[g.index(at)] && (g.tile(at) == .Wall || secret(s, at))
+}
+
+/// Czy krok po skosie między polami jest dla drużyny otwarty: w rogu nie ma nieodkrytej rzeczy.
+pub fn open_as_known(w: World, s: State, from: Pos, to: Pos) -> bool {
+    from.x == to.x || from.y == to.y || !(known_wall(w, s, Pos { x: from.x, y: to.y }) || known_wall(w, s, Pos { x: to.x, y: from.y }))
+}
+
 /// Czy na pole za rzeczą da się ją przepchnąć, o ile drużyna wie. Czego nie wie, o tym się nie dowie z odmowy.
 priv fn has_room(w: World, s: State, unit: u64, t: Thing, from: Pos) -> bool {
     let g = w.grids[s.place]
@@ -107,7 +118,8 @@ priv fn has_room(w: World, s: State, unit: u64, t: Thing, from: Pos) -> bool {
     if !board.explored[g.index(to)] { return true }
     let one = Pos { x: t.at.x, y: to.y }
     let two = Pos { x: to.x, y: t.at.y }
-    if g.tile(to) == .Wall || g.tile(one) == .Wall || g.tile(two) == .Wall || (board.fire[g.index(to)] > 0 && party_sees(w, s, to)) { return false }
+    // Nieznany róg może być murem albo nie: okaże się przy próbie.
+    if known_wall(w, s, to) || known_wall(w, s, one) || known_wall(w, s, two) || (board.fire[g.index(to)] > 0 && party_sees(w, s, to)) { return false }
     if board.things.any({ o => o.hidden == 0 && ((o.at == to && stops_crates(o)) || (o.at != t.at && (o.at == one || o.at == two) && (o.covers() || o.shut()))) }) { return false }
     !in_the_way(s, unit, from, to)
 }
@@ -406,7 +418,7 @@ priv fn also_burns(w: World, s: State, at: Pos) -> Vec<str> {
 priv fn reaches(w: World, s: State, t: Thing, to: Pos) -> bool {
     if t.at.dist_sq(to) <= 1 { return true }
     if t.kind != .Barrel || t.at.dist(to) > 2 { return false }
-    for by in AROUND { if t.at.step(by).dist_sq(to) <= 1 && bursts_onto(w, s, t.at, t.at.step(by)) { return true } }
+    for by in AROUND { if t.at.step(by).dist_sq(to) <= 1 && !known_wall(w, s, t.at.step(by)) && open_as_known(w, s, t.at, t.at.step(by)) && bursts_onto(w, s, t.at, t.at.step(by)) { return true } }
     false
 }
 

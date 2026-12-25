@@ -110,7 +110,7 @@ pub fn throw_stone(w: World, mut p: Play, unit: u64, at: Pos) fails { Refusal } 
 /// Kamyk doleci na poznane pole w linii wzroku, także ciemne.
 priv fn can_throw(w: World, s: State, unit: u64, at: Pos) -> bool {
     let g = w.grids[s.place]
-    s.units[unit].at.dist(at) <= STONE_RANGE && g.tile(at) != .Wall && s.boards[s.place].explored[g.index(at)] && sees(w, s, s.units[unit].at, at)
+    s.units[unit].at.dist(at) <= STONE_RANGE && g.tile(at) != .Wall && !secret(s, at) && s.boards[s.place].explored[g.index(at)] && g.sees_past(barriers(s, .Party), s.units[unit].at, at)
 }
 
 /// Pola, na które bohater dorzuci kamyk. Wpis w `Legal` jest jeden, a pole wybiera się stąd.
@@ -127,6 +127,8 @@ pub fn Game.throws(g: Game, unit: str) -> Vec<Pos> {
 /// przerwie drogę, zastanie wszystkich razem. Hałas robi i chwilę odmierza tylko prowadzący.
 pub fn march(w: World, mut p: Play, unit: u64, to: Pos) fails { Refusal } {
     let way = route(w, p.state, unit, to)?
+    // Każdy odcinek rusza osobno, a drużyna wybrała całą drogę na początku.
+    p.overlook(w, way)
     let next: u64 = 0
     while next < way.len() {
         // Przez pole towarzysza przechodzi się jednym ciągiem, bo nie wolno na nim stanąć.

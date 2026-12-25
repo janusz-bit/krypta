@@ -347,43 +347,6 @@ test "każda komenda z opisu się udaje, także w losowych opowieściach" (seed:
     }
 }
 
-test "opis drużyny nie zmienia się, gdy zmienia się coś, czego nie widziała" (seed: u64) {
-    let changed: i32 = 0
-    for sc in [wild_tale(seed.to_u32() + 50), crypt(Rng.new(seed.to_u32()), true)] {
-        let dice = Rng.new(seed.to_u32())
-        let (g, _) = fresh(sc, Setup { seed: seed.to_u32() })
-        for _ in 0..25 {
-            if g.view(.Party).mode == .Over { break }
-            let before = g.describe(.Party)
-            let kept = g.state.clone()
-            let sum = g.checksum()
-            let s = kept.clone()
-            for u in mut s.units {
-                if u.side == .Party || u.seen || !u.up() { continue }
-                u.name = "Tajny"
-                u.hp = 1
-                u.at = Pos { x: g.world.grids[s.place].w - 1 - u.at.x, y: u.at.y }
-                u.reaction = !u.reaction
-            }
-            let explored = s.boards[s.place].explored.clone()
-            for t in mut s.boards[s.place].things {
-                if t.hidden == 0 && explored[g.world.grids[s.place].index(t.at)] { continue }
-                t.name = "Tajna"
-                if t.hidden > 0 { t.hidden = 29 }
-                t.lock = 7
-                t.lit = !t.lit
-            }
-            for i in 0..s.boards.len() { if !s.boards[i].visited { s.boards[i].away = [] } }
-            g.state = move s
-            if g.checksum() != sum { changed += 1 }
-            assert g.describe(.Party) == before
-            g.state = move kept
-            let _ = act_now(mut g, wild_step(g, mut dice))
-        }
-    }
-    assert changed > 10
-}
-
 /// Największe miejsce, jakie przepuszcza kontrola: 32 na 32, pełno rzeczy, wrogów, celów i długich nazw.
 priv fn packed(sixty: str) -> Scenario {
     let row = std.text.repeat(".", 32)

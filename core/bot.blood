@@ -256,7 +256,8 @@ priv fn lore_of(w: World, s: State) -> Lore {
         all = blend(all, u.hp.to_u64() * 64 + u.wounds.to_u64() * 8 + u.slots.to_u64())
         all = blend_text(all, "${u.stance}")
         all = blend_flag(all, u.torch)
-        poses = blend(poses, i)
+        // Imię, a nie numer: ten zależy też od istot, których drużyna nie widzi.
+        poses = blend_text(poses, u.id)
         if u.present { poses = blend(poses, w.grids[s.place].index(u.at)) }
         poses = blend_flag(blend(poses, u.movement.to_u64()), u.action)
     }
@@ -609,7 +610,7 @@ priv fn best_burst(w: World, s: State, unit: u64, prey: Vec<u64>) -> Option<Pos>
     let .Some(spell) = me.kind.stats().spell else { return best }
     if me.slots <= 0 || prey.len() < 2 { return best }
     let g = w.grids[s.place]
-    let shut = s.shut_doors()
+    let shut = barriers(s, .Party)
     let most: u64 = 1
     for t in prey {
         let near = s.units[t].at
