@@ -33,7 +33,8 @@ priv fn alcove(mut h: Html, f: Frame, u: krypta.core.UnitView, play: krypta.desk
         h.raw("</ul>")
     }
     h.raw("<div class=\"alcove-acts\">")
-    if own(f, u.id, { a => a is .Talk { .. } }) is .Some(d) {
+    // Rdzeń podaje w bezpiecznym miejscu wszystkich rozmówców, a we wnęce stoi tylko rozmowa z jej osobą.
+    if own(f, u.id, { a => if a is .Talk { to, .. } { to == u.id } else { false } }) is .Some(d) {
         h.button(Button { id: "camp-talk-$id", label: d.label.clone(), decision: .Play { action: d.action.clone() }, icon: "talk", why: d.reason.clone() })
     }
     if !u.talents.is_empty() {
