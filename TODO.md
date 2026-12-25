@@ -15,14 +15,6 @@ Dokumenty z `docs/` są specyfikacją: pozycja mówi, co i w jakim zakresie, a s
 
 ## Backlog
 
-- **Dźwięk: efekty i tło z syntezy** *(orkiestrator, 2026-12-25)*
-  - **Scope:** `sound/`, wpis w `workspace.blood`.
-  - **Requires:** –
-  - **Problem:** gra jest niema, a przepis dla małej gry wymaga mocnego dźwięku.
-  - **Done when:** `krypta.sound` tworzy próbki w czystym Blood z ziarna: krok (kamień, gruz), cios, pudło, trafienie krytyczne, strzał, pocisk ognia, Roztrzaskanie, odepchnięcie, zamek, drzwi, zapalenie i zgaszenie, ogień w pętli, upadek, wstanie, kość, iskra, `Bran to zapamięta`, przycisk, zwycięstwo, klęska oraz trzy pętle tła: kaplica, krypta, walka. Każda próbka ma równą głośność, bez trzasków na końcach pętli. Wszystkie razem powstają w WASM poniżej 1,5 s albo na żądanie.
-  - **Tests:** powtarzalność z ziarna, szczyt i głośność w zakresie, ciągłość pętli; program zapisujący WAV do odsłuchu.
-  - **Model:** `antigravity/gemini-helium` (high); recenzja `claudeAgent/claude-sonnet-5-6` (medium).
-
 - **Rdzeń: talenty** *(orkiestrator, 2026-12-25)*
   - **Scope:** `core/talents.blood`, punkty zaczepienia w `core/{battle,field,things,camp,legal}.blood`, testy obok.
   - **Requires:** –
@@ -49,7 +41,7 @@ Dokumenty z `docs/` są specyfikacją: pozycja mówi, co i w jakim zakresie, a s
 
 - **Klient WASM: odtwarzanie zdarzeń, połączenie i gra lokalna** *(orkiestrator, 2026-12-25)*
   - **Scope:** `client/`, `web/host.js`, `web/index.html`, `build-gry.sh`, `testy/`, wpis w `workspace.blood`.
-  - **Requires:** Stół gracza: wejście, karta próby i wskazówki; Dźwięk: efekty i tło z syntezy
+  - **Requires:** Stół gracza: wejście, karta próby i wskazówki
   - **Problem:** części nie tworzą jeszcze gry.
   - **Done when:** `./build-gry.sh` składa `dist/`, które działa z serwerem i bez niego, w podkatalogu i po odświeżeniu (zapis lokalny). Eksporty `app_*` są takie jak w `stage/preview/app.blood`. Napisy nad figurkami idą za sceną i nie nachodzą na siebie, na pasek ani na wskazówkę. P15, P16, P20 i P22 spełnione, budżety z `docs/architektura.md` dotrzymane.
   - **Tests:** zgodność skrótu natywnie i w WASM na 50 nagranych rozgrywkach; Chromium bez okna wczytuje grę, wygrywa krótką misję, przeżywa zerwanie połączenia i restart serwera, nie ma błędów w konsoli; zrzuty przy czterech szerokościach. Testy działają w CI.
