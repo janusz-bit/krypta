@@ -1,0 +1,295 @@
+/// Podstawowe typy matematyczne dla modeli, szkieletów i próbkowania animacji.
+/// Macierze są w układzie kolumnowym (column-major), zgodnym z glTF i WebGL2.
+namespace krypta.models
+
+@derive(Copy, Show, bind.Pack)
+pub struct Vec3 {
+    pub x: f32
+    pub y: f32
+    pub z: f32
+}
+
+pub fn Vec3.zero() -> Vec3 { Vec3 { x: 0.0, y: 0.0, z: 0.0 } }
+pub fn Vec3.one() -> Vec3 { Vec3 { x: 1.0, y: 1.0, z: 1.0 } }
+
+pub fn Vec3.add(a: Vec3, b: Vec3) -> Vec3 {
+    Vec3 { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z }
+}
+
+pub fn Vec3.sub(a: Vec3, b: Vec3) -> Vec3 {
+    Vec3 { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z }
+}
+
+pub fn Vec3.scale(a: Vec3, s: f32) -> Vec3 {
+    Vec3 { x: a.x * s, y: a.y * s, z: a.z * s }
+}
+
+pub fn Vec3.dot(a: Vec3, b: Vec3) -> f32 {
+    a.x * b.x + a.y * b.y + a.z * b.z
+}
+
+pub fn Vec3.cross(a: Vec3, b: Vec3) -> Vec3 {
+    Vec3 {
+        x: a.y * b.z - a.z * b.y
+        y: a.z * b.x - a.x * b.z
+        z: a.x * b.y - a.y * b.x
+    }
+}
+
+pub fn Vec3.len(a: Vec3) -> f32 {
+    std.f32.sqrt(Vec3.dot(a, a))
+}
+
+pub fn Vec3.normalize(a: Vec3) -> Vec3 {
+    let l: f32 = Vec3.len(a)
+    if l > 1.0e-7 {
+        Vec3.scale(a, 1.0 / l)
+    } else {
+        Vec3 { x: 0.0, y: 1.0, z: 0.0 }
+    }
+}
+
+pub fn Vec3.lerp(a: Vec3, b: Vec3, t: f32) -> Vec3 {
+    Vec3 {
+        x: a.x + (b.x - a.x) * t
+        y: a.y + (b.y - a.y) * t
+        z: a.z + (b.z - a.z) * t
+    }
+}
+
+@derive(Copy, Show, bind.Pack)
+pub struct Quat {
+    pub x: f32
+    pub y: f32
+    pub z: f32
+    pub w: f32
+}
+
+pub fn Quat.identity() -> Quat { Quat { x: 0.0, y: 0.0, z: 0.0, w: 1.0 } }
+
+pub fn Quat.normalize(q: Quat) -> Quat {
+    let len_sq: f32 = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w
+    if len_sq > 1.0e-12 {
+        let inv: f32 = 1.0 / std.f32.sqrt(len_sq)
+        Quat { x: q.x * inv, y: q.y * inv, z: q.z * inv, w: q.w * inv }
+    } else {
+        Quat.identity()
+    }
+}
+
+pub fn Quat.dot(a: Quat, b: Quat) -> f32 {
+    a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w
+}
+
+pub fn Quat.mul(a: Quat, b: Quat) -> Quat {
+    Quat {
+        x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y
+        y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x
+        z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w
+        w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z
+    }
+}
+
+pub fn Quat.from_axis_angle(axis: Vec3, angle: f32) -> Quat {
+    let half: f32 = angle * 0.5
+    let s: f32 = std.f32.sin(half)
+    let c: f32 = std.f32.cos(half)
+    let n: Vec3 = Vec3.normalize(axis)
+    Quat { x: n.x * s, y: n.y * s, z: n.z * s, w: c }
+}
+
+/// Interpolacja sferyczna (slerp) po najkrótszym łuku między kwaternionami jednostkowymi.
+pub fn Quat.slerp(a: Quat, b: Quat, t: f32) -> Quat {
+    let cos_half: f32 = Quat.dot(a, b)
+    let bx: f32 = if cos_half < 0.0 { -b.x } else { b.x }
+    let by: f32 = if cos_half < 0.0 { -b.y } else { b.y }
+    let bz: f32 = if cos_half < 0.0 { -b.z } else { b.z }
+    let bw: f32 = if cos_half < 0.0 { -b.w } else { b.w }
+    let dot: f32 = if cos_half < 0.0 { -cos_half } else { cos_half }
+    if dot > 0.9995 {
+        return Quat.normalize(Quat {
+            x: a.x + (bx - a.x) * t
+            y: a.y + (by - a.y) * t
+            z: a.z + (bz - a.z) * t
+            w: a.w + (bw - a.w) * t
+        })
+    }
+    let clamped: f32 = if dot > 1.0 { 1.0 } else { dot }
+    let theta: f32 = std.f32.acos(clamped)
+    let sin_theta: f32 = std.f32.sin(theta)
+    let wa: f32 = std.f32.sin((1.0 - t) * theta) / sin_theta
+    let wb: f32 = std.f32.sin(t * theta) / sin_theta
+    Quat.normalize(Quat {
+        x: a.x * wa + bx * wb
+        y: a.y * wa + by * wb
+        z: a.z * wa + bz * wb
+        w: a.w * wa + bw * wb
+    })
+}
+
+/// Macierz 4×4 w układzie kolumnowym: kolumna `c`, wiersz `r` leży w `m[c * 4 + r]`.
+@derive(Copy, Show, bind.Pack)
+pub struct Mat4 {
+    pub c0: f32, pub c1: f32, pub c2: f32, pub c3: f32
+    pub c4: f32, pub c5: f32, pub c6: f32, pub c7: f32
+    pub c8: f32, pub c9: f32, pub c10: f32, pub c11: f32
+    pub c12: f32, pub c13: f32, pub c14: f32, pub c15: f32
+}
+
+pub fn Mat4.identity() -> Mat4 {
+    Mat4 {
+        c0: 1.0, c1: 0.0, c2: 0.0, c3: 0.0
+        c4: 0.0, c5: 1.0, c6: 0.0, c7: 0.0
+        c8: 0.0, c9: 0.0, c10: 1.0, c11: 0.0
+        c12: 0.0, c13: 0.0, c14: 0.0, c15: 1.0
+    }
+}
+
+pub fn Mat4.from_array(a: [f32; 16]) -> Mat4 {
+    Mat4 {
+        c0: a[0], c1: a[1], c2: a[2], c3: a[3]
+        c4: a[4], c5: a[5], c6: a[6], c7: a[7]
+        c8: a[8], c9: a[9], c10: a[10], c11: a[11]
+        c12: a[12], c13: a[13], c14: a[14], c15: a[15]
+    }
+}
+
+pub fn Mat4.to_array(m: Mat4) -> [f32; 16] {
+    [
+        m.c0, m.c1, m.c2, m.c3,
+        m.c4, m.c5, m.c6, m.c7,
+        m.c8, m.c9, m.c10, m.c11,
+        m.c12, m.c13, m.c14, m.c15,
+    ]
+}
+
+pub fn Mat4.from_trs(t: Vec3, r: Quat, s: Vec3) -> Mat4 {
+    let q: Quat = Quat.normalize(r)
+    let x2: f32 = q.x + q.x
+    let y2: f32 = q.y + q.y
+    let z2: f32 = q.z + q.z
+    let xx: f32 = q.x * x2
+    let xy: f32 = q.x * y2
+    let xz: f32 = q.x * z2
+    let yy: f32 = q.y * y2
+    let yz: f32 = q.y * z2
+    let zz: f32 = q.z * z2
+    let wx: f32 = q.w * x2
+    let wy: f32 = q.w * y2
+    let wz: f32 = q.w * z2
+    Mat4 {
+        c0: (1.0 - (yy + zz)) * s.x
+        c1: (xy + wz) * s.x
+        c2: (xz - wy) * s.x
+        c3: 0.0
+        c4: (xy - wz) * s.y
+        c5: (1.0 - (xx + zz)) * s.y
+        c6: (yz + wx) * s.y
+        c7: 0.0
+        c8: (xz + wy) * s.z
+        c9: (yz - wx) * s.z
+        c10: (1.0 - (xx + yy)) * s.z
+        c11: 0.0
+        c12: t.x
+        c13: t.y
+        c14: t.z
+        c15: 1.0
+    }
+}
+
+pub fn Mat4.mul(a: Mat4, b: Mat4) -> Mat4 {
+    Mat4 {
+        c0: a.c0 * b.c0 + a.c4 * b.c1 + a.c8 * b.c2 + a.c12 * b.c3
+        c1: a.c1 * b.c0 + a.c5 * b.c1 + a.c9 * b.c2 + a.c13 * b.c3
+        c2: a.c2 * b.c0 + a.c6 * b.c1 + a.c10 * b.c2 + a.c14 * b.c3
+        c3: a.c3 * b.c0 + a.c7 * b.c1 + a.c11 * b.c2 + a.c15 * b.c3
+        c4: a.c0 * b.c4 + a.c4 * b.c5 + a.c8 * b.c6 + a.c12 * b.c7
+        c5: a.c1 * b.c4 + a.c5 * b.c5 + a.c9 * b.c6 + a.c13 * b.c7
+        c6: a.c2 * b.c4 + a.c6 * b.c5 + a.c10 * b.c6 + a.c14 * b.c7
+        c7: a.c3 * b.c4 + a.c7 * b.c5 + a.c11 * b.c6 + a.c15 * b.c7
+        c8: a.c0 * b.c8 + a.c4 * b.c9 + a.c8 * b.c10 + a.c12 * b.c11
+        c9: a.c1 * b.c8 + a.c5 * b.c9 + a.c9 * b.c10 + a.c13 * b.c11
+        c10: a.c2 * b.c8 + a.c6 * b.c9 + a.c10 * b.c10 + a.c14 * b.c11
+        c11: a.c3 * b.c8 + a.c7 * b.c9 + a.c11 * b.c10 + a.c15 * b.c11
+        c12: a.c0 * b.c12 + a.c4 * b.c13 + a.c8 * b.c14 + a.c12 * b.c15
+        c13: a.c1 * b.c12 + a.c5 * b.c13 + a.c9 * b.c14 + a.c13 * b.c15
+        c14: a.c2 * b.c12 + a.c6 * b.c13 + a.c10 * b.c14 + a.c14 * b.c15
+        c15: a.c3 * b.c12 + a.c7 * b.c13 + a.c11 * b.c14 + a.c15 * b.c15
+    }
+}
+
+pub fn Mat4.transform_point(m: Mat4, p: Vec3) -> Vec3 {
+    Vec3 {
+        x: m.c0 * p.x + m.c4 * p.y + m.c8 * p.z + m.c12
+        y: m.c1 * p.x + m.c5 * p.y + m.c9 * p.z + m.c13
+        z: m.c2 * p.x + m.c6 * p.y + m.c10 * p.z + m.c14
+    }
+}
+
+/// Przekształca wektor kierunkowy górną częścią 3×3 (bez przesunięcia).
+pub fn Mat4.transform_dir(m: Mat4, v: Vec3) -> Vec3 {
+    Vec3 {
+        x: m.c0 * v.x + m.c4 * v.y + m.c8 * v.z
+        y: m.c1 * v.x + m.c5 * v.y + m.c9 * v.z
+        z: m.c2 * v.x + m.c6 * v.y + m.c10 * v.z
+    }
+}
+
+/// Zapisuje 16 liczb kolumnowo do wycinka `out` pod indeksem `base`.
+pub fn Mat4.write_into(m: Mat4, mut out: [f32], base: u64) {
+    out[base + 0] = m.c0
+    out[base + 1] = m.c1
+    out[base + 2] = m.c2
+    out[base + 3] = m.c3
+    out[base + 4] = m.c4
+    out[base + 5] = m.c5
+    out[base + 6] = m.c6
+    out[base + 7] = m.c7
+    out[base + 8] = m.c8
+    out[base + 9] = m.c9
+    out[base + 10] = m.c10
+    out[base + 11] = m.c11
+    out[base + 12] = m.c12
+    out[base + 13] = m.c13
+    out[base + 14] = m.c14
+    out[base + 15] = m.c15
+}
+
+/// Odwraca macierz afiniczną (wiersz dolny `[0, 0, 0, 1]`).
+pub fn Mat4.inverse_affine(m: Mat4) -> Mat4 {
+    let a00: f32 = m.c0
+    let a10: f32 = m.c1
+    let a20: f32 = m.c2
+    let a01: f32 = m.c4
+    let a11: f32 = m.c5
+    let a21: f32 = m.c6
+    let a02: f32 = m.c8
+    let a12: f32 = m.c9
+    let a22: f32 = m.c10
+    let b00: f32 = a11 * a22 - a12 * a21
+    let b01: f32 = -(a10 * a22 - a12 * a20)
+    let b02: f32 = a10 * a21 - a11 * a20
+    let det: f32 = a00 * b00 + a01 * b01 + a02 * b02
+    if std.f32.abs(det) < 1.0e-12 {
+        return Mat4.identity()
+    }
+    let inv: f32 = 1.0 / det
+    let r00: f32 = b00 * inv
+    let r01: f32 = -(a01 * a22 - a02 * a21) * inv
+    let r02: f32 = (a01 * a12 - a02 * a11) * inv
+    let r10: f32 = b01 * inv
+    let r11: f32 = (a00 * a22 - a02 * a20) * inv
+    let r12: f32 = -(a00 * a12 - a02 * a10) * inv
+    let r20: f32 = b02 * inv
+    let r21: f32 = -(a00 * a21 - a01 * a20) * inv
+    let r22: f32 = (a00 * a11 - a01 * a10) * inv
+    let tx: f32 = -(r00 * m.c12 + r01 * m.c13 + r02 * m.c14)
+    let ty: f32 = -(r10 * m.c12 + r11 * m.c13 + r12 * m.c14)
+    let tz: f32 = -(r20 * m.c12 + r21 * m.c13 + r22 * m.c14)
+    Mat4 {
+        c0: r00, c1: r10, c2: r20, c3: 0.0
+        c4: r01, c5: r11, c6: r21, c7: 0.0
+        c8: r02, c9: r12, c10: r22, c11: 0.0
+        c12: tx, c13: ty, c14: tz, c15: 1.0
+    }
+}

@@ -1,0 +1,11 @@
+/// Narzędzia wiersza poleceń Krypty: przygotowanie modeli i zasobów.
+Package {
+    name: "krypta.tools"
+    entry: "krypta.tools.assets.main"
+    deps: [
+        Dep { name: "krypta.models", source: .Path { path: "../models" } }
+        Dep { name: "image", source: .Blood }
+    ]
+    caps: [.Fs, .Env, .Stdio]
+    test_caps: [.Fs, .Env, .Stdio]
+}
