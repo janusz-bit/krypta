@@ -1,0 +1,350 @@
+/// Sala stróżów: trzy przejścia, Odźwierny, brama i to, co mówią zakończenia tej połowy.
+namespace krypta.scenarios
+
+/// Sala z Mirą. Strażnicy czekają na posterunkach, a drużyna zna mapę i swoje talenty.
+priv fn below(seed: u32) -> krypta.core.Game needs { std.sys.Fs, std.test.Asserts } {
+    let g = started(WARTA, seed)
+    let _ = listen(mut g)
+    let _ = visit(mut g, "kaplica", "")
+    let _ = answer(mut g, "Nie. Wieś")
+    conjure(mut g, .Set { fact: "mira" })
+    conjure(mut g, .Join { hero: "mira" })
+    for pick in [("bran", krypta.core.Talent.Guard), ("ilsa", .Snuffer), ("mira", .LightFeet)] { let _ = act(mut g, .Learn { hero: pick.0.clone(), talent: pick.1 }) }
+    conjure(mut g, .Travel { place: "sala-strozow" })
+    learn_map(mut g)
+    g
+}
+
+/// Przed Odźwiernym, z jego pytaniem na ekranie. Strażnicy odstąpili, bo te testy pytają o rozmowę.
+priv fn before_gate(facts: Vec<(str, i32)>) -> krypta.core.Game needs { std.sys.Fs, std.test.Asserts } {
+    let g = below(1)
+    conjure(mut g, .StandDown {})
+    for f in facts { conjure(mut g, .Set { fact: f.0.clone(), value: f.1 }) }
+    let _ = does(mut g, "bran", "Porozmawiaj: o bramie")
+    let _ = listen(mut g)
+    g
+}
+
+/// Cała drużyna przechodzi za bramę i słucha. Zwraca kwestie i epilog.
+priv fn passes(mut g: krypta.core.Game, last: str) -> Vec<str> needs { std.test.Asserts } {
+    let out: Vec<str> = []
+    learn_map(mut g)
+    for hero in [("mira", at(24, 8)), ("bran", at(24, 7)), ("ilsa", at(23, 7))] {
+        if along(g, hero.0) { out.append_move(walks(mut g, hero.0, hero.1)) }
+    }
+    out.append_move(listen(mut g))
+    out.append_move(answer(mut g, last))
+    out.push(epilogue(g))
+    out
+}
+
+priv fn gate_open(g: krypta.core.Game) -> bool { g.view(.Director).things.any { t => t.id == "brama" && t.open } }
+
+// --- Trzy przejścia -----------------------------------------------------------------------
+
+test "przejście bez walki: Zimny płomień gasi znicz, a drużyna idzie bokiem, przez sypialnię" {
+    provide { std.sys.Host } {
+        let g = below(1)
+        sneaks(mut g, "ilsa", [at(8, 7)])
+        let _ = does(mut g, "ilsa", "Zgaś: Znicz łucznika")
+        // Śpiący kucharz słyszy tylko krok tuż obok, a w ciemności stróż widzi na dwa pola.
+        for hero in [("mira", at(20, 6)), ("bran", at(19, 5)), ("ilsa", at(18, 4))] {
+            sneaks(mut g, hero.0, [at(5, 3), at(8, 4), at(12, 4), at(16, 3)])
+            if offers(g, hero.0, "Otwórz: Drzwi sypialni") { let _ = does(mut g, hero.0, "Otwórz: Drzwi sypialni") }
+            sneaks(mut g, hero.0, [at(18, 3), at(18, 4), hero.1])
+        }
+        assert g.state.battle is .None
+        for id in ["lucznik", "wartownik"] { assert stance(g, id) == .Watching }
+        for id in ["kucharz", "pacholek"] { assert stance(g, id) == .Asleep }
+        assert heard(does(mut g, "mira", "Porozmawiaj: o bramie"), "Kto idzie i z czyjego rozkazu?")
+        let _ = listen(mut g)
+        let _ = answer(mut g, "Otwórzcie.")
+        let _ = answer(mut g, "Przysięgamy. Nie podejdziemy")
+        assert gate_open(g) && g.state.battle is .None
+        sneaks(mut g, "mira", [at(24, 7)])
+        sneaks(mut g, "bran", [at(24, 8)])
+        sneaks(mut g, "ilsa", [at(19, 5), at(20, 6), at(23, 8)])
+        let _ = listen(mut g)
+        let _ = answer(mut g, "Nie ruszajcie się.")
+        assert g.state.ending == "za-brama" && up(g, "lucznik")
+    }
+}
+
+test "przejście ogniem: skrzynie płoną i łucznik traci osłonę" {
+    provide { std.sys.Host } {
+        let g = below(1)
+        sneaks(mut g, "ilsa", [at(6, 7)])
+        let _ = act(mut g, .Attack { unit: "ilsa", attack: "fire_bolt", target: "skrzynie-14-8" })
+        let before = g.state.units[g.state.find("ilsa") ?? 0].at
+        assert before == at(6, 7)
+        let log = act(mut g, .Throw { unit: "bran", at: at(9, 8) })
+        for _ in 0..4 { if g.state.battle is .None { log.append_move(act(mut g, .Throw { unit: "bran", at: at(9, 8) })) } }
+        if !(g.state.battle is .None) { let _ = wins(mut g) }
+        for y in 7..10 { assert !g.view(.Director).things.any { t => t.id == "skrzynie-14-$y" } }
+    }
+}
+
+test "przejście siłą: korytarzem, pod ostrzałem" {
+    provide { std.sys.Host } {
+        let g = below(1)
+        let _ = act(mut g, .Torch { unit: "bran", lit: true })
+        let _ = act(mut g, .March { unit: "bran", to: at(8, 8) })
+        assert !(g.state.battle is .None)
+        let _ = wins(mut g)
+        assert !up(g, "lucznik") && place_of(g) == "sala-strozow"
+        // Kamień milowy i nagrody nie liczą pokonanych.
+        assert g.state.level == 1 && g.state.candles == 0
+    }
+}
+
+// --- Dylemat 2: przysięga -------------------------------------------------------------------
+
+test "przysięga szczera otwiera bramę od razu i zostaje przy Branie do końca" {
+    provide { std.sys.Host } {
+        let g = before_gate([])
+        let _ = answer(mut g, "Otwórzcie.")
+        assert heard(answer(mut g, "Przysięgamy. Nie podejdziemy"), "Przepraszamy, że skrzypi")
+        assert gate_open(g) && fact(g, "przysiega") == 1 && fact(g, "szczera") == 1 && fact(g, "brama") == 1
+        assert remembers(g, "bran", true, "mówiliście poważnie") && remembers(g, "mira", false, "oddaliście drogę")
+        assert heard(does(mut g, "bran", "Porozmawiaj: o tym, co dalej"), "Mówimy, żebyście wiedzieli, którędy nie iść")
+        let _ = listen(mut g)
+        let lines = passes(mut g, "Nie ruszajcie się.")
+        assert heard(lines, "Dalej nie idę. Dałem słowo.") && heard(lines, "Bran przysiągł, że do muru nie podejdzie.")
+    }
+}
+
+test "kłamstwo: udane, okupione świecą albo imionami i przyłapane" {
+    provide { std.sys.Host } {
+        let g = before_gate([])
+        let _ = answer(mut g, "Otwórzcie.")
+        assert heard(attempts(mut g, "Przysięgamy. (Kłamiecie.)", .Success), "Kto by kłamał umarłym")
+        assert gate_open(g) && fact(g, "przysiega") == 1 && fact(g, "szczera") == 0 && remembers(g, "bran", false, "Przysięgliście na kłamstwo")
+        assert heard(passes(mut g, "Odpukajcie"), "staje do bramy tyłem")
+        let purses: Vec<i32> = [0, 2]
+        for candles in purses {
+            let paid = before_gate([])
+            paid.state.candles = candles
+            let _ = answer(mut paid, "Otwórzcie.")
+            assert heard(attempts(mut paid, "Przysięgamy. (Kłamiecie.)", .Cost), if candles == 0 { "zapisujemy wasze imiona" } else { "Świecę proszę zostawić" })
+            assert fact(paid, "zastaw") == 1 && paid.state.candles == if candles == 0 { 0 } else { 1 }
+        }
+    }
+}
+
+test "przyłapani dowiadują się czegoś o kapitanie i wracają po nocy, z trudniejszą próbą" {
+    provide { std.sys.Host } {
+        let g = before_gate([])
+        let _ = answer(mut g, "Otwórzcie.")
+        assert heard(attempts(mut g, "Przysięgamy. (Kłamiecie.)", .Failure), "Tak samo mówił kapitan") && !gate_open(g) && !talking(g)
+        assert heard(does(mut g, "bran", "Porozmawiaj: o tym, na co czeka"), "Kto skłamał, dziś już nic nie mówi")
+        let _ = listen(mut g)
+        let _ = visit(mut g, "kaplica", "")
+        let _ = night(mut g)
+        let _ = visit(mut g, "sala-strozow", "")
+        let _ = does(mut g, "bran", "Porozmawiaj: o bramie")
+        let _ = listen(mut g)
+        let _ = answer(mut g, "Otwórzcie.")
+        assert replies(g)[1].previews[0].modifiers.any { m => m.text == "raz już was przyłapał" && m.by == -2 }
+    }
+}
+
+test "odmowa kosztuje noc, a po niej Odźwierny otwiera sam" {
+    provide { std.sys.Host } {
+        let g = before_gate([])
+        let _ = answer(mut g, "Otwórzcie.")
+        assert heard(answer(mut g, "Nie. Takiej przysięgi"), "Pierwsza od stu lat") && !gate_open(g)
+        assert remembers(g, "bran", true, "słowa na wiatr") && remembers(g, "ilsa", true, "czego nie sprawdziliście")
+        assert heard(does(mut g, "bran", "Porozmawiaj: o tym, na co czeka"), "Jedna rzecz na jedną noc")
+        let _ = listen(mut g)
+        let _ = visit(mut g, "kaplica", "")
+        let _ = night(mut g)
+        let _ = visit(mut g, "sala-strozow", "")
+        assert heard(does(mut g, "bran", "Porozmawiaj: o waszej odmowie"), "ten przysięga od razu")
+        let _ = listen(mut g)
+        assert gate_open(g) && fact(g, "przysiega") == 0 && fact(g, "brama") == 2
+        assert heard(passes(mut g, "Nie ruszajcie się."), "Bran niczego nie przysięgał")
+    }
+}
+
+test "kto zna prawdę, nie musi przysięgać; bez tropu odpowiedź ma powód" {
+    provide { std.sys.Host } {
+        let g = before_gate([])
+        let _ = answer(mut g, "Otwórzcie.")
+        assert replies(g)[3].locked == "Nie wiecie, kto był za murem."
+        let wise = before_gate([("tropy", 1)])
+        let _ = answer(mut wise, "Otwórzcie.")
+        assert heard(answer(mut wise, "Za murem byli żywi."), "Nikt nie zapytał, na co") && gate_open(wise) && fact(wise, "przysiega") == 0
+        assert remembers(wise, "ilsa", true, "prawdę o jego warcie") && remembers(wise, "bran", false, "bez rozkazu")
+        let _ = visit(mut wise, "kaplica", "")
+        assert heard(does(mut wise, "bran", "Porozmawiaj: o Odźwiernym"), "Zapytał kogoś z dołu")
+    }
+}
+
+// --- Zeznanie --------------------------------------------------------------------------------
+
+test "zeznanie Odźwiernego: próba, krzyk i pieśń, a rytm od Miry ułatwia rozmowę" {
+    provide { std.sys.Host } {
+        let g = before_gate([("rytm", 1), ("tablica", 1), ("trop-list", 1)])
+        let _ = answer(mut g, "Czego pilnujecie?")
+        let known = [m.text.clone() for m in replies(g)[0].previews[0].modifiers]
+        for text in ["znacie rytm pukania", "znacie słowa przysięgi", "macie list wójta"] { assert known.contains(text) }
+        assert heard(attempts(mut g, "Jeśli leżą tam zmarli", .Success), "Śpiewaliśmy, żeby nie słyszeć") && fact(g, "trop-zeznanie") == 1 && fact(g, "tropy") == 1
+        assert !replies(g).any { c => c.text == "Czego pilnujecie?" }
+        let loud = before_gate([])
+        let _ = answer(mut loud, "Czego pilnujecie?")
+        assert heard(attempts(mut loud, "Jeśli leżą tam zmarli", .Cost), "PUKAŁO!") && fact(loud, "tropy") == 1
+        let sung = before_gate([])
+        let _ = answer(mut sung, "Czego pilnujecie?")
+        assert heard(attempts(mut sung, "Jeśli leżą tam zmarli", .Failure), "nic nie było, nic nie będzie") && fact(sung, "tropy") == 0
+        // Pieśń zdradza, przed czym się broni, więc druga próba jest łatwiejsza.
+        let _ = does(mut sung, "bran", "Porozmawiaj: o bramie")
+        let _ = listen(mut sung)
+        let _ = answer(mut sung, "Czego pilnujecie?")
+        assert replies(sung)[0].previews[0].modifiers.any { m => m.text == "słyszeliście, jak śpiewa" }
+        let _ = answer(mut sung, "Zostawmy to.")
+        assert heard(answer(mut sung, "Wrócimy."), "Będziemy.")
+    }
+}
+
+test "oba tropy razem słychać u Ilsy i w epilogu" {
+    provide { std.sys.Host } {
+        let g = before_gate([])
+        let _ = answer(mut g, "Czego pilnujecie?")
+        let _ = attempts(mut g, "Jeśli leżą tam zmarli", .Success)
+        let _ = answer(mut g, "Wrócimy.")
+        let _ = tries(mut g, "mira", "Otwórz zamek: Kufer kapitana", .Success)
+        let _ = listen(mut g)
+        assert fact(g, "tropy") == 2
+        let _ = visit(mut g, "kaplica", "")
+        assert heard(does(mut g, "bran", "Porozmawiaj: o tym, kto puka"), "jak dwie połowy talerza")
+        let _ = listen(mut g)
+        let _ = visit(mut g, "sala-strozow", "")
+        let _ = does(mut g, "bran", "Porozmawiaj: o bramie")
+        let _ = listen(mut g)
+        let _ = answer(mut g, "Otwórzcie.")
+        let _ = answer(mut g, "Za murem byli żywi.")
+        assert heard(passes(mut g, "Nie ruszajcie się."), "Ilsa ma list i zeznanie.")
+    }
+}
+
+// --- Co dylemat 4 zmienia przy bramie -----------------------------------------------------------
+
+test "trzy odpowiedzi na wyznanie Miry to trzy różne słowa do Odźwiernego" {
+    provide { std.sys.Host } {
+        let ways: Vec<(i32, str, str, str)> = [
+            (1, "Gromnica sama nie zgasła.", "twarzą w złą stronę", "Mira mówi do was per „państwo”")
+            (2, "To ja ją wzięłam.", "Tego w regulaminie nie ma", "Tylko torby już nie zasłania")
+            (3, "Poświećcie mu niedopałkiem.", "na chwilę usiąść", "Niedopałek leży w notesie Ilsy")
+        ]
+        for way in ways {
+            let g = before_gate([("wyznanie", way.0)])
+            assert replies(g).len() == 4
+            assert heard(answer(mut g, way.1), way.2) && gate_open(g) && fact(g, "brama") == 3 && fact(g, "przysiega") == 0
+            assert heard(passes(mut g, "Nie ruszajcie się."), way.3)
+        }
+        // Bez wyznania żadnego z tych słów nie ma.
+        assert replies(before_gate([])).len() == 3
+    }
+}
+
+test "światło niedopałka uspokaja całą salę" {
+    provide { std.sys.Host } {
+        let g = below(1)
+        conjure(mut g, .Set { fact: "wyznanie", value: 3 })
+        conjure(mut g, .Travel { place: "sala-strozow" })
+        sneaks(mut g, "ilsa", [at(8, 7)])
+        let _ = does(mut g, "ilsa", "Zgaś: Znicz łucznika")
+        sneaks(mut g, "mira", [at(5, 3), at(8, 4), at(12, 4), at(16, 3)])
+        let _ = does(mut g, "mira", "Otwórz: Drzwi sypialni")
+        sneaks(mut g, "mira", [at(18, 3), at(18, 4), at(20, 6)])
+        let _ = does(mut g, "mira", "Porozmawiaj: o bramie")
+        let _ = listen(mut g)
+        let _ = answer(mut g, "Poświećcie mu niedopałkiem.")
+        for id in ["lucznik", "wartownik", "kucharz", "pacholek"] { assert stance(g, id) == .Yielded }
+    }
+}
+
+// --- Brama inaczej ---------------------------------------------------------------------------
+
+test "brama wyważona: Odźwierny mówi, że nikt tego nie próbował" {
+    provide { std.sys.Host } {
+        let g = below(1)
+        conjure(mut g, .StandDown {})
+        // Próg 28 daje tylko koszt albo naturalną dwudziestkę.
+        let lines = tries(mut g, "bran", "Wyważ: Brama", .Triumph)
+        lines.append_move(listen(mut g))
+        assert heard(lines, "nikt z nas nie sprawdził, czy puści") && fact(g, "brama") == 4
+        assert remembers(g, "bran", false, "Wyłamaliście bramę") && remembers(g, "mira", true, "o pozwolenie")
+        assert heard(does(mut g, "bran", "Porozmawiaj: o tym, co dalej"), "Komuś się coś stało")
+        let _ = listen(mut g)
+        let _ = visit(mut g, "kaplica", "")
+        assert heard(does(mut g, "bran", "Porozmawiaj: o Odźwiernym"), "a brama ledwo trzymała")
+    }
+}
+
+test "brama spalona z daleka liczy się tak samo, gdy ktoś przejdzie przez próg" {
+    provide { std.sys.Host } {
+        let g = below(1)
+        conjure(mut g, .StandDown {})
+        let _ = act(mut g, .Move { unit: "ilsa", to: at(18, 6) })
+        let _ = act(mut g, .Attack { unit: "ilsa", attack: "fire_bolt", target: "brama" })
+        for _ in 0..4 { let _ = act(mut g, .Throw { unit: "ilsa", at: at(18, 9) }) }
+        let lines = said(act(mut g, .Move { unit: "mira", to: at(22, 8) }))
+        lines.append_move(listen(mut g))
+        assert heard(lines, "Trzymał ją strach. Nie zamek.") && fact(g, "brama") == 4
+    }
+}
+
+test "drugie wejście prowadzi za bramę bez słowa do Odźwiernego" {
+    provide { std.sys.Host } {
+        let g = below(1)
+        conjure(mut g, .StandDown {})
+        conjure(mut g, .Set { fact: "wyznanie", value: 2 })
+        conjure(mut g, .Set { fact: "po-wyznaniu" })
+        let _ = visit(mut g, "kaplica", "")
+        let _ = visit(mut g, "sala-strozow", "")
+        let _ = does(mut g, "mira", "Otwórz: Obluzowana płyta")
+        assert heard(passes(mut g, "Odpukajcie"), "Ktoś za murem wie już, że jesteście.") && fact(g, "brama") == 0 && !gate_open(g)
+    }
+}
+
+test "Odźwierny może zginąć od waszego czaru: klucz wypada, a brama staje otworem" {
+    provide { std.sys.Host } {
+        let g = below(1)
+        conjure(mut g, .StandDown {})
+        g.state.units[g.state.find("odzwierny") ?? 0].hp = 1
+        let _ = act(mut g, .Move { unit: "ilsa", to: at(17, 8) })
+        assert heard(said(act(mut g, .Cast { unit: "ilsa", at: at(20, 6) })), "Klucz trzymał do końca")
+        assert gate_open(g) && fact(g, "brama") == 5 && remembers(g, "bran", false, "zginął na posterunku")
+        let _ = visit(mut g, "kaplica", "")
+        assert heard(does(mut g, "bran", "Porozmawiaj: o Odźwiernym"), "Klucz wypadł mu z ręki")
+    }
+}
+
+test "Odźwierny liczy noce, także te po ciemku" {
+    provide { std.sys.Host } {
+        let counts: Vec<(i32, str)> = [(0, "trzy po ciemku"), (1, "cztery po ciemku"), (2, "pięć po ciemku")]
+        for nights in counts {
+            let g = below(1)
+            conjure(mut g, .StandDown {})
+            conjure(mut g, .Set { fact: "noce", value: nights.0 })
+            assert heard(does(mut g, "bran", "Porozmawiaj: o bramie"), nights.1)
+            let _ = listen(mut g)
+            let _ = answer(mut g, "Wrócimy.")
+            assert heard(does(mut g, "bran", "Porozmawiaj: o bramie"), "Brama bez zmian")
+        }
+    }
+}
+
+test "w sypialni leży ogarek, a dziewiąta prycza należy do kapitana" {
+    provide { std.sys.Host } {
+        let g = below(1)
+        let lines = walks(mut g, "mira", at(8, 3))
+        assert heard(lines, "Jedna nietknięta") && heard(lines, "Ten w fartuchu") && fact(g, "prycze") == 1
+        assert heard(does(mut g, "mira", "Otwórz: Skrzynka przy pryczy"), "na święta") && g.state.candles == 1
+        // Kto liczył prycze, ma o czym przypomnieć wójtowi.
+        conjure(mut g, .Set { fact: "podejrzenie" })
+        let _ = visit(mut g, "kaplica", "")
+        assert heard(does(mut g, "bran", "Porozmawiaj: o gromnicy"), "Dziewięć prycz tam stoi")
+    }
+}

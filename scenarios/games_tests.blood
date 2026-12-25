@@ -1,0 +1,101 @@
+/// Próbne gry botów na prawdziwych plikach. Pełny raport z 200 gier drukuje `krypta.tools.scenario.main`.
+namespace krypta.scenarios
+
+/// Raport z gier o ziarnach `from..to`.
+priv fn trials(id: str, from: u32, to: u32) -> krypta.core.Report needs { std.sys.Fs, std.test.Asserts } {
+    let w = krypta.core.World.new(load(id))
+    let r = krypta.core.Report {}
+    for seed in from..to { r.play(w, krypta.core.Setup { seed }) }
+    r
+}
+
+/// Każda gra doszła do końca, sceny się nie zapętliły, a ekran klęski nie padł ani razu.
+priv fn assert_flows(r: krypta.core.Report) needs { std.test.Asserts } {
+    if !r.stuck.is_empty() || !r.looped.is_empty() || r.refused > 0 || r.defeats > 0 { std.test.fail_msg(r.text()) }
+}
+
+/// Procent wygranych starć w miejscu o tym numerze.
+priv fn rate(r: krypta.core.Report, place: u64) -> i32 { 100 * r.fights[place].won / r.fights[place].fought }
+
+test "kontrola nie ma do trzech scenariuszy żadnych uwag" {
+    provide { std.sys.Host } { for id in [WARTA, KRYPTA, RELIKWIA] { assert krypta.core.review(load(id)) == [] } }
+}
+
+// Dwieście gier kampanii jest w pięciu testach, bo jeden trwałby na CI dłużej niż limit.
+test "Ostatnia warta, gry 0-39: każda dochodzi do zakończenia, a starcia i noclegi mieszczą się w celach" {
+    provide { std.sys.Host } {
+        let r = trials(WARTA, 0, 40)
+        assert_flows(r)
+        // Cel z `docs/projekt.md` to 55-85% i 1-2 noclegi na 200 gier; czterdzieści odchyla się mocniej.
+        for place in [0u64, 2] { assert rate(r, place) >= 50 && rate(r, place) <= 90 }
+        assert r.nights * 10 >= 7 * 40 && r.nights <= 2 * 40
+    }
+}
+test "Ostatnia warta, gry 40-79: każda dochodzi do zakończenia" { provide { std.sys.Host } { assert_flows(trials(WARTA, 40, 80)) } }
+test "Ostatnia warta, gry 80-119: każda dochodzi do zakończenia" { provide { std.sys.Host } { assert_flows(trials(WARTA, 80, 120)) } }
+test "Ostatnia warta, gry 120-159: każda dochodzi do zakończenia" { provide { std.sys.Host } { assert_flows(trials(WARTA, 120, 160)) } }
+test "Ostatnia warta, gry 160-199: każda dochodzi do zakończenia" { provide { std.sys.Host } { assert_flows(trials(WARTA, 160, 200)) } }
+
+/// Sceny, których bot nie zagra: sam nie strzela w drzwi ani we własnych rozmówców. Mają nagrane przejścia
+/// w `kruchta_tests`, `kaplica_tests` i `sala_tests`.
+const BY_HAND: [str; 6] = ["`bez-drzwi`", "`wiezniarka-ginie`", "`wojt-ginie`", "`brama-bez-drzwi`", "`odzwierny-ginie`", "`odzwierny-ginie-brama`"]
+
+test "Ostatnia warta: każdą scenę, węzeł i odpowiedź ktoś widział" {
+    provide { std.sys.Host } {
+        // Ziarna z 0-199, które razem pokazują wszystko. Po zmianie opowieści mogą być inne: wypisz raport z 200 gier
+        // i dobierz je na nowo, a gdy czegoś nie widać w żadnej z nich, popraw scenariusz.
+        let r = krypta.core.Report {}
+        let w = krypta.core.World.new(load(WARTA))
+        for seed in [75u32, 72, 48, 162, 155, 2] { r.play(w, krypta.core.Setup { seed }) }
+        let missed: Vec<str> = []
+        for list in [r.endings.clone(), r.scenes.clone(), r.nodes.clone(), r.choices.clone()] {
+            for x in list {
+                let own = false
+                for id in BY_HAND { own = own || x.name.starts_with(id) }
+                if x.seen == 0 && !x.extra && !own { missed.push(x.name.clone()) }
+            }
+        }
+        if !missed.is_empty() { std.test.fail_msg(std.text.join(missed, ", ")) }
+    }
+}
+
+test "to samo ziarno daje ten sam raport" {
+    provide { std.sys.Host } {
+        for id in [WARTA, KRYPTA, RELIKWIA] { assert trials(id, 7, 10).text() == trials(id, 7, 10).text() }
+    }
+}
+
+test "Krypta stróżów: dwieście gier, w tym wygrane i przegrane" {
+    provide { std.sys.Host } {
+        let r = trials(KRYPTA, 0, 200)
+        assert r.stuck.is_empty() && r.looped.is_empty() && r.refused == 0
+        assert rate(r, 0) >= 55 && rate(r, 0) <= 85 && r.scenes.all { s => s.seen > 0 }
+    }
+}
+
+test "Relikwia pod ołtarzem: dwieście gier, a strażnik relikwii budzi się w każdej wygranej" {
+    provide { std.sys.Host } {
+        let r = trials(RELIKWIA, 0, 200)
+        assert r.stuck.is_empty() && r.looped.is_empty() && r.refused == 0
+        assert rate(r, 0) >= 55 && rate(r, 0) <= 85 && r.scenes.all { s => s.seen > 0 }
+        for s in r.scenes { if s.name == "`chlod`" { assert s.seen >= r.games.to_i32() - r.defeats } }
+    }
+}
+
+// --- Te same mapy i teksty co w starych misjach --------------------------------------------------
+
+// Ten test znika razem z katalogiem `missions/`.
+test "krótkie misje zachowują mapy, imiona i teksty ze starych plików" {
+    provide { std.sys.Host } {
+        for id in [KRYPTA, RELIKWIA] {
+            let now = load(id)
+            let old = std.sys.Fs.read_text("missions/$id.json") ?? ""
+            assert !old.is_empty()
+            for row in now.places[0].map { assert old.contains("\"$row\"") }
+            assert old.contains(now.title) && old.contains(now.intro)
+            for h in now.heroes { assert old.contains("\"name\": \"${h.name}\"") }
+            for u in now.places[0].units { assert old.contains("\"name\": \"${u.name}\"") }
+            for s in now.scenes { for e in s.effects { if e is .Say { text, .. } { assert old.contains(text) } } }
+        }
+    }
+}
