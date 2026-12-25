@@ -1,15 +1,15 @@
 /// Wzrok, światło, mgła, zauważanie i alarm.
 namespace krypta.core
 
-const TORCH_LIGHT: i32 = 5
-const BRAZIER_LIGHT: i32 = 5
-const FIRE_LIGHT: i32 = 4
+pub const TORCH_LIGHT: i32 = 5
+pub const BRAZIER_LIGHT: i32 = 5
+pub const FIRE_LIGHT: i32 = 4
 /// Z tylu pól widać i bez światła.
-const NEAR: i32 = 2
+pub const NEAR: i32 = 2
 /// Z tylu pól czuwający zauważa bohatera stojącego w świetle.
-const NOTICE: i32 = 12
+pub const NOTICE: i32 = 12
 /// Z tylu pól alarm podrywa następnych.
-const ALARM: i32 = 5
+pub const ALARM: i32 = 5
 
 pub fn sees(w: World, s: State, a: Pos, b: Pos) -> bool { w.grids[s.place].sees_past(s.barriers(), a, b) }
 
@@ -29,7 +29,7 @@ priv fn lamps(w: World, s: State, moved: Option<(u64, Pos)>) -> Vec<Lamp> {
         out.push(Lamp { at, reach: TORCH_LIGHT })
     }
     for t in board.things {
-        if t.kind == .Brazier && t.lit && !t.gone { out.push(Lamp { at: t.at, reach: BRAZIER_LIGHT }) }
+        if t.kind.shines() && t.lit && !t.gone { out.push(Lamp { at: t.at, reach: BRAZIER_LIGHT }) }
     }
     for i in 0..board.fire.len() {
         if board.fire[i] > 0 { out.push(Lamp { at: g.pos(i), reach: FIRE_LIGHT }) }

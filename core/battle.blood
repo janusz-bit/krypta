@@ -1,13 +1,13 @@
 /// Walka: inicjatywa, tury, ciosy, czar, pomoc, odpychanie, zapowiedzi i powalenie.
 namespace krypta.core
 
-const BATTLE_NOISE: i32 = 8
-const MELEE_NOISE: i32 = 6
-const SHOT_NOISE: i32 = 3
+pub const BATTLE_NOISE: i32 = 8
+pub const MELEE_NOISE: i32 = 6
+pub const SHOT_NOISE: i32 = 3
 /// Tyle pełnych rund bez widoku drużyny i wrogowie przestają walczyć.
-const TRAIL_ROUNDS: i32 = 2
+pub const TRAIL_ROUNDS: i32 = 2
 /// Kości ciosu Miry.
-const SNEAK: Dice = Dice { count: 2, sides: 6 }
+pub const SNEAK: Dice = Dice { count: 2, sides: 6 }
 
 /// Okoliczności ciosu w kolejności z zasad. Tekst i liczba stoją tylko tutaj.
 @derive(Copy, Eq)
@@ -33,6 +33,9 @@ pub struct Edges {
     /// Każde trafienie jest krytyczne (Z cienia).
     pub sure: bool
 }
+
+/// Wszystkie okoliczności ciosu, w kolejności z zasad; dla przewodnika autora.
+pub fn edge_list() -> Vec<Modifier> { [Modifier { text: e.text(), by: e.by() } for e in EDGES] }
 
 /// Pomoc towarzysza jako okoliczność rzutu, który nie jest ciosem.
 pub fn helped_edge() -> Modifier { Modifier { text: Edge.Helped.text(), by: Edge.Helped.by() } }

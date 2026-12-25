@@ -5,7 +5,7 @@ pub const UNREACHED: i32 = std.i32.MAX
 /// Budżet ruchu poza walką: większy niż każda droga na mapie.
 pub const ANY_DISTANCE: i32 = 100_000
 /// Tyle kroków poza walką to jedna chwila.
-const STEPS_PER_MOMENT: i32 = 6
+pub const STEPS_PER_MOMENT: i32 = 6
 /// Tyle kosztuje przejście przez zajęte pole.
 const SQUEEZE: i32 = 2
 /// Tyle dopłaca wróg za otwarcie drzwi, przez które właśnie przechodzi.

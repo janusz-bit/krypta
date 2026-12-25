@@ -2,14 +2,14 @@
 namespace krypta.core
 
 pub const STEP_NOISE: i32 = 1
-const PARTY_NOISE: i32 = 3
-const RUBBLE_NOISE: i32 = 2
-const STONE_NOISE: i32 = 5
-const STONE_RANGE: i32 = 8
+pub const PARTY_NOISE: i32 = 3
+pub const RUBBLE_NOISE: i32 = 2
+pub const STONE_NOISE: i32 = 5
+pub const STONE_RANGE: i32 = 8
 /// Tyle siły zabiera hałasowi ściana albo zamknięte drzwi.
-const MUFFLE: i32 = 3
+pub const MUFFLE: i32 = 3
 /// Tyle ruchu ma nasłuchujący w jednej chwili.
-const PROWL: i32 = 3
+pub const PROWL: i32 = 3
 
 // --- Hałas ----------------------------------------------------------------------
 
