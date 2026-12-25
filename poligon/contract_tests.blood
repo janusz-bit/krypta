@@ -52,7 +52,7 @@ test "przy wejściu na każde stanowisko stoi tablica: co zrobić i co ma się s
         for p in sc.places {
             let .Some(i) = p.props.find_index({ t => t.id == "tablica-${p.id}" }) else { std.test.fail_msg("`${p.id}` nie ma tablicy."); continue }
             let board = p.props[i]
-            assert board.kind == .Inscription && board.name == "Stanowisko: ${p.name}" && board.at.dist(p.entries[0].at) <= NEAR_ENTRY
+            assert board.kind == .Inscription && board.name == "Tablica „${p.name}”" && board.at.dist(p.entries[0].at) <= NEAR_ENTRY
         }
         // Każda inskrypcja coś mówi, i to krótko.
         for p in sc.places {

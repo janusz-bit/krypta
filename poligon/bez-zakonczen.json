@@ -24,7 +24,7 @@
       "entries": [{"id": "wejscie", "at": [2, 3]}],
       "props": [
         {"id": "tablica", "kind": "inscription", "name": "Izba bez zakończeń", "at": [2, 2]},
-        {"id": "znicz", "kind": "brazier", "name": "Znicz do zapalenia", "at": [5, 2]}
+        {"id": "znicz", "kind": "brazier", "name": "Znicz", "at": [5, 2]}
       ],
       "zones": [{"id": "prog", "at": [7, 1], "size": [2, 6]}]
     }

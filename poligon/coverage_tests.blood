@@ -66,10 +66,33 @@ test "Rozmowa: tematy, próby na trzy sposoby, stawki i zamknięte odpowiedzi" {
 test "Skutki: dźwignie, mistrz gry i zmiana grającego" { provide { std.sys.Host } { station("skutki", 20) } }
 test "Warunki: każdy napis raz mówi TAK, a raz NIE" { provide { std.sys.Host } { station("warunki", 8) } }
 test "Talenty: dwanaście zadań" { provide { std.sys.Host } { station("talenty", 12) } }
-test "Zakończenia: epilog mówi o tym, co się stało" { provide { std.sys.Host } { station("konce", 2) } }
+test "Zakończenia: każda droga dochodzi do wpisu w księdze" { provide { std.sys.Host } { station("konce", 4) } }
 
 test "małe pliki: wygrana samymi celami i klęska, która kończy opowieść" {
     provide { std.sys.Host } { for id in ["bez-zakonczen", "bez-obozu"] { assert played(id, "$id-").len() == walks(id).len() && !walks(id).is_empty() } }
+}
+
+/// Epilog po przejściu, tak jak widzi go gracz. Dziennik go nie zna, więc przejście samo by tego nie sprawdziło.
+priv fn epilogue(name: str) -> str needs { std.sys.Fs, std.test.Asserts } {
+    let world = krypta.core.World.new(scenario("poligon"))
+    for t in walks("poligon") {
+        if t.name != name { continue }
+        let .Some(state) = t.play(world).state else { break }
+        let view = krypta.core.Game { world: world.clone(), state: state.clone() }.view(.Party)
+        if view.ending is .Some(e) { return std.text.join([l.text.clone() for l in e.lines], " ") }
+    }
+    std.test.fail_msg("Przejście `$name` nie doszło do epilogu.")
+    ""
+}
+
+test "epilog mówi o tym, co naprawdę się stało" {
+    provide { std.sys.Host } {
+        assert epilogue("konce-zgoda") == "Straż przyjęła księgę bez jednego pytania. Bran podpisał się pierwszy. Janko dopisał na marginesie, że on też tam był."
+        assert epilogue("konce-niezgoda") == "Straż przyjęła księgę bez jednego pytania. Podpisy stoją daleko od siebie."
+        assert epilogue("konce-do-poprawy") == "Poligon zamknięto do wiosny. W rubryce „straty” jest zero. Ilsa zrobiła z tego osobny rozdział."
+        assert epilogue("konce-po-klesce").contains("ile razy trzeba było was zbierać z posadzki")
+        assert epilogue("skutki-koniec") == "Ktoś pociągnął za dźwignię, zanim reszta skończyła."
+    }
 }
 
 /// Gra przejścia stanowiska. `least` pilnuje, żeby test nie przeszedł, bo nie znalazł żadnego.

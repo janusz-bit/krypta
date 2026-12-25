@@ -23,7 +23,7 @@
       "entries": [{"id": "wejscie", "at": [2, 3]}],
       "props": [
         {"id": "tablica", "kind": "inscription", "name": "Jama bez obozu", "at": [2, 2]},
-        {"id": "strop", "kind": "lever", "name": "Dźwignia: strop", "at": [5, 5]},
+        {"id": "strop", "kind": "lever", "name": "Dźwignia (strop)", "at": [5, 5]},
         {"id": "wyjscie", "kind": "door", "name": "Drzwi na wschodzie", "at": [8, 3]}
       ]
     }
