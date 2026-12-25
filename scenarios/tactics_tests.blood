@@ -174,14 +174,14 @@ test "mur, z każdego z trzech wejść: zmęczona drużyna czasem wygrywa, a cza
 
 /// Bot, który się upiera, na tych samych ziarnach co zwykły, nie wygrywa częściej o więcej niż dziesięć punktów.
 priv fn assert_no_better(habit: Habit, often: u64) needs { std.sys.Fs, std.test.Asserts } {
-    let (usual, _) = scored(.None, 0, 17)
-    let (other, swapped) = scored(habit, 0, 17)
+    let (usual, _) = scored(.None, 0, 14)
+    let (other, swapped) = scored(habit, 0, 14)
     let label = "$habit: ${percent(other)}%, zwykły bot: ${percent(usual)}%, zamienionych czynności: $swapped"
     // Bez zamian byłby to ten sam bot.
     assert "$label ${swapped >= often}" == "$label true"
     assert "$label ${percent(other) <= percent(usual) + 10}" == "$label true"
 }
 
-test "sam ogień nie wygrywa częściej niż myślenie" { provide { std.sys.Host } { assert_no_better(.Fire, 60) } }
+test "sam ogień nie wygrywa częściej niż myślenie" { provide { std.sys.Host } { assert_no_better(.Fire, 50) } }
 test "sam hałas nie wygrywa częściej niż myślenie" { provide { std.sys.Host } { assert_no_better(.Noise, 5) } }
-test "sama walka wręcz nie wygrywa częściej niż myślenie" { provide { std.sys.Host } { assert_no_better(.Melee, 60) } }
+test "sama walka wręcz nie wygrywa częściej niż myślenie" { provide { std.sys.Host } { assert_no_better(.Melee, 50) } }

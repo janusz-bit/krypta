@@ -71,6 +71,16 @@ test "hałasem w innym kącie: dzwonek zabiera śpiących na drugi koniec, a dru
             for _ in 0..3 { if spot_of(g, "bran") != to && g.state.battle is .None { let _ = act(mut g, .March { unit: "bran", to }) } }
         }
         assert g.state.battle is .None && spot_of(g, "bran") == at(21, 11)
+        // Gdy sąsiedzi już nie wstaną, dzwonek dalej dzwoni, a Maciej nie ma się z kim dziwić.
+        let empty = bones([])
+        for id in SLEEPERS { conjure(mut empty, .Hurt { unit: id.clone(), amount: 100 }) }
+        let lines = does(mut empty, "bran", "Pociągnij: Sznur dzwonka")
+        assert heard(lines, "Nikt nie wstaje.") && !heard(lines, "na mszę")
+        goes_round(mut empty, "bran", at(21, 11))
+        let _ = does(mut empty, "bran", "Porozmawiaj: o drodze na górę")
+        let _ = listen(mut empty)
+        let _ = answer(mut empty, "Zostań tu.")
+        assert heard(does(mut empty, "bran", "Porozmawiaj: o tym, że już idziemy"), "z sąsiadami pożegnałem")
         // Ten sam marsz bez dzwonka budzi organistę.
         let loud = bones([])
         for to in [at(2, 8), at(6, 9), at(12, 9)] { let _ = act(mut loud, .March { unit: "bran", to }) }
@@ -117,7 +127,10 @@ test "dobicie każdego ze śpiących liczy się tak samo, a na skraju gruzu Bran
 
 test "Maciej mówi, co widział, a zostawiony czeka i cieszy się z powrotu" {
     provide { std.sys.Host } {
-        let g = meets()
+        let g = bones([])
+        goes_round(mut g, "bran", at(21, 11))
+        let _ = does(mut g, "bran", "Porozmawiaj: o drodze na górę")
+        let _ = listen(mut g)
         assert heard(answer(mut g, "Co słychać za tamtą ścianą?"), "Kto rysuje psa w grobie?") && !asked_about(g, "Co słychać")
         assert g.view(.Party).things.any { t => t.id == "rysunki" }
         assert heard(answer(mut g, "Zostań tu."), "Ja poczekam.") && remembers(g, "mira", false, "Kazaliście Maciejowi czekać")

@@ -234,6 +234,7 @@ Epilog składa się z faktów: siedem zdań, zawsze po jednym o zakończeniu, Mi
 | `wejscie` | którędy przyszli: 1 od bramy, 2 z boku, 3 od tyłu | zejścia pod mur | powitanie Wita |
 | `wit-raz` | ile razy Wit już ich słuchał | `wit` | powitanie Wita |
 | `zadal` | róg już zabrzmiał | `rog-ucichl`, `wit` | kto przychodzi, Wit |
+| `zapalone` | światło już raz pokazano Witowi | `wit` | `wit`: drugi raz mówi krócej |
 | `zbiorka` | Wit powiedział prawdę swoim ludziom | `wit` | `wit` |
 | `warta` | kto wziął wartę: 1 Bran, 2 Ilsa, 3 Mira, 4 wójt | `wit`, `odzwierny-swiatlo` | epilog |
 | `rog` | kto podniósł róg: 1 Bran, 2 Ilsa, 3 Mira | `kapitan-pada` | epilog |

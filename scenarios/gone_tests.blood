@@ -205,12 +205,8 @@ priv fn assert_gone(id: str, place: str) needs { std.sys.Fs, std.test.Asserts } 
 
 test "zabita więźniarka milczy, a Mira nie dołącza" { provide { std.sys.Host } { assert_gone("wiezien", "kruchta") } }
 test "zabity wójt milczy, także po klęsce i gdy drużyna sprzedała mu ciszę" { provide { std.sys.Host } { assert_gone("sobek", "kaplica") } }
-test "zabity w ossuarium Maciej już nikogo nie woła, a zabity w kaplicy nie wspomina" {
-    provide { std.sys.Host } {
-        assert_gone("grabarz", "ossuarium")
-        assert_gone("grabarz-w-kaplicy", "kaplica")
-    }
-}
+test "zabity w ossuarium Maciej już nikogo nie woła" { provide { std.sys.Host } { assert_gone("grabarz", "ossuarium") } }
+test "zabity w kaplicy Maciej już nie wspomina" { provide { std.sys.Host } { assert_gone("grabarz-w-kaplicy", "kaplica") } }
 test "po śmierci skryby nikt już nie dyktuje" { provide { std.sys.Host } { assert_gone("skryba", "skryptorium") } }
 test "zabity Odźwierny nie wraca do rozmowy" { provide { std.sys.Host } { assert_gone("odzwierny", "sala-strozow") } }
 

@@ -359,7 +359,7 @@ test "nadpalony niedopałek jest krótszy, a ci, których uspokoił, nie przycho
         let g = upstairs([("niedopalek", 2), ("wyznanie", 3), ("nadpalony", 1)])
         let _ = descends(mut g)
         let start = g.state.clone()
-        assert heard(lights_up(mut g), "Raz już się palił") && heard(answer(mut g, "Zasłońcie je."), "Światła się nie zasłania.")
+        assert heard(lights_up(mut g), "Raz już się palił") && heard(answer(mut g, "Zasłońcie je."), "Światła się nie zasłania.") && heard(lights_up(mut g), "Kapie. Decydować.")
         g.state = move start
         let _ = answer(mut g, "Zejdź z drogi, kapitanie.")
         assert up(g, "strzelec-pod-murem") && up(g, "klucznik-pod-murem") && !up(g, "lucznik-pod-murem") && !up(g, "wartownik-pod-murem")

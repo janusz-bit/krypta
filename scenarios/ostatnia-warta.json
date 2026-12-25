@@ -1927,7 +1927,7 @@
       "on": {"type": "use", "prop": "grob-mlynarza"},
       "do": [
         {"type": "say", "who": "ilsa", "text": "„Młynarz i parobek. Pytali o Zofię, żonę młynarza”. Wpisani po stronie zmarłych."},
-        {"type": "say", "who": "bran", "text": "Sześciu ze wsi. Przyszli po swoich, a warta stała tu."}
+        {"type": "say", "who": "bran", "text": "Przyszli po swoich. A warta stała tu."}
       ]
     },
     {
@@ -2081,7 +2081,7 @@
         {"type": "set", "fact": "skryptorium"},
         {"type": "stand_down"},
         {"type": "remember", "hero": "ilsa", "honoured": false, "text": "Jej pradziad zginął drugi raz, z waszej ręki."},
-        {"type": "say", "who": "ilsa", "text": "Na pulpicie, świeżym atramentem: „Zmarł kronikarz, dnia”. Dnia nie ma."}
+        {"type": "say", "who": "ilsa", "text": "Na pulpicie, świeżym atramentem: „Zmarł kronikarz, dnia”. Dnia nie ma. To pismo mojego pradziada."}
       ]
     },
     {
@@ -2190,10 +2190,22 @@
       "unless": [{"type": "down", "unit": "bednarz"}, {"type": "down", "unit": "zielarka"}],
       "do": [{"type": "say", "who": "bran", "text": "Jeden krok po tym gruzie i wstaną wszyscy. Dołem jest dłużej, ale ciszej."}]
     },
-    {"id": "sznur", "on": {"type": "use", "prop": "sznur"}, "again": true, "do": [{"type": "noise", "at": [17, 3], "loud": 12}, {"type": "play", "scene": "dzwonek"}]},
+    {
+      "id": "sznur",
+      "on": {"type": "use", "prop": "sznur"},
+      "again": true,
+      "do": [{"type": "noise", "at": [17, 3], "loud": 12}, {"type": "play", "scene": "dzwonek"}, {"type": "play", "scene": "dzwonek-pusty"}]
+    },
+    {
+      "id": "dzwonek-pusty",
+      "on": {"type": "use", "prop": "sznur"},
+      "if": [{"type": "down", "unit": "bednarz"}, {"type": "down", "unit": "organista"}],
+      "do": [{"type": "say", "who": "ilsa", "text": "Zadzwoniło na drugim końcu. Nikt nie wstaje."}]
+    },
     {
       "id": "dzwonek",
       "on": {"type": "use", "prop": "sznur"},
+      "unless": [{"type": "down", "unit": "organista"}],
       "do": [
         {"type": "say", "who": "ilsa", "text": "Zadzwoniło na drugim końcu. Wstają i idą, jak za życia, na mszę."},
         {"type": "say", "who": "bran", "text": "Przepuśćmy organistę, a potem my. Dołem, razem, póki nie wrócą."}
@@ -2307,7 +2319,14 @@
       "nodes": [
         {
           "id": "n",
-          "say": [{"who": "grabarz", "text": "Wróciliście! Panie organisto, mówiłem, że wrócą. Pan nic nie mówi, ale ja widzę, że pan się dziwi."}],
+          "say": [
+            {
+              "who": "grabarz",
+              "text": "Wróciliście! Panie organisto, mówiłem, że wrócą. Pan nic nie mówi, ale ja widzę, że pan się dziwi.",
+              "unless": [{"type": "down", "unit": "organista"}]
+            },
+            {"who": "grabarz", "text": "Wróciliście! A ja się już z sąsiadami pożegnałem. Trzeba będzie odwołać.", "if": [{"type": "down", "unit": "organista"}]}
+          ],
           "do": [{"type": "remove", "unit": "grabarz"}, {"type": "join", "hero": "maciej"}, {"type": "set", "fact": "maciej-idzie"}]
         }
       ]
@@ -3333,6 +3352,7 @@
                 "do": [
                   {"type": "set", "fact": "zbiorka"},
                   {"type": "stand_down"},
+                  {"type": "say", "who": "wit", "text": "Zbiórka! Hełmy do mnie. Mówię raz."},
                   {"type": "play", "scene": "wraca-lucznik-ranny"},
                   {"type": "play", "scene": "wraca-lucznik"},
                   {"type": "play", "scene": "wraca-strzelec-ranny"},
@@ -3438,6 +3458,7 @@
                 "do": [
                   {"type": "set", "fact": "zbiorka"},
                   {"type": "stand_down"},
+                  {"type": "say", "who": "wit", "text": "Zbiórka! Hełmy do mnie. Mówię raz."},
                   {"type": "play", "scene": "wraca-lucznik-ranny"},
                   {"type": "play", "scene": "wraca-lucznik"},
                   {"type": "play", "scene": "wraca-strzelec-ranny"},
@@ -3552,6 +3573,7 @@
                 "do": [
                   {"type": "set", "fact": "zbiorka"},
                   {"type": "stand_down"},
+                  {"type": "say", "who": "wit", "text": "Zbiórka! Hełmy do mnie. Mówię raz."},
                   {"type": "play", "scene": "wraca-lucznik-ranny"},
                   {"type": "play", "scene": "wraca-lucznik"},
                   {"type": "play", "scene": "wraca-strzelec-ranny"},
@@ -3606,18 +3628,35 @@
             {
               "who": "ilsa",
               "text": "Krótki. Raz już się palił, przy bramie. Mówmy szybko.",
-              "if": [{"type": "with", "hero": "ilsa"}, {"type": "fact", "id": "nadpalony"}]
+              "if": [{"type": "with", "hero": "ilsa"}, {"type": "fact", "id": "nadpalony"}],
+              "unless": [{"type": "fact", "id": "zapalone"}]
             },
-            {"who": "ilsa", "text": "Godzina palenia. Może dwie.", "if": [{"type": "with", "hero": "ilsa"}], "unless": [{"type": "fact", "id": "nadpalony"}]},
-            {"who": "bran", "text": "Opuścił topór. On na to czekał.", "if": [{"type": "with", "hero": "bran"}]}
+            {
+              "who": "ilsa",
+              "text": "Godzina palenia. Może dwie.",
+              "if": [{"type": "with", "hero": "ilsa"}],
+              "unless": [{"type": "fact", "id": "nadpalony"}, {"type": "fact", "id": "zapalone"}]
+            },
+            {"who": "bran", "text": "Opuścił topór. On na to czekał.", "if": [{"type": "with", "hero": "bran"}], "unless": [{"type": "fact", "id": "zapalone"}]}
           ],
           "next": "decyzja"
         },
         {
           "id": "decyzja",
           "say": [
-            {"who": "bran", "text": "Na takie światło przysięga się raz. Ja bym nie umiał go zdmuchnąć.", "if": [{"type": "with", "hero": "bran"}]},
-            {"who": "mira", "text": "Raz je zgasiłam za pieniądze. Za darmo ręka mi się trzęsie.", "if": [{"type": "with", "hero": "mira"}]}
+            {"who": "wit", "text": "Kapie. Decydować.", "if": [{"type": "fact", "id": "zapalone"}]},
+            {
+              "who": "bran",
+              "text": "Na takie światło przysięga się raz. Ja bym nie umiał go zdmuchnąć.",
+              "if": [{"type": "with", "hero": "bran"}],
+              "unless": [{"type": "fact", "id": "zapalone"}]
+            },
+            {
+              "who": "mira",
+              "text": "Raz je zgasiłam za pieniądze. Za darmo ręka mi się trzęsie.",
+              "if": [{"type": "with", "hero": "mira"}],
+              "unless": [{"type": "fact", "id": "zapalone"}]
+            }
           ],
           "choices": [
             {"text": "Warta trwa. Weźmie ją ktoś żywy.", "unless": [{"type": "fact", "id": "przysiega", "at_least": 2, "at_most": 2}], "then": {"next": "kto"}},
@@ -3699,6 +3738,7 @@
                 "do": [
                   {"type": "set", "fact": "zbiorka"},
                   {"type": "stand_down"},
+                  {"type": "say", "who": "wit", "text": "Zbiórka! Hełmy do mnie. Mówię raz."},
                   {"type": "play", "scene": "wraca-lucznik-ranny"},
                   {"type": "play", "scene": "wraca-lucznik"},
                   {"type": "play", "scene": "wraca-strzelec-ranny"},
@@ -3722,7 +3762,8 @@
               "unless": [{"type": "fact", "id": "zbiorka"}],
               "then": {"say": [{"who": "wit", "text": "Światła się nie zasłania. Mówić."}], "next": "dalej"}
             }
-          ]
+          ],
+          "do": [{"type": "set", "fact": "zapalone"}]
         },
         {
           "id": "kto",
@@ -3836,7 +3877,6 @@
         {
           "id": "zbiorka",
           "say": [
-            {"who": "wit", "text": "Zbiórka! Hełmy do mnie. Mówię raz."},
             {"who": "wit", "text": "Za murem byli żywi. Wiedziałem. List leży zamknięty, bo wiedziałem, co w nim jest."},
             {"who": "wit", "text": "Wam powiedziałem, że to zmarli. Łatwiej wam było stać. To był mój rozkaz i moje kłamstwo."}
           ],
