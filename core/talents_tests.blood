@@ -893,6 +893,32 @@ test "zamiar zgadza się z następną turą bota, gdy nic się między nimi nie 
     assert checked > 500 && kinds[0] > 0 && kinds[1] > 0 && kinds[2] > 0 && kinds[3] > 0 && kinds[4] > 0
 }
 
+test "żaden rzut nie wpływa na zamiar, bo zdradzałby przyszłe kości" {
+    // Na „Próbie” kapitan zostawia Brana i idzie dobić Ilsę, choć po drodze Bran może go zatrzymać.
+    let g = duel(hall(OPEN, at(5, 3), [hero("bran", .Fighter), hero("ilsa", .Wizard)], [foe("wrog", .SkeletonCaptain, 6, 3, .Alert)]), "bran")
+    teach(mut g, "bran", [.Hold])
+    g.state.challenge = .Trial
+    g.state.units[1].at = at(10, 3)
+    g.state.units[1].hp = 1
+    g.state.units[2].read = true
+    let _ = run(mut g, .Control { who: "enemies", by: .Bot })
+    for seed in 0..40u32 {
+        g.state.rng = Rng.new(seed)
+        assert someone(g, "wrog").intent == "uderzy: ilsa"
+    }
+    // Droga naprawdę prowadzi przez okazyjny atak Brana.
+    assert reactions(act_now(mut g, .EndTurn("bran"))) == 1
+}
+
+test "zamiar nie zdradza, że wróg wpadnie na linkę, o której nie wie" {
+    let g = duel(hall(OPEN, at(2, 3), [hero("bran", .Fighter)], [foe("wrog", .SkeletonCaptain, 7, 3, .Alert)]), "bran")
+    g.state.units[1].read = true
+    let _ = run(mut g, .Control { who: "enemies", by: .Bot })
+    assert someone(g, "wrog").intent == "uderzy: bran"
+    g.state.boards[0].wires = [at(6, 3), at(6, 2), at(6, 4)]
+    assert someone(g, "wrog").intent == "uderzy: bran"
+}
+
 // --- Z cienia ---------------------------------------------------------------------
 
 /// Kapitan stoi przy zniczu, a Mira cztery pola od niego w ciemności.
