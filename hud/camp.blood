@@ -48,16 +48,6 @@ priv fn alcove(mut h: Html, f: Frame, u: krypta.core.UnitView, play: krypta.desk
     h.raw("</div></div></li>")
 }
 
-/// Cena noclegu słowami: rany znikają (na poziomie Próba jedna), a pierwszy jawny zegar przesuwa się o jeden.
-priv fn rest_price(f: Frame, v: krypta.core.View) -> str {
-    let out = if f.challenge == .Trial { "Zniknie jedna rana." } else { "Rany znikną." }
-    for c in v.clocks {
-        out.push(" ${c.name}: ${std.num.min(c.value + 1, c.size)} z ${c.size}.")
-        break
-    }
-    out
-}
-
 /// Powód, dla którego nie można zejść; pusty, gdy ktoś może.
 priv fn descend_reason(f: Frame) -> Option<str> {
     let first: Option<str> = .None
@@ -72,7 +62,7 @@ priv fn descend_reason(f: Frame) -> Option<str> {
 }
 
 priv fn camp(f: Frame, v: krypta.core.View, play: krypta.desk.Play) -> str {
-    if !camping(v) { return "" }
+    if !krypta.desk.camping(v) { return "" }
     let h = Html {}
     h.raw("<ul class=\"alcoves\">")
     for u in v.units { if u.side == .Party { alcove(mut h, f, u, play) } }
@@ -82,7 +72,7 @@ priv fn camp(f: Frame, v: krypta.core.View, play: krypta.desk.Play) -> str {
         let d = l.deeds[i]
         h.button(Button {
             id: "camp-rest", label: "Nocleg", decision: .Play { action: d.action.clone() }, class: "btn priced", icon: "long_rest"
-            note: rest_price(f, v), why: d.reason.clone()
+            note: d.price.clone(), why: d.reason.clone()
         })
         break
     }
@@ -123,10 +113,10 @@ priv fn talent_sheet(mut h: Html, f: Frame, v: krypta.core.View, hero: str) {
 }
 
 /// Pionowy przekrój krypty: każdy poziom to rząd wnęk, niżej znaczy głębiej.
-priv fn descent_sheet(mut h: Html, f: Frame) {
+priv fn descent_sheet(mut h: Html, v: krypta.core.View) {
     h.raw("<ol class=\"descent\">")
     let depth = -1
-    for s in f.stops {
+    for s in v.stops {
         if s.depth != depth {
             if depth >= 0 { h.raw("</ul></li>") }
             depth = s.depth

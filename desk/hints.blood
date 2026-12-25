@@ -1,0 +1,82 @@
+/// Wiersz nad paskiem i wskazówki pierwszych dziesięciu minut: jedna naraz, znika, gdy gracz to zrobi
+/// (`docs/interfejs.md` 7). Nauczone zostają między grami.
+namespace krypta.desk
+
+/// Najwyżej jedna rzecz naraz: świeży komunikat, potem przypomnienie o ataku, na końcu wskazówka.
+priv fn tip_of(d: Desk, s: Scene) -> Tip {
+    if d.note is .Some(note) { return .Say { text: note.text.clone() } }
+    let .Some(p) = table_of(d) else { return .Quiet }
+    let .Some(v) = s.view else { return .Quiet }
+    if unspent(v, s, p) is .Some(name) { return .Say { text: "$name ma jeszcze atak." } }
+    for hint in HINTS {
+        if !d.learned.contains(hint) && shows(hint, v, s, p) { return .Teach { hint } }
+    }
+    .Quiet
+}
+
+/// Imię bohatera, któremu skończył się ruch, a ma jeszcze cios pod ręką.
+priv fn unspent(v: krypta.core.View, s: Scene, p: Play) -> Option<str> {
+    if v.mode != .Battle || !ours(v) { return .None }
+    let .Some(i) = unit_at(v, v.current) else { return .None }
+    let u = v.units[i]
+    if u.movement > 0 || !u.action { return .None }
+    let .Some(l) = mine(v, s, p) else { return .None }
+    if !l.deeds.any({ d => d.action is .Attack { .. } && d.reason.is_empty() && d.from == u.at }) { return .None }
+    .Some(u.name.clone())
+}
+
+/// Ilu bohaterów może teraz spróbować z rzeczą z rzutem.
+priv fn takers_of(s: Scene, thing: str) -> u64 {
+    s.legal.count { l =>
+        l.deeds.any({ d =>
+            let tries = if d.action is .Use { thing: aimed, .. } { aimed == thing } else { false }
+            tries && d.reason.is_empty() && (if d.preview is .Some(x) { x.chance < 100 } else { false })
+        })
+    }
+}
+
+/// Kiedy wskazówka ma sens. Na karcie próby tylko te o próbie, w kaplicy tylko ta o kaplicy.
+priv fn shows(hint: Hint, v: krypta.core.View, s: Scene, p: Play) -> bool {
+    let explore = v.mode == .Explore && !v.safe
+    let fight = v.mode == .Battle && ours(v)
+    let carded = p.aim is .Pointed { .. } || p.aim is .Resolved { .. }
+    match hint {
+        .Walk => explore && !carded && (if mine(v, s, p) is .Some(l) { l.deeds.any({ d => d.action is .March { .. } && d.reason.is_empty() }) } else { false })
+        .Gate => explore && !carded && v.things.any({ t => t.kind == .Door && t.locked })
+        .Retry => explore && !p.failed.is_empty() && takers_of(s, p.failed) > 1
+        .Dark => explore && !carded && v.dark && (if mine(v, s, p) is .Some(l) { l.deeds.any({ d => d.action is .Torch { .. } }) } else { false })
+        .Noise => explore && !carded && v.units.any({ u => u.side == .Foes && u.stance == .Asleep })
+        .Turn => fight
+        .Candle => fight && (if unit_at(v, v.current) is .Some(i) { v.units[i].movement < v.units[i].speed } else { false })
+        .Fire => (explore || fight) && !carded && v.things.any({ t => t.kind is .Oil | .Crates && !t.burning })
+        .Stake => v.mode == .Talk && (if v.talk is .Some(t) { t.choices.any({ c => !c.stakes.is_empty() }) } else { false })
+        .Spark => v.sparks > 0 && (if p.aim is .Pointed { trial, .. } { takes_spark(trial.action()) && rolls(v, s, trial) } else { false })
+        .Flank => fight && rogue_in(v)
+        .Chapel => v.mode == .Explore && v.safe
+    }
+}
+
+priv fn rogue_in(v: krypta.core.View) -> bool { v.units.any { u => u.side == .Party && u.kind == .Rogue } }
+
+/// Czynność wysłana: gracz umie to, o czym mówiła wskazówka.
+priv fn learn_sent(mut d: Desk, v: krypta.core.View, a: krypta.core.Action, mut out: Vec<Order>) {
+    match a {
+        .Move { .. } | .March { .. } => learn(mut d, .Walk, mut out)
+        .Torch { .. } => learn(mut d, .Dark, mut out)
+        .Choose { .. } => learn(mut d, .Stake, mut out)
+        .Attack { .. } => if rogue_in(v) { learn(mut d, .Flank, mut out) }
+        _ => {}
+    }
+    if v.mode == .Battle {
+        // Świeca gaśnie z pytaniem dopiero po tym, jak gracz ją widział.
+        if a is .EndTurn { .. } || d.tip is .Teach { hint: .Candle } { learn(mut d, .Candle, mut out) }
+        learn(mut d, .Turn, mut out)
+    }
+    if camping(v) { learn(mut d, .Chapel, mut out) }
+}
+
+/// Karta próby zamka albo drzwi: pierwsza szansa przed rzutem już była.
+priv fn notice(mut d: Desk, p: Play, s: Scene, mut out: Vec<Order>) {
+    let .Some(v) = s.view else { return }
+    if p.aim is .Pointed { trial, .. } && trial.action() is .Use { .. } && rolls(v, s, trial) { learn(mut d, .Gate, mut out) }
+}

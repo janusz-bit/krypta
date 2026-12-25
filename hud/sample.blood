@@ -80,7 +80,9 @@ priv fn warden() -> krypta.core.UnitView {
 }
 
 priv fn thing(id: str, kind: krypta.core.PropKind, name: str, x: i32, y: i32) -> krypta.core.ThingView {
-    krypta.core.ThingView { id: id.clone(), kind, name: name.clone(), at: krypta.core.Pos { x, y }, lit: false, open: false, locked: false, burning: false }
+    krypta.core.ThingView {
+        id: id.clone(), kind, name: name.clone(), at: krypta.core.Pos { x, y }, lit: false, open: false, locked: false, burning: false, flammable: kind.fuel() > 0
+    }
 }
 
 priv fn view(mode: krypta.core.Mode, move units: Vec<krypta.core.UnitView>) -> krypta.core.View {
@@ -109,6 +111,10 @@ priv fn refused(move action: krypta.core.Action, label: str, reason: str) -> kry
     krypta.core.Deed { action: move action, label: label.clone(), from: krypta.core.Pos { x: 0, y: 0 }, reason: reason.clone() }
 }
 
+priv fn priced(move action: krypta.core.Action, label: str, price: str) -> krypta.core.Deed {
+    krypta.core.Deed { action: move action, label: label.clone(), from: krypta.core.Pos { x: 0, y: 0 }, price: price.clone() }
+}
+
 priv fn tried(move action: krypta.core.Action, label: str, move preview: krypta.core.Preview) -> krypta.core.Deed {
     krypta.core.Deed { action: move action, label: label.clone(), from: krypta.core.Pos { x: 0, y: 0 }, preview: .Some(move preview) }
 }
@@ -132,7 +138,7 @@ priv fn explore_deeds(hero: str, chance: i32, spark: i32, need: i32) -> krypta.c
         deeds: [
             deed(.Torch { unit: hero.clone(), lit: hero != "bran" }, "Pochodnia"),
             deed(.Throw { unit: hero.clone(), at: krypta.core.Pos { x: 0, y: 0 } }, "Rzuć kamyk"),
-            deed(.Rest { long: false }, "Postój"),
+            priced(.Rest { long: false }, "Postój", "spala świecę"),
             tried(move unlock, "Otwórz zamek", lock_preview(hero, chance, spark, need)),
             tried(move bash, "Wyważ", krypta.core.Preview {
                 who: hero.clone(), chance: chance - 20, spark_chance: spark - 20, cost_chance: 25, spark_cost_chance: 20, need: need + 4
@@ -191,9 +197,8 @@ pub fn with_panel(move f: krypta.hud.Frame, move panel: krypta.desk.Panel) -> kr
 pub fn explore() -> krypta.hud.Frame {
     let v = view(.Explore, [bran(), ilsa(), mira(), guard("straznik-1", 9, 4, .Asleep), guard("straznik-2", 11, 6, .Watching)])
     let f = base(move v, [explore_deeds("bran", 30, 51, 15), explore_deeds("ilsa", 40, 64, 13), explore_deeds("mira", 65, 88, 8)], "bran")
-    f.heard = ["straznik-2"]
     // Bran niesie pochodnię, więc rozlana oliwa zajmie się, gdy do niej podejdzie.
-    f.kindling = ["oliwa"]
+    f.heard = ["straznik-2"]
     f.desk.tip = .Teach { hint: .Gate }
     f
 }
@@ -324,25 +329,31 @@ priv fn chapel_deeds(hero: str, topic: str) -> krypta.core.Legal {
             deed(.Talk { unit: hero.clone(), to: hero.clone() }, "Porozmawiaj: $topic"),
             deed(.Learn { hero: hero.clone(), talent: options[0] }, "Wybierz"),
             deed(.Learn { hero: hero.clone(), talent: options[1] }, "Wybierz"),
-            deed(.Rest { long: true }, "Nocleg"),
+            priced(.Rest { long: true }, "Nocleg", "Rany znikną. Mur pęka: 2 z 3."),
             deed(.Use { unit: hero.clone(), thing: "schody", verb: .Go }, "Zejdź niżej"),
     ]
     for d in move earlier { deeds.push(move d) }
     krypta.core.Legal { unit: hero.clone(), moves: [], aims: [], deeds: move deeds }
 }
 
-pub fn stops() -> Vec<krypta.hud.Stop> {
-    [
-        krypta.hud.Stop { place: "kaplica", name: "Kaplica", known: "bezpiecznie · pusty ołtarz", depth: 0, here: true },
-        krypta.hud.Stop {
-            place: "kruchta", name: "Kruchta", known: "ciemno · dwóch strażników śpi", depth: 1
-            go: .Some(.Use { unit: "bran", thing: "schody", verb: .Go })
-        },
-        krypta.hud.Stop { place: "sala", name: "Sala stróżów", known: "łucznik za skrzyniami", depth: 2, why: "Najpierw przejdźcie kruchtę." },
-        krypta.hud.Stop { place: "skryptorium", name: "Skryptorium", depth: 3 },
-        krypta.hud.Stop { place: "ossuarium", name: "Ossuarium", depth: 3 },
-        krypta.hud.Stop { place: "mur", name: "Mur", depth: 4, one_way: true },
+priv fn stop(place: str, name: str, known: str, depth: i32) -> krypta.core.StopView {
+    krypta.core.StopView { place: place.clone(), name: name.clone(), known: known.clone(), depth, here: false, go: .None, why: "", one_way: false }
+}
+
+pub fn stops() -> Vec<krypta.core.StopView> {
+    let out = [
+        stop("kaplica", "Kaplica", "bezpiecznie · pusty ołtarz", 0),
+        stop("kruchta", "Kruchta", "ciemno · dwóch strażników śpi", 1),
+        stop("sala", "Sala stróżów", "łucznik za skrzyniami", 2),
+        stop("skryptorium", "Skryptorium", "", 3),
+        stop("ossuarium", "Ossuarium", "", 3),
+        stop("mur", "Mur", "", 4),
     ]
+    out[0].here = true
+    out[1].go = .Some(.Use { unit: "bran", thing: "schody", verb: .Go })
+    out[2].why = "Najpierw przejdźcie kruchtę."
+    out[5].one_way = true
+    out
 }
 
 /// Kaplica: troje przy świecy, nocleg i droga w dół.
@@ -358,8 +369,8 @@ pub fn chapel() -> krypta.hud.Frame {
     v.level = 2
     v.things = [thing("schody", .Stairs, "Schody w dół", 4, 10)]
     v.goals = [krypta.core.GoalView { id: "prawda", text: "Dowiedz się, kto puka zza muru", done: false }]
+    v.stops = stops()
     let f = base(move v, [chapel_deeds("bran", "o bramie"), chapel_deeds("ilsa", "o kronice"), chapel_deeds("mira", "o gromnicy")], "bran")
-    f.stops = stops()
     f.spots = []
     f.desk.tip = .Teach { hint: .Chapel }
     f
@@ -462,4 +473,38 @@ pub fn long_talk() -> krypta.hud.Frame {
         f.view = .Some(move w)
     }
     f
+}
+
+/// Mira wyszła schodami z walki i czeka za progiem.
+pub fn retreated() -> krypta.hud.Frame {
+    let f = battle()
+    if f.view is .Some(v) {
+        let after = v.clone()
+        after.units = [u.clone() for u in v.units if u.id != "mira"]
+        after.order = [id.clone() for id in v.order if id != "mira"]
+        after.waiting = ["mira"]
+        f.view = .Some(move after)
+    }
+    f.heroes = [krypta.core.HeroSpec { id: "mira", kind: .Rogue, name: "Mira" }]
+    f.desk.tip = .Quiet
+    f
+}
+
+/// Karta czynności bez próby: zapalenie znicza nie ma kości ani iskry.
+pub fn lighting() -> krypta.hud.Frame {
+    let f = explore()
+    f.desk.tip = .Quiet
+    let deeds = f.legal
+    for l in mut deeds {
+        for d in mut l.deeds {
+            if d.action is .Use { thing: "znicz", .. } {
+                d.label = "Zapal: Znicz"
+                d.preview = .Some(krypta.core.Preview {
+                    who: l.unit.clone(), chance: 100, spark_chance: 100, need: 1, modifiers: [], warnings: ["Zapali się też: Skrzynie."]
+                })
+            }
+        }
+    }
+    f.legal = move deeds
+    with_play(move f, krypta.desk.Play { leader: "bran", aim: .Pointed { trial: .Use { unit: "bran", thing: "znicz", verb: .Light } } })
 }

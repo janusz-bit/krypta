@@ -191,7 +191,7 @@ priv fn sheet(f: Frame) -> str {
             .Menu => menu_sheet(mut h)
             .Journal { tab } => journal_sheet(mut h, f, tab)
             .Talent { hero } => if f.view is .Some(v) { talent_sheet(mut h, f, v, hero) }
-            .Descent => descent_sheet(mut h, f)
+            .Descent => if f.view is .Some(v) { descent_sheet(mut h, v) }
         }
     }
     h.raw("</section>")

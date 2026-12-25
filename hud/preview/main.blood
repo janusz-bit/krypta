@@ -48,7 +48,9 @@ priv fn shots() -> Vec<Shot> {
         roll: krypta.core.Roll { dice: [14], kept: 14, total: 19, dc: 14, grade: .Success }, line: "Strażnik rozsypuje się."
     }))
     let rolling = krypta.hud.sample.strike()
-    rolling.desk.sent = .Some(.Play { command: .Act { action: .Attack { unit: "bran", attack: "longsword", target: "straznik-1" } } })
+    rolling.desk.sent = .Some(krypta.desk.Sent {
+        request: .Command { command: .Act { action: .Attack { unit: "bran", attack: "longsword", target: "straznik-1" } }, trial: .None, subject: "" }
+    })
     let theirs = krypta.hud.sample.waiting("straznik-1", false)
     if theirs.view is .Some(v) {
         let turn = v.clone()
@@ -113,8 +115,7 @@ priv fn scaled(f: krypta.hud.Frame, scale: krypta.desk.Scale) -> krypta.hud.Fram
     desk.settings.text = scale
     krypta.hud.Frame {
         desk: move desk, view: f.view.clone(), legal: f.legal.clone(), log: f.log.clone(), said: f.said.clone(), library: f.library.clone()
-        stops: f.stops.clone(), heard: f.heard.clone(), spots: f.spots.clone(), thing_spots: f.thing_spots.clone()
-        kindling: f.kindling.clone(), challenge: f.challenge
+        heroes: f.heroes.clone(), heard: f.heard.clone(), spots: f.spots.clone(), thing_spots: f.thing_spots.clone()
     }
 }
 

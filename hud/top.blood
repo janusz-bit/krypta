@@ -97,14 +97,14 @@ priv fn alert(f: Frame) -> str {
 priv fn odds_over(f: Frame, v: krypta.core.View, play: krypta.desk.Play, target: str) -> Option<i32> {
     if carded(play) is .Some(trial) {
         let a = trial.action()
-        if aimed_unit(a) != target { return .None }
-        if preview_of(f, v, a) is .Some(p) { return .Some(chance(p, sparked(a))) }
+        if krypta.desk.aimed_unit(a) != target { return .None }
+        if preview_of(f, v, a) is .Some(p) { return .Some(chance(p, krypta.desk.sparked(a))) }
         return .None
     }
     if play.tool is .Some(tool) {
-        if hand(f, v, play) is .Some(li) {
+        if krypta.desk.hand(v, f.legal, play.leader) is .Some(li) {
             for d in f.legal[li].deeds {
-                if !fits(tool, d.action) || aimed_unit(d.action) != target || !d.reason.is_empty() { continue }
+                if !krypta.desk.fits(tool, d.action) || krypta.desk.aimed_unit(d.action) != target || !d.reason.is_empty() { continue }
                 if d.preview is .Some(p) { return .Some(p.chance) }
             }
         }
@@ -155,10 +155,11 @@ priv fn labels(f: Frame, v: krypta.core.View, play: krypta.desk.Play) -> str {
         h.raw("</div>")
     }
     // Rzecz dostaje podpis tylko wtedy, gdy jest o czym mówić: zajmie się od ognia albo jest celem próby.
+    let kindling = krypta.desk.kindling(v, f.legal, play)
     for s in f.thing_spots {
         let .Some(i) = thing_at(v, s.id) else { continue }
         let .Some(style) = placed(s) else { continue }
-        let burns = f.kindling.contains(s.id)
+        let burns = kindling.contains(s.id)
         let odds = thing_odds(f, v, play, s.id)
         if !burns && odds.is_none() { continue }
         h.raw("<div")
@@ -179,40 +180,14 @@ priv fn thing_odds(f: Frame, v: krypta.core.View, play: krypta.desk.Play, thing:
     let .Some(trial) = carded(play) else { return .None }
     let a = trial.action()
     if a is .Use { thing: aimed, .. } && aimed == thing {
-        if preview_of(f, v, a) is .Some(p) { return .Some(chance(p, sparked(a))) }
+        if preview_of(f, v, a) is .Some(p) && p.chance < 100 { return .Some(chance(p, krypta.desk.sparked(a))) }
     }
     .None
 }
 
 /// Czy czynność ma cel, który da się wskazać z listy: istotę albo rzecz.
 priv fn listed(a: krypta.core.Action) -> bool {
-    a is .Use { .. } || !aimed_unit(a).is_empty()
-}
-
-/// Ranga chętnego do tej samej czynności: dostępny przed niedostępnym, większa szansa przed mniejszą,
-/// a przy remisie prowadzący.
-priv fn rank(d: krypta.core.Deed, leader: str) -> i32 {
-    if !d.reason.is_empty() { return -1 }
-    let lead = if actor(d.action) == leader { 1 } else { 0 }
-    if d.preview is .Some(p) { p.chance * 2 + lead } else { lead }
-}
-
-/// Najlepszy chętny do czynności takiej jak `a`: numer ręki i czynności w `f.legal`.
-priv fn best(f: Frame, a: krypta.core.Action, leader: str) -> Option<(u64, u64)> {
-    let found: Option<(u64, u64)> = .None
-    let top = -2
-    for li in 0..f.legal.len() {
-        for di in 0..f.legal[li].deeds.len() {
-            let d = f.legal[li].deeds[di]
-            if !alike(d.action, a) { continue }
-            let r = rank(d, leader)
-            if r > top {
-                top = r
-                found = .Some((li, di))
-            }
-        }
-    }
-    found
+    a is .Use { .. } || !krypta.desk.aimed_unit(a).is_empty()
 }
 
 priv fn target_id(a: krypta.core.Action) -> str {
@@ -230,14 +205,14 @@ priv fn target_id(a: krypta.core.Action) -> str {
 /// Nazwa celu dla czytnika: „Długi miecz: Szkielet łucznik, 6 pól, 65%”.
 priv fn target_name(v: krypta.core.View, d: krypta.core.Deed) -> str {
     let out = match d.action {
-        .Attack { unit, attack, target, .. } => "${attack_name(v, unit, attack)}: ${krypta.desk.name_of(v, target)}${away(v, unit, target)}"
+        .Attack { unit, attack, target, .. } => "${attack_name(v, unit, attack)}: ${name_any(v, target)}${away(v, unit, target)}"
         .Shove { unit, target, .. } => "Odepchnij: ${krypta.desk.name_of(v, target)}${away(v, unit, target)}"
         .Help { unit, target, .. } => "${help_word(v, target)}: ${krypta.desk.name_of(v, target)}${away(v, unit, target)}"
         .Trick { talent, target, .. } => "${talent.text().name}: ${krypta.desk.name_of(v, target)}"
         .Use { thing, verb, .. } => "${verb_name(verb)}: ${if thing_at(v, thing) is .Some(i) { v.things[i].name.clone() } else { thing.clone() }}"
         _ => d.label.clone()
     }
-    if d.preview is .Some(p) { out.push(", ${p.chance}%") }
+    if d.preview is .Some(p) && p.chance < 100 { out.push(", ${p.chance}%") }
     out
 }
 
@@ -258,12 +233,14 @@ priv fn away(v: krypta.core.View, from: str, to: str) -> str {
 
 /// Odległość od wykonawcy do celu czynności; nieznany cel idzie na koniec.
 priv fn reach(v: krypta.core.View, a: krypta.core.Action) -> i32 {
-    let .Some(from) = unit_at(v, actor(a)) else { return 999 }
+    let .Some(from) = unit_at(v, krypta.desk.actor(a)) else { return 999 }
     if a is .Use { thing, .. } {
         if thing_at(v, thing) is .Some(t) { return v.units[from].at.dist(v.things[t].at) }
         return 999
     }
-    if unit_at(v, aimed_unit(a)) is .Some(to) { v.units[from].at.dist(v.units[to].at) } else { 999 }
+    if unit_at(v, krypta.desk.aimed_unit(a)) is .Some(to) { v.units[from].at.dist(v.units[to].at) }
+    else if thing_at(v, krypta.desk.aimed_unit(a)) is .Some(to) { v.units[from].at.dist(v.things[to].at) }
+    else { 999 }
 }
 
 @derive(Copy)
@@ -277,8 +254,8 @@ priv fn targets(f: Frame, v: krypta.core.View, play: krypta.desk.Play) -> str {
         for di in 0..f.legal[li].deeds.len() {
             let d = f.legal[li].deeds[di]
             if !listed(d.action) { continue }
-            if play.tool is .Some(tool) && !fits(tool, d.action) { continue }
-            if best(f, d.action, play.leader) is .Some(pick) && (pick.0 != li || pick.1 != di) { continue }
+            if play.tool is .Some(tool) && !krypta.desk.fits(tool, d.action) { continue }
+            if krypta.desk.best(f.legal, d.action, play.leader) is .Some(pick) && (pick.0 != li || pick.1 != di) { continue }
             // Przy równej odległości zostaje kolejność z rdzenia.
             list.push(Listed { rank: reach(v, d.action) * 1000 + list.len().to_i32(), hand: li, deed: di })
         }
@@ -287,7 +264,7 @@ priv fn targets(f: Frame, v: krypta.core.View, play: krypta.desk.Play) -> str {
     let h = Html {}
     for item in list {
         let d = f.legal[item.hand].deeds[item.deed]
-        h.button(Button { id: target_id(d.action), label: target_name(v, d), decision: decide(d), class: "sr", why: d.reason.clone() })
+        h.button(Button { id: target_id(d.action), label: target_name(v, d), decision: krypta.desk.decide(d), class: "sr", why: d.reason.clone() })
     }
     h.finish()
 }

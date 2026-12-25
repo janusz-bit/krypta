@@ -1,24 +1,6 @@
 /// Wejście i wyjście paska: jedna klatka danych daje HTML stałych obszarów strony.
 namespace krypta.hud
 
-/// Miejsce na mapie zejścia. Tego widok rdzenia jeszcze nie podaje, więc klient składa listę sam.
-@derive(Eq, Show)
-pub struct Stop {
-    pub place: str
-    pub name: str
-    /// Co drużyna wie, słowami: „ciemno · dwóch strażników śpi”. Puste znaczy `nieznane`.
-    pub known: str = ""
-    /// Poziom pod kaplicą; kaplica ma 0.
-    pub depth: i32
-    pub here: bool = false
-    /// Zejście tam jest teraz możliwe tą czynnością.
-    pub go: Option<krypta.core.Action> = .None
-    /// Powód, dla którego zejść nie można.
-    pub why: str = ""
-    /// Stamtąd nie ma powrotu.
-    pub one_way: bool = false
-}
-
 /// Punkt na ekranie nad głową figurki, w promilach szerokości i wysokości. Podaje go scena.
 @derive(Copy, Eq, Show)
 pub struct Point { pub x: i32, pub y: i32 }
@@ -38,16 +20,13 @@ pub struct Frame {
     /// Kwestia wypowiedziana poza rozmową: dymek nad paskiem.
     pub said: Option<krypta.core.Spoken> = .None
     pub library: Vec<krypta.core.ScenarioInfo> = []
-    pub stops: Vec<Stop> = []
+    /// Bohaterowie scenariusza: kto czeka za progiem, tego nie ma w widoku, a wnęka potrzebuje imienia i portretu.
+    pub heroes: Vec<krypta.core.HeroSpec> = []
     /// Wrogowie w kręgu hałasu drużyny.
     pub heard: Vec<str> = []
     pub spots: Vec<Spot> = []
     /// Położenie rzeczy, nad którymi może stanąć podpis.
     pub thing_spots: Vec<Spot> = []
-    /// Palne rzeczy, które zajmą się od ognia trzymanego albo wycelowanego przez drużynę.
-    pub kindling: Vec<str> = []
-    /// Poziom wyzwania trwającej gry: od niego zależy cena noclegu.
-    pub challenge: krypta.core.Challenge = .Journey
 }
 
 /// Zawartość elementu o stałym `id`. Pusty `html` znaczy, że obszar jest teraz pusty.
@@ -60,7 +39,7 @@ pub const REGIONS: [str; 15] = [
 ]
 
 /// Ręka gracza. W turze agenta nic z niej nie widać, choćby stół nie zdążył jej jeszcze opróżnić.
-priv fn in_turn(v: krypta.core.View, play: krypta.desk.Play) -> krypta.desk.Play { if awaited(v).is_empty() { play.clone() } else { play.idle() } }
+priv fn in_turn(v: krypta.core.View, play: krypta.desk.Play) -> krypta.desk.Play { if krypta.desk.awaited(v).is_empty() { play.clone() } else { play.idle() } }
 
 /// Obszar przy stole; poza stołem i bez widoku wszystkie są puste.
 priv fn table(f: Frame, id: str) -> str {
@@ -68,7 +47,7 @@ priv fn table(f: Frame, id: str) -> str {
     let .Some(v) = f.view else { return "" }
     if v.mode == .Over { return "" }
     let play = in_turn(v, held)
-    let field = v.mode != .Talk && !camping(v)
+    let field = v.mode != .Talk && !krypta.desk.camping(v)
     match id {
         "place" => place(v)
         "tools" => tools()
@@ -78,7 +57,7 @@ priv fn table(f: Frame, id: str) -> str {
         "targets" => if field { targets(f, v, play) } else { "" }
         "talk" => talk(v)
         "camp" => camp(f, v, play)
-        "card" => if camping(v) { "" } else { card(f, v, play) }
+        "card" => if krypta.desk.camping(v) { "" } else { card(f, v, play) }
         "bubble" => if v.mode == .Talk { "" } else { bubble(f, v) }
         "bar" => bar(f, v, play)
         _ => ""
@@ -115,7 +94,7 @@ pub fn marks(f: Frame) -> Vec<Mark> {
     if f.desk.screen is .Table { play } {
         if f.view is .Some(v) {
             mode = .Some(match v.mode { .Explore => if v.safe { "camp" } else { "explore" }, .Battle => "battle", .Talk => "talk", .Over => "over" })
-            card = carded(in_turn(v, play)).is_some() && !camping(v) && v.mode != .Over
+            card = carded(in_turn(v, play)).is_some() && !krypta.desk.camping(v) && v.mode != .Over
         }
     }
     let sheet = open_key(f)

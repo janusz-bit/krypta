@@ -73,7 +73,11 @@ pub fn attack_word(v: krypta.core.View, unit: str, attack: str) -> str {
 /// Na czym jest próba: cel ciosu z bronią, rzecz albo treść odpowiedzi.
 pub fn Trial.subject(t: Trial, v: krypta.core.View) -> str {
     match t {
-        .Attack { unit, attack, target, .. } => "${name_of(v, target)} · ${attack_word(v, unit, attack)}"
+        .Attack { unit, attack, target, .. } => {
+            let aimed = name_of(v, target)
+            for thing in v.things { if thing.id == target { aimed = thing.name.clone() } }
+            "$aimed · ${attack_word(v, unit, attack)}"
+        }
         .Shove { target, .. } => name_of(v, target)
         .Trick { target, .. } => name_of(v, target)
         .Use { thing, .. } => {
@@ -97,7 +101,9 @@ pub enum Aim {
     /// Karta próby się nie otwiera, a pasek zostaje na ekranie.
     Glance { action: krypta.core.Action }
     /// Cel próby wskazany: karta jest otwarta. Czy komenda już poszła, mówi `Desk.sent`.
-    Pointed { trial: Trial }
+    /// `stale`: od pokazania karty ktoś inny zmienił sytuację, więc dotknięcie celu znowu tylko pokazuje.
+    /// `held`: gracz wybrał coś przyciskiem (lista celów, chętny, czasownik), więc mysz karty nie podmienia.
+    Pointed { trial: Trial, stale: bool = false, held: bool = false }
     /// Wynik rzutu na karcie. `subject` pochodzi sprzed rzutu (`Trial.subject`), bo pokonanego wroga
     /// i zużytej rzeczy nie ma już w widoku; `line` to jedno zdanie skutku, to samo co w dzienniku.
     Resolved { trial: Trial, subject: str, roll: krypta.core.Roll, line: str }
@@ -106,7 +112,15 @@ pub enum Aim {
 /// „Podejdź i zrób”: czynność czeka, aż bohater dojdzie na pole, z którego da się ją wykonać.
 /// W drodze karta próby jest zamknięta (`aim` pokazuje drogę) i otwiera się dopiero z wynikiem.
 @derive(Eq, Show)
-pub struct Plan { pub action: krypta.core.Action, pub from: krypta.core.Pos }
+pub struct Plan {
+    pub action: krypta.core.Action
+    pub from: krypta.core.Pos
+    /// Szansa, przy której gracz się zdecydował: gorsza pokazuje kartę zamiast rzucać.
+    pub chance: i32
+    /// Wrogowie widoczni przy decyzji; nowy przerywa plan.
+    pub foes: Vec<str>
+    pub battle: bool
+}
 
 @derive(std.Json, Copy, Eq, Show)
 @std.Json(rename_all: "snake_case")
@@ -139,11 +153,15 @@ pub struct Play {
     pub panel: Option<Panel> = .None
     /// Agent każe na siebie czekać ponad 8 sekund, więc pasek pokazuje „Przejmij”. Na kogo czeka gra, mówi widok.
     pub slow: bool = false
+    /// Ile milisekund trwa już tura agenta; każda zmiana stanu zeruje licznik.
+    pub waited: u32 = 0
+    /// Rzecz, przy której ostatnia próba się nie udała: z niej wskazówka, że może spróbować ktoś inny.
+    pub failed: str = ""
 }
 
 /// Ta sama ręka, gdy tura należy do kogoś innego: bez narzędzia, celu i planu.
 pub fn Play.idle(p: Play) -> Play {
-    Play { leader: p.leader.clone(), formation: p.formation, panel: p.panel.clone(), slow: p.slow }
+    Play { leader: p.leader.clone(), formation: p.formation, panel: p.panel.clone(), slow: p.slow, waited: p.waited, failed: p.failed.clone() }
 }
 
 @derive(Eq, Show)
@@ -159,8 +177,9 @@ pub enum Screen {
 @std.Json(rename_all: "snake_case")
 pub enum Sheet { Settings, Credits }
 
-/// Wskazówki pierwszych dziesięciu minut, w kolejności z `docs/interfejs.md`.
-@derive(Copy, Eq, Show)
+/// Wskazówki pierwszych dziesięciu minut, w kolejności z `docs/interfejs.md`; wcześniejsza ma pierwszeństwo.
+@derive(std.Json, Copy, Eq, Show)
+@std.Json(rename_all: "snake_case")
 pub enum Hint { Walk, Gate, Retry, Dark, Noise, Turn, Candle, Fire, Stake, Spark, Flank, Chapel }
 
 pub const HINTS: [Hint; 12] = [.Walk, .Gate, .Retry, .Dark, .Noise, .Turn, .Candle, .Fire, .Stake, .Spark, .Flank, .Chapel]
@@ -187,7 +206,7 @@ pub fn Scale.percent(s: Scale) -> i32 {
 pub enum Pace { Single, Double }
 
 /// Dostępność i wyzwanie. Wyzwanie stoi osobno: nie zmienia czytelności.
-@derive(Copy, Eq, Show)
+@derive(std.Json, Copy, Eq, Show)
 pub struct Settings {
     pub text: Scale = .Normal
     pub calm: bool = false
@@ -222,17 +241,71 @@ pub enum Link { Up, Lost }
 @derive(Copy, Eq, Show)
 pub enum Pointer { Mouse, Touch }
 
+/// Prośba wysłana do serwera, na którą nie ma jeszcze pełnej odpowiedzi. Blokuje następną.
+@derive(Eq, Show)
+pub enum Request {
+    /// Komenda. `trial` to próba, której wynik pokaże karta, a `subject` nazwa jej celu sprzed rzutu.
+    Command { command: krypta.core.Command, trial: Option<Trial>, subject: str }
+    Start
+    Resume
+}
+
+/// `done` to wersja stołu, w której prośba się wykonała; zamyka ją dopiero stan, który ją pokazuje.
+@derive(Eq, Show)
+pub struct Sent {
+    pub request: Request
+    pub done: Option<u64> = .None
+}
+
+/// Czynność komendy w drodze, jeśli to czynność.
+pub fn Sent.action(s: Sent) -> Option<krypta.core.Action> {
+    match s.request {
+        .Command { command, .. } => if command is .Act { action } { .Some(action.clone()) } else { .None }
+        .Start | .Resume => .None
+    }
+}
+
+/// Komunikat na chwilę: powód odmowy albo „Bran to zapamięta.”
+@derive(Eq, Show)
+pub struct Note { pub text: str, pub left: u32 }
+
+/// Ile zdań pamiętał bohater.
+@derive(Eq, Show)
+pub struct Tally { pub hero: str, pub count: u64 }
+
+/// Co stół widział ostatnio: z różnicy wynikają ruchy kamery i „Bran to zapamięta.”
+@derive(Eq, Show)
+pub struct Seen {
+    pub place: str = ""
+    pub current: str = ""
+    pub mode: Option<krypta.core.Mode> = .None
+    pub memories: Vec<Tally> = []
+}
+
+/// Elementy, które otworzyły kartę, arkusz stołu i arkusz ogólny: do nich wraca fokus.
+@derive(Eq, Show)
+pub struct Openers {
+    pub card: str = ""
+    pub panel: str = ""
+    pub sheet: str = ""
+}
+
 @derive(Eq, Show)
 pub struct Desk {
     pub screen: Screen
     pub sheet: Option<Sheet> = .None
-    /// Prośba wysłana do serwera, na którą nie ma jeszcze odpowiedzi: komenda z karty, z paska albo nowa gra.
-    /// Po zerwaniu połączenia stół wie, co powtórzyć albo cofnąć.
-    pub sent: Option<krypta.core.Ask> = .None
+    pub sent: Option<Sent> = .None
     pub tip: Tip = .Quiet
     pub settings: Settings = Settings {}
     pub link: Link = .Up
     pub pointer: Pointer = .Mouse
+    /// Wskazówki, których gracz już nie potrzebuje; zostają między grami.
+    pub learned: Vec<Hint> = []
+    pub note: Option<Note> = .None
+    /// Ostatnia wersja stołu, którą klient pokazał.
+    pub version: u64 = 0
+    pub seen: Seen = Seen {}
+    pub openers: Openers = Openers {}
 }
 
 /// Decyzja, którą niesie przycisk w `data-do`. Stół zamienia ją na zmianę stanu ekranu albo komendę.

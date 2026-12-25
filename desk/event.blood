@@ -1,0 +1,111 @@
+/// Umowa z klientem: co stół dostaje (`Scene` i `Event`) i o co prosi (`Order`).
+/// Klient wywołuje `Desk.handle` po każdym zdarzeniu, a polecenia wykonuje po kolei.
+namespace krypta.desk
+
+/// Stan gry oczami drużyny i to, co klient policzył z `Game`. Zawsze ten, który gracz ma na ekranie.
+pub struct Scene {
+    /// `Game.view(.Party)`; brak przed grą.
+    pub view: Option<krypta.core.View> = .None
+    /// `Game.legal` bohaterów, którymi gra ten człowiek: w walce działającego, poza nią każdego.
+    pub legal: Vec<krypta.core.Legal> = []
+    /// `Game.throws` ręki (`Desk.hand`).
+    pub throws: Vec<krypta.core.Pos> = []
+    /// Szerokość i wysokość mapy bieżącego miejsca: tak daleko chodzi kursor.
+    pub size: krypta.core.Pos = krypta.core.Pos { x: 0, y: 0 }
+}
+
+/// Scena z gry, którą gracz ma na ekranie. Liczy `Legal` każdego bohatera, więc klient robi ją po zmianie
+/// stanu, prowadzącego albo tury, a nie przy każdym zdarzeniu.
+pub fn Desk.scene(d: Desk, g: krypta.core.Game) -> Scene {
+    let v = g.view(.Party)
+    let legal = [g.legal(u.id) for u in v.units if u.side == .Party && u.by == .Player && (v.mode != .Battle || u.id == v.current)]
+    let hand = d.hand(v)
+    let grid = g.world.grids[g.state.place]
+    let throws: Vec<krypta.core.Pos> = []
+    if !hand.is_empty() { throws = g.throws(hand) }
+    Scene { view: .Some(move v), legal: move legal, throws: move throws, size: krypta.core.Pos { x: grid.w, y: grid.h } }
+}
+
+/// Klawisz, który coś znaczy dla stołu. Kamerę (`WASD`, `Q`, `E`) obsługuje scena.
+@derive(Copy, Eq, Show)
+pub enum Key { Left, Right, Up, Down, Enter, Escape, Spark, Digit { n: u32 } }
+
+/// Klawisz z `KeyboardEvent.code`. Spacja i reszta nic nie znaczą.
+pub fn Key.from_code(code: str) -> Option<Key> {
+    match code {
+        "ArrowLeft" => .Some(.Left)
+        "ArrowRight" => .Some(.Right)
+        "ArrowUp" => .Some(.Up)
+        "ArrowDown" => .Some(.Down)
+        "Enter" | "NumpadEnter" => .Some(.Enter)
+        "Escape" => .Some(.Escape)
+        "KeyI" => .Some(.Spark)
+        _ => {
+            for n in 1..=9u32 {
+                if code == "Digit$n" || code == "Numpad$n" { return .Some(.Digit(n)) }
+            }
+            .None
+        }
+    }
+}
+
+/// Gdzie stoi fokus przeglądarki. Przycisk sam naciska się Enterem, a pole tekstowe bierze wszystkie klawisze.
+@derive(Copy, Eq, Show)
+pub enum Focus { Page, Button, Field }
+
+@derive(Eq, Show)
+pub enum Event {
+    /// Naciśnięcie przycisku z `data-do`: jego `id`, decyzja i czym go naciśnięto (brak: klawiaturą).
+    Button { id: str, decision: Decision, pointer: Option<Pointer> = .None }
+    /// Fokus albo klik na niedostępnym przycisku: treść jego `data-why`.
+    Why { text: str }
+    /// Mysz nad polem (tylko mysz, tylko przy prawdziwym ruchu); brak pola, gdy zeszła z planszy.
+    Hover { at: Option<krypta.core.Pos> = .None }
+    /// Klik albo dotknięcie planszy; brak pola to miejsce poza nią.
+    Press { at: Option<krypta.core.Pos> = .None, pointer: Pointer }
+    Key { key: Key, focus: Focus = .Page }
+    /// Minęło tyle milisekund.
+    Tick { ms: u32 }
+    /// Na ekranie jest już nowy stan stołu. `full` to cała rozgrywka: po połączeniu, na początku gry i po restarcie.
+    Table { version: u64, full: bool = false }
+    Reply { reply: krypta.core.Reply }
+    /// Kość odtwarzanej próby stanęła. Przed `Table` tej samej wersji.
+    Rolled { action: krypta.core.Action, roll: krypta.core.Roll, line: str }
+    Lost
+    Restored
+}
+
+/// Co klient ma zrobić.
+@derive(Eq, Show)
+pub enum Order {
+    /// `POST /ask` albo, bez serwera, komenda wprost.
+    Send { ask: krypta.core.Ask }
+    /// Nowa gra; ziarno losuje klient.
+    Start { scenario: str, challenge: krypta.core.Challenge }
+    /// Wróć do zapisanej gry: klient podaje ją potem zdarzeniem `Table`.
+    Resume
+    /// Przesuń kamerę na pole.
+    Camera { at: krypta.core.Pos }
+    /// Przenieś fokus na element o tym `id`.
+    Focus { id: str }
+    Save { prefs: Prefs }
+    /// Dźwięk przycisku.
+    Click
+    /// Gracz zamknął dymek, który czekał na kliknięcie.
+    Dismiss
+}
+
+/// To, co przeglądarka pamięta między grami.
+@derive(std.Json, Eq, Show)
+pub struct Prefs {
+    pub settings: Settings
+    pub learned: Vec<Hint>
+}
+
+/// Kampania, gdy gracz wybiera „Nową grę”.
+pub const CAMPAIGN: str = "ostatnia-warta"
+
+/// Stół na ekranie początkowym. `saved` mówi, czy jest do czego wrócić.
+pub fn Desk.new(prefs: Prefs, saved: bool) -> Desk {
+    Desk { screen: .Start { saved }, settings: prefs.settings, learned: prefs.learned.clone() }
+}
