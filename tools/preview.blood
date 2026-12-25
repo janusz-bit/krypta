@@ -1,0 +1,358 @@
+/// Prosty programowy renderer z buforem głębokości do kontroli wzrokowej modeli `.kmod`.
+/// Zapisuje obraz 512×256 PNG: z lewej rzut z przodu, z prawej rzut z boku, z cieniowaniem po normalnych.
+namespace krypta.tools
+
+priv fn clamp_u8_f32(v: f32) -> u8 {
+    if v <= 0.0 { 0 } else if v >= 255.0 { 255 } else { std.f32.round(v).to_u8() }
+}
+
+priv fn sample_tex(tex: Option<image.Image>, u: f32, v: f32) -> (f32, f32, f32) {
+    let .Some(img) = tex else {
+        return (0.82, 0.80, 0.76)
+    }
+    if img.w == 0 || img.h == 0 {
+        return (0.82, 0.80, 0.76)
+    }
+    let cu: f32 = if u < 0.0 { 0.0 } else if u > 1.0 { 1.0 } else { u }
+    let cv: f32 = if v < 0.0 { 0.0 } else if v > 1.0 { 1.0 } else { v }
+    let tx: u64 = std.f32.floor(cu * (img.w - 1).to_f32()).to_u64()
+    let ty: u64 = std.f32.floor(cv * (img.h - 1).to_f32()).to_u64()
+    let at: u64 = (ty * img.w.to_u64() + tx) * 4
+    (
+        img.pixels[at].to_u32().to_f32() / 255.0,
+        img.pixels[at + 1].to_u32().to_f32() / 255.0,
+        img.pixels[at + 2].to_u32().to_f32() / 255.0,
+    )
+}
+
+priv fn skin_vertex(
+    pos: krypta.models.Vec3,
+    norm: krypta.models.Vec3,
+    joints: [u8; 4],
+    weights: [u8; 4],
+    palette: [f32],
+) -> (krypta.models.Vec3, krypta.models.Vec3) {
+    let px: f32 = 0.0
+    let py: f32 = 0.0
+    let pz: f32 = 0.0
+    let nx: f32 = 0.0
+    let ny: f32 = 0.0
+    let nz: f32 = 0.0
+    for k in 0u64..4 {
+        let wi: u8 = weights[k]
+        if wi == 0 { continue }
+        let w: f32 = wi.to_u32().to_f32() / 255.0
+        let b: u64 = joints[k].to_u64() * 16
+        let m: krypta.models.Mat4 = krypta.models.Mat4 {
+            c0: palette[b + 0], c1: palette[b + 1], c2: palette[b + 2], c3: palette[b + 3]
+            c4: palette[b + 4], c5: palette[b + 5], c6: palette[b + 6], c7: palette[b + 7]
+            c8: palette[b + 8], c9: palette[b + 9], c10: palette[b + 10], c11: palette[b + 11]
+            c12: palette[b + 12], c13: palette[b + 13], c14: palette[b + 14], c15: palette[b + 15]
+        }
+        let tp: krypta.models.Vec3 = krypta.models.Mat4.transform_point(m, pos)
+        let tn: krypta.models.Vec3 = krypta.models.Mat4.transform_dir(m, norm)
+        px += tp.x * w
+        py += tp.y * w
+        pz += tp.z * w
+        nx += tn.x * w
+        ny += tn.y * w
+        nz += tn.z * w
+    }
+    (
+        krypta.models.Vec3 { x: px, y: py, z: pz },
+        krypta.models.Vec3.normalize(krypta.models.Vec3 { x: nx, y: ny, z: nz }),
+    )
+}
+
+@derive(Copy)
+priv struct ShadedVert {
+    pub x: f32, pub y: f32, pub z: f32
+    pub r: f32, pub g: f32, pub b: f32
+}
+
+priv fn edge_fn(ax: f32, ay: f32, bx: f32, by: f32, px: f32, py: f32) -> f32 {
+    (px - ax) * (by - ay) - (py - ay) * (bx - ax)
+}
+
+priv fn raster_tri(
+    v0: ShadedVert,
+    v1: ShadedVert,
+    v2: ShadedVert,
+    x_off: i32,
+    panel_w: i32,
+    panel_h: i32,
+    full_w: u64,
+    mut pixels: Vec<u8>,
+    mut zbuf: Vec<f32>,
+) {
+    let area: f32 = edge_fn(v0.x, v0.y, v1.x, v1.y, v2.x, v2.y)
+    if std.f32.abs(area) < 1.0e-5 { return }
+    let min_x_f: f32 = std.f32.floor(if v0.x < v1.x { if v0.x < v2.x { v0.x } else { v2.x } } else { if v1.x < v2.x { v1.x } else { v2.x } })
+    let max_x_f: f32 = std.f32.ceil(if v0.x > v1.x { if v0.x > v2.x { v0.x } else { v2.x } } else { if v1.x > v2.x { v1.x } else { v2.x } })
+    let min_y_f: f32 = std.f32.floor(if v0.y < v1.y { if v0.y < v2.y { v0.y } else { v2.y } } else { if v1.y < v2.y { v1.y } else { v2.y } })
+    let max_y_f: f32 = std.f32.ceil(if v0.y > v1.y { if v0.y > v2.y { v0.y } else { v2.y } } else { if v1.y > v2.y { v1.y } else { v2.y } })
+    let x0: i32 = if min_x_f.to_i32() < 0 { 0 } else { min_x_f.to_i32() }
+    let x1: i32 = if max_x_f.to_i32() >= panel_w { panel_w - 1 } else { max_x_f.to_i32() }
+    let y0: i32 = if min_y_f.to_i32() < 0 { 0 } else { min_y_f.to_i32() }
+    let y1: i32 = if max_y_f.to_i32() >= panel_h { panel_h - 1 } else { max_y_f.to_i32() }
+    let inv_area: f32 = 1.0 / area
+    let y: i32 = y0
+    while y <= y1 {
+        let py: f32 = y.to_f32() + 0.5
+        let x: i32 = x0
+        while x <= x1 {
+            let px: f32 = x.to_f32() + 0.5
+            let w0: f32 = edge_fn(v1.x, v1.y, v2.x, v2.y, px, py) * inv_area
+            let w1: f32 = edge_fn(v2.x, v2.y, v0.x, v0.y, px, py) * inv_area
+            let w2: f32 = 1.0 - w0 - w1
+            if w0 >= -1.0e-4 && w1 >= -1.0e-4 && w2 >= -1.0e-4 {
+                let z: f32 = w0 * v0.z + w1 * v1.z + w2 * v2.z
+                let gx: u64 = (x + x_off).to_u64()
+                let gy: u64 = y.to_u64()
+                let idx: u64 = gy * full_w + gx
+                if z > zbuf[idx] {
+                    zbuf[idx] = z
+                    let r: f32 = (w0 * v0.r + w1 * v1.r + w2 * v2.r) * 255.0
+                    let g: f32 = (w0 * v0.g + w1 * v1.g + w2 * v2.g) * 255.0
+                    let b: f32 = (w0 * v0.b + w1 * v1.b + w2 * v2.b) * 255.0
+                    let p: u64 = idx * 4
+                    pixels[p] = clamp_u8_f32(r)
+                    pixels[p + 1] = clamp_u8_f32(g)
+                    pixels[p + 2] = clamp_u8_f32(b)
+                    pixels[p + 3] = 255
+                }
+            }
+            x += 1
+        }
+        y += 1
+    }
+}
+
+/// Renderuje siatkę `mesh_idx` z modelu `m` w pozie (klip `clip_name` w ułamku `phase` długości)
+/// do obrazu PNG 512×256: z lewej widok z przodu, z prawej z boku.
+pub fn render_preview_png(
+    m: krypta.models.Model,
+    mesh_idx: u64,
+    clip_name: str,
+    phase: f32,
+    tex: Option<image.Image>,
+) -> Vec<u8> fails { GltfError } {
+    let mesh: view krypta.models.Mesh = m.meshes[mesh_idx]
+    let vcount: u64 = mesh.vertex_count.to_u64()
+    let stride: u64 = krypta.models.vertex_stride(mesh.skinned)
+    let buf: krypta.models.RigBuffer = krypta.models.RigBuffer.for_model(m)
+    if mesh.skinned && !m.bones.is_empty() {
+        if m.find_clip(clip_name) is .Some(ci) {
+            let t: f32 = m.clips[ci].duration * phase
+            krypta.models.sample_clip(m, krypta.models.Sample { clip: ci, time: t, mode: .Once }, mut buf)
+        } else {
+            krypta.models.sample_clip(m, krypta.models.Sample { clip: 0, time: 0.0, mode: .Once }, mut buf)
+        }
+    }
+
+    // Liczymy przekształcone pozycje, normalne i kolory dla wszystkich wierzchołków.
+    let pos_list: Vec<krypta.models.Vec3> = Vec.with_capacity(vcount)
+    let norm_list: Vec<krypta.models.Vec3> = Vec.with_capacity(vcount)
+    let col_list: Vec<(f32, f32, f32)> = Vec.with_capacity(vcount)
+    let em_list: Vec<bool> = Vec.with_capacity(vcount)
+    let bounds: krypta.models.Bounds = krypta.models.Bounds.empty()
+    for i in 0u64..vcount {
+        let p0: krypta.models.Vec3 = krypta.models.read_vertex_pos(mesh.vertices, stride, i)
+        let n0: krypta.models.Vec3 = krypta.models.read_vertex_normal(mesh.vertices, stride, i)
+        let (u, v) = krypta.models.read_vertex_uv(mesh.vertices, stride, i)
+        let em: bool = krypta.models.read_vertex_emissive(mesh.vertices, stride, i)
+        let (p, n) = if mesh.skinned && !m.bones.is_empty() {
+            let js: [u8; 4] = krypta.models.read_vertex_joints(mesh.vertices, i)
+            let ws: [u8; 4] = krypta.models.read_vertex_weights(mesh.vertices, i)
+            skin_vertex(p0, n0, js, ws, buf.palette)
+        } else {
+            (p0, n0)
+        }
+        krypta.models.Bounds.include(mut bounds, p)
+        pos_list.push(p)
+        norm_list.push(n)
+        col_list.push(sample_tex(tex, u, v))
+        em_list.push(em)
+    }
+
+    let panel_w: i32 = 256
+    let panel_h: i32 = 256
+    let full_w: u64 = 512
+    let full_h: u64 = 256
+    let total_px: u64 = full_w * full_h
+    let pixels: Vec<u8> = Vec.with_capacity(total_px * 4)
+    let zbuf: Vec<f32> = Vec.with_capacity(total_px)
+    for py in 0u64..full_h {
+        for px in 0u64..full_w {
+            let is_div: bool = px == 255 || px == 256
+            let r: u8 = if is_div { 55 } else { 22 }
+            let g: u8 = if is_div { 68 } else { 30 }
+            let b: u8 = if is_div { 72 } else { 34 }
+            pixels.push(r); pixels.push(g); pixels.push(b); pixels.push(255)
+            zbuf.push(-1.0e20)
+        }
+    }
+
+    let cx: f32 = (bounds.min.x + bounds.max.x) * 0.5
+    let cy: f32 = (bounds.min.y + bounds.max.y) * 0.5
+    let cz: f32 = (bounds.min.z + bounds.max.z) * 0.5
+    let dx: f32 = bounds.max.x - bounds.min.x
+    let dy: f32 = bounds.max.y - bounds.min.y
+    let dz: f32 = bounds.max.z - bounds.min.z
+    let extent0: f32 = if dx > dy { dx } else { dy }
+    let extent: f32 = if dz > extent0 { dz } else { extent0 }
+    let safe_ext: f32 = if extent < 0.1 { 1.0 } else { extent }
+    let scale: f32 = 210.0 / safe_ext
+
+    // Dwa panele: 0 = rzut z przodu (+Z ku kamerze, lekki przechył w dół), 1 = rzut z boku (+X ku kamerze).
+    let yaws: [f32; 2] = [0.22, -1.35]
+    let pitch: f32 = 0.24
+    let cp: f32 = std.f32.cos(pitch)
+    let sp: f32 = std.f32.sin(pitch)
+    let light: krypta.models.Vec3 = krypta.models.Vec3.normalize(krypta.models.Vec3 { x: 0.45, y: 0.72, z: 0.55 })
+
+    let tris: u64 = mesh.index_count.to_u64() / 3
+    for panel in 0u64..2 {
+        let cyaw: f32 = std.f32.cos(yaws[panel])
+        let syaw: f32 = std.f32.sin(yaws[panel])
+        let x_off: i32 = (panel * 256).to_i32()
+        let projected: Vec<ShadedVert> = Vec.with_capacity(vcount)
+        for i in 0u64..vcount {
+            let p: krypta.models.Vec3 = pos_list[i]
+            let rx0: f32 = p.x - cx
+            let ry0: f32 = p.y - cy
+            let rz0: f32 = p.z - cz
+            let rx1: f32 = rx0 * cyaw + rz0 * syaw
+            let rz1: f32 = -rx0 * syaw + rz0 * cyaw
+            let ry2: f32 = ry0 * cp - rz1 * sp
+            let rz2: f32 = ry0 * sp + rz1 * cp
+
+            let n: krypta.models.Vec3 = norm_list[i]
+            let nx1: f32 = n.x * cyaw + n.z * syaw
+            let nz1: f32 = -n.x * syaw + n.z * cyaw
+            let ny2: f32 = n.y * cp - nz1 * sp
+            let nz2: f32 = n.y * sp + nz1 * cp
+            let ndotl: f32 = nx1 * light.x + ny2 * light.y + nz2 * light.z
+            let diff: f32 = if ndotl > 0.0 { ndotl } else { 0.0 }
+            let rim: f32 = if nz2 < 0.0 { -nz2 * 0.15 } else { 0.0 }
+            let shade: f32 = if em_list[i] { 1.0 } else { 0.30 + diff * 0.65 + rim }
+            let col: (f32, f32, f32) = col_list[i]
+            projected.push(ShadedVert {
+                x: 128.0 + rx1 * scale
+                y: 128.0 - ry2 * scale
+                z: rz2
+                r: col.0 * shade
+                g: col.1 * shade
+                b: col.2 * shade
+            })
+        }
+        for t in 0u64..tris {
+            let i0: u64 = krypta.models.read_index_u16(mesh.indices, t * 3).to_u64()
+            let i1: u64 = krypta.models.read_index_u16(mesh.indices, t * 3 + 1).to_u64()
+            let i2: u64 = krypta.models.read_index_u16(mesh.indices, t * 3 + 2).to_u64()
+            raster_tri(projected[i0], projected[i1], projected[i2], x_off, panel_w, panel_h, full_w, mut pixels, mut zbuf)
+        }
+    }
+
+    let img: image.Image = image.Image { w: full_w.to_u32(), h: full_h.to_u32(), pixels }
+    let png: Vec<u8> = image.png_encode(img) catch {
+        e => fail GltfError { message: "błąd zapisu PNG podglądu: $e" }
+    }
+    png
+}
+
+/// Renderuje portret postaci 160×192 (nadpróbkowany 2×2) w kadrze i oświetleniu
+/// zbliżonym do pozostałych portretów z KayKit (`fighter.png`, `wizard.png`, `rogue.png`).
+pub fn render_portrait_png(m: krypta.models.Model, tex: Option<image.Image>) -> Vec<u8> fails { GltfError } {
+    let mesh: view krypta.models.Mesh = m.meshes[0]
+    let vcount: u64 = mesh.vertex_count.to_u64()
+    let stride: u64 = krypta.models.vertex_stride(mesh.skinned)
+    let bounds: krypta.models.Bounds = krypta.models.Bounds.empty()
+    let pos_list: Vec<krypta.models.Vec3> = Vec.with_capacity(vcount)
+    let norm_list: Vec<krypta.models.Vec3> = Vec.with_capacity(vcount)
+    let col_list: Vec<(f32, f32, f32)> = Vec.with_capacity(vcount)
+    // Portrety KayKit są w spoczynkowej pozie T (macierze identycznościowe).
+    for i in 0u64..vcount {
+        let p: krypta.models.Vec3 = krypta.models.read_vertex_pos(mesh.vertices, stride, i)
+        let n: krypta.models.Vec3 = krypta.models.read_vertex_normal(mesh.vertices, stride, i)
+        let (u, v) = krypta.models.read_vertex_uv(mesh.vertices, stride, i)
+        krypta.models.Bounds.include(mut bounds, p)
+        pos_list.push(p)
+        norm_list.push(n)
+        col_list.push(sample_tex(tex, u, v))
+    }
+
+    let w: u64 = 320
+    let h: u64 = 384
+    let pixels: Vec<u8> = Vec.with_capacity(w * h * 4)
+    let zbuf: Vec<f32> = Vec.with_capacity(w * h)
+    // Ciemnogranatowy pionowy gradient tła zgodny z portretami KayKit.
+    for py in 0u64..h {
+        let t: f32 = py.to_f32() / (h - 1).to_f32()
+        let bg_r: u8 = clamp_u8_f32(19.0 * (1.0 - t) + 3.0 * t)
+        let bg_g: u8 = clamp_u8_f32(17.0 * (1.0 - t) + 3.0 * t)
+        let bg_b: u8 = clamp_u8_f32(36.0 * (1.0 - t) + 9.0 * t)
+        for _ in 0u64..w {
+            pixels.push(bg_r); pixels.push(bg_g); pixels.push(bg_b); pixels.push(255)
+            zbuf.push(-1.0e20)
+        }
+    }
+
+    // Kadr na głowę i ramiona: jak w `fighter.png` i `rogue.png` (ok. 14% od góry, widać barki i tunikę).
+    let head_top: f32 = bounds.max.y
+    let height: f32 = bounds.max.y - bounds.min.y
+    let focus_y: f32 = head_top - height * 0.275
+    let scale: f32 = 315.0 / (height * 0.56)
+    let pitch: f32 = 0.04
+    let cp: f32 = std.f32.cos(pitch)
+    let sp: f32 = std.f32.sin(pitch)
+    let key_l: krypta.models.Vec3 = krypta.models.Vec3.normalize(krypta.models.Vec3 { x: -0.35, y: 0.65, z: 0.72 })
+    let fill_l: krypta.models.Vec3 = krypta.models.Vec3.normalize(krypta.models.Vec3 { x: 0.60, y: 0.15, z: 0.55 })
+
+    let projected: Vec<ShadedVert> = Vec.with_capacity(vcount)
+    for i in 0u64..vcount {
+        let p: krypta.models.Vec3 = pos_list[i]
+        let rx: f32 = p.x
+        let ry0: f32 = p.y - focus_y
+        let rz0: f32 = p.z
+        let ry: f32 = ry0 * cp - rz0 * sp
+        let rz: f32 = ry0 * sp + rz0 * cp
+        let n: krypta.models.Vec3 = norm_list[i]
+        let ny: f32 = n.y * cp - n.z * sp
+        let nz: f32 = n.y * sp + n.z * cp
+        let d_key: f32 = n.x * key_l.x + ny * key_l.y + nz * key_l.z
+        let d_fill: f32 = n.x * fill_l.x + ny * fill_l.y + nz * fill_l.z
+        let k_lit: f32 = if d_key > 0.0 { d_key } else { 0.0 }
+        let f_lit: f32 = if d_fill > 0.0 { d_fill } else { 0.0 }
+        let hemi: f32 = 0.34 + 0.10 * (ny * 0.5 + 0.5)
+        let col: (f32, f32, f32) = col_list[i]
+        // Lekko ciepłe światło kluczowe + chłodniejsze wypełnienie jak na renderach KayKit.
+        let r: f32 = col.0 * (hemi + k_lit * 0.62 + f_lit * 0.16)
+        let g: f32 = col.1 * (hemi + k_lit * 0.59 + f_lit * 0.17)
+        let b: f32 = col.2 * (hemi + k_lit * 0.56 + f_lit * 0.21)
+        projected.push(ShadedVert {
+            x: 160.0 + rx * scale
+            y: 192.0 - ry * scale
+            z: rz
+            r: if r > 1.0 { 1.0 } else { r }
+            g: if g > 1.0 { 1.0 } else { g }
+            b: if b > 1.0 { 1.0 } else { b }
+        })
+    }
+
+    let tris: u64 = mesh.index_count.to_u64() / 3
+    for t in 0u64..tris {
+        let i0: u64 = krypta.models.read_index_u16(mesh.indices, t * 3).to_u64()
+        let i1: u64 = krypta.models.read_index_u16(mesh.indices, t * 3 + 1).to_u64()
+        let i2: u64 = krypta.models.read_index_u16(mesh.indices, t * 3 + 2).to_u64()
+        raster_tri(projected[i0], projected[i1], projected[i2], 0, 320, 384, w, mut pixels, mut zbuf)
+    }
+
+    let hi: image.Image = image.Image { w: 320, h: 384, pixels }
+    let lo: image.Image = image.resample(hi, 160, 192, image.Filter.Box) catch {
+        e => fail GltfError { message: "błąd skalowania portretu: $e" }
+    }
+    image.png_encode(lo) catch {
+        e => fail GltfError { message: "błąd kodowania portretu PNG: $e" }
+    }
+}

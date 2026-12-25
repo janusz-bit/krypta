@@ -1,0 +1,422 @@
+/// Program `krypta.tools.assets KATALOG`: buduje pliki `.kmod`, tekstury PNG (<=512×512)
+/// i portrety UI z klonów repozytoriów KayKit (CC0).
+///
+/// Użycie:
+///   blood run krypta.tools.assets -- <KATALOG_KAYKIT> [KATALOG_WYJSCIA] [--preview KATALOG_PODGLADU]
+namespace krypta.tools
+
+priv const MAX_TEX_DIM: u32 = 512
+
+priv fn resize_png_bytes(raw: [u8], max_dim: u32) -> Vec<u8> fails { GltfError } {
+    let img: image.Image = image.decode(raw, image.Caps {}) catch {
+        e => fail GltfError { message: "błąd dekodowania PNG: $e" }
+    }
+    let out_img: image.Image = if img.w > max_dim || img.h > max_dim {
+        let w: u32 = if img.w >= img.h { max_dim } else { (img.w.to_u64() * max_dim.to_u64() / img.h.to_u64()).to_u32() }
+        let h: u32 = if img.h >= img.w { max_dim } else { (img.h.to_u64() * max_dim.to_u64() / img.w.to_u64()).to_u32() }
+        image.resample(img, w, h, image.Filter.Box) catch {
+            e => fail GltfError { message: "błąd skalowania tekstury: $e" }
+        }
+    } else {
+        img
+    }
+    image.png_encode(out_img) catch {
+        e => fail GltfError { message: "błąd kodowania PNG: $e" }
+    }
+}
+
+/// Składa wspólny atlas 512×512 dla planszy: góra `dungeon_texture.png`, dół `halloweenbits_texture.png`.
+priv fn build_board_atlas(dun_tex_path: str, hal_tex_path: str) -> Vec<u8> needs { std.sys.Fs } fails { GltfError } {
+    let dun_raw: Vec<u8> = std.sys.Fs.read(dun_tex_path) catch {
+        e => fail GltfError { message: "nie można wczytać $dun_tex_path: $e" }
+    }
+    let hal_raw: Vec<u8> = std.sys.Fs.read(hal_tex_path) catch {
+        e => fail GltfError { message: "nie można wczytać $hal_tex_path: $e" }
+    }
+    let dun_img: image.Image = image.decode(dun_raw, image.Caps {}) catch {
+        e => fail GltfError { message: "błąd dekodowania $dun_tex_path: $e" }
+    }
+    let hal_img: image.Image = image.decode(hal_raw, image.Caps {}) catch {
+        e => fail GltfError { message: "błąd dekodowania $hal_tex_path: $e" }
+    }
+    let top: image.Image = image.resample(dun_img, 512, 256, image.Filter.Box) catch {
+        e => fail GltfError { message: "błąd skalowania dungeon_texture: $e" }
+    }
+    let bot: image.Image = image.resample(hal_img, 512, 256, image.Filter.Box) catch {
+        e => fail GltfError { message: "błąd skalowania halloweenbits_texture: $e" }
+    }
+    let pixels: Vec<u8> = Vec.with_capacity(512 * 512 * 4)
+    for i in 0u64..top.pixels.len() { pixels.push(top.pixels[i]) }
+    for i in 0u64..bot.pixels.len() { pixels.push(bot.pixels[i]) }
+    let atlas: image.Image = image.Image { w: 512, h: 512, pixels }
+    image.png_encode(atlas) catch {
+        e => fail GltfError { message: "błąd kodowania board.png: $e" }
+    }
+}
+
+/// Wycina i skaluje portret 160×192 ze zdjęcia podglądowego KayKit (kadr jak w tools/assets.mjs).
+priv fn build_portrait_png(src_path: str, cx_frac: f32, cy_frac: f32, size_frac: f32) -> Vec<u8> needs { std.sys.Fs } fails { GltfError } {
+    let raw: Vec<u8> = std.sys.Fs.read(src_path) catch {
+        e => fail GltfError { message: "nie można wczytać $src_path: $e" }
+    }
+    let img: image.Image = image.decode(raw, image.Caps {}) catch {
+        e => fail GltfError { message: "błąd dekodowania $src_path: $e" }
+    }
+    let fw: f32 = img.w.to_f32()
+    let fh: f32 = img.h.to_f32()
+    let side: i32 = std.f32.round(size_frac * fw).to_i32()
+    let crop_h: i32 = std.f32.round(side.to_f32() * 1.2).to_i32()
+    let left: i32 = std.f32.round(cx_frac * fw - side.to_f32() * 0.5).to_i32()
+    let top: i32 = std.f32.round(cy_frac * fh - side.to_f32() * 0.5).to_i32()
+    let x0: u32 = if left < 0 { 0 } else { left.to_u32() }
+    let y0: u32 = if top < 0 { 0 } else { top.to_u32() }
+    let cw: u32 = if x0 + side.to_u32() > img.w { img.w - x0 } else { side.to_u32() }
+    let ch: u32 = if y0 + crop_h.to_u32() > img.h { img.h - y0 } else { crop_h.to_u32() }
+    let cropped_px: Vec<u8> = Vec.with_capacity(cw.to_u64() * ch.to_u64() * 4)
+    for row in 0u64..ch.to_u64() {
+        let src_row: u64 = (y0.to_u64() + row) * img.w.to_u64()
+        for col in 0u64..cw.to_u64() {
+            let at: u64 = (src_row + x0.to_u64() + col) * 4
+            cropped_px.push(img.pixels[at])
+            cropped_px.push(img.pixels[at + 1])
+            cropped_px.push(img.pixels[at + 2])
+            cropped_px.push(img.pixels[at + 3])
+        }
+    }
+    let cropped: image.Image = image.Image { w: cw, h: ch, pixels: cropped_px }
+    let scaled: image.Image = image.resample(cropped, 160, 192, image.Filter.Lanczos) catch {
+        e => fail GltfError { message: "błąd skalowania portretu: $e" }
+    }
+    image.png_encode(scaled) catch {
+        e => fail GltfError { message: "błąd kodowania portretu PNG: $e" }
+    }
+}
+
+priv struct CharSpec {
+    pub name: str
+    pub glb_path: str
+    pub tex_name: str
+    pub write_tex: bool
+    pub drop: Vec<str>
+    pub hold_slots: Vec<(str, str)>
+    pub clips: Vec<ClipMap>
+}
+
+priv struct HeroAnims {
+    pub idle: str
+    pub melee: str
+    pub shoot: str
+    pub cast: str
+}
+
+priv fn hero_clips(a: HeroAnims) -> Vec<ClipMap> {
+    [
+        ClipMap { out_name: "idle", src_name: a.idle.clone() },
+        ClipMap { out_name: "run", src_name: "Running_A" },
+        ClipMap { out_name: "melee", src_name: a.melee.clone() },
+        ClipMap { out_name: "shoot", src_name: a.shoot.clone() },
+        ClipMap { out_name: "cast", src_name: a.cast.clone() },
+        ClipMap { out_name: "hit", src_name: "Hit_A" },
+        ClipMap { out_name: "death", src_name: "Death_A" },
+    ]
+}
+
+priv struct UndeadAnims {
+    pub idle: str
+    pub melee: str
+    pub shoot: str
+}
+
+priv fn undead_clips(a: UndeadAnims) -> Vec<ClipMap> {
+    [
+        ClipMap { out_name: "idle", src_name: a.idle.clone() },
+        ClipMap { out_name: "run", src_name: "Running_A" },
+        ClipMap { out_name: "melee", src_name: a.melee.clone() },
+        ClipMap { out_name: "shoot", src_name: a.shoot.clone() },
+        ClipMap { out_name: "cast", src_name: "Spellcast_Raise" },
+        ClipMap { out_name: "hit", src_name: "Hit_A" },
+        ClipMap { out_name: "death", src_name: "Death_C_Skeletons" },
+        ClipMap { out_name: "spawn", src_name: "Spawn_Ground_Skeletons" },
+    ]
+}
+
+priv fn build_character_specs(root: str) -> Vec<CharSpec> {
+    let adv: str = std.path.join(root, "KayKit-Character-Pack-Adventures-1.0/addons/kaykit_character_pack_adventures")
+    let skl: str = std.path.join(root, "KayKit-Character-Pack-Skeletons-1.0/addons/kaykit_character_pack_skeletons")
+    let skl_assets: str = std.path.join(skl, "Assets/gltf")
+    [
+        CharSpec {
+            name: "fighter"
+            glb_path: std.path.join(adv, "Characters/gltf/Knight.glb")
+            tex_name: "fighter.png"
+            write_tex: true
+            drop: ["1H_Sword_Offhand", "Badge_Shield", "Round_Shield", "Spike_Shield", "2H_Sword"]
+            hold_slots: []
+            clips: hero_clips(HeroAnims { idle: "Idle", melee: "1H_Melee_Attack_Slice_Diagonal", shoot: "Throw", cast: "Spellcast_Raise" })
+        },
+        CharSpec {
+            name: "wizard"
+            glb_path: std.path.join(adv, "Characters/gltf/Mage.glb")
+            tex_name: "wizard.png"
+            write_tex: true
+            drop: ["Spellbook", "Spellbook_open", "1H_Wand"]
+            hold_slots: []
+            clips: hero_clips(HeroAnims { idle: "Idle", melee: "2H_Melee_Attack_Slice", shoot: "Spellcast_Shoot", cast: "Spellcast_Raise" })
+        },
+        CharSpec {
+            name: "rogue"
+            glb_path: std.path.join(adv, "Characters/gltf/Rogue.glb")
+            tex_name: "rogue.png"
+            write_tex: true
+            drop: ["1H_Crossbow", "2H_Crossbow", "Throwable"]
+            hold_slots: []
+            clips: hero_clips(HeroAnims { idle: "Idle", melee: "Dualwield_Melee_Attack_Stab", shoot: "Throw", cast: "Use_Item" })
+        },
+        CharSpec {
+            name: "villager"
+            glb_path: std.path.join(adv, "Characters/gltf/Barbarian.glb")
+            tex_name: "villager.png"
+            write_tex: true
+            drop: ["1H_Axe_Offhand", "Barbarian_Round_Shield", "1H_Axe", "2H_Axe", "Mug", "Barbarian_Cape", "Barbarian_Hat"]
+            hold_slots: []
+            clips: hero_clips(HeroAnims { idle: "Idle", melee: "Unarmed_Melee_Attack_Punch_A", shoot: "Throw", cast: "Interact" })
+        },
+        CharSpec {
+            name: "skeleton"
+            glb_path: std.path.join(skl, "Characters/gltf/Skeleton_Minion.glb")
+            tex_name: "skeleton.png"
+            write_tex: true
+            drop: []
+            hold_slots: [("handslot.r", std.path.join(skl_assets, "Skeleton_Blade.gltf"))]
+            clips: undead_clips(UndeadAnims { idle: "Idle_Combat", melee: "1H_Melee_Attack_Chop", shoot: "1H_Ranged_Shoot" })
+        },
+        CharSpec {
+            name: "skeleton_archer"
+            glb_path: std.path.join(skl, "Characters/gltf/Skeleton_Rogue.glb")
+            tex_name: "skeleton.png"
+            write_tex: false
+            drop: []
+            hold_slots: [("handslot.r", std.path.join(skl_assets, "Skeleton_Crossbow.gltf"))]
+            clips: undead_clips(UndeadAnims { idle: "Idle", melee: "1H_Melee_Attack_Stab", shoot: "2H_Ranged_Shoot" })
+        },
+        CharSpec {
+            name: "skeleton_mage"
+            glb_path: std.path.join(skl, "Characters/gltf/Skeleton_Mage.glb")
+            tex_name: "skeleton.png"
+            write_tex: false
+            drop: []
+            hold_slots: [("handslot.r", std.path.join(skl_assets, "Skeleton_Staff.gltf"))]
+            clips: undead_clips(UndeadAnims { idle: "Idle", melee: "2H_Melee_Attack_Slice", shoot: "Spellcast_Shoot" })
+        },
+        CharSpec {
+            name: "skeleton_captain"
+            glb_path: std.path.join(skl, "Characters/gltf/Skeleton_Warrior.glb")
+            tex_name: "skeleton.png"
+            write_tex: false
+            drop: []
+            hold_slots: [
+                ("handslot.r", std.path.join(skl_assets, "Skeleton_Axe.gltf")),
+                ("handslot.l", std.path.join(skl_assets, "Skeleton_Shield_Large_A.gltf")),
+            ]
+            clips: undead_clips(UndeadAnims { idle: "Idle_Combat", melee: "1H_Melee_Attack_Chop", shoot: "Throw" })
+        },
+    ]
+}
+
+priv fn write_out(msg: str) needs { std.sys.Stdio } fails { GltfError } {
+    std.sys.Stdio.write_out(msg) catch {
+        e => fail GltfError { message: "błąd wypisywania na stdout: $e" }
+    }
+}
+
+priv fn write_bytes(path: str, data: Vec<u8>) needs { std.sys.Fs } fails { GltfError } {
+    std.sys.Fs.write(path, data) catch {
+        e => fail GltfError { message: "błąd zapisu $path: $e" }
+    }
+}
+
+pub fn run_assets(kaykit_root: str, assets_out: str, preview_dir: Option<str>) needs { std.sys.Fs, std.sys.Stdio } fails { GltfError } {
+    let models_dir: str = std.path.join(assets_out, "models")
+    let ui_dir: str = std.path.join(assets_out, "ui")
+    std.sys.Fs.make_dir_all(models_dir) catch {
+        e => fail GltfError { message: "nie można utworzyć $models_dir: $e" }
+    }
+    std.sys.Fs.make_dir_all(ui_dir) catch {
+        e => fail GltfError { message: "nie można utworzyć $ui_dir: $e" }
+    }
+    if preview_dir is .Some(pdir) {
+        std.sys.Fs.make_dir_all(pdir) catch {
+            e => fail GltfError { message: "nie można utworzyć $pdir: $e" }
+        }
+    }
+
+    // 1. Istoty (8 rodzajów z Kind).
+    let specs: Vec<CharSpec> = build_character_specs(kaykit_root)
+    let tex_cache: Map<str, image.Image> = Map.new()
+    let villager_model: Option<krypta.models.Model> = .None
+    for si in 0u64..specs.len() {
+        let spec: view CharSpec = specs[si]
+        let doc: GltfDoc = load_gltf_file(spec.glb_path)?
+        if spec.write_tex {
+            let raw_tex: Vec<u8> = load_gltf_image_bytes(doc, 0) catch {
+                GltfError { message } => fail GltfError { message: "${spec.glb_path}: $message" }
+            }
+            let png: Vec<u8> = resize_png_bytes(raw_tex, MAX_TEX_DIM) catch {
+                GltfError { message } => fail GltfError { message: "${spec.glb_path}: $message" }
+            }
+            if preview_dir is .Some(_) || spec.name == "villager" {
+                let decoded: image.Image = image.decode(png, image.Caps {}) catch {
+                    e => fail GltfError { message: "${spec.glb_path}: błąd dekodowania tekstury: $e" }
+                }
+                tex_cache.insert(spec.tex_name.clone(), decoded)
+            }
+            write_bytes(std.path.join(models_dir, spec.tex_name), png)?
+        }
+        let held: Vec<HeldAttachment> = []
+        for hi in 0u64..spec.hold_slots.len() {
+            let slot: str = spec.hold_slots[hi].0.clone()
+            let weapon_path: str = spec.hold_slots[hi].1.clone()
+            let wdoc: GltfDoc = load_gltf_file(weapon_path)?
+            let wmesh: RawMesh = extract_static_scene(wdoc, slot, []) catch {
+                GltfError { message } => fail GltfError { message: "$weapon_path: $message" }
+            }
+            held.push(HeldAttachment { slot, mesh: wmesh })
+        }
+        let model: krypta.models.Model = build_skinned_model(
+            doc,
+            spec.tex_name,
+            spec.name,
+            spec.drop,
+            held,
+            spec.clips,
+        ) catch {
+            GltfError { message } => fail GltfError { message: "${spec.glb_path}: $message" }
+        }
+        let encoded: Vec<u8> = krypta.models.encode(model)
+        let kmod_path: str = std.path.join(models_dir, "${spec.name}.kmod")
+        let byte_len: u64 = encoded.len()
+        write_bytes(kmod_path, encoded)?
+        let msg: str = "${spec.name}.kmod: ${byte_len} B, bones=${model.bones.len()}, verts=${model.meshes[0].vertex_count}, tris=${model.meshes[0].index_count / 3}, clips=${model.clips.len()}\n"
+        write_out(msg)?
+
+        if preview_dir is .Some(pdir) {
+            let tex_opt: Option<image.Image> = tex_cache.lookup(spec.tex_name)
+            let idle_png: Vec<u8> = render_preview_png(model, 0, "idle", 0.25, tex_opt)?
+            write_bytes(std.path.join(pdir, "${spec.name}_idle.png"), idle_png)?
+            let melee_png: Vec<u8> = render_preview_png(model, 0, "melee", 0.45, tex_opt)?
+            write_bytes(std.path.join(pdir, "${spec.name}_melee.png"), melee_png)?
+        }
+        if spec.name == "villager" {
+            villager_model = .Some(model)
+        }
+    }
+
+    // 2. Plansza (`board.kmod` + `board.png`).
+    let dun_root: str = std.path.join(kaykit_root, "KayKit-Dungeon-Remastered-1.0/addons/kaykit_dungeon_remastered/Assets")
+    let hal_root: str = std.path.join(kaykit_root, "KayKit-Halloween-Bits-1.0/addons/kaykit_halloween_bits/Assets")
+    let atlas_png: Vec<u8> = build_board_atlas(
+        std.path.join(dun_root, "texture/dungeon_texture.png"),
+        std.path.join(hal_root, "textures/halloweenbits_texture.png"),
+    )?
+    let atlas_for_preview: Option<image.Image> = if preview_dir is .Some(_) {
+        let img: image.Image = image.decode(atlas_png, image.Caps {}) catch {
+            e => fail GltfError { message: "błąd dekodowania atlasu: $e" }
+        }
+        .Some(img)
+    } else {
+        .None
+    }
+    write_bytes(std.path.join(models_dir, "board.png"), atlas_png)?
+    let board: krypta.models.Model = build_board_model(
+        std.path.join(dun_root, "gltf"),
+        std.path.join(hal_root, "gltf"),
+    )?
+    let board_bytes: Vec<u8> = krypta.models.encode(board)
+    let board_len: u64 = board_bytes.len()
+    write_bytes(std.path.join(models_dir, "board.kmod"), board_bytes)?
+    let bmsg: str = "board.kmod: ${board_len} B, meshes=${board.meshes.len()}\n"
+    write_out(bmsg)?
+
+    if preview_dir is .Some(pdir) {
+        for mi in 0u64..board.meshes.len() {
+            let mname: view str = board.meshes[mi].name
+            let png: Vec<u8> = render_preview_png(board, mi, "", 0.0, atlas_for_preview)?
+            write_bytes(std.path.join(pdir, "prop_${mname}.png"), png)?
+        }
+    }
+
+    // 3. Nowe portrety: Mira (`rogue.png`) z `Samples/` i wieśniak (`villager.png`) z własnego renderera bez kaptura.
+    // Istniejących portretów w `assets/ui/` nie nadpisujemy: używa ich stara gra.
+    let adv_samples: str = std.path.join(kaykit_root, "KayKit-Character-Pack-Adventures-1.0/addons/kaykit_character_pack_adventures/Samples")
+    let rogue_p: Vec<u8> = build_portrait_png(std.path.join(adv_samples, "rogue.png"), 0.418, 0.378, 0.160)?
+    write_bytes(std.path.join(ui_dir, "rogue.png"), rogue_p)?
+    let .Some(vm) = villager_model else {
+        fail GltfError { message: "brak modelu villager do wyrenderowania portretu" }
+    }
+    let villager_p: Vec<u8> = render_portrait_png(vm, tex_cache.lookup("villager.png"))?
+    write_bytes(std.path.join(ui_dir, "villager.png"), villager_p)?
+    write_out("Portrety rogue.png i villager.png gotowe.\n")?
+}
+
+pub struct CliArgs {
+    pub kaykit_root: str
+    pub assets_out: str
+    pub preview_dir: Option<str>
+}
+
+pub fn parse_cli_args(args: [str]) -> CliArgs fails { GltfError } {
+    if args.is_empty() {
+        fail GltfError { message: "brak katalogu z repozytoriami KayKit" }
+    }
+    let kaykit_root: str = ""
+    let assets_out: str = "assets"
+    let has_out: bool = false
+    let preview_dir: Option<str> = .None
+    let i: u64 = 0
+    while i < args.len() {
+        let a: view str = args[i]
+        if a == "--preview" {
+            if i + 1 >= args.len() || args[i + 1].starts_with("-") {
+                fail GltfError { message: "flaga --preview wymaga ścieżki katalogu" }
+            }
+            preview_dir = .Some(args[i + 1].clone())
+            i += 2
+        } else if a.starts_with("-") {
+            fail GltfError { message: "nieznana flaga: $a" }
+        } else if kaykit_root.is_empty() {
+            kaykit_root = args[i].clone()
+            i += 1
+        } else if !has_out {
+            assets_out = args[i].clone()
+            has_out = true
+            i += 1
+        } else {
+            fail GltfError { message: "nadmiarowy argument: $a" }
+        }
+    }
+    if kaykit_root.is_empty() {
+        fail GltfError { message: "brak katalogu z repozytoriami KayKit" }
+    }
+    CliArgs { kaykit_root, assets_out, preview_dir }
+}
+
+namespace krypta.tools.assets
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
+    let parsed: krypta.tools.CliArgs = krypta.tools.parse_cli_args(std.os.args()) catch {
+        krypta.tools.GltfError { message } => {
+            std.sys.Stdio.eprintln("błąd: $message")
+            std.sys.Stdio.eprintln("Użycie: krypta.tools.assets <KATALOG_KAYKIT> [KATALOG_WYJSCIA] [--preview KATALOG_PODGLADU]")
+            return 2
+        }
+    }
+    try {
+        krypta.tools.run_assets(parsed.kaykit_root, parsed.assets_out, parsed.preview_dir)?
+        0u8
+    } catch {
+        krypta.tools.GltfError { message } => {
+            std.sys.Stdio.eprintln("błąd: $message")
+            1u8
+        }
+    }
+}

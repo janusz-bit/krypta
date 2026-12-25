@@ -1,0 +1,7 @@
+/// Binarny format modeli 3D, szkieletów i animacji Krypty (`bind.Pack`).
+/// Nie zależy od rdzenia gry ani od usług systemu: działa tak samo w narzędziach i w WASM.
+Package {
+    name: "krypta.models"
+    caps: []
+    test_caps: []
+}

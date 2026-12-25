@@ -1,0 +1,203 @@
+/// Próbkowanie klipów animacji, mieszanie dwóch póz i liczenie palety macierzy kości.
+/// Po rozgrzewce (`RigBuffer.for_model` lub `RigBuffer.prepare`) działa bez alokacji na stercie.
+namespace krypta.models
+
+/// Tryb odtwarzania klipu przy próbkowaniu.
+@derive(Copy, Eq, Show)
+pub enum PlayMode { Loop, Once }
+
+/// Opis jednej próbki klipu.
+@derive(Copy, Show)
+pub struct Sample {
+    pub clip: u64
+    pub time: f32
+    pub mode: PlayMode
+}
+
+/// Bufor roboczy wielokrotnego użytku dla jednej figurki w scenie.
+pub struct RigBuffer {
+    pub pose_a: Vec<Pose>
+    pub pose_b: Vec<Pose>
+    pub world: Vec<Mat4>
+    /// Paleta macierzy skóry (`world[i] * inverse_bind[i]`), po 16 `f32` kolumnowo na kość.
+    pub palette: Vec<f32>
+}
+
+pub fn RigBuffer.new() -> RigBuffer {
+    RigBuffer { pose_a: [], pose_b: [], world: [], palette: [] }
+}
+
+pub fn RigBuffer.for_model(m: Model) -> RigBuffer {
+    let b: RigBuffer = RigBuffer.new()
+    b.prepare(m.bones.len())
+    b
+}
+
+/// Zapewnia miejsce na `bone_count` kości; gdy rozmiar już pasuje, nic nie alokuje.
+pub fn RigBuffer.prepare(mut b: RigBuffer, bone_count: u64) {
+    if b.pose_a.len() < bone_count {
+        b.pose_a.reserve(bone_count - b.pose_a.len())
+        while b.pose_a.len() < bone_count { b.pose_a.push(Pose.identity()) }
+    } else if b.pose_a.len() > bone_count {
+        b.pose_a.truncate(bone_count)
+    }
+    if b.pose_b.len() < bone_count {
+        b.pose_b.reserve(bone_count - b.pose_b.len())
+        while b.pose_b.len() < bone_count { b.pose_b.push(Pose.identity()) }
+    } else if b.pose_b.len() > bone_count {
+        b.pose_b.truncate(bone_count)
+    }
+    if b.world.len() < bone_count {
+        b.world.reserve(bone_count - b.world.len())
+        while b.world.len() < bone_count { b.world.push(Mat4.identity()) }
+    } else if b.world.len() > bone_count {
+        b.world.truncate(bone_count)
+    }
+    let pal_len: u64 = bone_count * 16
+    if b.palette.len() < pal_len {
+        b.palette.reserve(pal_len - b.palette.len())
+        while b.palette.len() < pal_len { b.palette.push(0.0) }
+    } else if b.palette.len() > pal_len {
+        b.palette.truncate(pal_len)
+    }
+}
+
+priv fn wrap_time(time: f32, duration: f32, mode: PlayMode) -> f32 {
+    if duration <= 0.0 {
+        return 0.0
+    }
+    match mode {
+        .Loop => {
+            let m: f32 = time - std.f32.floor(time / duration) * duration
+            if m < 0.0 { m + duration } else { m }
+        }
+        .Once => {
+            if time <= 0.0 { 0.0 } else if time >= duration { duration } else { time }
+        }
+    }
+}
+
+priv fn sample_vec3_keys(keys: [Vec3Key], t: f32) -> Vec3 {
+    let n: u64 = keys.len()
+    if n == 1 || t <= keys[0].time {
+        return keys[0].value
+    }
+    if t >= keys[n - 1].time {
+        return keys[n - 1].value
+    }
+    // Wyszukiwanie binarne przedziału [lo, lo + 1].
+    let lo: u64 = 0
+    let hi: u64 = n - 1
+    while lo + 1 < hi {
+        let mid: u64 = lo + (hi - lo) / 2
+        if keys[mid].time <= t { lo = mid } else { hi = mid }
+    }
+    let k0: Vec3Key = keys[lo]
+    let k1: Vec3Key = keys[lo + 1]
+    let dt: f32 = k1.time - k0.time
+    if dt <= 1.0e-7 {
+        return k0.value
+    }
+    Vec3.lerp(k0.value, k1.value, (t - k0.time) / dt)
+}
+
+priv fn sample_quat_keys(keys: [QuatKey], t: f32) -> Quat {
+    let n: u64 = keys.len()
+    if n == 1 || t <= keys[0].time {
+        return keys[0].value
+    }
+    if t >= keys[n - 1].time {
+        return keys[n - 1].value
+    }
+    let lo: u64 = 0
+    let hi: u64 = n - 1
+    while lo + 1 < hi {
+        let mid: u64 = lo + (hi - lo) / 2
+        if keys[mid].time <= t { lo = mid } else { hi = mid }
+    }
+    let k0: QuatKey = keys[lo]
+    let k1: QuatKey = keys[lo + 1]
+    let dt: f32 = k1.time - k0.time
+    if dt <= 1.0e-7 {
+        return k0.value
+    }
+    Quat.slerp(k0.value, k1.value, (t - k0.time) / dt)
+}
+
+/// Próbkuje klip z opisu `s` do wycinka `out` (długości `m.bones.len()`).
+pub fn sample_pose(m: Model, s: Sample, mut out: [Pose]) {
+    let n: u64 = m.bones.len()
+    for i in 0u64..n {
+        out[i] = m.bones[i].rest
+    }
+    if s.clip >= m.clips.len() {
+        return
+    }
+    let clip: view Clip = m.clips[s.clip]
+    let t: f32 = wrap_time(s.time, clip.duration, s.mode)
+    for ti in 0u64..clip.tracks.len() {
+        let tr: view Track = clip.tracks[ti]
+        let bi: u64 = tr.bone.to_u64()
+        if bi < n {
+            let p: Pose = out[bi]
+            let tr_val: Vec3 = if tr.translations.is_empty() { p.translation } else { sample_vec3_keys(tr.translations, t) }
+            let rot_val: Quat = if tr.rotations.is_empty() { p.rotation } else { sample_quat_keys(tr.rotations, t) }
+            let sc_val: Vec3 = if tr.scales.is_empty() { p.scale } else { sample_vec3_keys(tr.scales, t) }
+            out[bi] = Pose { translation: tr_val, rotation: rot_val, scale: sc_val }
+        }
+    }
+}
+
+/// Miesza dwie pozy (`weight = 0` to `a`, `weight = 1` to `b`).
+pub fn blend_poses(a: [Pose], b: [Pose], weight: f32, mut out: [Pose]) {
+    let w: f32 = if weight <= 0.0 { 0.0 } else if weight >= 1.0 { 1.0 } else { weight }
+    let n: u64 = out.len()
+    for i in 0u64..n {
+        let pa: Pose = a[i]
+        let pb: Pose = b[i]
+        out[i] = Pose {
+            translation: Vec3.lerp(pa.translation, pb.translation, w)
+            rotation: Quat.slerp(pa.rotation, pb.rotation, w)
+            scale: Vec3.lerp(pa.scale, pb.scale, w)
+        }
+    }
+}
+
+/// Liczy macierze świata i paletę macierzy kości (kolumnowo) z lokalnych póz.
+/// Kości są w kolejności topologicznej, więc wystarcza jeden przebieg bez stosu.
+pub fn compute_palette(bones: [Bone], poses: [Pose], mut world: [Mat4], mut palette: [f32]) {
+    let n: u64 = bones.len()
+    for i in 0u64..n {
+        let local: Mat4 = Pose.to_mat4(poses[i])
+        let p: i16 = bones[i].parent
+        let w: Mat4 = if p < 0 { local } else { Mat4.mul(world[p.to_u64()], local) }
+        world[i] = w
+        let skin: Mat4 = Mat4.mul(w, bones[i].inverse_bind)
+        Mat4.write_into(skin, mut palette, i * 16)
+    }
+}
+
+/// Próbkuje jeden klip i od razu wypełnia `buf.palette`. Bez alokacji po `prepare`.
+pub fn sample_clip(m: Model, s: Sample, mut buf: RigBuffer) {
+    sample_pose(m, s, mut buf.pose_a.view_of_mut())
+    compute_palette(m.bones, buf.pose_a, mut buf.world.view_of_mut(), mut buf.palette.view_of_mut())
+}
+
+/// Próbkuje dwa klipy, miesza ich pozy wagą `weight` (0..1) i wypełnia `buf.palette`.
+/// Bez alokacji po `prepare`.
+pub fn sample_blend(m: Model, a: Sample, b: Sample, weight: f32, mut buf: RigBuffer) {
+    sample_pose(m, a, mut buf.pose_a.view_of_mut())
+    sample_pose(m, b, mut buf.pose_b.view_of_mut())
+    let w: f32 = if weight <= 0.0 { 0.0 } else if weight >= 1.0 { 1.0 } else { weight }
+    let n: u64 = m.bones.len()
+    for i in 0u64..n {
+        let pa: Pose = buf.pose_a[i]
+        let pb: Pose = buf.pose_b[i]
+        buf.pose_a[i] = Pose {
+            translation: Vec3.lerp(pa.translation, pb.translation, w)
+            rotation: Quat.slerp(pa.rotation, pb.rotation, w)
+            scale: Vec3.lerp(pa.scale, pb.scale, w)
+        }
+    }
+    compute_palette(m.bones, buf.pose_a, mut buf.world.view_of_mut(), mut buf.palette.view_of_mut())
+}
