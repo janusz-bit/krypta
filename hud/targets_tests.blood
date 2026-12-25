@@ -80,7 +80,8 @@ priv fn shaken(seed: u32) -> u64 {
         let ready: Vec<krypta.core.Action> = []
         for l in f.legal { for d in l.deeds { if d.reason.is_empty() { ready.push(d.action.clone()) } } }
         if ready.is_empty() { break }
-        try { let _ = b.game.apply(.Act(ready[roll(mut r, ready.len())].clone()))? } catch { krypta.core.Refusal { .. } => {} }
+        // Czynność z innego pola bywa odrzucona: wtedy stan zostaje, a powód jest dla gracza.
+        try { let _ = b.game.apply(.Act(ready[roll(mut r, ready.len())].clone()))? } catch { krypta.core.Refusal { why } => assert !why.is_empty() }
     }
     compared
 }
