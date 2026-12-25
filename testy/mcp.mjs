@@ -30,14 +30,15 @@ async function until(what, ready, ms = 30000) {
 
 // --- Scenariusz i pliki -----------------------------------------------------------
 
-const scenario = (id, intro = 'Krótka sala.') => ({
-  id, title: `Próba ${id}`, intro,
-  heroes: [{ id: 'bran', kind: 'fighter', name: 'Bran' }, { id: 'ilsa', kind: 'wizard', name: 'Ilsa' }],
+const scenario = (id, about = 'Strażnik.') => ({
+  id, title: `Próba ${id}`, intro: 'Krótka sala.',
+  heroes: [{ id: 'bran', kind: 'fighter', name: 'Bran', about }, { id: 'ilsa', kind: 'wizard', name: 'Ilsa' }],
   places: [{
     id: 'sala', name: 'Sala',
     map: ['########', '#......#', '#......#', '#......#', '#......#', '#......#', '#......#', '########'],
-    entries: [{ id: 'a', at: [2, 2] }],
+    entries: [{ id: 'a', at: [2, 2] }], zones: [{ id: 'kat', at: [5, 5], size: [2, 2] }],
   }],
+  goals: [{ id: 'kat', text: 'Stańcie razem w kącie.', done: [{ type: 'party_in', zone: 'kat' }] }],
 });
 
 function prepare() {
@@ -306,7 +307,7 @@ step('check_mission nie zatrzymuje stołu, a save_mission odświeża menu', asyn
   }
   await checking;
   assert.ok(!report.failed, report.text);
-  assert.match(report.text, /Rozegrane gry: 200/);
+  assert.match(report.text, /rozegrane: 200/);
   assert.ok(between > 0 && slowest < 5000, `${between} odpowiedzi w trakcie, najwolniejsza ${slowest} ms`);
   assert.ok(existsSync(join(root, 'scenarios/nowa.json')));
   await until('library', () => watcher.frames.at(-1).type === 'library');
@@ -317,7 +318,7 @@ step('check_mission nie zatrzymuje stołu, a save_mission odświeża menu', asyn
 step('duże kontrole naraz stoją w kolejce i nie zatrzymują strony', async () => {
   const row = '.'.repeat(32);
   const huge = scenario('ogrom');
-  huge.places = Array.from({ length: 12 }, (_, n) => ({ id: `p${n}`, name: 'P', map: Array(32).fill(row), entries: [{ id: 'a', at: [1, 1] }] }));
+  huge.places = Array.from({ length: 12 }, (_, n) => ({ id: `p${n}`, name: 'P', map: Array(32).fill(row), entries: [{ id: 'a', at: [1, 1] }], zones: [{ id: n ? `z${n}` : 'kat', at: [8, 8], size: [8, 8] }] }));
   let left = 3, slowest = 0;
   const checks = Array.from({ length: left }, () => tool('check_mission', { mission: huge }).finally(() => left--));
   let last = Date.now();
@@ -327,7 +328,7 @@ step('duże kontrole naraz stoją w kolejce i nie zatrzymują strony', async () 
     last = Date.now();
     await sleep(2);
   }
-  for (const answer of await Promise.all(checks)) assert.match(answer.text, /Rozegrane gry: 200/);
+  for (const answer of await Promise.all(checks)) assert.match(answer.text, /rozegrane: 200/);
   // Wszystkie trzy w jednym kawałku to kilka sekund; próg jest szeroki dla maszyny w CI.
   assert.ok(slowest < 1500, `${slowest} ms`);
   console.log(`    trzy kontrole 12 map 32×32: najdłuższa przerwa strony ${slowest} ms`);

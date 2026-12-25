@@ -105,7 +105,8 @@ priv fn digest(s: State) -> u64 {
         for t in board.things { h = blend(h, (if t.open { 1u64 } else { 0 }) + (if t.lit { 2 } else { 0 }) + (if t.gone { 4 } else { 0 }) + (if t.lock > 0 { 8 } else { 0 }) + (if t.hidden > 0 { 16 } else { 0 })) }
     }
     for u in s.units {
-        h = blend(h, u.hp.to_u64() * 1024 + u.wounds.to_u64() * 64 + u.slots.to_u64())
+        // Bohater, który bez końca pada i wstaje, też nie jest postępem.
+        h = blend(h, u.hp.to_u64() * 1024 + std.num.min(u.wounds, MANY_WOUNDS).to_u64() * 64 + u.slots.to_u64())
         h = blend_flag(blend_flag(h, u.present), u.stance == .Yielded)
     }
     if s.talk is .Some(t) { h = blend(h, t.scene * 1000 + t.node + 1) }
@@ -294,6 +295,9 @@ priv fn health(w: World, s: State) -> i32 {
     }
     if full == 0 { 0 } else { left * 100 / full }
 }
+
+/// Czy choć jedna gra skończyła się inaczej niż klęską albo utknięciem.
+pub fn Report.winnable(r: Report) -> bool { r.defeats.to_u64() + r.stuck.len() < r.games.to_u64() }
 
 // --- Raport ---------------------------------------------------------------------
 

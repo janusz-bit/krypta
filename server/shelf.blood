@@ -11,19 +11,14 @@ pub fn valid_id(id: str) -> bool {
     true
 }
 
-/// Uwagi, które da się dać bez budowania świata: kontrola rdzenia i nazwa pliku.
-pub fn notes_on(scenario: krypta.core.Scenario) -> Vec<str> {
-    let notes = krypta.core.review(scenario)
-    if !valid_id(scenario.id) { notes.push("`id` scenariusza to od 1 do 60 znaków a-z, 0-9 i myślników.") }
-    notes
-}
-
+/// Odmawia, gdy kontrola znalazła błędy. Same uwagi nie przeszkadzają grać. Nazwę pliku kontrola też sprawdza,
+/// bo to `id` scenariusza.
 priv fn inspect(scenario: krypta.core.Scenario) fails { krypta.core.Refusal } {
-    let notes = notes_on(scenario)
-    if !notes.is_empty() { fail krypta.core.Refusal { why: std.text.join(notes, "\n") } }
+    let notes = krypta.core.review(scenario)
+    if !krypta.core.only_notes(notes) { fail krypta.core.Refusal { why: std.text.join(notes, "\n") } }
 }
 
-/// Świat dla gry, która rusza od razu. Buduje się dopiero po kontroli bez uwag, bo za duża mapa
+/// Świat dla gry, która rusza od razu. Buduje się dopiero po kontroli bez błędów, bo za duża mapa
 /// zjadłaby całą pamięć, i tylko raz, bo wzrok pole × pole kosztuje. Kontrola na prośbę agenta trzyma
 /// się tego samego, ale składa świat po mapie (`Stage` w `agent.blood`).
 pub fn world_of(move scenario: krypta.core.Scenario) -> krypta.core.World fails { krypta.core.Refusal } {
@@ -33,7 +28,7 @@ pub fn world_of(move scenario: krypta.core.Scenario) -> krypta.core.World fails 
 
 priv fn scenario_path(root: str, id: str) -> str { "$root/scenarios/$id.json" }
 
-/// Scenariusz z półki, bez uwag.
+/// Scenariusz z półki, bez błędów.
 pub fn load(root: str, id: str) -> krypta.core.Scenario needs { Disk } fails { krypta.core.Refusal } {
     let missing = "Nie ma scenariusza `$id`. Dostępne pokaże `list_missions`."
     if !valid_id(id) { fail krypta.core.Refusal { why: missing } }
@@ -76,7 +71,7 @@ pub fn library_frame(root: str) -> str needs { Disk, std.sys.Stdio } {
 }
 
 /// Zapisuje sprawdzony scenariusz i od razu odświeża menu we wszystkich kartach. Świat jest dowodem,
-/// że przeszedł kontrolę: serwer buduje go tylko po uwagach, których nie ma.
+/// że przeszedł kontrolę: serwer buduje go tylko wtedy, gdy nie ma błędów.
 pub fn shelve(root: str, version: u64, world: krypta.core.World, overwrite: bool) -> str needs { Disk, http.SseHub, std.sys.Stdio } fails { krypta.core.Refusal } {
     let scenario = world.scenario
     let path = scenario_path(root, scenario.id)

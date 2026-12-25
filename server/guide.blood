@@ -1,13 +1,13 @@
 /// Teksty dla agenta: powitanie, przewodnik po scenariuszu i opisy narzędzi ze schematami wejścia.
-/// Rdzeń opowie o zasadach szerzej, gdy dojdzie kontrola scenariuszy.
 namespace krypta.server
 
 const INSTRUCTIONS: str = """
     Krypta to małe drużynowe RPG na zasadach SRD 5.2.1. Ludzie widzą ten sam stół w przeglądarce.
-    Granie: `get_state` pokazuje stół, `act` wykonuje czynność bohatera, a kości liczy gra, więc nie wymyślaj wyników.
+    Granie: `get_state` pokazuje stół: mapę, istoty, cele i czynności. Każda czynność kończy się gotowym JSON-em
+    do pola `action` w `act`; w ruchu, czarze i kamyku podmień pole na inne z listy. Kości liczy gra, więc nie wymyślaj wyników.
     `wait_for_change` czeka na ruch innych; używaj go zamiast odpytywania `get_state`.
     Wrogami grasz po `control` z `who: enemies` i `by: agent`; mistrz gry zmienia świat przez `direct`.
-    Pisanie scenariusza: `mission_guide`, potem `check_mission` aż do braku uwag, `save_mission` i `start_mission`.
+    Pisanie scenariusza: `mission_guide`, potem `check_mission` aż do braku błędów, `save_mission` i `start_mission`.
     Pola to `[x, y]` od lewego górnego rogu, liczone od 0.
     """
 
@@ -30,7 +30,10 @@ const SCENARIO_GUIDE: str = """
 
     Granice: mapa od 8 do 32 pól w każdą stronę; 1-12 miejsc, 1-4 bohaterów; w miejscu do 16 istot i 64 rzeczy
     (razem ze znakami mapy `o % + *`); do 200 scen; candles 0-20, sparks 0-3, director_budget 0-50; lock i hidden
-    0-30; zegar size 2-12. Wejścia, rzeczy, istoty i strefy leżą na mapie, a pola w spawn, ignite i noise to 0-31.
+    0-30; zegar size 2-12; próg dc 5-20, okoliczność by od -20 do 20; loud 1-12; round i times 1-50. Tytuł do 60 znaków,
+    intro do 600, kwestia do 400, cel do 120, nazwy do 60.
+    Wejścia, rzeczy i istoty stoją na podłodze, każda na swoim polu; każde miejsce ma co najmniej jedno wejście, a pola
+    w spawn, ignite i noise leżą na mapie miejsca, w którym rusza scena.
 
     scenes: {id, on, if?, unless?, again?, topic?, do?, nodes?}. on: {type:start}, {type:enter,place}, {type:zone,zone},
     {type:talk,unit}, {type:use,prop}, {type:down,unit}, {type:battle_started,place}, {type:battle_won,place},
@@ -49,6 +52,12 @@ const SCENARIO_GUIDE: str = """
     nodes (rozmowa): {id, say:[{who,text,if?,unless?}], choices?, do?, next?}. choices: {text, who?, if?, unless?, locked?,
     stakes?:[{hero,honoured,text}], check?:{skill: might|agility|lore|voice|wits, dc, factors?:[{text,by,if?}]},
     then:{say?,do?,next?}, cost?, fail?}. Wybór z testem musi mieć fail.
+
+    Kontrola (check_mission) zwraca wszystko naraz. Błędy trzeba poprawić, żeby zapisać: złe nazwy i liczby, próba bez fail,
+    rozmowa bez wyjścia, sceny w kółko, schody zamknięte powtarzaną rozmową, brak osiągalnego końca. Wiersz od „Uwaga:”
+    mówi, co jest martwe, np. scena, która nigdy nie ruszy; nie blokuje zapisu. Potem boty grają 200 razy, a raport mówi,
+    ile kończy się czym, jak idą starcia, czego nikt nie zobaczył i które gry utknęły. Gdy nie uda się żadna, zapisu nie ma.
+    Boty znają tylko to, co widać w grze: strefa, o której nic nie mówi, bywa nie do znalezienia.
     """
 
 /// Mały scenariusz, który przechodzi kontrolę. Test pilnuje, żeby tak zostało.
@@ -115,7 +124,7 @@ pub fn catalog() -> mcp.Catalog fails { mcp.Error } {
             Input { fields: "\"since\":{\"type\":\"integer\",\"description\":\"Numer wersji z poprzedniej odpowiedzi; bez niego liczy się bieżący.\"},\"timeout_seconds\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":50,\"description\":\"Domyślnie 30.\"},${PERSPECTIVE}" })?,
         tool("list_missions", "Zapisane scenariusze: identyfikator, tytuł i wstęp.", Input {})?,
         tool("mission_guide", "Jak napisać scenariusz: pola, warunki, skutki i przykład. Przeczytaj przed check_mission.", Input {})?,
-        tool("check_mission", "Sprawdza scenariusz i rozgrywa 200 próbnych gier botami. Niczego nie zapisuje.", Input { fields: mission.clone(), required: "\"mission\"" })?,
+        tool("check_mission", "Sprawdza scenariusz, a gdy nie ma błędów, rozgrywa 200 próbnych gier botami i podaje raport. Niczego nie zapisuje.", Input { fields: mission.clone(), required: "\"mission\"" })?,
         tool("save_mission", "Zapisuje scenariusz, jeśli przejdzie kontrolę. Od razu widać go w menu gry.",
             Input { fields: "${mission},\"overwrite\":{\"type\":\"boolean\",\"description\":\"Zastąp scenariusz o tym samym id.\"}", required: "\"mission\"" })?,
         tool("start_mission", "Zaczyna zapisany scenariusz na wspólnym stole. Przerywa obecną rozgrywkę wszystkim graczom.",

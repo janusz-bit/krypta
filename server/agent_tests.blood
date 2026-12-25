@@ -12,17 +12,13 @@ priv layer CountingNudge: Nudge, Wakes {
 
 priv fn mission(id: str) -> str { EXAMPLE.replace("\"id\": \"przyklad\"", "\"id\": \"$id\"") }
 
-/// Scenariusz o `places` miejscach, który przechodzi `review`, ale rdzeń nie zacznie z nim gry: ktoś
-/// spoza bohaterów stoi po stronie drużyny.
-priv fn refusing(id: str, places: u64) -> str {
+/// Scenariusz o `places` miejscach, w którym każda próbna gra kończy się od razu, bo cel jest spełniony na starcie.
+/// Do miejsc oprócz pierwszego nic nie prowadzi, więc kontrola ma uwagi, ale nie błędy.
+priv fn instant(id: str, places: u64) -> str {
     let row = "\"........\""
     let map = std.text.join([row.clone() for _ in 0..8], ",")
-    let rooms: Vec<str> = []
-    for i in 0..places {
-        let units = if i == 0 { ",\"units\":[{\"id\":\"obcy\",\"kind\":\"skeleton\",\"at\":[5,5],\"side\":\"party\"}]" } else { "" }
-        rooms.push("{\"id\":\"p$i\",\"name\":\"P\",\"map\":[$map],\"entries\":[{\"id\":\"a\",\"at\":[1,1]}]$units}")
-    }
-    "{\"id\":\"$id\",\"title\":\"T\",\"intro\":\"\",\"heroes\":[{\"id\":\"bran\",\"kind\":\"fighter\",\"name\":\"Bran\"}],\"places\":[${std.text.join(rooms, ",")}]}"
+    let rooms = ["{\"id\":\"p$i\",\"name\":\"P\",\"map\":[$map],\"entries\":[{\"id\":\"a\",\"at\":[1,1]}]}" for i in 0..places]
+    "{\"id\":\"$id\",\"title\":\"T\",\"intro\":\"\",\"heroes\":[{\"id\":\"bran\",\"kind\":\"fighter\",\"name\":\"Bran\"}],\"places\":[${std.text.join(rooms, ",")}],\"goals\":[{\"id\":\"cel\",\"text\":\"C\",\"done\":[{\"type\":\"at\",\"place\":\"p0\"}]}]}"
 }
 
 test "agent wita się i widzi narzędzia z P13 z polskimi opisami" {
@@ -42,7 +38,7 @@ test "agent wita się i widzi narzędzia z P13 z polskimi opisami" {
 
 test "przewodnik daje przykład, który przechodzi kontrolę i da się w niego zagrać" {
     let example: krypta.core.Scenario = std.json.decode(EXAMPLE)?
-    assert notes_on(example) == []
+    assert krypta.core.review(example) == []
     provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
         let lab = Lab.open()?
         defer lab.close()
@@ -150,7 +146,7 @@ test "check_mission liczy po jednej grze na obrót i w tym czasie stół odpowia
         assert told(lab, checking) == Told {}
         for _ in 0..60 { lab.turn()? }
         let done = told(lab, checking)
-        assert !done.failed && done.text == "Bez uwag. Rozegrane gry: 200, utknęło: 0."
+        assert !done.failed && done.text.starts_with("Kontrola: bez uwag.\nDa się przejść: każda gra doszła do końca (rozegrane: 200).\n")
         assert slurp("scenarios/proba.json") == ""
     }
 }
@@ -180,7 +176,7 @@ test "save_mission zapisuje dopiero po próbnych grach i od razu odświeża menu
         assert told(lab, saving) == Told {} && slurp("scenarios/nowa.json") == ""
         for _ in 0..60 { lab.turn()? }
         let done = told(lab, saving)
-        assert !done.failed && done.text.contains("Zapisano scenariusz `nowa`") && done.text.contains("Rozegrane gry: 200")
+        assert !done.failed && done.text.contains("Zapisano scenariusz `nowa`") && done.text.contains("(rozegrane: 200)")
         for i in [one, two] {
             let frames = frames_of(lab, i)
             assert frames.len() == 2
@@ -190,6 +186,25 @@ test "save_mission zapisuje dopiero po próbnych grach i od razu odświeża menu
         let saved: krypta.core.Scenario = std.json.decode(slurp("scenarios/nowa.json"))?
         assert saved.id == "nowa"
         assert use_tool(mut lab, "start_mission", r#"{"id":"nowa"}"#)?.text.contains("Spiżarnia")
+    }
+}
+
+test "save_mission odmawia, gdy żadna próbna gra się nie udała, a uwagi nie przeszkadzają" {
+    provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
+        let lab = Lab.open()?
+        defer lab.close()
+        // Strefa na jednym polu, a drużyna liczy dwoje: gra nigdy się nie kończy.
+        let tight = mission("ciasna").replace("\"done\": [{\"type\": \"down\", \"unit\": \"straznik\"}]", "\"done\": [{\"type\": \"party_in\", \"zone\": \"kat\"}]")
+            .replace("\"entries\": [", "\"zones\": [{\"id\": \"kat\", \"at\": [8, 6], \"size\": [1, 1]}], \"entries\": [").replace("\n", " ")
+        let saving = lab.send(tool_call(1, "save_mission", "{\"mission\":$tight}"))
+        for _ in 0..60 { lab.turn()? }
+        let got = told(lab, saving)
+        assert got.failed && got.text.starts_with("Nie zapisano scenariusza.\nUwagi, które nie blokują gry:\n- Uwaga: Cel `droga`") && got.text.contains("utknęło 100% gier")
+        assert slurp("scenarios/ciasna.json") == ""
+        let noted = lab.send(tool_call(2, "save_mission", "{\"mission\":${instant("z-uwaga", 2)}}"))
+        for _ in 0..60 { lab.turn()? }
+        assert !told(lab, noted).failed && told(lab, noted).text.contains("Uwaga: Miejsce `p1`") && slurp("scenarios/z-uwaga.json") != ""
+        assert !use_tool(mut lab, "start_mission", r#"{"id":"z-uwaga"}"#)?.failed
     }
 }
 
@@ -238,7 +253,7 @@ priv fn brawl(by: krypta.core.Controller) -> Table {
         units: [krypta.core.Spawn { id: "kosc", kind: .Skeleton, at: krypta.core.Pos { x: 4, y: 2 }, stance: .Alert }]
     }
     let hero = krypta.core.HeroSpec { id: "bran", kind: .Fighter, name: "Bran" }
-    let scenario = krypta.core.Scenario { id: "bitka", title: "Bitka", intro: "", heroes: [move hero], places: [move place] }
+    let scenario = krypta.core.Scenario { id: "bitka", title: "Bitka", intro: "", heroes: [move hero], places: [move place], goals: [krypta.core.Goal { id: "kosc", text: "Pokonajcie kość.", done: [.Down("kosc")] }] }
     let t = Table {}
     try {
         let _ = t.start(move scenario, krypta.core.Setup { seed: 0 })?
@@ -327,7 +342,7 @@ test "powitanie pomija tylko treść, która sama niesie wersję w _meta" {
 
 /// Sala z walką na półce: szkielet stoi obok Brana i od razu rusza.
 const BRAWL: str = """
-    {"id":"bitka","title":"Bitka","intro":"","heroes":[{"id":"bran","kind":"fighter","name":"Bran"}],"places":[{"id":"sala","name":"Sala","map":["########","#......#","#......#","#......#","#......#","#......#","#......#","########"],"entries":[{"id":"a","at":[2,2]}],"units":[{"id":"kosc","kind":"skeleton","at":[4,2],"stance":"alert"}]}]}
+    {"id":"bitka","title":"Bitka","intro":"","heroes":[{"id":"bran","kind":"fighter","name":"Bran"}],"places":[{"id":"sala","name":"Sala","map":["########","#......#","#......#","#......#","#......#","#......#","#......#","########"],"entries":[{"id":"a","at":[2,2]}],"units":[{"id":"kosc","kind":"skeleton","at":[4,2],"stance":"alert"}]}],"goals":[{"id":"kosc","text":"Pokonajcie kość.","done":[{"type":"down","unit":"kosc"}]}]}
     """
 
 test "perspective w act i control decyduje, czyimi oczami jest odpowiedź" {
@@ -385,9 +400,8 @@ test "trzydzieste trzecie czekające wywołanie dostaje 429, a rozłączenie zwa
         let extra = lab.send(tool_call(32, "wait_for_change", "{}"))
         lab.turn()?
         assert lab.answer(extra).status == 429
-        // Ten scenariusz odmawia dopiero przy zaczynaniu gry, czyli po zbudowaniu map: 429 dowodzi, że do
-        // tego nie doszło.
-        let heavy = lab.send(tool_call(40, "check_mission", "{\"mission\":${refusing("a", 1)}}"))
+        // Kontrola też zajmuje miejsce, a odmowa przychodzi, zanim cokolwiek policzy.
+        let heavy = lab.send(tool_call(40, "check_mission", "{\"mission\":${instant("a", 1)}}"))
         lab.turn()?
         assert lab.answer(heavy).status == 429
         lab.net.peers[waiting[0]].gone = true
@@ -398,22 +412,28 @@ test "trzydzieste trzecie czekające wywołanie dostaje 429, a rozłączenie zwa
     }
 }
 
+/// Ile obrotów trwa kontrola scenariusza o tylu miejscach. W każdym obrocie stół odpowiada komuś innemu.
+priv fn turns_of_check(mut lab: Lab, places: u64) -> u64 needs { http.Exchange, http.SseHub, http.WorkerLane, http.PipeLane, std.sys.Poll } fails { std.sys.IoError } {
+    let checking = lab.send(tool_call(1, "check_mission", "{\"mission\":${instant("a", places)}}"))
+    let turns: u64 = 0
+    while (told(lab, checking) == Told {}) && turns < 200 {
+        assert use_tool(mut lab, "get_state", "{}")?.text.contains("Nie ma rozpoczętej gry")
+        turns += 1
+    }
+    let done = told(lab, checking)
+    assert !done.failed && done.text.contains("Da się przejść: każda gra doszła do końca (rozegrane: 200)")
+    assert done.text.contains("Uwagi, które nie blokują gry:\n- Uwaga: Miejsce `p1`: nic do niego nie prowadzi.") == (places > 1)
+    turns
+}
+
 test "kontrola buduje po jednej mapie na krok, a między krokami stół obsługuje innych" {
     provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
         let lab = Lab.open()?
         defer lab.close()
-        let checking = lab.send(tool_call(1, "check_mission", "{\"mission\":${refusing("a", 12)}}"))
-        // Obrót laboratorium to cztery kroki (tyle robi też `use_tool`). Dwanaście map i początek gry to
-        // trzynaście, więc po dwunastu nie ma jeszcze wyniku.
-        lab.turn()?
-        assert told(lab, checking) == Told {}
-        assert use_tool(mut lab, "get_state", "{}")?.text.contains("Nie ma rozpoczętej gry")
-        assert told(lab, checking) == Told {}
-        lab.turn()?
-        assert told(lab, checking) == Told {}
-        for _ in 0..2 { lab.turn()? }
-        let done = told(lab, checking)
-        assert !done.failed && done.text.contains("Scenariusz ma uwagi") && done.text.contains("`obcy` nie może grać po stronie drużyny")
+        // Obrót laboratorium to cztery kroki, więc jedenaście map więcej to dwa albo trzy obroty więcej.
+        let one = turns_of_check(mut lab, 1)?
+        let twelve = turns_of_check(mut lab, 12)?
+        assert one >= 45 && twelve - one >= 2 && twelve - one <= 3
     }
 }
 
@@ -421,19 +441,23 @@ test "kontrole idą po kolei, a rozłączenie pierwszej puszcza następną" {
     provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
         let lab = Lab.open()?
         defer lab.close()
-        // Druga kontrola sama skończyłaby się w dwóch krokach.
-        let first = lab.send(tool_call(1, "check_mission", "{\"mission\":${refusing("a", 12)}}"))
-        let second = lab.send(tool_call(2, "check_mission", "{\"mission\":${refusing("b", 1)}}"))
-        for _ in 0..2 { lab.turn()? }
+        // Każda kontrola trwa około pięćdziesięciu obrotów.
+        let first = lab.send(tool_call(1, "check_mission", "{\"mission\":${instant("a", 1)}}"))
+        let second = lab.send(tool_call(2, "check_mission", "{\"mission\":${instant("b", 1)}}"))
+        for _ in 0..30 { lab.turn()? }
         assert told(lab, first) == Told {} && told(lab, second) == Told {}
         lab.net.peers[first].gone = true
-        for _ in 0..2 { lab.turn()? }
-        assert told(lab, second).text.contains("Scenariusz ma uwagi")
+        for _ in 0..30 { lab.turn()? }
+        assert told(lab, second) == Told {}
+        for _ in 0..30 { lab.turn()? }
+        assert told(lab, second).text.contains("rozegrane: 200")
         // Po zakończonej kontroli kolejka jest wolna dla następnych.
-        let third = lab.send(tool_call(3, "check_mission", "{\"mission\":${refusing("c", 1)}}"))
-        let fourth = lab.send(tool_call(4, "check_mission", "{\"mission\":${refusing("d", 1)}}"))
-        for _ in 0..3 { lab.turn()? }
-        assert told(lab, third).text.contains("Scenariusz ma uwagi") && told(lab, fourth).text.contains("Scenariusz ma uwagi")
+        let third = lab.send(tool_call(3, "check_mission", "{\"mission\":${instant("c", 1)}}"))
+        let fourth = lab.send(tool_call(4, "check_mission", "{\"mission\":${instant("d", 1)}}"))
+        for _ in 0..70 { lab.turn()? }
+        assert told(lab, third).text.contains("rozegrane: 200") && told(lab, fourth) == Told {}
+        for _ in 0..50 { lab.turn()? }
+        assert told(lab, fourth).text.contains("rozegrane: 200")
     }
 }
 
@@ -441,11 +465,11 @@ test "agent, który nie odbiera wyniku kontroli, nie trzyma następnych w kolejc
     provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
         let lab = Lab.open()?
         defer lab.close()
-        let deaf = lab.send(tool_call(1, "check_mission", "{\"mission\":${refusing("a", 1)}}"))
+        let deaf = lab.send(tool_call(1, "check_mission", "{\"mission\":${instant("a", 1)}}"))
         lab.net.peers[deaf].room = 0
-        let next = lab.send(tool_call(2, "check_mission", "{\"mission\":${refusing("b", 1)}}"))
-        for _ in 0..3 { lab.turn()? }
+        let next = lab.send(tool_call(2, "check_mission", "{\"mission\":${instant("b", 1)}}"))
+        for _ in 0..120 { lab.turn()? }
         assert told(lab, deaf) == Told {}
-        assert told(lab, next).text.contains("Scenariusz ma uwagi")
+        assert told(lab, next).text.contains("(rozegrane: 200)")
     }
 }

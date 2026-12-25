@@ -191,8 +191,12 @@ pub struct Mind {
     /// Pola, przez które szła drużyna, osobno dla każdego miejsca.
     priv walked: Vec<Vec<bool>>
     priv strolls: Vec<i32>
+    /// Pola, na których prowadzący się zatrzymał, osobno dla każdego miejsca.
+    priv halts: Vec<Vec<Pos>>
     /// Po spacerze towarzysze staną z prowadzącym w wierszu (`true`) albo w kolumnie.
     priv row: Option<bool> = .None
+    /// Gdzie szukać w walce kogoś, kto strzela z ciemności.
+    priv hunt: Option<Pos> = .None
     /// Wiersze i kolumny, w których drużyna już tak stała od ostatniej nowiny.
     priv rows: Set<u64> = Set.new()
     /// Miejsca odwiedzone od ostatniej nowiny.
@@ -203,7 +207,7 @@ pub fn Mind.new(w: World, seed: u32) -> Mind {
     let dice = Rng.new(seed ^ 0x5bd1_e995)
     let bold = dice.die(4) > 1
     Mind {
-        dice, bold, walked: [Vec.filled(g.len(), false) for g in w.grids], strolls: [0 for _ in w.grids], toured: [false for _ in w.grids]
+        dice, bold, walked: [Vec.filled(g.len(), false) for g in w.grids], strolls: [0 for _ in w.grids], halts: [[] for _ in w.grids], toured: [false for _ in w.grids]
     }
 }
 
@@ -377,8 +381,7 @@ priv fn fight(w: World, s: State, unit: u64, mut mind: Mind) -> Action {
     }
     if engaged(w, s, unit, prey) { return .EndTurn(me.id.clone()) }
     let far = reach(w, s, unit, ANY_DISTANCE)
-    // Bez widocznego wroga idzie się tam, gdzie mgła.
-    let way = goal_path(g, far, if prey.is_empty() { frontier(w, s, far) } else { goals(s, unit, prey) })
+    let way = goal_path(g, far, if prey.is_empty() { search(w, s, unit, far, mut mind) } else { goals(s, unit, prey) })
     for k in 0..way.len() {
         let i = way[way.len() - 1 - k]
         if ways.stops(i) && !marked.contains(g.pos(i)) { return .Move { unit: me.id.clone(), to: g.pos(i) } }
@@ -392,6 +395,33 @@ priv fn fight(w: World, s: State, unit: u64, mut mind: Mind) -> Action {
         }
     }
     .EndTurn(me.id.clone())
+}
+
+/// Dokąd iść, gdy nie widać żadnego wroga: w stronę mgły, a gdy jej nie ma, przez kolejne odległe pola, bo ktoś
+/// gdzieś tam strzela.
+priv fn search(w: World, s: State, unit: u64, far: Reach, mut mind: Mind) -> Vec<Pos> {
+    let fog = frontier(w, s, far)
+    if !fog.is_empty() { return fog }
+    let g = w.grids[s.place]
+    if mind.hunt is .Some(at) && g.contains(at) && at != s.units[unit].at && far.stops(g.index(at)) { return [at] }
+    let spots = [i for i in 0..g.len() if far.stops(i) && far.cost[i] > 0]
+    if spots.is_empty() { return [] }
+    let at = mind.roomiest(g, s.place, spots)
+    mind.halts[s.place].push(at)
+    mind.hunt = .Some(at)
+    [at]
+}
+
+/// Z kilku wylosowanych pól najdalsze od poprzednich postojów: tak szybko trafia się w każdy kąt.
+priv fn Mind.roomiest(mut m: Mind, g: Grid, place: u64, pool: Vec<u64>) -> Pos {
+    let best = g.pos(pool[m.pick(pool.len())])
+    let room = clearance(m, place, best)
+    for _ in 0..8u64 {
+        let other = g.pos(pool[m.pick(pool.len())])
+        let wider = clearance(m, place, other)
+        if wider > room { best = other; room = wider }
+    }
+    best
 }
 
 priv fn attack_of(u: Unit, id: AttackId) -> Attack {
@@ -438,11 +468,14 @@ priv fn escape(w: World, s: State, unit: u64, ways: Reach) -> Option<Action> {
     if me.action && !way.is_empty() { .Some(.Dash(me.id.clone())) } else { .None }
 }
 
+/// Kto ma tyle ran, zaraz padnie znowu, więc wstanie dopiero po walce.
+const MANY_WOUNDS: i32 = 4
+
 /// Podnosi leżącego albo do niego podchodzi, o ile nikt nie uderzy po drodze.
 priv fn aid(w: World, s: State, unit: u64, ways: Reach) -> Option<Action> {
     let me = s.units[unit]
     for i in 0..w.scenario.heroes.len() {
-        if i == unit || !s.units[i].fallen() { continue }
+        if i == unit || !s.units[i].fallen() || s.units[i].wounds >= MANY_WOUNDS { continue }
         let at = s.units[i].at
         if me.at.dist(at) == 1 { return .Some(.Help { unit: me.id.clone(), target: s.units[i].id.clone() }) }
         if beside(w.grids[s.place], ways, at) is .Some(from) && ways.provokes[w.grids[s.place].index(from)] == 0 { return .Some(.Move { unit: me.id.clone(), to: from }) }
@@ -529,6 +562,7 @@ priv fn way_out(w: World, s: State, goal: Vec<bool>) -> Option<str> {
 priv fn roam(w: World, s: State, mut mind: Mind) -> Action {
     let party = [i for i in 0..w.scenario.heroes.len() if s.units[i].up()]
     let lead = party[0]
+    mind.hunt = .None
     let place = w.scenario.places[s.place]
     if move std.mem.take(mut mind.plan) is .Some(e) && s.units[e.unit].up() && s.units[e.unit].at == e.from && still_offered(w, s, e) {
         mind.note(e.key)
@@ -561,6 +595,7 @@ priv fn roam(w: World, s: State, mut mind: Mind) -> Action {
     if job.unit == lead { mind.tread(s.place, ways, w.grids[s.place].index(job.from)) }
     if job.key == STROLL_KEY {
         mind.strolls[s.place] += 1
+        mind.halts[s.place].push(job.from)
         mind.row = job.row
         if job.row is .Some(across) { let _ = mind.rows.insert(row_key(s.place, job.from, across)) }
     }
@@ -741,13 +776,15 @@ priv fn stroll(w: World, s: State, party: Vec<u64>, ways: Reach, mut mind: Mind)
         let open = [i for i in pool if !mind.rows.contains(row_key(here, g.pos(i), across))]
         if !open.is_empty() { pool = move open }
     }
-    let best = pool[mind.pick(pool.len())]
-    for _ in 0..4u64 {
-        let other = pool[mind.pick(pool.len())]
-        if ways.cost[other] > ways.cost[best] { best = other }
-    }
-    let at = g.pos(best)
+    let at = mind.roomiest(g, here, pool)
     .Some(Errand { action: stride(s, party, party[0], at), unit: party[0], from: at, key: STROLL_KEY, rank: if early { 4 } else { IDLE }, cost: -1, row })
+}
+
+/// Odległość pola od najbliższego postoju.
+priv fn clearance(mind: Mind, place: u64, at: Pos) -> i32 {
+    let near = std.i32.MAX
+    for halt in mind.halts[place] { near = std.num.min(near, halt.dist(at)) }
+    near
 }
 
 priv fn row_key(place: u64, at: Pos, across: bool) -> u64 { blend(blend(place, 41), if across { at.y.to_u64() } else { 100 + at.x.to_u64() }) }

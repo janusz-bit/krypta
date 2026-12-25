@@ -109,10 +109,10 @@ test "odmowa rdzenia wraca ze zdaniem i niczego nie zmienia" {
 
 test "karta, która przestała czytać, jest odcinana, a pozostałe grają dalej" {
     provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
-        // Duży wstęp sprawia, że każde rozpoczęcie gry to setki kilobajtów na kartę.
+        // Długi opis bohatera sprawia, że każde rozpoczęcie gry to setki kilobajtów na kartę.
         let long = ""
         for _ in 0..20_000 { long.push("dziesięć. ") }
-        put("scenarios/przyklad.json", EXAMPLE.replace("Za drzwiami ktoś chrapie kośćmi. Zapasy są po tamtej stronie.", long))
+        put("scenarios/przyklad.json", EXAMPLE.replace("\"name\": \"Bran\"", "\"name\": \"Bran\", \"about\": \"$long\""))
         let lab = Lab.open()?
         defer lab.close()
         let slow = card(mut lab)?
