@@ -511,3 +511,16 @@ test "agent, który nie odbiera wyniku kontroli, nie trzyma następnych w kolejc
         assert told(lab, next).text.contains("(rozegrane: 200)")
     }
 }
+
+test "kontrole z kolejki, którym skończył się czas, odpowiadają od razu wszystkie, a nie po jednej" {
+    provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
+        let lab = Lab.open()?
+        defer lab.close()
+        let all = [lab.send(tool_call(i, "check_mission", "{\"mission\":${instant("k$i", 1)}}")) for i in 1..21u64]
+        for _ in 0..4 { lab.turn()? }
+        assert all.all { id => told(lab, id) == Told {} }
+        std.sys.Clock.Test.advance(std.time.millis(45_500))
+        for _ in 0..2 { lab.turn()? }
+        for id in all { assert told(lab, id).text.contains(" z 200, dalej trwałoby to za długo)") || told(lab, id).text.contains("Nie starczyło czasu na żadną próbną grę.") }
+    }
+}
