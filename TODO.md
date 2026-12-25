@@ -40,53 +40,69 @@ Dokumenty z `docs/` są specyfikacją: pozycja mówi, co i w jakim zakresie, a s
   - **Tests:** test chodzi po opisie, a nie po ręcznej liście: każde pole ma wyjaśnienie, klucze zgadzają się z JSON-em, a granice z `review`; nowy wariant bez opisu wywraca test.
   - **Model:** `claudeAgent/claude-sonnet-5-6` (high); recenzja `antigravity/gemini-4-neon` (high).
 
-- **Poligon: scena z każdą funkcją silnika** *(właściciel, 2026-12-25)*
-  - **Scope:** `poligon/`, `core/walkthrough.blood` z testami, `tools/scenario.blood`, `docs/testy.md`, wpis w `workspace.blood`.
+- **Przejścia: nagrane gry z oczekiwaniami i zapis pokrycia** *(właściciel, 2026-12-25)*
+  - **Scope:** `core/walkthrough.blood` i `core/trace.blood` z testami, `start` w `Setup` (`core/command.blood`, `core/engine.blood`), `tools/scenario.blood`, argument `start` w `server/agent.blood`, `docs/testy.md`, `docs/zasady.md`.
   - **Requires:** Rdzeń: opis języka scenariuszy wyprowadzony z typów
+  - **Problem:** nie ma formatu na nagraną grę z oczekiwaniami, późnej sceny nie da się sprawdzić bez grania od początku, a dziennik zdarzeń nie mówi, co silnik naprawdę wykonał.
+  - **Done when:** `krypta.core.Walkthrough`, `Setup.start`, `krypta.core.Trace` i `--napraw` działają według rozdziału „Poligon” w `docs/testy.md`. `start_mission` przyjmuje `start`. Stare zapisy bez `start` wczytują się tak jak dotąd.
+  - **Tests:** każde pole kroku umie wywrócić przejście i mówi, na którym kroku i dlaczego; zapis pokrycia nie zmienia skrótu żadnej z losowych gier i nie spowalnia zwykłej gry (pomiar w PR-ze); `start` przeżywa zapis, restart serwera i drugą kartę.
+  - **Model:** `claudeAgent/claude-opus-5-6` (high); recenzja `antigravity/gemini-4-neon` (high).
+
+- **Poligon: scena z każdą funkcją silnika** *(właściciel, 2026-12-25)*
+  - **Scope:** `poligon/`, `Described` na `Event` w `core/command.blood`, `KRYPTA_SHELF` w `server/main.blood`, `docs/testy.md`, wpis w `workspace.blood`.
+  - **Requires:** Przejścia: nagrane gry z oczekiwaniami i zapis pokrycia
   - **Problem:** nie ma jednego miejsca, które używa wszystkiego, co potrafi silnik, i nic nie mówi, czego żaden test nie dotyka.
-  - **Done when:** `poligon/poligon.json` i nagrane przejścia spełniają rozdział „Poligon” z `docs/testy.md`: dziewięć stanowisk, trzy warunki pokrycia z listą braków po nazwie, `--napraw` w `krypta.tools.scenario`. W poligon da się zagrać jak w zwykłą misję.
-  - **Tests:** usunięcie dowolnej rzeczy z poligonu albo dodanie wariantu do typu wywraca test z nazwą braku; przejścia przechodzą na każdym poziomie wyzwania, na którym je nagrano.
+  - **Done when:** `poligon/poligon.json`, dwa małe pliki obok i nagrane przejścia spełniają rozdział „Poligon” z `docs/testy.md`: dziewięć stanowisk i trzy warunki pokrycia z listą braków po nazwie. W poligon da się zagrać jak w zwykłą misję.
+  - **Tests:** usunięcie dowolnej rzeczy z poligonu albo dodanie wariantu do typu wywraca test z nazwą braku; każde przejście pada, gdy zepsuć regułę, którą sprawdza (co najmniej jedno zepsucie na stanowisko).
   - **Model:** `claudeAgent/claude-opus-5-6` (high); recenzja `antigravity/gemini-4-neon` (high).
 
 - **Edytor: szkic, adresy i zmiany** *(właściciel, 2026-12-25)*
   - **Scope:** `editor/` (nowy pakiet), `docs/edytor.md`, wpis w `workspace.blood`.
-  - **Requires:** Rdzeń: opis języka scenariuszy wyprowadzony z typów
+  - **Requires:** Przejścia: nagrane gry z oczekiwaniami i zapis pokrycia
   - **Problem:** scenariusz da się dziś tylko podmienić w całości, więc agent przepisuje 80 kB, żeby przesunąć jedną skrzynię.
-  - **Done when:** rozdziały 2, 3 i 7 z `docs/edytor.md` działają w czystym pakiecie: adresy, osiem zmian, cofanie co do bajta, odwołania, spis treści, mapa z legendą, drzewo rozmowy, konflikt wersji.
-  - **Tests:** własność na losowych ciągach zmian (cofnięcie wszystkiego daje te same bajty, żaden ciąg nie wywraca programu, wynik zawsze da się wczytać); test chodzi po opisie języka i zmienia każde pole; `rename` i `copy` na prawdziwej kampanii nie zostawiają zawisłych odwołań.
+  - **Done when:** rozdziały 2, 3 i 7 z `docs/edytor.md` działają w czystym pakiecie: adresy, osiem zmian, historia, odwołania, spis treści, mapa z legendą, drzewo rozmowy, zderzenie wersji.
+  - **Tests:** własność na losowych ciągach zmian (cofnięcie wszystkiego daje te same bajty, żaden ciąg nie wywraca programu, wynik zawsze da się wczytać); test chodzi po opisie języka i zmienia każde pole; `rename`, `copy` i `resize` na prawdziwej kampanii nie zostawiają zawisłych odwołań, których odpowiedź nie wymienia.
   - **Model:** `claudeAgent/claude-opus-5-6` (high); recenzja `antigravity/gemini-4-neon` (high).
 
 - **Edytor: narzędzia agenta** *(właściciel, 2026-12-25)*
   - **Scope:** `server/`, `testy/mcp.mjs`, `.agents/skills/build-game/`, `docs/edytor.md`, `docs/architektura.md`.
-  - **Requires:** Edytor: szkic, adresy i zmiany; Poligon: scena z każdą funkcją silnika
+  - **Requires:** Edytor: szkic, adresy i zmiany
   - **Problem:** agent nie ma czym budować: brakuje szkiców, podglądu, próbnego przejścia i publikacji.
   - **Done when:** narzędzia z rozdziału 4 `docs/edytor.md` (poza `picture`) działają przez MCP i z terminala (`krypta.server.call.main`), szkice i historia przeżywają restart, `check_mission` i `save_mission` znikają, a `build-game` prowadzi przez nowe narzędzia.
-  - **Tests:** reaktor w pamięci i prawdziwe gniazdo: zbudowanie małej gry od pustego szkicu do półki samymi narzędziami, dwóch autorów naraz, dysk pełny i plik uszkodzony, granice rozmiaru, stół nie czeka na kontrolę.
+  - **Tests:** reaktor w pamięci i prawdziwe gniazdo: zbudowanie małej gry od pustego szkicu do półki samymi narzędziami, kontrola dokończona w drugim wywołaniu, dwóch autorów naraz, dysk pełny i plik uszkodzony, granice rozmiaru, stół nie czeka na kontrolę.
   - **Model:** `claudeAgent/claude-opus-5-6` (high); recenzja `antigravity/gemini-4-neon` (high).
 
 - **Scenariusze: skryptorium, ossuarium, mur i zakończenia** *(orkiestrator, 2026-12-25)*
-  - **Scope:** `scenarios/ostatnia-warta.json`, `scenarios/*_tests.blood`, `docs/projekt.md`; w `core/` tylko warunek „rzecz świeci” (`lit`), bez którego znicze maga nie mają znaczenia.
-  - **Requires:** Scenariusze: kaplica, kruchta, sala stróżów i krótkie misje
+  - **Scope:** `scenarios/ostatnia-warta.json`, `scenarios/*_tests.blood`, `docs/projekt.md`; w `core/` tylko warunek „rzecz świeci” (`lit`), bez którego znicze maga nie mają znaczenia, a jeśli poligon już jest, jego napis i przejście w `poligon/`.
+  - **Requires:** Scenariusze: kaplica, kruchta, sala stróżów i krótkie misje; Rdzeń: opis języka scenariuszy wyprowadzony z typów
   - **Problem:** kampania nie ma drugiej połowy ani finału.
   - **Done when:** trzy starcia, dylematy 3 i 5, wszystkie cztery tropy, trzy drogi do muru, pięć zakończeń i epilog z faktów. Punkt bez powrotu jest nazwany. Żadna śmierć ani porażka nie zamyka finału.
   - **Tests:** każde zakończenie osiągnięte w symulacji i osobno nagraną listą komend; finał dostępny z każdym pojedynczym tropem; cele kalibracji z `docs/projekt.md`.
   - **Model:** `claudeAgent/claude-opus-5-6` (high); recenzja prozy i logiki `claudeAgent/claude-fable-5-2` (medium).
 
 - **Nocne sprawdzenia i mutacje** *(właściciel, 2026-12-25)*
-  - **Scope:** `.github/workflows/nocne.yml`, `tools/mutate.blood` albo `testy/mutacje.mjs`, `docs/testy.md`; brakujące testy obok kodu, którego dotyczą.
+  - **Scope:** `.github/workflows/nocne.yml`, `testy/mutacje.mjs`, `docs/testy.md`; brakujące testy tylko w nowych plikach (`core/mutants_tests.blood`, `server/mutants_tests.blood`), żeby nie wchodzić w cudze.
   - **Requires:** Scenariusze: kaplica, kruchta, sala stróżów i krótkie misje
   - **Problem:** PR nie ma czasu na sanitizery, setki ziaren i sprawdzenie, czy testy w ogóle coś łapią.
-  - **Done when:** raz na dobę działa to, co opisuje rozdział „Nocne sprawdzenia” w `docs/testy.md`. Czerwona noc zakłada jedno zgłoszenie z ziarnem albo miejscem i nie zakłada drugiego, dopóki tamto jest otwarte. Ten sam zestaw da się uruchomić jedną komendą lokalnie.
+  - **Done when:** raz na dobę działa to, co opisuje rozdział „Nocne sprawdzenia” w `docs/testy.md`. Czerwona noc zakłada jedno zgłoszenie z ziarnem albo miejscem i nie zakłada drugiego, dopóki tamto jest otwarte. Ten sam zestaw da się uruchomić jedną komendą lokalnie. Nowy pakiet wchodzi do mutacji jednym wierszem.
   - **Tests:** celowo zepsuty kod daje czerwony wynik w każdej części; pierwsza pełna noc jest zielona, a przeżyte mutacje w `core` i `server` mają nowe testy albo uzasadnienie w PR-ze.
   - **Model:** `claudeAgent/claude-sonnet-5-6` (high); recenzja `antigravity/gemini-4-neon` (high).
 
-- **Obraz miejsca bez przeglądarki** *(właściciel, 2026-12-25)*
-  - **Scope:** `stage/soft/` (nowy pakiet), narzędzie `picture` w `server/`, `testy/mcp.mjs`, `docs/edytor.md`.
-  - **Requires:** Klient WASM: odtwarzanie zdarzeń, połączenie i gra lokalna; Edytor: narzędzia agenta
-  - **Problem:** agent buduje miejsca na ślepo, bo obraz istnieje tylko w przeglądarce z kartą graficzną.
-  - **Done when:** druga warstwa usługi `Gpu` rysuje programowo tę samą scenę, `picture` oddaje PNG w widokach `scene` i `plan` w granicach rozdziału 5 `docs/edytor.md`, a wynik jest co do bajta taki sam na każdej maszynie.
-  - **Tests:** wzorce obrazu dla stanowisk poligonu; porównanie z WebGL2 w Chromium w granicy tolerancji; czas i rozmiar wypisane, a rozmiar sprawdzony.
+- **Programowa karta graficzna: scena bez przeglądarki** *(właściciel, 2026-12-25)*
+  - **Scope:** `stage/soft/` (nowy pakiet) z testami i wzorcami, `testy/` (porównanie z WebGL2), wpis w `workspace.blood`.
+  - **Requires:** –
+  - **Problem:** obraz sceny istnieje tylko w przeglądarce z kartą graficzną, więc agent buduje miejsca na ślepo, a testy nie widzą, co się narysowało.
+  - **Done when:** druga warstwa usługi `Gpu` rysuje programowo tę samą scenę tym samym kodem `stage` i oddaje PNG 1024×768 poniżej 2 s w wydaniu. Wynik jest co do bajta taki sam na każdej maszynie.
+  - **Tests:** wzorce obrazu małych scen; porównanie z WebGL2 w Chromium w opisanej granicy różnic; każdy program cieniujący i każda funkcja `Gpu` użyte; usługa wywołana źle mówi, co jest nie tak, zamiast wywrócić program.
   - **Model:** `claudeAgent/claude-opus-5-6` (high); recenzja `antigravity/gemini-4-neon` (high).
+
+- **Obraz miejsca dla agenta** *(właściciel, 2026-12-25)*
+  - **Scope:** narzędzie `picture` w `server/`, widok `plan` w `stage/soft/`, `testy/mcp.mjs`, `poligon/tests/`, `.agents/skills/build-game/`, `docs/edytor.md`.
+  - **Requires:** Klient WASM: odtwarzanie zdarzeń, połączenie i gra lokalna; Edytor: narzędzia agenta; Programowa karta graficzna: scena bez przeglądarki; Poligon: scena z każdą funkcją silnika
+  - **Problem:** programowa scena jest gotowa, ale agent nie ma jej jak obejrzeć.
+  - **Done when:** `picture` oddaje PNG i opis pól w widokach `scene` i `plan`, z wycinkiem `around`, w granicach rozdziału 5 `docs/edytor.md`, także ze szkicu z błędami w innych miejscach.
+  - **Tests:** wzorce obrazu dla stanowisk poligonu; opis zgadza się z mapą; rozmiar odpowiedzi w granicy; stół nie czeka na rysowanie.
+  - **Model:** `claudeAgent/claude-sonnet-5-6` (high); recenzja `antigravity/gemini-4-neon` (high).
 
 - **Poligon w przeglądarce** *(właściciel, 2026-12-25)*
   - **Scope:** `testy/`, `.github/workflows/testy.yml`; w `client/`, `hud/`, `stage/` tylko naprawy znalezionych usterek.
@@ -96,12 +112,20 @@ Dokumenty z `docs/` są specyfikacją: pozycja mówi, co i w jakim zakresie, a s
   - **Tests:** zdarzenie bez obsługi, błąd w konsoli albo rozjazd skrótu wywraca przebieg z nazwą przejścia i kroku.
   - **Model:** `claudeAgent/claude-sonnet-5-6` (high); recenzja `antigravity/gemini-4-neon` (high).
 
-- **Własne istoty i nastrój miejsca w danych** *(właściciel, 2026-12-25)*
-  - **Scope:** `core/`, `stage/`, `client/`, `hud/`, `poligon/`, `docs/zasady.md`, `docs/projekt.md`.
+- **Własne istoty w danych** *(właściciel, 2026-12-25)*
+  - **Scope:** `core/`, `stage/actors.blood`, `client/`, `hud/`, `poligon/`, `docs/zasady.md`.
   - **Requires:** Klient WASM: odtwarzanie zdarzeń, połączenie i gra lokalna; Scenariusze: skryptorium, ossuarium, mur i zakończenia; Poligon: scena z każdą funkcją silnika
-  - **Problem:** istoty są wpisane w kod, a każde miejsce wygląda i brzmi jak ta sama krypta, więc z edytora wyjdzie zawsze gra o szkieletach.
-  - **Done when:** scenariusz może mieć własne rodzaje istot (nazwa, wygląd z istniejących modeli i barwa, PW, obrona, szybkość, cechy, ataki, wrażliwość, zachowanie bota) i nastrój miejsca (barwa i siła światła, odcień kamienia, tło dźwiękowe) z wartościami domyślnymi równymi dzisiejszym. Kampania nie zmienia skrótów.
-  - **Tests:** poligon ma własną istotę każdego zachowania i dwa nastroje; granice w `review`; losowe istoty w losowych grach nie wywracają silnika ani bota.
+  - **Problem:** istoty są wpisane w kod, więc z edytora wyjdzie zawsze gra o szkieletach.
+  - **Done when:** scenariusz może mieć własne rodzaje istot: nazwa, wygląd z istniejących modeli i barwa, PW, obrona, szybkość, cechy, ataki, wrażliwość, zachowanie bota i koszt w budżecie. Wbudowane rodzaje opisuje ten sam format. Kampania nie zmienia skrótów.
+  - **Tests:** poligon ma własną istotę każdego zachowania; granice w `review`; losowe istoty w losowych grach nie wywracają silnika ani bota; edytor zmienia je bez zmian w `editor/`, bo zna je z opisu języka.
+  - **Model:** `claudeAgent/claude-opus-5-6` (high); recenzja `antigravity/gemini-4-neon` (high).
+
+- **Nastrój miejsca w danych** *(właściciel, 2026-12-25)*
+  - **Scope:** `core/content.blood`, `core/review.blood`, `stage/`, `client/`, `sound/`, `poligon/`, `docs/zasady.md`.
+  - **Requires:** Własne istoty w danych
+  - **Problem:** każde miejsce wygląda i brzmi jak ta sama krypta.
+  - **Done when:** miejsce może mieć nastrój: barwę i siłę światła, odcień kamienia i podłogi, tło dźwiękowe z listy. Wartości domyślne dają dokładnie dzisiejszy obraz i dźwięk. Czytelność z `docs/interfejs.md` zostaje w każdym dozwolonym nastroju.
+  - **Tests:** dwa nastroje w poligonie ze wzorcami obrazu; skrajne wartości nadal odróżniają podłogę, ścianę i zasięg; dźwięk każdego tła spełnia granice z testów `sound`.
   - **Model:** `claudeAgent/claude-opus-5-6` (high); recenzja `antigravity/gemini-4-neon` (high).
 
 - **Gra od początku do końca: jakość i dostępność** *(orkiestrator, 2026-12-25)*
@@ -120,12 +144,20 @@ Dokumenty z `docs/` są specyfikacją: pozycja mówi, co i w jakim zakresie, a s
   - **Tests:** pełna bramka i budowanie w czystej powłoce Nix; `rg -i 'bevy|cargo|rust'` zwraca tylko historię decyzji; po publikacji strona wczytuje grę i pozwala zacząć kampanię.
   - **Model:** `claudeAgent/claude-opus-5-6` (high); recenzja `antigravity/gemini-4-neon` (high).
 
+- **Edytor w przeglądarce: połączenie, lista i formularze** *(właściciel, 2026-12-25)*
+  - **Scope:** `core/protocol.blood`, `server/`, `desk/`, `hud/`, `client/`, `web/`, `testy/`, `docs/interfejs.md`, `docs/architektura.md`.
+  - **Requires:** Edytor: narzędzia agenta; Przełączenie: Blood zamiast Rust
+  - **Problem:** szkice są dostępne tylko dla agenta; przeglądarka nie zna ich protokołu ani ekranów.
+  - **Done when:** karta dostaje szkice, historię i postęp kontroli tym samym kanałem co stół, a zmiany wysyła jako te same `Edit`. Działa lista szkiców i formularz każdego typu z opisu języka, z błędami przy polach, według rozdziału 6 `docs/edytor.md`.
+  - **Tests:** każda czynność z ekranu daje tę samą zmianę co narzędzie agenta; formularz powstaje dla każdego typu z opisu; zderzenie wersji i zerwanie połączenia nie gubią wpisanego tekstu; zrzuty przy czterech szerokościach.
+  - **Model:** `claudeAgent/claude-opus-5-6` (high); recenzja `antigravity/gemini-4-neon` (high).
+
 - **Edytor w przeglądarce: miejsce** *(właściciel, 2026-12-25)*
   - **Scope:** `desk/`, `hud/`, `client/`, `web/`, `testy/`, `docs/interfejs.md`.
-  - **Requires:** Edytor: narzędzia agenta; Przełączenie: Blood zamiast Rust
-  - **Problem:** człowiek nie widzi, co buduje agent, i nie może sam niczego przesunąć.
-  - **Done when:** lista szkiców, mapa z narzędziami, formularz z opisu języka i praca agenta na żywo działają według rozdziału 6 `docs/edytor.md`, także samą klawiaturą i przy 390 px.
-  - **Tests:** każda czynność z ekranu daje tę samą zmianę co narzędzie agenta; konflikt, zerwanie połączenia i cofanie przy dwóch autorach; zrzuty przy czterech szerokościach.
+  - **Requires:** Edytor w przeglądarce: połączenie, lista i formularze
+  - **Problem:** człowiek nie widzi, co buduje agent, i nie może sam niczego przesunąć na mapie.
+  - **Done when:** miejsce w 3D z siatką, osiem narzędzi mapy, zaznaczanie, przeciąganie i praca agenta na żywo działają według rozdziału 6 `docs/edytor.md`, także samą klawiaturą i przy 390 px.
+  - **Tests:** miejsce zbudowane myszą, klawiaturą i narzędziami agenta daje ten sam JSON; cofanie przy dwóch autorach; zrzuty przy czterech szerokościach.
   - **Model:** `claudeAgent/claude-opus-5-6` (high); recenzja `antigravity/gemini-4-neon` (high).
 
 - **Edytor w przeglądarce: opowieść i sprawdzenie** *(właściciel, 2026-12-25)*
@@ -138,7 +170,7 @@ Dokumenty z `docs/` są specyfikacją: pozycja mówi, co i w jakim zakresie, a s
 
 - **Próba generalna: agent buduje grę od zera** *(właściciel, 2026-12-25)*
   - **Scope:** `scenarios/`, `testy/`, `.agents/skills/build-game/`, `docs/edytor.md`; w `editor/` i `server/` tylko naprawy znalezionych usterek.
-  - **Requires:** Edytor: narzędzia agenta; Obraz miejsca bez przeglądarki; Własne istoty i nastrój miejsca w danych; Edytor w przeglądarce: opowieść i sprawdzenie
+  - **Requires:** Edytor: narzędzia agenta; Obraz miejsca dla agenta; Własne istoty w danych; Nastrój miejsca w danych; Edytor w przeglądarce: opowieść i sprawdzenie
   - **Problem:** nikt nie sprawdził, że jedno zdanie wystarczy, żeby powstała gra.
   - **Done when:** trzech agentów z różnych rodzin modeli, znających tylko narzędzia i umiejętność `build-game`, buduje z jednego zdania trzy różne gry spełniające rozdział 8 `docs/edytor.md`. Miejsca, w których utknęli, są poprawione w narzędziach albo w umiejętności, a najlepsza gra zostaje w menu.
   - **Tests:** zapis wywołań jednego z agentów odtwarza się w CI i kończy tą samą grą na półce.

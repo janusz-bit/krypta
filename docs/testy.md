@@ -49,35 +49,44 @@ Jeden test ma na CI limit 30 s, a CI jest 2-3 razy wolniejsze: test powyżej 8 s
 
 | Miejsce | Co sprawdza |
 |---|---|
-| `plac` | nocleg, postój, wybór i zmiana talentu, rozmowa z towarzyszem, powrót po klęsce, drogi do stanowisk |
+| `plac` | nocleg, wybór i zmiana talentu, rozmowa z towarzyszem, powrót po klęsce, drogi do stanowisk |
 | `rzeczy` | wszystkie rodzaje rzeczy w każdym stanie, wszystkie czasowniki, zamki, wyważanie, rzeczy ukryte |
-| `ogien` | ciemność, znicze, pochodnie, oliwa, pajęczyna, łańcuch ognia, wybuch beczki, hałas, kamyk, nasłuchujący |
-| `walka` | wszystkie istoty, postawy i ataki, czar, zapowiedziany cios, osaczenie, osłona, odpychanie, pomoc, powalenie i podniesienie, okazyjny atak, odwrót, zgubiony trop, poddanie |
+| `ogien` | ciemność, znicze, pochodnie, oliwa, pajęczyna, łańcuch ognia, wybuch beczki, linka przepalona ogniem, hałas, kamyk, nasłuchujący |
+| `walka` | wszystkie istoty (wieśniak także po stronie wrogów), postawy i ataki, czar, zapowiedziany cios, osaczenie, osłona, odpychanie, pomoc, powalenie i podniesienie, okazyjny atak, odwrót, zgubiony trop, poddanie, postój po walce |
 | `rozmowa` | każde pole węzła, kwestii i odpowiedzi, trzy wyniki próby, stawki, tematy, odpowiedź zamknięta z powodem |
-| `skutki` | dźwignia na każdy skutek |
-| `warunki` | napis na każdy warunek: raz prawdziwy, raz fałszywy |
+| `skutki` | dźwignia na każdy skutek; komendy mistrza gry (`direct`) i oddanie postaci (`control`) |
+| `warunki` | napis na każdy warunek: raz prawdziwy, raz fałszywy; do `round` i `no_foes` jeden śpiący wróg, którego da się obudzić |
 | `talenty` | zadanie na każdy talent |
 | `konce` | zakończenia, każde z epilogiem zależnym od faktów |
 
-**Przejścia** (`poligon/tests/poligon.json`, typ `krypta.core.Walkthrough`) to nagrane gry: `name`, `setup`, `start` (skutki wykonane przed pierwszym krokiem, np. podróż do stanowiska i potrzebne fakty), `steps` i na końcu ewentualnie `ending`. Krok to `do` (komenda) i oczekiwania:
+Dwóch rzeczy nie da się mieć w jednym pliku, więc dostają małe pliki obok: scenariusz bez zakończeń (wygrywa się celami) i scenariusz bez bezpiecznego miejsca (klęska kończy opowieść).
+
+**Przejścia** (`poligon/tests/poligon.json`, typ `krypta.core.Walkthrough`) to nagrane gry: `name`, `setup`, `steps` i na końcu ewentualnie `ending`. `setup` ma oprócz ziarna i wyzwania listę `start`: skutki, od których zaczyna się gra, np. podróż do stanowiska i potrzebne fakty. Wykonują się zamiast momentu `start`, a `enter` nadchodzi raz, w miejscu, w którym drużyna po nich stoi. `start` jest częścią `Setup`, więc działa tak samo w przejściu, na wspólnym stole, w zapisie i w przeglądarce.
+
+Krok to `do` (komenda) i oczekiwania:
 
 | Pole kroku | Znaczenie |
 |---|---|
 | `expect`, `unless` | warunki (`Cond`), które po kroku zachodzą albo nie |
 | `log` | kawałki tekstu, które muszą paść w dzienniku tego kroku |
+| `events` | rodzaje zdarzeń, które muszą zajść, np. `controlled`; potrzebne tam, gdzie dziennik milczy |
 | `refused` | komenda ma dostać odmowę z tym kawałkiem powodu |
 
-Oczekiwania mówią o zachowaniu, więc przejście przeżywa zmianę, która tylko przestawia kości: `krypta.tools.scenario PLIK --napraw` szuka wtedy innego ziarna, a gdy żadne nie pasuje, zmieniło się zachowanie i trzeba na nie spojrzeć. Ten sam format mają przejścia kampanii i gier budowanych w edytorze: leżą w `tests/` obok scenariusza.
+Oczekiwania mówią o zachowaniu, więc przejście przeżywa zmianę, która tylko przestawia kości. `krypta.tools.scenario PLIK --napraw` bierze scenariusz i `tests/<id>.json` obok niego, dla każdego zepsutego przejścia szuka w ziarnach 0-999 pierwszego, które spełnia oczekiwania, i podmienia plik. Gdy żadne nie pasuje, kończy kodem 1: zmieniło się zachowanie i trzeba na nie spojrzeć. Ten sam format mają przejścia kampanii i gier budowanych w edytorze.
 
-**Pokrycie.** Lista typów, wariantów i pól pochodzi z opisu języka scenariuszy (`krypta.core.Described`), a zdarzeń, czynności i talentów z ich typów. Test wymaga trzech rzeczy i wymienia braki po nazwie:
+**Pokrycie.** Lista typów, wariantów i pól pochodzi z opisu języka scenariuszy (`krypta.core.Described`), a zdarzeń, czynności i talentów z ich typów. Co zaszło, mówi zapis w rdzeniu (`krypta.core.Trace`): momenty, które ruszyły, wykonane skutki, wynik każdego sprawdzonego warunku, komendy, czynności i czasowniki bez odmowy, reguły talentów, które coś zmieniły, i zdarzenia. Z samego dziennika nie da się tego odczytać: `set` nie zostawia zdarzenia, a „Lekki krok” widać tylko po tym, że hałasu nie ma. Zapis jest wyłączony w zwykłej grze i nie zmienia stanu ani skrótu.
 
-1. każdy wariant i każde pole jest w poligonie;
+Test wymaga trzech rzeczy i wymienia braki po nazwie:
+
+1. każdy wariant, który scenariusz może mieć, i każde pole z wartością inną niż domyślna jest w plikach poligonu (`side: party` jest zakazane, więc się nie liczy);
 2. każdy moment, skutek, czasownik, czynność, komenda, talent i zdarzenie naprawdę zaszły w którymś przejściu, a każdy warunek był raz prawdziwy i raz fałszywy;
-3. krok, w którym coś zaszło po raz pierwszy, ma oczekiwanie, które to sprawdza.
+3. krok, w którym coś zaszło po raz pierwszy, ma oczekiwanie, a pierwsze wystąpienie zdarzenia, którego dziennik nie opisuje, stoi w `events`.
 
-Czego nie da się mieć w jednym pliku (np. scenariusza bez zakończeń), to dostaje drugi, mały plik obok.
+Trzeci warunek pilnuje, że ktoś na to spojrzał, a nie że spojrzał dobrze. Tego, czy oczekiwania coś łapią, pilnują nocne mutacje.
 
-**W przeglądarce** ten sam poligon przechodzi `testy/`: sterownik odgrywa przejścia przez MCP przy otwartej karcie, robi zrzut każdego stanowiska i sprawdza, że żadne zdarzenie nie przeszło bez obsługi, a w konsoli nie ma błędów.
+**W przeglądarce** ten sam poligon przechodzi `testy/`: sterownik zaczyna przejścia przez `start_mission` z `start` i odgrywa je przez MCP przy otwartej karcie, robi zrzut każdego stanowiska i sprawdza, że żadne zdarzenie widziane przez drużynę nie przeszło bez obsługi, a w konsoli nie ma błędów.
+
+**Żeby zagrać samemu:** `KRYPTA_SHELF=poligon blood run --release krypta.server.main` bierze scenariusze z tego katalogu zamiast ze `scenarios/`.
 
 ## Nocne sprawdzenia
 
