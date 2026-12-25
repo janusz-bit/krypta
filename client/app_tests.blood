@@ -196,6 +196,26 @@ test "ukryta karta zamyka kanał, a po powrocie dogania stół bez dymków i bez
     assert r.open && r.shown() == r.served() && r.app.frame.said.is_none() && r.part("alert").is_empty() && r.agrees() == ""
 }
 
+test "karta ukryta w połowie „podejdź i zrób”: po powrocie nic nie rusza samo" {
+    let r = begun(true)
+    r.click("aim-use-pull-dzwignia")
+    r.tick(0.02)
+    r.click("card-roll")
+    r.app.advance(0.02)
+    r.obey()
+    // Prośba o marsz doszła do serwera, a odpowiedzi karta już nie przeczytała.
+    assert r.asks[r.asks.len() - 1] is .Play { command: .Act(.March { .. }) } && !r.replies.is_empty()
+    r.replies.clear()
+    r.wires.clear()
+    r.app.tell("hidden", "")
+    r.obey()
+    r.app.tell("shown", "")
+    r.settle()
+    let .Table { play } = r.app.frame.desk.screen else { assert false; return }
+    assert play.plan.is_none() && r.app.frame.desk.sent.is_none()
+    assert r.shown() == r.served() && r.server.version == 3 && r.agrees() == ""
+}
+
 test "ruch agenta przy otwartej karcie: dźwięk, figurka i pasek, a karta zostaje" {
     let r = begun(true)
     r.app.sizes = [krypta.stage.Spot { x: 0.0, y: 0.0 }]

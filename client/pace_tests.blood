@@ -212,10 +212,10 @@ test "kamera idzie za działającym, dopóki gracz jej nie przesunie, a nowa tur
     r.app.touch(.Move, 1, 560.0, 500.0, 2, false)
     r.app.touch(.Up, 1, 560.0, 500.0, 2, false)
     assert r.app.loose
-    let x = r.app.stage.camera.target.x
+    assert r.app.stage.camera.goal.is_none()
     r.show([step("bran", at(2, 7), at(3, 7)), step("bran", at(3, 7), at(4, 7))])
     r.settle()
-    assert r.app.stage.camera.target.x == x
+    assert r.app.stage.camera.goal.is_none()
     // Sam obrót nie przesuwa kamery.
     r.show([.TurnStarted { unit: "ilsa" }])
     r.settle()

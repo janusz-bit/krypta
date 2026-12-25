@@ -78,3 +78,46 @@ test "mgła liczona z miejsc na ekranie zgadza się z rdzeniem, a pamięć pól 
         assert s.game.fog().count({ x => x != .Unknown }) == known
     }
 }
+
+test "ze zdarzeń komendy zostają tylko te, które widziała drużyna, w tej samej kolejności" {
+    let dropped: u64 = 0
+    for seed in 0..12u32 {
+        let (s, _) = Story.new(zoo(), krypta.core.Setup { seed }, 2)?
+        let mind = krypta.core.Mind.new(s.game.world, seed)
+        let dice = krypta.core.Rng.new(seed)
+        for _ in 0..40 {
+            let command = any_command(s.game, mut mind, mut dice)
+            // Rdzeń na kopii mówi wszystko, także to, czego drużyna nie widziała.
+            let bare = krypta.core.Play { state: s.game.state.clone() }
+            let known = try krypta.core.perform(s.game.world, mut bare, command)
+            let outcome = try s.apply(command)
+            if !(known is .Ok(_)) { assert outcome is .Err(_); continue }
+            let .Ok(records) = move outcome else { assert false; return }
+            assert records == [r.clone() for r in bare.log if r.seen]
+            dropped += bare.log.len() - records.len()
+            s.settle(s.truth.clone())
+        }
+    }
+    assert dropped > 40
+}
+
+test "dwóch niewidzianych magów celuje w to samo pole: widać dwie zapowiedzi, a spada jedna" {
+    let (s, _) = Story.new(zoo(), krypta.core.Setup { seed: 1 }, 2)?
+    let tiles: Vec<krypta.core.Pos> = [krypta.core.Pos { x: 3, y: 6 }, krypta.core.Pos { x: 3, y: 7 }]
+    let after = s.truth.clone()
+    for id in ["mag-1", "mag-2"] {
+        let mage = krypta.core.Unit.spawn(krypta.core.Spawn { id: id.clone(), kind: .SkeletonMage, at: krypta.core.Pos { x: 9, y: 2 }, stance: .Alert }, .Bot)
+        mage.threat = .Some(krypta.core.Threat { name: "Zimny krąg", tiles: tiles.clone(), dice: krypta.core.Dice { count: 3, sides: 6 } })
+        after.units.push(move mage)
+    }
+    let told = [krypta.core.Record { event: .Threatened { unit: "", name: "Zimny krąg", tiles: tiles.clone() }, seen: true } for _ in 0..2]
+    s.shade(told, 0, after)
+    assert s.view().threats.len() == 1
+    s.shade(told, 1, after)
+    assert s.view().threats.len() == 2 && !s.view().units.any({ u => u.id == "mag-1" || u.id == "mag-2" })
+    // Krąg pierwszego spadł, więc po komendzie zapowiada już tylko drugi.
+    let count = after.units.len()
+    after.units[count - 2].threat = .None
+    s.land("", tiles[0], after)
+    assert s.view().threats.len() == 1 && s.mid.state.units.any({ u => u.id == "mag-2" && u.threat.is_some() })
+}
