@@ -5,7 +5,7 @@ priv const TEMPLATE: str = "<html lang=\"pl\"><title>x</title><body><p id=\"aler
 test "strona podglądu wkłada obszary w szablon i opisuje ekran" {
     let html = page(TEMPLATE, krypta.hud.sample.battle())?
     assert html.contains("<html lang=\"pl\" data-screen=\"table\" data-mode=\"battle\"")
-    assert html.contains("<body data-ready>") && html.contains("<p id=\"bar\"><div class=\"party\"")
+    assert html.contains("<body data-ready>") && html.contains("<p id=\"bar\"><div class=\"crew\"")
     assert html.contains("<p id=\"cover\"></p>")
 }
 
