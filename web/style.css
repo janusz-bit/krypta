@@ -200,6 +200,8 @@ body[data-ready] #loading { opacity: 0; visibility: hidden; pointer-events: none
 #hud > #board { position: absolute; inset: 0; display: none; pointer-events: none; }
 html:is([data-mode='explore'], [data-mode='battle'], [data-mode='camp']) #hud > #board { display: block; }
 #board:focus-visible { outline-offset: -4px; }
+/* Obwódka na zewnątrz ginęłaby pod krawędzią przewijanego dołu. */
+#bar:focus-visible { outline-offset: -2px; }
 #alert, #place, #tools, #order, #camp, #foot { position: relative; z-index: 1; }
 /* Pilny komunikat stoi ponad wszystkim, a okładka i arkusz zaczynają się pod nim, więc niczego im nie zasłania. */
 #hud > #alert { z-index: 7; }
@@ -745,6 +747,10 @@ html[data-sheet='talent'] :is(#place, #tools, #order, #labels, #camp, #foot), ht
   #act-end:nth-child(4n + 1) { grid-column: span 4; }
   #act-end:nth-child(4n + 2) { grid-column: span 3; }
   #act-end:nth-child(4n + 3) { grid-column: span 2; }
+  /* Postój kończy pasek poza walką. Przed nim stoi para `Razem` i `Osobno`: jeden element, a dwie kolumny. */
+  .pair ~ #act-rest:nth-child(4n) { grid-column: span 4; }
+  .pair ~ #act-rest:nth-child(4n + 1) { grid-column: span 3; }
+  .pair ~ #act-rest:nth-child(4n + 2) { grid-column: span 2; }
 }
 @container (min-width: 17.51rem) and (max-width: 21rem) {
   #act-end:nth-child(3n + 1) { grid-column: span 3; }
