@@ -8,31 +8,38 @@ namespace krypta.core
 /// nie może wypchnąć czynności.
 const MAX_TEXT: u64 = 20_000
 
-/// Tekst składany z części, z których każda wie, ile może zająć.
-priv struct Page { text: str = "" }
+/// Najdłuższy wiersz o pominiętych.
+const OMITTED: u64 = 45
 
-/// Dopisuje część, a gdy się nie mieści, mówi, ile wierszy pominęła.
+/// Tekst składany z części, z których każda wie, ile może zająć. Całość nigdy nie przekracza `most` bajtów.
+priv struct Page { text: str = "", most: u64 = MAX_TEXT }
+
+/// Dopisuje część. Wiersze, które się nie mieszczą, pomija i mówi, ile ich było. Nagłówek też się liczy, a gdy
+/// brakuje miejsca nawet na niego, przepada cała część.
 priv fn Page.add(mut p: Page, title: str, rows: Vec<str>, most: u64) {
     if rows.is_empty() { return }
-    let room = std.num.min(most, MAX_TEXT - std.num.min(p.text.len(), MAX_TEXT))
-    let used = title.len() + 1
-    if !title.is_empty() { p.text.push("$title\n") }
-    for i in 0..rows.len() {
-        used += rows[i].len() + 1
-        // Zapas na wiersz o pominiętych.
-        if used + 40 > room {
-            p.text.push("(Pominięte wiersze: ${rows.len() - i}.)\n")
-            return
-        }
-        p.text.push("${rows[i]}\n")
+    let room = std.num.min(most, p.most - std.num.min(p.text.len(), p.most))
+    let head: str = if title.is_empty() { "" } else { "$title\n" }
+    if head.len() + OMITTED > room { return }
+    let used = head.len() + OMITTED
+    let left: u64 = 0
+    p.text.push(head)
+    for row in rows {
+        if used + row.len() + 1 > room { left += 1; continue }
+        used += row.len() + 1
+        p.text.push("$row\n")
     }
+    if left > 0 { p.text.push("(Pominięte wiersze: $left.)\n") }
 }
 
 /// Stan stołu słowami, z danej perspektywy: miejsce i tura, mapa, istoty, rzeczy, cele, rozmowa, czynności.
 pub fn Game.describe(g: Game, perspective: Perspective) -> str {
     let v = g.view(perspective)
     let marks = marks_of(v.units)
-    let page = Page {}
+    // Czynności powstają pierwsze i mają odłożone miejsce, choć stoją na końcu: agent bez nich nie zagra.
+    let deeds = Page { most: 7500 }
+    if v.ending is .None { g.options(v, perspective, mut deeds) }
+    let page = Page { most: MAX_TEXT - deeds.text.len() }
     page.add("", headline(v), 700)
     // Kto gra wrogami, nie wie o lince, tak jak oni.
     let wires: Vec<Pos> = if perspective == .Director && v.enemies == .Agent { [] } else { v.wires.clone() }
@@ -42,7 +49,8 @@ pub fn Game.describe(g: Game, perspective: Perspective) -> str {
     page.add("", ledger(v), 1800)
     if perspective == .Director { page.add("Tylko mistrz gry:", g.backstage(), 1600) }
     if v.talk is .Some(t) { page.add("Rozmowa: ${called(v, t.with)}", talk_rows(v, t), 2800) }
-    if v.ending is .Some(e) { page.add("Koniec: ${e.title}", [l.text.clone() for l in e.lines], 1500) } else { g.options(v, perspective, mut page) }
+    if v.ending is .Some(e) { page.add("Koniec: ${e.title}", [l.text.clone() for l in e.lines], 1500) }
+    page.text.push(deeds.text)
     page.text
 }
 

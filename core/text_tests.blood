@@ -371,6 +371,28 @@ priv fn packed(sixty: str) -> Scenario {
     sc
 }
 
+test "opis mieści się w 20 000 bajtów i ma czynności nawet w scenariuszu, którego nikt nie sprawdził" {
+    let huge = std.text.repeat("🔥", 6000)
+    for field in 0..5 {
+        let sc = packed("dlugie-imie-ktore-nie-chce-sie-skonczyc-i-ciagnie-sie-dalej-xx")
+        match field {
+            0 => sc.title = huge.clone()
+            1 => sc.places[0].name = huge.clone()
+            2 => sc.places[0].units[0].name = huge.clone()
+            3 => sc.goals[0].text = huge.clone()
+            _ => sc.scenes = [Scene { id: "s", on: .Start, nodes: [Node { id: "n", say: [Line { who: huge.clone(), text: "Hej." }], choices: [Choice { text: huge.clone(), then: Outcome {} }] }] }]
+        }
+        let (g, _) = fresh(sc, Setup { seed: 1 })
+        know_all(mut g)
+        for eyes in [Perspective.Party, .Director] {
+            let text = g.describe(eyes)
+            assert "$field ${text.len() <= 20_000}" == "$field true"
+        }
+        assert "$field ${g.view(.Party).current.is_empty() || !g.describe(.Party).contains("- ") || !offers_in(g.describe(.Party)).is_empty()}" == "$field true"
+        if field == 4 { assert offers_in(g.describe(.Party)) == [r#"{"type":"choose","choice":0}"#] }
+    }
+}
+
 test "typowa walka mieści się w 6000 znaków, a największa w 20 000 i mówi, co pominięto" {
     let (small, _) = fresh(crypt(Rng.new(5), true), Setup { seed: 5 })
     assert small.view(.Party).mode == .Battle && someone(small, "ilsa").id == small.view(.Party).current
