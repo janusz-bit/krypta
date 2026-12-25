@@ -87,21 +87,6 @@ priv fn fallen(u: krypta.core.UnitView) -> bool { u.side == .Party && u.hp <= 0 
 /// Klucz z kodowania JSON, bez cudzysłowów: nazwa wariantu tak, jak idzie w komendzie.
 priv fn key<T: std.Json>(value: T) -> str { std.json.encode(value).replace("\"", "") }
 
-/// Próba, dla której otwarta jest karta.
-priv fn carded(play: krypta.desk.Play) -> Option<krypta.desk.Trial> {
-    match play.aim {
-        .Pointed { trial, .. } => .Some(trial.clone())
-        .Resolved { trial, .. } => .Some(trial.clone())
-        .Idle => .None
-        .Glance { .. } => .None
-    }
-}
-
-/// Czy ta czynność poszła już do serwera i czeka na odpowiedź.
-priv fn rolling(f: Frame, a: krypta.core.Action) -> bool {
-    if f.desk.sent is .Some(sent) && sent.action() is .Some(flying) { flying == a } else { false }
-}
-
 /// Szansa z rachunku, z iskrą albo bez.
 priv fn chance(p: krypta.core.Preview, spark: bool) -> i32 { if spark { p.spark_chance } else { p.chance } }
 

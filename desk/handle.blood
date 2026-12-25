@@ -153,9 +153,9 @@ priv fn unplan(mut p: Play) {
 // --- Przyciski ----------------------------------------------------------------------
 
 priv fn press_button(mut d: Desk, s: Scene, id: str, decision: Decision, pointer: Option<Pointer>, mut out: Vec<Order>) {
-    if pointer is .Some(with) { d.pointer = with }
-    // Przycisk z poprzedniego ekranu albo spod arkusza nic nie robi.
+    // Przycisk z poprzedniego ekranu albo spod arkusza nic nie robi, nawet nie zmienia wskaźnika.
     if !offered(d, s, decision) { return }
+    if pointer is .Some(with) { d.pointer = with }
     d.note = .None
     out.push(.Click)
     match decision {
@@ -170,7 +170,7 @@ priv fn press_button(mut d: Desk, s: Scene, id: str, decision: Decision, pointer
             out.push(.Resume)
         }
         .Begin { scenario } => {
-            if d.sent.is_some() || d.link == .Lost { return }
+            if d.sent.is_some() { return }
             let request = number(mut d)
             d.sent = .Some(Sent { request: .Start { id: request } })
             let chosen = if scenario.is_empty() { CAMPAIGN.clone() } else { scenario.clone() }
@@ -212,58 +212,6 @@ priv fn press_button(mut d: Desk, s: Scene, id: str, decision: Decision, pointer
     }
 }
 
-/// Czy przycisk z tą decyzją da się teraz nacisnąć: arkusz ogólny, potem arkusz stołu, a bez nich ekran.
-priv fn offered(d: Desk, s: Scene, a: Decision) -> bool {
-    if d.sheet is .Some(sheet) {
-        return match sheet { .Settings => a is .Close | .Set { .. } | .Seat { .. }, .Credits => a is .Close }
-    }
-    match d.screen {
-        .Start => match a {
-            .Continue => d.saved && d.link == .Up
-            _ => a is .Begin { .. } | .Missions | .Open { .. }
-        }
-        .Missions => a is .Begin { .. } | .Home
-        .Table { play } => {
-            let .Some(v) = s.view else { return false }
-            if play.panel is .Some(panel) {
-                return match panel {
-                    .Menu => a is .Open { .. } | .Home | .Close
-                    .Journal { .. } => a is .Show { panel: .Journal { .. } } | .Close
-                    .Talent { .. } => a is .Close | .Play { action: .Learn { .. } }
-                    .Descent => a is .Close | .Play { action: .Use { verb: .Go, .. } }
-                }
-            }
-            if v.mode == .Over { return a is .Begin { .. } | .Open { .. } | .Home }
-            offered_at_table(v, a)
-        }
-    }
-}
-
-/// Przyciski stołu bez arkuszy: pasek, narzędzia, wnęki, lista celów, karta, rozmowa i dymek.
-priv fn offered_at_table(v: krypta.core.View, a: Decision) -> bool {
-    let talking = v.mode == .Talk
-    let camp = camping(v)
-    match a {
-        .Show { panel } => match panel {
-            .Menu | .Journal { .. } => true
-            .Talent { .. } | .Descent => camp
-        }
-        .Play { action } => match action {
-            .Choose { .. } => talking
-            .Rest { long: true } => camp
-            .Learn { .. } => false
-            .Use { verb: .Go, .. } => false
-            _ => !talking
-        }
-        .Point { trial } => (trial is .Choose { .. }) == talking
-        .Arm { .. } | .Form { .. } => !talking && !camp && awaited(v).is_empty()
-        .Lead { .. } => !talking
-        .Seat { by, .. } => by == .Player && !awaited(v).is_empty()
-        .Confirm { .. } | .Cancel | .Spark | .Dismiss => true
-        .Open { .. } | .Close | .Home | .Missions | .Continue | .Begin { .. } | .Set { .. } => false
-    }
-}
-
 /// Przyciski, które mają sens tylko przy stole.
 priv fn table_button(mut d: Desk, mut p: Play, s: Scene, id: str, decision: Decision, mut out: Vec<Order>) {
     let .Some(v) = s.view else { return }
@@ -276,13 +224,13 @@ priv fn table_button(mut d: Desk, mut p: Play, s: Scene, id: str, decision: Deci
         }
         .Arm { tool } => arm(d, mut p, s, tool)
         .Point { trial } => point(mut d, mut p, s, trial, id, mut out)
-        // Przycisk niesie próbę, którą pokazywał: inna na karcie to już inna decyzja.
-        .Confirm { trial } => if p.aim is .Pointed { trial: shown, .. } && shown == trial { confirm(mut d, mut p, s, mut out) }
+        // Bramka przepuściła tylko próbę, która stoi na karcie.
+        .Confirm { .. } => confirm(mut d, mut p, s, mut out)
         .Cancel => close_card(mut p, mut out)
         .Spark => spark(mut d, mut p, s, mut out)
         .Lead { hero } => lead(mut d, mut p, v, hero, mut out)
         .Form { formation } => form(mut d, mut p, formation, mut out)
-        .Seat { who, by } => seat(mut d, v, who, by, mut out)
+        .Seat { who, by } => seat(mut d, who, by, mut out)
         // Obsłużone w `press_button`, bo działają także poza stołem.
         .Home | .Missions | .Continue | .Begin { .. } | .Set { .. } | .Open { .. } | .Dismiss | .Close => {}
     }
@@ -295,7 +243,7 @@ priv fn adjust(mut d: Desk, change: Change) {
         .Contrast { on } => d.settings.contrast = on
         .Hold { on } => d.settings.hold = on
         .Speed { pace } => d.settings.pace = pace
-        .Volume { level } => d.settings.volume = std.num.clamp(level, 0, MAX_VOLUME)
+        .Volume { level } => d.settings.volume = level
         .Challenge { level } => d.settings.challenge = level
     }
 }
@@ -352,10 +300,8 @@ priv fn form(mut d: Desk, mut p: Play, formation: Formation, mut out: Vec<Order>
     learn(mut d, .Noise, mut out)
 }
 
-priv fn seat(mut d: Desk, v: krypta.core.View, who: str, by: krypta.core.Controller, mut out: Vec<Order>) {
+priv fn seat(mut d: Desk, who: str, by: krypta.core.Controller, mut out: Vec<Order>) {
     if d.sent.is_some() || d.link == .Lost { return }
-    let hero = v.units.any { u => u.id == who && u.side == .Party } || v.waiting.contains(who)
-    if who != "enemies" && (!hero || by == .Bot) { return }
     let command = krypta.core.Command.Control { who: who.clone(), by }
     let id = number(mut d)
     d.sent = .Some(Sent { request: .Command { id, command: command.clone(), trial: .None, subject: "" } })
@@ -384,7 +330,7 @@ priv fn tick(mut d: Desk, s: Scene, ms: u32) {
 priv fn on_key(mut d: Desk, s: Scene, key: Key, focus: Focus, mut out: Vec<Order>) {
     // Pole tekstowe bierze wszystko, a przycisk sam naciska się Enterem.
     if focus == .Field || (focus == .Button && key == .Enter) { return }
-    if key == .Escape { return back(mut d, mut out) }
+    if key == .Escape { return back(mut d, s, mut out) }
     if d.sheet.is_some() { return }
     let .Some(found) = table_of(d) else { return }
     let p = found.clone()
@@ -405,7 +351,7 @@ priv fn on_key(mut d: Desk, s: Scene, key: Key, focus: Focus, mut out: Vec<Order
 }
 
 /// Cofa po jednym: karta, narzędzie, kursor, arkusz, a na końcu otwiera menu.
-priv fn back(mut d: Desk, mut out: Vec<Order>) {
+priv fn back(mut d: Desk, s: Scene, mut out: Vec<Order>) {
     if d.sheet.is_some() { return close_sheet(mut d, mut out) }
     if d.screen is .Missions {
         d.screen = .Start
@@ -422,7 +368,8 @@ priv fn back(mut d: Desk, mut out: Vec<Order>) {
         p.cursor = .None
     } else if p.panel.is_some() {
         close_panel(d, mut p, mut out)
-    } else {
+    } else if !(s.view is .Some(v) && v.mode == .Over) {
+        // Na ekranie końca nie ma menu.
         open_panel(mut d, mut p, .Menu, "tool-menu", mut out)
     }
     d.screen = .Table { play: move p }

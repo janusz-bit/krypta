@@ -254,15 +254,6 @@ priv fn legal_of(s: Scene, unit: str) -> Option<krypta.core.Legal> {
     .None
 }
 
-/// Czynność z `Legal` taka jak `a`, tego samego bohatera; dla noclegu i postoju czyjakolwiek.
-priv fn deed_of(s: Scene, a: krypta.core.Action) -> Option<krypta.core.Deed> {
-    let who = actor(a)
-    for l in s.legal {
-        for d in l.deeds { if alike(d.action, a) && actor(d.action) == who { return .Some(d.clone()) } }
-    }
-    .None
-}
-
 /// Czy pasek ma dostępną czynność tego miejsca.
 priv fn open_slot(l: krypta.core.Legal, tool: Tool) -> bool { l.deeds.any { d => fits(tool, d.action) && d.reason.is_empty() } }
 
@@ -304,7 +295,7 @@ priv fn check(v: krypta.core.View, s: Scene, a: krypta.core.Action) -> Option<kr
             fail Denied { why: CANNOT.clone() }
         }
         _ => {
-            let .Some(deed) = deed_of(s, a) else { fail Denied { why: CANNOT.clone() } }
+            let .Some(deed) = deed_of(s.legal, a) else { fail Denied { why: CANNOT.clone() } }
             if !deed.reason.is_empty() { fail Denied { why: deed.reason.clone() } }
             .Some(move deed)
         }
@@ -324,7 +315,8 @@ priv fn commit(mut d: Desk, mut p: Play, s: Scene, a: krypta.core.Action, mut ou
             if deed is .Some(found) && pos_of(v, actor(a)) is .Some(at) && at != found.from {
                 walk(mut d, mut p, v, s, found, a, mut out)
             } else {
-                send(mut d, mut p, v, a, mut out)
+                let opener = opener_of(p.aim)
+                send(mut d, mut p, v, a, opener, mut out)
             }
         }
     }
@@ -345,12 +337,12 @@ priv fn walk(mut d: Desk, mut p: Play, v: krypta.core.View, s: Scene, deed: kryp
         return say(mut d, "Nie da się tam dojść.")
     }
     let step = stride(v, l, p, deed.from)
-    p.plan = .Some(Plan { action: a.clone(), from: deed.from, chance: chance_of(deed, a), foes: foes(v), battle: v.mode == .Battle })
+    p.plan = .Some(Plan { action: a.clone(), from: deed.from, chance: chance_of(deed, a), foes: foes(v), battle: v.mode == .Battle, opener: opener_of(p.aim) })
     p.aim = .Glance { action: step.clone() }
-    send(mut d, mut p, v, step, mut out)
+    send(mut d, mut p, v, step, "", mut out)
 }
 
-priv fn send(mut d: Desk, mut p: Play, v: krypta.core.View, a: krypta.core.Action, mut out: Vec<Order>) {
+priv fn send(mut d: Desk, mut p: Play, v: krypta.core.View, a: krypta.core.Action, opener: str, mut out: Vec<Order>) {
     let trial = Trial.from_action(a)
     let subject = if trial is .Some(t) { t.subject(v) } else { "" }
     // Karta zostaje z kością, a w drodze widać ścieżkę; inne spojrzenia gasną.
@@ -359,7 +351,7 @@ priv fn send(mut d: Desk, mut p: Play, v: krypta.core.View, a: krypta.core.Actio
     learn_sent(mut d, v, a, mut out)
     let command = krypta.core.Command.Act { action: a.clone() }
     let id = number(mut d)
-    d.sent = .Some(Sent { request: .Command { id, command: command.clone(), trial: move trial, subject: move subject } })
+    d.sent = .Some(Sent { request: .Command { id, command: command.clone(), trial: move trial, subject: move subject, opener: opener.clone() } })
     out.push(.Send { id, ask: .Play { command: move command } })
 }
 
@@ -383,17 +375,6 @@ priv fn arm(d: Desk, mut p: Play, s: Scene, tool: Tool) {
     p.aim = .Idle
     let again = if p.tool is .Some(old) { old == tool } else { false }
     p.tool = if again || !works(v, s, p, tool) { .None } else { .Some(tool.clone()) }
-}
-
-/// Czy ta próba ma rzut: bez niego nie ma iskry ani kości.
-priv fn rolls(v: krypta.core.View, s: Scene, trial: Trial) -> bool {
-    if trial.action() is .Choose { choice, hero, .. } {
-        if v.talk is .Some(t) { return t.choices.any { c => c.index == choice && c.previews.any({ x => x.who == hero }) } }
-        return false
-    }
-    let .Some(d) = deed_of(s, trial.action()) else { return false }
-    let .Some(p) = d.preview else { return false }
-    p.chance < 100
 }
 
 /// Otwiera kartę przyciskiem: z listy celów, z odpowiedzi, z wyboru chętnego albo czasownika.
@@ -430,7 +411,7 @@ priv fn spark(mut d: Desk, mut p: Play, s: Scene, mut out: Vec<Order>) {
     if d.sent.is_some() { return }
     let .Pointed { trial, opener, .. } = p.aim.clone() else { return }
     let a = trial.action()
-    if !takes_spark(a) || !rolls(v, s, trial) { return }
+    if !takes_spark(a) || !rolls(v, s.legal, a) { return }
     let on = !sparked(a)
     if on && v.sparks <= 0 { return }
     let .Some(next) = Trial.from_action(with_spark(a, on)) else { return }

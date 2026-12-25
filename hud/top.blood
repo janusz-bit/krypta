@@ -95,10 +95,10 @@ priv fn alert(f: Frame) -> str {
 
 /// Czynność, której szansę pokazuje etykieta nad celem: wskazana na karcie albo pasująca do narzędzia.
 priv fn odds_over(f: Frame, v: krypta.core.View, play: krypta.desk.Play, target: str) -> Option<i32> {
-    if carded(play) is .Some(trial) {
+    if play.carded() is .Some(trial) {
         let a = trial.action()
         if krypta.desk.aimed_unit(a) != target { return .None }
-        if preview_of(f, v, a) is .Some(p) { return .Some(chance(p, krypta.desk.sparked(a))) }
+        if krypta.desk.preview(v, f.legal, a) is .Some(p) { return .Some(chance(p, krypta.desk.sparked(a))) }
         return .None
     }
     if play.tool is .Some(tool) {
@@ -178,10 +178,10 @@ priv fn labels(f: Frame, v: krypta.core.View, play: krypta.desk.Play) -> str {
 
 /// Szansa nad rzeczą, na której otwarta jest karta próby.
 priv fn thing_odds(f: Frame, v: krypta.core.View, play: krypta.desk.Play, thing: str) -> Option<i32> {
-    let .Some(trial) = carded(play) else { return .None }
+    let .Some(trial) = play.carded() else { return .None }
     let a = trial.action()
     if a is .Use { thing: aimed, .. } && aimed == thing {
-        if preview_of(f, v, a) is .Some(p) && p.chance < 100 { return .Some(chance(p, krypta.desk.sparked(a))) }
+        if krypta.desk.preview(v, f.legal, a) is .Some(p) && p.chance < 100 { return .Some(chance(p, krypta.desk.sparked(a))) }
     }
     .None
 }

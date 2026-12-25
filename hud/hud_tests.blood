@@ -47,7 +47,7 @@ priv fn flying(move action: krypta.core.Action) -> krypta.desk.Sent {
 
 /// Próba na otwartej karcie: tę samą musi nieść przycisk „Rzuć”.
 priv fn card_of(f: Frame) -> krypta.desk.Trial {
-    if f.desk.screen is .Table { play } && carded(play) is .Some(trial) { return trial.clone() }
+    if f.desk.screen is .Table { play } && play.carded() is .Some(trial) { return trial.clone() }
     .Choose { choice: -1, hero: "" }
 }
 

@@ -154,10 +154,10 @@ test "Esc i Zamknij wracają do przycisku, który otworzył kartę, także po zm
 
 test "na ekranie końca zapasem fokusu jest „Zagraj inaczej”" {
     let b = finished()
-    keyboard(mut b, .Escape)
+    activate(mut b, "end-credits")
     take(mut b)
     keyboard(mut b, .Escape)
-    assert take(mut b).contains(.Focus { id: "tool-menu", other: "end-again" })
+    assert take(mut b).contains(.Focus { id: "end-credits", other: "end-again" })
 }
 
 // --- Widoczność pola ----------------------------------------------------------------

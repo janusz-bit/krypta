@@ -154,7 +154,8 @@ priv fn settings_sheet(mut h: Html, f: Frame) {
         })
     }
     h.raw("</div>")
-    if f.view is .Some(v) {
+    // Kto kim gra, ma sens tylko przy stole w trwającej grze.
+    if f.desk.screen is .Table { .. } && f.view is .Some(v) && v.mode != .Over {
         h.el("h3", "", "Stół")
         for u in v.units { if u.side == .Party { seat(mut h, u.id, u.name, u.by, false) } }
         seat(mut h, "enemies", "Wrogowie", v.enemies, true)

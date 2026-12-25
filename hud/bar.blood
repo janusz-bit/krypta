@@ -119,7 +119,7 @@ priv fn gone(mut h: Html, f: Frame, id: str) {
 }
 
 priv fn bar(f: Frame, v: krypta.core.View, play: krypta.desk.Play) -> str {
-    if v.mode == .Talk || v.mode == .Over || krypta.desk.camping(v) { return "" }
+    if !krypta.desk.has_bar(v) { return "" }
     let h = Html {}
     h.raw("<div class=\"crew\" role=\"group\" aria-label=\"Drużyna\">")
     for u in v.units { if u.side == .Party { hero(mut h, v, u, play) } }
@@ -158,7 +158,7 @@ priv fn bar(f: Frame, v: krypta.core.View, play: krypta.desk.Play) -> str {
         if !item.main {
             h.button(b)
         } else {
-            let class = if carded(play).is_some() { "btn act end" } else { "btn main act end" }
+            let class = if play.carded().is_some() { "btn act end" } else { "btn main act end" }
             h.button(Button { id: b.id.clone(), label: b.label.clone(), decision: b.decision.clone(), class, icon: b.icon.clone(), why: b.why.clone() })
         }
     }

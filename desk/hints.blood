@@ -50,7 +50,7 @@ priv fn shows(hint: Hint, v: krypta.core.View, s: Scene, p: Play) -> bool {
         .Candle => fight && !carded && (if unit_at(v, v.current) is .Some(i) { v.units[i].movement < v.units[i].speed } else { false })
         .Fire => (explore || fight) && !carded && v.things.any({ t => t.kind is .Oil | .Crates && !t.burning })
         .Stake => v.mode == .Talk && !carded && (if v.talk is .Some(t) { t.choices.any({ c => !c.stakes.is_empty() }) } else { false })
-        .Spark => !camping(v) && v.sparks > 0 && (if p.aim is .Pointed { trial, .. } { takes_spark(trial.action()) && rolls(v, s, trial) } else { false })
+        .Spark => !camping(v) && v.sparks > 0 && (if p.aim is .Pointed { trial, .. } { takes_spark(trial.action()) && rolls(v, s.legal, trial.action()) } else { false })
         .Flank => fight && !carded && rogue_in(v)
         .Chapel => v.mode == .Explore && v.safe
     }
@@ -79,5 +79,5 @@ priv fn learn_sent(mut d: Desk, v: krypta.core.View, a: krypta.core.Action, mut 
 /// Karta próby zamka albo drzwi: pierwsza szansa przed rzutem już była.
 priv fn notice(mut d: Desk, p: Play, s: Scene, mut out: Vec<Order>) {
     let .Some(v) = s.view else { return }
-    if p.aim is .Pointed { trial, .. } && trial.action() is .Use { .. } && rolls(v, s, trial) { learn(mut d, .Gate, mut out) }
+    if p.aim is .Pointed { trial, .. } && trial.action() is .Use { .. } && rolls(v, s.legal, trial.action()) { learn(mut d, .Gate, mut out) }
 }

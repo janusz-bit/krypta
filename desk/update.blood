@@ -5,7 +5,8 @@ namespace krypta.desk
 priv fn on_table(mut d: Desk, s: Scene, version: u64, full: bool, mut out: Vec<Order>) {
     d.version = version
     // Prośbę zamyka stan, który ją pokazuje, a pełny stan zawsze: mówi, co się naprawdę stało.
-    let ours_done = if d.sent is .Some(sent) && sent.done is .Some(at) { version >= at } else { false }
+    // Nową grę i wczytanie widać dopiero w pełnym stanie: starsza gra bywa w wyższej wersji.
+    let ours_done = if d.sent is .Some(sent) && sent.request is .Command { .. } && sent.done is .Some(at) { version >= at } else { false }
     let closed: Option<Request> = .None
     if d.sent is .Some(sent) && (ours_done || full) {
         closed = .Some(sent.request.clone())
@@ -17,6 +18,8 @@ priv fn on_table(mut d: Desk, s: Scene, version: u64, full: bool, mut out: Vec<O
     if asked { return enter_table(mut d, v, mut out) }
     // Ekran przed grą nie pokazuje stołu, dopóki gracz o to nie poprosi.
     let .Some(found) = table_of(d) else { return }
+    // Nowa gra pod ekranem końca, o którą już nikt tu nie czeka: po zerwaniu albo z drugiej karty.
+    if full && d.seen.mode == .Some(.Over) && v.mode != .Over { return enter_table(mut d, v, mut out) }
     let p = found.clone()
     update(mut d, mut p, s, v, closed, ours_done, mut out)
     d.screen = .Table { play: move p }
@@ -72,6 +75,10 @@ priv fn update(mut d: Desk, mut p: Play, s: Scene, v: krypta.core.View, closed: 
         let next = first_leader(v)
         if !next.is_empty() { new_leader(mut p, next) }
     }
+    // Arkusz, który stracił sens, zamyka się sam; fokus rusza się tylko, gdy nic go nie przykrywa.
+    if p.panel is .Some(panel) && outdated(v, panel) {
+        if d.sheet.is_none() { close_panel(d, mut p, mut out) } else { p.panel = .None }
+    }
     if v.mode == .Over {
         p = p.idle()
         return
@@ -90,6 +97,14 @@ priv fn update(mut d: Desk, mut p: Play, s: Scene, v: krypta.core.View, closed: 
     // Własna czynność już się stała, więc jej karta bez wyniku znika.
     if p.aim is .Pointed { trial, .. } && trial.action() == action { p.aim = .Idle }
     resume(mut d, mut p, s, v, mut out)
+}
+
+/// Talenty i mapa zejścia są tylko w kaplicy, a na końcu nie ma już żadnego arkusza stołu.
+priv fn outdated(v: krypta.core.View, panel: Panel) -> bool {
+    match panel {
+        .Talent { .. } | .Descent => !camping(v)
+        .Menu | .Journal { .. } => v.mode == .Over
+    }
 }
 
 /// Czy cel planu nadal jest na mapie.
@@ -163,9 +178,9 @@ priv fn resume(mut d: Desk, mut p: Play, s: Scene, v: krypta.core.View, mut out:
         .Ok(found) => {
             let .Some(deed) = found else { return }
             if deed.from != at { return }
-            if !lost && chance_of(deed, next) >= plan.chance { return send(mut d, mut p, v, next, mut out) }
+            if !lost && chance_of(deed, next) >= plan.chance { return send(mut d, mut p, v, next, plan.opener, mut out) }
             // Gorzej niż przy decyzji: niech gracz zobaczy nową szansę i zdecyduje jeszcze raz.
-            if Trial.from_action(next) is .Some(trial) { p.aim = .Pointed { trial: move trial } }
+            if Trial.from_action(next) is .Some(trial) { p.aim = .Pointed { trial: move trial, opener: plan.opener.clone() } }
         }
     }
 }
@@ -197,13 +212,13 @@ priv fn on_reply(mut d: Desk, s: Scene, id: u64, reply: krypta.core.Reply, mut o
 /// Kość stanęła: karta pokazuje wynik próby, którą gracz wysłał.
 priv fn on_rolled(mut d: Desk, action: krypta.core.Action, roll: krypta.core.Roll, line: str) {
     let .Some(sent) = d.sent.clone() else { return }
-    let .Command { command: .Act { action: mine }, trial: .Some(trial), subject, .. } = sent.request else { return }
+    let .Command { command: .Act { action: mine }, trial: .Some(trial), subject, opener, .. } = sent.request else { return }
     if mine != action { return }
     let .Some(found) = table_of(d) else { return }
     let p = found.clone()
     if action is .Use { thing, .. } && d.seen.mode != .Some(.Battle) {
         p.failed = if roll.grade == .Failure { thing.clone() } else { "" }
     }
-    p.aim = .Resolved { trial: trial.clone(), subject: subject.clone(), roll: roll.clone(), line: line.clone(), opener: opener_of(p.aim), fresh: true }
+    p.aim = .Resolved { trial: trial.clone(), subject: subject.clone(), roll: roll.clone(), line: line.clone(), opener: opener.clone(), fresh: true }
     d.screen = .Table { play: move p }
 }

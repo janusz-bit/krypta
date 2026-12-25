@@ -38,15 +38,12 @@ pub const REGIONS: [str; 15] = [
     "alert", "place", "tools", "order", "turn", "labels", "targets", "talk", "camp", "card", "bubble", "tip", "bar", "cover", "sheet",
 ]
 
-/// Ręka gracza. W turze agenta nic z niej nie widać, choćby stół nie zdążył jej jeszcze opróżnić.
-priv fn in_turn(v: krypta.core.View, play: krypta.desk.Play) -> krypta.desk.Play { if krypta.desk.awaited(v).is_empty() { play.clone() } else { play.idle() } }
-
 /// Obszar przy stole; poza stołem i bez widoku wszystkie są puste.
 priv fn table(f: Frame, id: str) -> str {
     let .Table { play: held } = f.desk.screen else { return "" }
     let .Some(v) = f.view else { return "" }
     if v.mode == .Over { return "" }
-    let play = in_turn(v, held)
+    let play = krypta.desk.in_turn(v, held)
     let field = v.mode != .Talk && !krypta.desk.camping(v)
     match id {
         "place" => place(v)
@@ -94,7 +91,7 @@ pub fn marks(f: Frame) -> Vec<Mark> {
     if f.desk.screen is .Table { play } {
         if f.view is .Some(v) {
             mode = .Some(match v.mode { .Explore => if v.safe { "camp" } else { "explore" }, .Battle => "battle", .Talk => "talk", .Over => "over" })
-            card = carded(in_turn(v, play)).is_some() && v.mode != .Over
+            card = krypta.desk.in_turn(v, play).carded().is_some() && v.mode != .Over
         }
     }
     let sheet = open_key(f)

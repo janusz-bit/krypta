@@ -4,41 +4,11 @@ namespace krypta.hud
 /// Chętny do próby: kto, z jaką szansą i jaką czynnością.
 priv struct Taker { hero: str, chance: i32, trial: krypta.desk.Trial }
 
-/// Odpowiedź w rozmowie o podanym numerze.
-priv fn choice_at(v: krypta.core.View, index: i32) -> Option<krypta.core.ChoiceView> {
-    if v.talk is .Some(t) {
-        for c in t.choices { if c.index == index { return .Some(c.clone()) } }
-    }
-    .None
-}
-
-/// Czynność z rąk graczy: ta sama co `a`, tego samego bohatera.
-priv fn deed_of(f: Frame, a: krypta.core.Action) -> Option<krypta.core.Deed> {
-    let who = krypta.desk.actor(a)
-    for l in f.legal {
-        for d in l.deeds {
-            if krypta.desk.alike(d.action, a) && krypta.desk.actor(d.action) == who { return .Some(d.clone()) }
-        }
-    }
-    .None
-}
-
-/// Rachunek dla czynności: z rozmowy albo z listy dozwolonych czynności.
-priv fn preview_of(f: Frame, v: krypta.core.View, a: krypta.core.Action) -> Option<krypta.core.Preview> {
-    if a is .Choose { choice, hero, .. } {
-        if choice_at(v, choice) is .Some(c) {
-            for p in c.previews { if p.who == hero { return .Some(p.clone()) } }
-        }
-        return .None
-    }
-    if deed_of(f, a) is .Some(d) { d.preview.clone() } else { .None }
-}
-
 /// Wszyscy, którzy mogą podjąć tę samą próbę, w kolejności z rdzenia.
 priv fn takers(f: Frame, v: krypta.core.View, a: krypta.core.Action) -> Vec<Taker> {
     let out: Vec<Taker> = []
     if a is .Choose { choice, .. } {
-        if choice_at(v, choice) is .Some(c) {
+        if krypta.desk.choice_at(v, choice) is .Some(c) {
             for p in c.previews { out.push(Taker { hero: p.who.clone(), chance: p.chance, trial: .Choose { choice, hero: p.who.clone() } }) }
         }
         return out
@@ -69,7 +39,7 @@ priv fn word_of(d: krypta.core.Deed, verb: krypta.core.Verb) -> str {
 
 /// Napis przycisku czynności bez rzutu; cios ogniem w rzecz ją podpala.
 priv fn verb_word(f: Frame, a: krypta.core.Action) -> str {
-    if a is .Use { verb, .. } && deed_of(f, a) is .Some(d) { return word_of(d, verb) }
+    if a is .Use { verb, .. } && krypta.desk.deed_of(f.legal, a) is .Some(d) { return word_of(d, verb) }
     "Podpal"
 }
 
@@ -173,7 +143,7 @@ priv fn grade_key(grade: krypta.core.Grade) -> str {
 }
 
 priv fn card(f: Frame, v: krypta.core.View, play: krypta.desk.Play) -> str {
-    let .Some(trial) = carded(play) else { return "" }
+    let .Some(trial) = play.carded() else { return "" }
     let a = trial.action()
     // Rozkaz to cios towarzysza, więc ma pasek i przycisk ciosu.
     let strike = a is .Attack { .. } | .Trick { talent: .Command, .. }
@@ -196,7 +166,7 @@ priv fn card(f: Frame, v: krypta.core.View, play: krypta.desk.Play) -> str {
         return h.finish()
     }
     // Po zatwierdzeniu komenda jest w drodze: karta pokazuje rachunek, ale niczego już nie zmienia.
-    let sent = rolling(f, a)
+    let sent = f.desk.rolling(a)
     if !sent { verbs(mut h, f, play, a) }
     let who = takers(f, v, a)
     if who.len() > 1 && !sent {
@@ -212,10 +182,10 @@ priv fn card(f: Frame, v: krypta.core.View, play: krypta.desk.Play) -> str {
         }
         h.raw("</div>")
     }
-    let sheet = preview_of(f, v, a)
+    let sheet = krypta.desk.preview(v, f.legal, a)
     // Czynność bez próby ma tylko stawkę: bez kości, bez iskry, z przyciskiem nazwanym czasownikiem.
-    let rolls = if sheet is .Some(p) { p.chance < 100 } else { false }
-    let switch = rolls && krypta.desk.takes_spark(a) && !sent && (v.sparks > 0 || spark)
+    let rolls = krypta.desk.rolls(v, f.legal, a)
+    let switch = !sent && krypta.desk.switches(v, f.legal, a)
     if sheet is .Some(p) {
         if rolls {
             odds(mut h, p, spark, strike)

@@ -218,10 +218,10 @@ test "głośność zostaje w skali od zera do czterech" {
     let b = browse(porch(), 5)
     click(mut b, "tool-menu", .Some(.Mouse))
     click(mut b, "menu-settings", .Some(.Mouse))
-    feed(mut b, .Button { id: "set-volume-4", decision: .Set { change: .Volume { level: 9 } }, pointer: .Some(.Mouse) })
-    assert b.desk.settings.volume == 4
-    feed(mut b, .Button { id: "set-volume-0", decision: .Set { change: .Volume { level: -3 } }, pointer: .Some(.Mouse) })
-    assert b.desk.settings.volume == 0
+    // Przycisku spoza skali nie ma, więc stół go nie przyjmuje.
+    take(mut b)
+    for level in [9i32, -3] { feed(mut b, .Button { id: "set-volume-4", decision: .Set { change: .Volume { level } }, pointer: .Some(.Mouse) }) }
+    assert b.desk.settings.volume == 3 && take(mut b).is_empty()
 }
 
 test "rozmowa odkłada narzędzie i kursor" {
