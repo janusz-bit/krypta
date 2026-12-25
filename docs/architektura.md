@@ -72,12 +72,31 @@ Trzy pułapki, o których silnik nie przypomni:
 
 - `stage` nie zna `core`. Dostaje pola, wysokości, jasność 0-255, figurki (`id`, model, animacja, położenie, obrót, barwa podstawki, pochodnia) i obszary do podświetlenia. Oddaje pole pod kursorem i położenie punktu na ekranie; punktu za kamerą nie ma. Grafikę woła przez usługę `Gpu`; testy podstawiają warstwę, która zapisuje wywołania. `open` czyści figurki, obszary i mgłę, więc po nim trzeba podać wszystko od nowa.
 - `desk` jest maszyną stanów bez grafiki, sieci i zegara. Całe wejście to `Desk.handle(scene, event) -> Vec<Order>` (`desk/event.blood`), więc test to ciąg zdarzeń, oczekiwane polecenia i to, co widać w `hud.regions`. Typy stanu (`desk/state.blood`) nie pozwalają zapisać karty bez rzutu ani arkusza stołu poza grą.
-  - Klient podaje scenę z `d.scene(game)`, zawsze tę, którą gracz widzi; liczy ją po zmianie stanu, prowadzącego albo tury, a nie przy każdym zdarzeniu. Drogę, obszar czaru i krąg hałasu do narysowania bierze z `Game` według `aim`, a palne rzeczy z `krypta.desk.kindling`.
-  - `Hover` idzie tylko z prawdziwego ruchu myszy, a dotyk to samo `Press`. `Key` niesie miejsce fokusu; Enter na przycisku to `Button` bez wskaźnika. Niedostępny przycisk (`data-why`) daje `Why`.
-  - `Table { version, full }` idzie po odtworzeniu zdarzeń tej wersji, `Rolled` z czynnością komendy wcześniej, `Reply` kiedykolwiek. Po `Start` i `Resume` klient podaje `Table { full: true }`; `Start` dostaje ziarno od klienta.
-  - `Save` to `Prefs` do `localStorage`, z którego powstaje `Desk.new(prefs, saved)`.
+  - Klient podaje scenę z `d.scene(game)`, zawsze tę, którą gracz widzi, także na ekranie początkowym, gdy ma już grę. Liczy ją po zmianie stanu, prowadzącego albo tury, a nie przy każdym zdarzeniu. Drogę, obszar czaru i krąg hałasu do narysowania bierze z `Game` według `aim`, a palne rzeczy z `krypta.desk.kindling`.
 - `hud.regions(Frame)` zwraca HTML 15 stałych obszarów zawsze w tej samej kolejności, a `hud.marks(Frame)` znaczniki elementu `<html>`, po których styl rozpoznaje ekran, tryb i ustawienia. Elementy mają stałe `id`, a przyciski `data-do` z gotową `krypta.desk.Decision`. Obszar `turn` jest tylko dla czytnika: ogłasza zmianę tury.
 - `client` odtwarza zdarzenia po kolei. Dopóki trwa odtwarzanie, `hud` pokazuje stan sprzed zdarzenia, a po nim wyrównuje się ze stanem rdzenia.
+
+## Stół i klient
+
+**Wejście.**
+
+- `Hover` tylko z prawdziwego ruchu myszy, a dotyk to samo `Press`. `web/host.js` słucha wyłącznie zdarzeń `pointer*`, którym przeglądarka nie dorabia do dotyku myszy, i klient sam też jej nie dorabia.
+- `Key` niesie miejsce fokusu i `repeat`. Powtórki przytrzymanego klawisza liczą się tylko dla strzałek, a kliknięcia, które przeglądarka robi z przytrzymanego Entera na przycisku, klient nie przekazuje.
+- Enter na przycisku z fokusem to `Button` bez wskaźnika. Niedostępny przycisk (`data-why`) daje `Why`.
+- `Button` niesie `id`, decyzję z `data-do` i wskaźnik. Przycisk, który nie ma już sensu (z poprzedniego ekranu, spod arkusza, „Rzuć” od innej próby), nie daje żadnego polecenia.
+
+**Serwer.**
+
+- `Send` i `Start` niosą rosnący `id`, który klient oddaje w `Reply`. Odpowiedź z innym numerem niż bieżąca prośba nic nie robi. `Resume` nie ma odpowiedzi.
+- `Table { version, full }` idzie po odtworzeniu zdarzeń tej wersji, `Rolled` z czynnością komendy przed nią, `Reply` kiedykolwiek. Przy rozkazie kość towarzysza idzie z czynnością rozkazu. Po `Start` i `Resume` klient podaje `Table { full: true }`; ziarno do `Start` losuje on.
+- `Lost` porzuca od razu nową grę i wczytanie: po powrocie nic nie rusza samo. Komenda czeka dalej na pełny stan.
+- `Restored` znaczy, że karta wie już wszystko, co serwer: jeśli gra trwa, `Table { full: true }` przyszło **wcześniej**. Dlatego zamyka wszystko, co jeszcze wisi, a przy stole bez widoku (`scene.view` puste) wraca na początek bez `Kontynuuj`.
+
+**Polecenia.**
+
+- `Camera { at }` przenosi kamerę (zmiana tury i miejsca, rozmówca, prowadzący). `Reveal { at }` tylko pilnuje, żeby pole było widać: kamera rusza, gdy stoi ono poza ekranem albo pod kartą czy paskiem.
+- `Focus { id, other }`: fokus na `id`, a gdy takiego elementu nie ma, na `other`, który na tym ekranie jest zawsze.
+- `Save` to `Prefs` do `localStorage`, z którego powstaje `Desk.new(prefs, saved)`; `saved` mówi, czy jest zapis do wczytania. `Click` to dźwięk przycisku, `Dismiss` zamyka dymek.
 
 ## Serwer i agent
 
