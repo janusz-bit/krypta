@@ -248,12 +248,17 @@ test "o kręgu hałasu mówi dopiero śpiący wróg, nie czuwający" {
 }
 
 test "mysz nad celem, na którym stoi wynik, nie zasłania go nową kartą" {
-    let b = browse(porch(), 1)
-    tap(mut b, gate_tile())
-    tap(mut b, gate_tile())
-    assert shown(b, "card").contains("na próg")
-    hover(mut b, gate_tile())
-    assert shown(b, "card").contains("na próg")
+    // Po porażce krata nadal jest zamknięta, więc jest czym zasłonić wynik.
+    for seed in 0..40u32 {
+        let b = browse(porch(), seed)
+        tap(mut b, gate_tile())
+        tap(mut b, gate_tile())
+        if play_of(b).failed.is_empty() { continue }
+        hover(mut b, gate_tile())
+        assert shown(b, "card").contains("na próg")
+        return
+    }
+    assert false
 }
 
 test "cudza zmiana tury w walce przerywa „podejdź i zrób”" {
