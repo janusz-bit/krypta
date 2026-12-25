@@ -176,7 +176,7 @@ pub bundle Bench = { std.sys.Poll.Test, AllReady, http.WorkerLane.None, http.Pip
 
 pub const ROOT: str = "/krypta"
 
-pub fn config() -> Config { Config { port: 8787, root: ROOT.clone() } }
+pub fn config() -> Config { Config { port: 8787, root: ROOT.clone(), shelf: "$ROOT/scenarios" } }
 
 pub fn hub() -> http.SseHubConfig { http.SseHubConfig { max_pending_per_conn: 256 } }
 

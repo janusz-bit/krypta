@@ -112,7 +112,7 @@ priv fn command(mut t: Table, root: str, command: krypta.core.Command, eyes: Eye
 }
 
 /// Wykonuje jedno wywołanie narzędzia.
-pub fn run_tool(mut t: Table, root: str, call: mcp.Tool.Call) -> Step needs { Disk, http.SseHub, std.sys.Stdio, std.sys.Clock } {
+pub fn run_tool(mut t: Table, config: Config, call: mcp.Tool.Call) -> Step needs { Disk, http.SseHub, std.sys.Stdio, std.sys.Clock } {
     try {
         match call.name {
             "get_state" => {
@@ -122,16 +122,16 @@ pub fn run_tool(mut t: Table, root: str, call: mcp.Tool.Call) -> Step needs { Di
             "act" => {
                 let ActArgs { action, perspective: asked } = call.decode<ActArgs>()?
                 let eyes = asked ?? actor_eyes(t)
-                command(mut t, root, .Act(move action), eyes)
+                command(mut t, config.root, .Act(move action), eyes)
             }
             "direct" => {
                 let DirectArgs { effects } = call.decode<DirectArgs>()?
-                command(mut t, root, .Direct(move effects), .Director)
+                command(mut t, config.root, .Direct(move effects), .Director)
             }
             "control" => {
                 let args = call.decode<ControlArgs>()?
                 let eyes: Eyes = if args.who == "enemies" && args.by == .Agent { .Director } else { .Party }
-                command(mut t, root, .Control { who: args.who.clone(), by: args.by }, eyes)
+                command(mut t, config.root, .Control { who: args.who.clone(), by: args.by }, eyes)
             }
             "wait_for_change" => {
                 let args = call.decode<WaitArgs>()?
@@ -140,7 +140,7 @@ pub fn run_tool(mut t: Table, root: str, call: mcp.Tool.Call) -> Step needs { Di
             }
             "list_missions" => {
                 let _ = call.decode<NoArgs>()?
-                let lines = ["`${s.id}`: ${s.title}. ${s.intro}" for s in catalogue(root)]
+                let lines = ["`${s.id}`: ${s.title}. ${s.intro}" for s in catalogue(config.shelf)]
                 answer(if lines.is_empty() { "Nie ma jeszcze scenariuszy. Napisz pierwszy: `mission_guide`." } else { std.text.join(lines, "\n") })
             }
             "mission_guide" => {
@@ -149,19 +149,19 @@ pub fn run_tool(mut t: Table, root: str, call: mcp.Tool.Call) -> Step needs { Di
             }
             "check_mission" => {
                 let CheckArgs { mission } = call.decode<CheckArgs>()?
-                trial_games(root, move mission, .None)
+                trial_games(config.shelf, move mission, .None)
             }
             "save_mission" => {
                 let SaveArgs { mission, overwrite } = call.decode<SaveArgs>()?
-                trial_games(root, move mission, .Some(overwrite))
+                trial_games(config.shelf, move mission, .Some(overwrite))
             }
             "start_mission" => {
                 let StartArgs { id, seed: asked, challenge, start: effects } = call.decode<StartArgs>()?
                 let seed = asked ?? (std.sys.Clock.now() % 4_294_967_291).to_u32()
                 try {
-                    let mission = load(root, id)?
+                    let mission = load(config.shelf, id)?
                     let intro = mission.intro.clone()
-                    let records = start(mut t, root, move mission, krypta.core.Setup { seed, challenge, start: move effects })?
+                    let records = start(mut t, config.root, move mission, krypta.core.Setup { seed, challenge, start: move effects })?
                     answer("$intro\n\n${scene(t, .Party, records)}")
                 } catch {
                     krypta.core.Refusal { why } => refuse(why)
@@ -176,11 +176,11 @@ pub fn run_tool(mut t: Table, root: str, call: mcp.Tool.Call) -> Step needs { Di
 
 /// Kontrola bez grania dzieje się od razu i jest tania. Reszta czeka, aż serwer przyjmie zadanie,
 /// więc przy pełnej kolejce odmowa niczego nie kosztuje.
-priv fn trial_games(root: str, move mission: krypta.core.Scenario, overwrite: Option<bool>) -> Step needs { Disk, std.sys.Clock } {
+priv fn trial_games(shelf: str, move mission: krypta.core.Scenario, overwrite: Option<bool>) -> Step needs { Disk, std.sys.Clock } {
     let notes = krypta.core.review(mission)
     if krypta.core.only_notes(notes) {
         // Lepiej odmówić przed grami niż po nich; przy zapisie sprawdza się to jeszcze raz.
-        if overwrite == .Some(false) && shelved(root, mission.id) { return refuse(taken(mission.id)) }
+        if overwrite == .Some(false) && shelved(shelf, mission.id) { return refuse(taken(mission.id)) }
         return .Later(.Check { stage: .Maps { scenario: move mission, grids: [] }, notes: move notes, overwrite, deadline_ns: std.sys.Clock.now() + MAX_CHECK_S * 1_000_000_000 })
     }
     let list = "Scenariusz ma błędy. Popraw je i sprawdź ponownie:\n${listed(notes)}"
@@ -191,17 +191,17 @@ priv fn trial_games(root: str, move mission: krypta.core.Scenario, overwrite: Op
 priv fn listed(notes: Vec<str>) -> str { std.text.join(["- $n" for n in notes], "\n") }
 
 /// Posuwa zadanie o jeden krok. `Later` oznacza, że jeszcze trwa.
-pub fn advance(move job: Job, mut t: Table, root: str) -> Step needs { Disk, http.SseHub, std.sys.Stdio, std.sys.Clock } {
+pub fn advance(move job: Job, mut t: Table, shelf: str) -> Step needs { Disk, http.SseHub, std.sys.Stdio, std.sys.Clock } {
     match move job {
         .Wait { since, deadline_ns, perspective: eyes } => {
             if t.version == since && std.sys.Clock.now() < deadline_ns { return .Later(.Wait { since, deadline_ns, perspective: eyes }) }
             answer(changes(t, since, eyes))
         }
         .Check { stage, notes, overwrite, deadline_ns } => {
-            if std.sys.Clock.now() >= deadline_ns { return conclude(move stage, notes, t.version, root, overwrite) }
+            if std.sys.Clock.now() >= deadline_ns { return conclude(move stage, notes, t.version, shelf, overwrite) }
             match examine(move stage) {
                 .Conducted(next) => .Later(.Check { stage: move next, notes: move notes, overwrite, deadline_ns })
-                .Finished(last) => conclude(move last, notes, t.version, root, overwrite)
+                .Finished(last) => conclude(move last, notes, t.version, shelf, overwrite)
             }
         }
     }
@@ -232,7 +232,7 @@ priv fn examine(move stage: Stage) -> Progress {
 }
 
 /// Odpowiedź z tego, co udało się rozegrać. Niedokończona gra się nie liczy.
-priv fn conclude(move stage: Stage, notes: Vec<str>, version: u64, root: str, overwrite: Option<bool>) -> Step needs { Disk, http.SseHub, std.sys.Stdio } {
+priv fn conclude(move stage: Stage, notes: Vec<str>, version: u64, shelf: str, overwrite: Option<bool>) -> Step needs { Disk, http.SseHub, std.sys.Stdio } {
     let head = if notes.is_empty() { "Kontrola: bez uwag." } else { "Uwagi, które nie blokują gry:\n${listed(notes)}" }
     let .Games { world, report, .. } = move stage else {
         let text = "$head\n${krypta.core.Report { planned: krypta.core.GAMES }.text()}"
@@ -245,7 +245,7 @@ priv fn conclude(move stage: Stage, notes: Vec<str>, version: u64, root: str, ov
     match overwrite {
         .None => answer(move summary)
         .Some(replace) => try {
-            answer("${shelve(root, version, world, replace)?}\n$summary")
+            answer("${shelve(shelf, version, world, replace)?}\n$summary")
         } catch {
             krypta.core.Refusal { why } => refuse(why)
         }

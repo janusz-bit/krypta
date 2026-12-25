@@ -10,7 +10,7 @@ Drużyna to tylko bohaterowie scenariusza. Istota z listy miejsca albo ze skutku
 
 - **Okoliczności** to liczby z nazwą: ±2 zwykła, ±4 mocna. Sumują się. Ta sama lista zasila rzut i podpowiedź przed rzutem.
 - **Sukces z kosztem:** zabrakło najwyżej 5 i sytuacja przewiduje cenę (rozmowa z polem `cost`, zamek, wyważanie). Ciosy nie mają kosztu.
-- **Iskra:** dwa rzuty, liczy się lepszy. Wydaje się ją przed rzutem. Drużyna ma najwyżej 3. Porażka w próbie poza walką daje iskrę.
+- **Iskra:** dwa rzuty, liczy się lepszy. Wydaje się ją przed rzutem, a przy czynności bez rzutu jest odmowa `Tu nie ma rzutu.`, bez względu na to, ile iskier zostało. Drużyna ma najwyżej 3. Porażka w próbie poza walką daje iskrę.
 - **Cechy** działają w każdym filarze:
 
 | Cecha | Walka | Teren | Rozmowa |
@@ -181,7 +181,7 @@ Skutek `milestone` podnosi poziom drużyny (najwyżej 2). W bezpiecznym miejscu,
 Schemat danych: `core/content.blood`.
 
 - **Kiedy gra szuka scen.** Przy każdej chwili z `Moment` sprawdza sceny w kolejności z pliku. Scena rusza, gdy zgadza się moment, wszystkie `if` i żaden `unless`. Skutki `do` wykonują się od razu, a rozmowa (`nodes`) czeka, aż skończy się trwająca. Scena bez `again` rusza raz i jest oznaczana jako odegrana, zanim wykonają się jej skutki.
-- **Początek w środku opowieści.** `Setup.start` to lista do 50 skutków, które wykonują się tak jak w scenie, zamiast momentu `start`. Podróż nie woła wtedy scen wejścia: `enter` nadchodzi raz, po wszystkich skutkach, tam, gdzie stoi drużyna, a po rozmowie, którą zaczęły, dopiero po jej końcu. Skutek, który kończy opowieść, ucina resztę. Nazwy, liczby i teksty mają te same granice co w scenie (rozdz. 13), a błąd to odmowa z numerem skutku: „`start`, skutek 3: nieznany zegar `x`.” Gra wtedy się nie zaczyna. Bez `start` wszystko jest tak jak zawsze.
+- **Początek w środku opowieści.** `Setup.start` to lista do 50 skutków, które wykonują się tak jak w scenie, zamiast momentu `start`. Podróż nie woła wtedy scen wejścia: `enter` nadchodzi raz, po wszystkich skutkach, tam, gdzie stoi drużyna, a po rozmowie, którą zaczęły, dopiero po jej końcu. Gdy powalą całą drużynę, najpierw idzie klęska, a `enter` nadchodzi dopiero tam, gdzie drużyna się budzi; tak samo jest po momencie `start`. Skutek, który kończy opowieść, ucina resztę. Nazwy, liczby i teksty mają te same granice co w scenie (rozdz. 13), a błąd to odmowa z numerem skutku: „`start`, skutek 3: nieznany zegar `x`.” Gra wtedy się nie zaczyna. Bez `start` wszystko jest tak jak zawsze.
 - **`talk` i `use`** wybierają tylko pierwszą pasującą scenę. `topic` jest napisem na przycisku: `Porozmawiaj: o bramie`, a bez niego stoi tam imię. Na liście jest jeden wpis na rozmówcę, którego drużyna zna i który ma pasującą scenę.
 - **Z kim i skąd.** Z obcym rozmawia się z sąsiedniego pola. W bezpiecznym miejscu rozmawia się z każdym i skądkolwiek, także z bohaterem, który sam zaczyna: tak działa rozmowa przy świecy. Gdzie indziej towarzysze nie mają na to czasu.
 - **Rozmowa** wstrzymuje turę i świat. Mówią w niej wszyscy przytomni bohaterowie na mapie, bez względu na odległość. Momenty, które nadejdą w jej trakcie, czekają w kolejce na jej koniec, a następna rozmowa zaczyna się przed nimi.
@@ -189,7 +189,7 @@ Schemat danych: `core/content.blood`.
 - **Na ekranie** są kwestie ze skutku poprzedniej odpowiedzi i z bieżącego węzła, razem ze skutkami `say`. Stan trzyma je w `Talk`, więc odświeżona karta pokazuje to samo.
 - **Odpowiedzi** z niespełnionym warunkiem i polem `locked` widać z powodem, bez niego są ukryte. Odpowiedź z `who` widać też z powodem `Nie ma tu: Mira.` albo `Mira leży.` Numer odpowiedzi to miejsce na liście w pliku.
 - **`Dalej`** z numerem 0 to jedyna odpowiedź węzła, który nie ma odpowiedzi albo w którym żadnej nie da się teraz wybrać. Prowadzi do `next` węzła albo kończy rozmowę, więc nikt nie utknie.
-- **Kto odpowiada:** bohater z `who`, wskazany w komendzie albo ten z najlepszą szansą. Iskra bez próby to odmowa `Tu nie ma rzutu.`
+- **Kto odpowiada:** bohater z `who`, wskazany w komendzie albo ten z najlepszą szansą.
 - **`stakes`** zapisują wspomnienia od razu po wyborze, bez względu na wynik próby. Dziennik mówi tylko `Bran to zapamięta.` To samo zdanie nie zapisuje się u bohatera drugi raz.
 - **Kolejność skutków odpowiedzi:** wspomnienia, próba, kwestie, `do`, przejście do `next`. Rachunek próby powstaje przed wspomnieniami: decyzja, która zraża Brana, odbierze jego pomoc dopiero w następnej próbie, bo inaczej podpowiedź by kłamała.
 - **`play`** uruchamia scenę na tych samych warunkach co moment (`if`, `unless`, raz bez `again`). Naraz rozgrywa się najwyżej 8 scen uruchomionych jedna z drugiej: głębiej `play` nic nie robi, a momenty czekają w kolejce. Sceny, które bez końca budzą się nawzajem albo wołają po wiele razy, po 500 krokach kolejki albo 1000 skutkach milkną do końca czynności, żeby ktoś doszedł do głosu. Skutki ponad limit przepadają, a momenty, które nie dotyczą miejsca, np. spełniony cel albo upadek bohatera, poczekają do następnej czynności. Klęska obudzi wtedy drużynę od razu, a jej sceny zagrają potem.
@@ -204,11 +204,11 @@ Schemat danych: `core/content.blood`.
 - **Rzeczy i podróż w skutkach.** `light`, `open` i `reveal` dotyczą bieżącego miejsca. `open` zdejmuje zamek na dobre, a drzwi, w których ktoś stoi, nie zamknie. `travel`, także na inne wejście tego samego miejsca, przerywa resztę tego, co je wywołało: ciosu, czaru, odepchnięcia, okazyjnych ataków, kroku w strefy i skutku, który rani po kolei. Kończy też walkę bez zwycięstwa: leżący wstają z raną, wrogowie z opuszczonego miejsca wracają na posterunki, a poza tym zostaje ono takie, jakie było.
 - **Pozostałe skutki.**
   - `tick` zatrzymuje zegar na `size` i na zerze; moment `clock` pada raz, w chwili zapełnienia.
-  - `spawn` nie doda do miejsca trzydziestej trzeciej żywej istoty spoza drużyny.
+  - `spawn` nie doda do miejsca trzydziestej trzeciej żywej istoty spoza drużyny. Pod identyfikatorem zajętym w tym miejscu, także przez kogoś zabitego albo usuniętego, przychodzi `gosc-2`, potem `gosc-3`. `remove`, `hurt` i `stand_down` dotyczą dokładnie podanego, więc `gosc-2` zostaje; wszystkich wrogów naraz odwołuje `stand_down` bez `unit`.
   - `join` stawia bohatera obok drużyny, a gdy jest tam pełno, na najbliższym wolnym polu; w walce od razu daje mu inicjatywę. `leave` nie zabierze ostatniego bohatera z mapy.
   - `hurt` z ujemną wartością leczy do maksimum i nie stawia leżących na nogi. `supply` nie schodzi poniżej zera, a iskier jest najwyżej 3.
   - `milestone` działa najwyżej do poziomu 2. `add_goal` o znanym identyfikatorze nic nie robi, a `drop_goal` nie skreśla spełnionego celu.
-  - `stand_down` i `rouse` bez `unit` dotyczą wszystkich wrogów w miejscu; kto już odstąpił, rusza znów tylko wywołany wprost. `remove` nie dotyczy bohaterów.
+  - `stand_down` i `rouse` bez `unit` dotyczą wszystkich wrogów w miejscu; kto już odstąpił, rusza znów tylko wywołany wprost. `remove` nie dotyczy bohaterów, a mag zabrany z mapy zabiera ze sobą zapowiedź.
 - **Warunek `down`:** bohater leży, a inna istota zginęła, poddała się albo znikła, także w innym miejscu. Kogo nigdy nie było, ten nie przegrał. `no_foes`: nikt w miejscu nie walczy ani nie nasłuchuje.
 - **Cele** sprawdzają się po każdej komendzie i na początku rundy, w pętli, aż nic się nie zmieni: spełniony cel może dodać następny.
 - **Zwycięstwo** `victory` pada samo tylko w scenariuszu bez `endings`: gdy jest co najmniej jeden cel, wszystkie są spełnione, a żadna rozmowa ani moment nie czeka.

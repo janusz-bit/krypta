@@ -444,6 +444,19 @@ test "mag nie zapowiada dwa razy z rzędu ani na jednego bohatera" {
     assert alone.legal("mag").aims.is_empty()
 }
 
+test "mag zabrany przez scenę zabiera ze sobą zapowiedź, choć walka trwa dalej" {
+    let sc = mage_hall()
+    sc.places[0].units.push(foe("kosc", .Skeleton, 9, 5, .Alert))
+    sc.scenes = [Scene { id: "zabrany", on: .Rested, effects: [.Remove("mag")] }]
+    let g = announced(sc, at(5, 2))
+    assert !g.view(.Party).units.all({ u => u.threat is .None })
+    let log = run(mut g, .Direct([.Play("zabrany")]))
+    assert log.any { r => r.seen && r.event is .Threatened { unit, tiles, .. } && unit == "mag" && tiles.is_empty() }
+    assert log.any({ r => r.event is .Vanished(unit) && unit == "mag" }) && g.view(.Party).mode == .Battle
+    // Krąg nie spadnie: w stanie nie zostało po nim ani jedno pole.
+    assert g.state.units.all { u => match u.threat { .Some(t) => t.tiles.is_empty(), .None => true } }
+}
+
 test "obrażenia i odepchnięcie przerywają zapowiedź" {
     let broken: u64 = 0
     for shoving in [false, true] {

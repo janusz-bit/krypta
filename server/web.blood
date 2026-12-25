@@ -14,7 +14,8 @@ const UNBUILT: str = """
     <p>Gra nie jest jeszcze zbudowana. Uruchom <code>./build-gry.sh</code> w katalogu projektu i odśwież stronę.</p>
     """
 
-pub struct Config { pub port: u16, pub root: str }
+/// `shelf` to katalog ze scenariuszami, gotowy do użycia: `shelf_from`.
+pub struct Config { pub port: u16, pub root: str, pub shelf: str }
 
 /// Budzi reaktor, żeby liczone po kawałku zadanie dostało następny obrót od razu, a nie dopiero
 /// po `tick_ms`. Inne połączenia są w tym czasie obsługiwane między krokami.
@@ -267,7 +268,7 @@ priv fn join(t: Table, config: Config, card: http.ConnId) -> http.Outcome needs 
     if http.SseHub.subscriber_count(CARDS) >= MAX_CARDS {
         return .Reply(http.Response.text(429, "Za dużo otwartych kart.\n"))
     }
-    let frames: Vec<str> = [library_frame(config.root)]
+    let frames: Vec<str> = [library_frame(config.shelf)]
     if t.frame() is .Some(data) { frames.push(data.clone()) }
     if !http.SseHub.subscribe(card, CARDS) { return .Reply(http.Response.text(503, "Spróbuj za chwilę.\n")) }
     let queue = CARD_QUEUE
@@ -288,7 +289,7 @@ priv fn ask(mut t: Table, config: Config, body: [u8]) -> http.Response needs { D
         match request {
             .Play { command } => { let _ = play(mut t, config.root, command)? }
             .Start { scenario, setup } => {
-                let mission = load(config.root, scenario)?
+                let mission = load(config.shelf, scenario)?
                 let _ = start(mut t, config.root, move mission, setup)?
             }
         }
@@ -342,7 +343,7 @@ priv fn agent(mut r: Room, config: Config, request: u64, version: str, body: [u8
         let session = open_session(version, body)?
         let event = session.feed(body)
         if move event is .Some(.CallTool { call }) {
-            match run_tool(mut r.table, config.root, call) {
+            match run_tool(mut r.table, config, call) {
                 .Answer(result) => { let _ = session.reply_tool(call.id, move result) }
                 .Later(job) => {
                     if r.parked.len() >= MAX_PARKED { return .Reply(http.Response.text(429, "Za dużo wywołań naraz.\n")) }
@@ -387,7 +388,7 @@ priv fn resume(mut r: Room, config: Config, request: u64, mut out: std.bytes.Byt
         return .Wait
     }
     let checking = job is .Check { .. }
-    match advance(move job, mut r.table, config.root) {
+    match advance(move job, mut r.table, config.shelf) {
         .Answer(result) => {
             let _ = session.reply_tool(call, move result)
             out.push_bytes(frames(mut session).view_of())

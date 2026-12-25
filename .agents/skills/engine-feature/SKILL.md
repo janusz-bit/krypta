@@ -50,7 +50,7 @@ Listę miejsc potwierdź kompilatorem: dodaj wariant i uruchom `blood check`. Ka
 - [ ] typ, każdy wariant i pole mają komentarz `///` napisany dla autora scenariusza, a granice, `refers` i `kinds` z `@Described` zgadzają się z `review` (w komendzie: z silnikiem)
 - [ ] test zachowania w pakiecie i test granicy w `review_tests`
 - [ ] losowe gry (`engine_tests`, `wild_tests`) losują też nową rzecz
-- [ ] jest w poligonie (`docs/testy.md`, gdy `poligon/` już istnieje): użyta, zaszła i sprawdzona
+- [ ] jest w poligonie: użyta w `poligon/poligon.json`, zaszła i sprawdzona w `poligon/tests/poligon.json` (gdzie ją dopisać: `docs/testy.md`, „Poligon”); `blood test -k krypta.poligon` podaje, czego brakuje
 - [ ] bot jej używa albo w PR-ze stoi, dlaczego nie musi
 - [ ] agent dowie się o niej z `mission_guide`, a gracz z ekranu
 - [ ] `docs/zasady.md` mówi to samo co kod
