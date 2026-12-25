@@ -25,9 +25,9 @@
         "########......########.###",
         "########......###...#....#",
         "########......%%o...#....#",
-        "########.......%%........#",
+        "########.......%%...#....#",
         "#####.##......###...#....#",
-        "#####.##......###...#....#",
+        "#####.##......###........#",
         "#......#.####.#######....#",
         "#......#....#.#######....#",
         "#...........#.########.###",
@@ -35,24 +35,24 @@
         "#......#....##############",
         "##########################"
       ],
-      "entries": [{"id": "cmentarz", "at": [3, 13]}, {"id": "z-gory", "at": [23, 10]}, {"id": "z-dolu", "at": [22, 11]}],
+      "entries": [{"id": "cmentarz", "at": [3, 13]}, {"id": "z-gory", "at": [23, 10]}, {"id": "z-dolu", "at": [23, 6]}],
       "props": [
         {"id": "znicz-wejscie", "kind": "brazier", "name": "Znicz przy wejściu", "at": [1, 11], "lit": true},
         {"id": "krata", "kind": "door", "name": "Krata", "at": [7, 12], "lock": 12},
         {"id": "dzwignia", "kind": "lever", "name": "Dźwignia", "at": [5, 8], "hidden": 12},
         {"id": "tablica", "kind": "inscription", "name": "Tablica warty", "at": [11, 14]},
-        {"id": "drzwi-strazy", "kind": "door", "name": "Drzwi strażnicy", "at": [20, 7]},
+        {"id": "drzwi-strazy", "kind": "door", "name": "Drzwi strażnicy", "at": [20, 9]},
         {"id": "znicz-straznica", "kind": "brazier", "name": "Znicz w strażnicy", "at": [18, 5], "lit": true},
         {"id": "cela", "kind": "door", "name": "Drzwi celi", "at": [22, 4], "lock": 12},
         {"id": "znicz-schody", "kind": "brazier", "name": "Znicz przy schodach", "at": [24, 11], "lit": true},
-        {"id": "schody-gora", "kind": "stairs", "name": "Schody do kaplicy", "at": [24, 8], "to": "kaplica", "entry": "ze-schodow"},
-        {"id": "schody-dol", "kind": "stairs", "name": "Schody w dół", "at": [21, 11], "to": "sala-strozow", "entry": "z-kruchty"}
+        {"id": "schody-gora", "kind": "stairs", "name": "Schody do kaplicy", "at": [24, 9], "to": "kaplica", "entry": "ze-schodow"},
+        {"id": "schody-dol", "kind": "stairs", "name": "Schody w dół", "at": [24, 5], "to": "sala-strozow", "entry": "z-kruchty"}
       ],
       "units": [
-        {"id": "spiacy", "kind": "skeleton", "name": "Strażnik bez hełmu", "at": [12, 5], "stance": "asleep"},
+        {"id": "spiacy", "kind": "skeleton", "name": "Strażnik bez hełmu", "at": [10, 5], "stance": "asleep"},
         {"id": "drzemiacy", "kind": "skeleton", "name": "Strażnik w kapturze", "at": [11, 9], "stance": "asleep"},
-        {"id": "klucznik", "kind": "skeleton", "name": "Strażnik z kluczem", "at": [19, 7], "stance": "watching"},
-        {"id": "lampnik", "kind": "skeleton", "name": "Strażnik z lampą", "at": [17, 7], "stance": "watching"},
+        {"id": "klucznik", "kind": "skeleton", "name": "Strażnik z kluczem", "at": [18, 8], "stance": "watching"},
+        {"id": "lampnik", "kind": "skeleton", "name": "Strażnik z lampą", "at": [17, 5], "stance": "watching"},
         {"id": "celnik", "kind": "skeleton", "name": "Strażnik celi", "at": [21, 6], "stance": "watching"},
         {"id": "wiezien", "kind": "rogue", "name": "Więźniarka", "at": [22, 2], "side": "others"}
       ],
@@ -119,9 +119,9 @@
       ],
       "units": [
         {"id": "lucznik", "kind": "skeleton_archer", "name": "Łucznik", "at": [17, 8], "stance": "watching"},
-        {"id": "wartownik", "kind": "skeleton", "name": "Strażnik przy zniczu", "at": [18, 9], "stance": "watching"},
-        {"id": "kucharz", "kind": "skeleton", "name": "Kucharz", "at": [12, 4], "stance": "asleep"},
-        {"id": "pacholek", "kind": "skeleton", "name": "Pachołek", "at": [15, 6], "stance": "asleep"},
+        {"id": "wartownik", "kind": "skeleton", "name": "Strażnik przy zniczu", "at": [18, 10], "stance": "watching"},
+        {"id": "kucharz", "kind": "skeleton", "name": "Kucharz", "at": [15, 2], "stance": "asleep"},
+        {"id": "pacholek", "kind": "skeleton", "name": "Pachołek", "at": [19, 7], "stance": "asleep"},
         {"id": "odzwierny", "kind": "skeleton", "name": "Odźwierny", "at": [20, 7], "side": "others"}
       ],
       "zones": [
