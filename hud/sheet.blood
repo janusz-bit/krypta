@@ -1,17 +1,34 @@
 /// Arkusze nad ekranem: menu, dziennik, ustawienia, źródła, talent i mapa zejścia.
 namespace krypta.hud
 
-priv fn sheet_key(sheet: krypta.desk.Sheet) -> str {
-    match sheet {
-        .Menu => "menu", .Journal { .. } => "journal", .Settings => "settings", .Credits => "credits"
-        .Talent { .. } => "talent", .Descent => "descent"
+/// Arkusz na wierzchu: ogólny przykrywa arkusz stołu.
+priv enum Open { Nothing, Sheet { sheet: krypta.desk.Sheet }, Panel { panel: krypta.desk.Panel } }
+
+priv fn opened(f: Frame) -> Open {
+    if f.desk.sheet is .Some(sheet) { return .Sheet { sheet } }
+    if f.desk.screen is .Table { play } {
+        if play.panel is .Some(panel) { return .Panel { panel: panel.clone() } }
+    }
+    .Nothing
+}
+
+/// Nazwa otwartego arkusza dla stylu.
+priv fn open_key(f: Frame) -> Option<str> {
+    match opened(f) {
+        .Nothing => .None
+        .Sheet { sheet } => .Some(match sheet { .Settings => "settings", .Credits => "credits" })
+        .Panel { panel } => .Some(match panel { .Menu => "menu", .Journal { .. } => "journal", .Talent { .. } => "talent", .Descent => "descent" })
     }
 }
 
-priv fn sheet_title(f: Frame, sheet: krypta.desk.Sheet) -> str {
-    match sheet {
-        .Menu => "Menu", .Journal { .. } => "Dziennik", .Settings => "Ustawienia", .Credits => "Źródła", .Descent => "Zejście"
-        .Talent { hero, tier } => if f.view is .Some(v) { "${name_of(v, hero)} · talent $tier" } else { "Talent" }
+priv fn open_title(f: Frame) -> str {
+    match opened(f) {
+        .Nothing => ""
+        .Sheet { sheet } => match sheet { .Settings => "Ustawienia", .Credits => "Źródła" }
+        .Panel { panel } => match panel {
+            .Menu => "Menu", .Journal { .. } => "Dziennik", .Descent => "Zejście"
+            .Talent { hero } => if f.view is .Some(v) { "${name_of(v, hero)} · talenty" } else { "Talenty" }
+        }
     }
 }
 
@@ -36,7 +53,7 @@ priv fn journal_sheet(mut h: Html, f: Frame, tab: krypta.desk.Tab) {
     let tabs: [krypta.desk.Tab; 3] = [.Events, .Facts, .Rules]
     for t in tabs {
         h.button(Button {
-            id: "tab-${tab_key(t)}", label: tab_name(t), decision: .Open { sheet: .Journal { tab: t } }, class: "btn tab"
+            id: "tab-${tab_key(t)}", label: tab_name(t), decision: .Show { panel: .Journal { tab: t } }, class: "btn tab"
             state: .Some(t == tab), role: "tab"
         })
     }
@@ -88,8 +105,9 @@ priv fn toggle(mut h: Html, id: str, name: str, on: bool, change: krypta.desk.Ch
     h.button(Button { id: id.clone(), label: name.clone(), decision: .Set { change }, class: "btn switch", state: .Some(on), role: "switch" })
 }
 
+/// Wrogowie mają własny przedrostek `id`, żeby bohater o identyfikatorze `enemies` z nimi nie kolidował.
 priv fn seat(mut h: Html, who: str, name: str, by: krypta.core.Controller, bot: bool) {
-    let id = slug(who)
+    let id = if bot { "foes" } else { "hero-${slug(who)}" }
     row_open(mut h, "seat-$id", name)
     h.button(Button { id: "seat-$id-player", label: "Ty", decision: .Seat { who: who.clone(), by: .Player }, class: "btn opt", state: .Some(by == .Player) })
     h.button(Button { id: "seat-$id-agent", label: "Agent", decision: .Seat { who: who.clone(), by: .Agent }, class: "btn opt", state: .Some(by == .Agent) })
@@ -154,22 +172,27 @@ priv fn credits_sheet(mut h: Html) {
 }
 
 priv fn sheet(f: Frame) -> str {
-    let .Some(sheet) = f.desk.sheet else { return "" }
+    let .Some(name) = open_key(f) else { return "" }
     let h = Html {}
-    h.raw("<section id=\"sheet-box\" class=\"sheet sheet-${sheet_key(sheet)}\" role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"sheet-title\">")
-    h.raw("<header class=\"sheet-head\">")
+    h.raw("<section id=\"sheet-box\" class=\"sheet sheet-$name\" role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"sheet-title\">")
+    h.raw("<div class=\"sheet-head\">")
     h.open_id("h2", "sheet-title", "")
-    h.text(sheet_title(f, sheet))
+    h.text(open_title(f))
     h.close("h2")
     h.button(Button { id: "sheet-close", label: "Wróć", decision: .Close, class: "btn small" })
-    h.raw("</header>")
-    match sheet {
-        .Menu => menu_sheet(mut h)
-        .Journal { tab } => journal_sheet(mut h, f, tab)
-        .Settings => settings_sheet(mut h, f)
-        .Credits => credits_sheet(mut h)
-        .Talent { hero, tier } => if f.view is .Some(v) { talent_sheet(mut h, f, v, hero, tier) }
-        .Descent => descent_sheet(mut h, f)
+    h.raw("</div>")
+    match opened(f) {
+        .Nothing => {}
+        .Sheet { sheet } => match sheet {
+            .Settings => settings_sheet(mut h, f)
+            .Credits => credits_sheet(mut h)
+        }
+        .Panel { panel } => match panel {
+            .Menu => menu_sheet(mut h)
+            .Journal { tab } => journal_sheet(mut h, f, tab)
+            .Talent { hero } => if f.view is .Some(v) { talent_sheet(mut h, f, v, hero) }
+            .Descent => descent_sheet(mut h, f)
+        }
     }
     h.raw("</section>")
     h.finish()

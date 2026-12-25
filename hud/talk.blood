@@ -4,7 +4,7 @@ namespace krypta.hud
 
 priv fn choice(mut h: Html, v: krypta.core.View, c: krypta.core.ChoiceView, number: u64) {
     let decision: krypta.desk.Decision = if c.previews.is_empty() { .Play { action: .Choose { choice: c.index } } }
-        else { .Point { action: .Choose { choice: c.index, hero: c.previews[0].who.clone() } } }
+        else { .Point { trial: .Choose { choice: c.index, hero: c.previews[0].who.clone() } } }
     h.raw("<li>")
     h.button_open(Button { id: "choice-${c.index}", label: "", decision: move decision, class: "choice", why: c.locked.clone() })
     h.raw("<span class=\"num\">$number</span>")
@@ -33,8 +33,9 @@ priv fn talk(v: krypta.core.View) -> str {
     h.text(name_of(v, t.with))
     h.raw("</h2></header><div id=\"talk-said\" class=\"said\">")
     for s in t.said {
-        let party = if unit_at(v, s.who) is .Some(i) { v.units[i].side == .Party } else { false }
-        if party {
+        // Wtrąca się drużyna, ale nie ten, z kim toczy się rozmowa: jego kwestie są główne.
+        let aside = if unit_at(v, s.who) is .Some(i) { v.units[i].side == .Party && s.who != t.with } else { false }
+        if aside {
             h.raw("<p class=\"aside\">")
             h.niche_of(v, s.who, s.name, "")
             h.el("b", "", s.name)
@@ -47,7 +48,7 @@ priv fn talk(v: krypta.core.View) -> str {
     h.raw("</div><ol class=\"choices\">")
     for i in 0..t.choices.len() { choice(mut h, v, t.choices[i], i + 1) }
     h.raw("</ol>")
-    h.button(Button { id: "talk-earlier", label: "Wcześniej", decision: .Open { sheet: .Journal { tab: .Events } }, class: "link" })
+    h.button(Button { id: "talk-earlier", label: "Wcześniej", decision: .Show { panel: .Journal { tab: .Events } }, class: "link" })
     h.finish()
 }
 
@@ -60,6 +61,8 @@ priv fn bubble(f: Frame, v: krypta.core.View) -> str {
     h.raw("<p>")
     h.el("b", "", s.name)
     h.el("span", "", s.text)
-    h.raw("</p></div>")
+    h.raw("</p>")
+    if f.desk.settings.hold { h.button(Button { id: "bubble-next", label: "Dalej", decision: .Dismiss, class: "btn small" }) }
+    h.raw("</div>")
     h.finish()
 }

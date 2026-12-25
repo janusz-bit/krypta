@@ -30,7 +30,7 @@ priv fn slot_reason(l: krypta.core.Legal, slot: str) -> str {
 }
 
 priv fn armed(play: krypta.desk.Play, a: krypta.core.Action) -> bool {
-    if play.aim is .Armed { tool, .. } { fits(tool, a) } else { false }
+    if play.tool is .Some(tool) { fits(tool, a) } else { false }
 }
 
 /// Przycisk czynności: napis, ikona, cena i decyzja.
@@ -96,7 +96,7 @@ priv fn hero(mut h: Html, v: krypta.core.View, u: krypta.core.UnitView, play: kr
     if u.by == .Agent { h.el("span", "tag", "agent") }
     if now {
         h.raw("<span class=\"move\"><i class=\"wax\" style=\"--v:${percent(u.movement, u.speed)}%\" aria-hidden=\"true\"></i><b>${u.movement}</b>")
-        h.unseen(" pól ruchu")
+        h.unseen(" ${noun(u.movement, "pole", "pola", "pól")} ruchu")
         h.raw("</span>")
     }
     h.close("button")
@@ -106,7 +106,7 @@ priv fn stock(mut h: Html, id: str, icon: str, count: i32, word: str) {
     h.open_id("span", id, "stock")
     h.icon(icon)
     h.raw("<b>$count</b>")
-    h.unseen(word)
+    h.unseen(" $word")
     h.close("span")
 }
 
@@ -133,10 +133,10 @@ priv fn bar(f: Frame, v: krypta.core.View, play: krypta.desk.Play) -> str {
     h.raw("<div class=\"crew\" role=\"group\" aria-label=\"Drużyna\">")
     for u in v.units { if u.side == .Party { hero(mut h, v, u, play) } }
     h.raw("</div><div class=\"stocks\">")
-    stock(mut h, "stock-sparks", "flame", v.sparks, " iskry")
-    stock(mut h, "stock-candles", "candle", v.candles, " świece")
+    stock(mut h, "stock-sparks", "flame", v.sparks, noun(v.sparks, "iskra", "iskry", "iskier"))
+    stock(mut h, "stock-candles", "candle", v.candles, noun(v.candles, "świeca", "świece", "świec"))
     h.raw("</div>")
-    if f.desk.waiting is .For { who, long } {
+    if play.waiting is .For { who, long } {
         waiting(mut h, v, who, long)
         return h.finish()
     }
@@ -173,11 +173,11 @@ priv fn bar(f: Frame, v: krypta.core.View, play: krypta.desk.Play) -> str {
         let b = act(v, u, l, play, d, slot)
         if slot == "end" { last = .Some(move b) } else { h.button(b) }
     }
-    h.raw("</div>")
     // Karta próby ma własny przycisk główny, a na ekranie może być tylko jeden.
     if last is .Some(b) {
-        let class = if carded(play).is_some() { "btn end" } else { "btn main end" }
+        let class = if carded(play).is_some() { "btn act end" } else { "btn main act end" }
         h.button(Button { id: b.id.clone(), label: b.label.clone(), decision: b.decision.clone(), class, icon: b.icon.clone(), why: b.why.clone() })
     }
+    h.raw("</div>")
     h.finish()
 }

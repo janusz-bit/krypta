@@ -104,13 +104,17 @@ pub fn initial(name: str) -> str {
     out
 }
 
-/// „1 pole”, „3 pola”, „6 pól”.
-pub fn fields(n: i32) -> str {
-    let unit = if n == 1 { "pole" }
-        else if n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) { "pola" }
-        else { "pól" }
-    "$n $unit"
+/// Forma rzeczownika po liczebniku: 1 iskra, 2 iskry, 5 iskier, 22 iskry.
+pub fn noun(n: i32, one: str, few: str, many: str) -> str {
+    if n == 1 { one.clone() }
+    else if n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) { few.clone() }
+    else { many.clone() }
 }
+
+pub fn count_word(n: i32, one: str, few: str, many: str) -> str { "$n ${noun(n, one, few, many)}" }
+
+/// „1 pole”, „3 pola”, „6 pól”.
+pub fn fields(n: i32) -> str { count_word(n, "pole", "pola", "pól") }
 
 /// Liczba ze znakiem, z prawdziwym minusem.
 pub fn signed(n: i32) -> str {

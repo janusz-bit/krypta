@@ -14,7 +14,9 @@ priv fn alcove(mut h: Html, f: Frame, u: krypta.core.UnitView, play: krypta.desk
     let id = slug(u.id)
     let lead = u.id == play.leader
     h.open_id("li", "camp-$id", if lead { "alcove lead" } else { "alcove" })
-    h.button_open(Button { id: "camp-lead-$id", label: "", decision: .Lead { hero: u.id.clone() }, class: "alcove-head", state: .Some(lead) })
+    h.button_open(Button {
+        id: "camp-lead-$id", label: "", decision: .Lead { hero: u.id.clone() }, class: "alcove-head", state: .Some(lead), expanded: .Some(lead)
+    })
     h.niche(u.kind, u.side, u.name, "")
     h.el("span", "who", u.name)
     h.el("span", "value", capital(u.value))
@@ -35,19 +37,19 @@ priv fn alcove(mut h: Html, f: Frame, u: krypta.core.UnitView, play: krypta.desk
         h.button(Button { id: "camp-talk-$id", label: d.label.clone(), decision: .Play { action: d.action.clone() }, icon: "talk", why: d.reason.clone() })
     }
     if !u.talents.is_empty() {
-        let open = u.talents.find_index { t => t.taken.is_none() }
-        let at = open ?? (u.talents.len() - 1)
-        h.button(Button {
-            id: "camp-talent-$id", label: if open.is_some() { "Wybierz talent" } else { "Zmień talent" }
-            decision: .Open { sheet: .Talent { hero: u.id.clone(), tier: u.talents[at].tier } }, icon: "talent"
-        })
+        let open = u.talents.any { t => t.taken.is_none() }
+        h.button_open(Button { id: "camp-talent-$id", label: "", decision: .Show { panel: .Talent { hero: u.id.clone() } } })
+        h.icon("talent")
+        h.el("span", "label", if open { "Wybierz talent" } else { "Zmień talent" })
+        h.unseen(": ${u.name}")
+        h.close("button")
     }
     h.raw("</div></div></li>")
 }
 
-/// Cena noclegu słowami: rany znikają, a pierwszy jawny zegar przesuwa się o jeden.
-priv fn rest_price(v: krypta.core.View) -> str {
-    let out = "Rany znikną."
+/// Cena noclegu słowami: rany znikają (na poziomie Próba jedna), a pierwszy jawny zegar przesuwa się o jeden.
+priv fn rest_price(f: Frame, v: krypta.core.View) -> str {
+    let out = if f.challenge == .Trial { "Zniknie jedna rana." } else { "Rany znikną." }
     for c in v.clocks {
         out.push(" ${c.name}: ${std.num.min(c.value + 1, c.size)} z ${c.size}.")
         break
@@ -79,23 +81,23 @@ priv fn camp(f: Frame, v: krypta.core.View, play: krypta.desk.Play) -> str {
         let d = l.deeds[i]
         h.button(Button {
             id: "camp-rest", label: "Nocleg", decision: .Play { action: d.action.clone() }, class: "btn priced", icon: "long_rest"
-            note: rest_price(v), why: d.reason.clone()
+            note: rest_price(f, v), why: d.reason.clone()
         })
         break
     }
     if descend_reason(f) is .Some(why) {
-        h.button(Button { id: "camp-descend", label: "Zejdź niżej", decision: .Open { sheet: .Descent }, class: "btn main", icon: "stairs", why })
+        h.button(Button { id: "camp-descend", label: "Zejdź niżej", decision: .Show { panel: .Descent }, class: "btn main", icon: "stairs", why })
     }
     h.raw("</div>")
     h.finish()
 }
 
 /// Dwie reguły po jednym zdaniu i „Wybierz”. Wybrany talent jest wciśnięty; zmiana nic nie kosztuje.
-priv fn talent_sheet(mut h: Html, f: Frame, v: krypta.core.View, hero: str, tier: i32) {
+priv fn talent_sheet(mut h: Html, f: Frame, v: krypta.core.View, hero: str) {
     let .Some(i) = unit_at(v, hero) else { return }
     let u = v.units[i]
     for t in u.talents {
-        if t.tier != tier { continue }
+        if u.talents.len() > 1 { h.el("h3", "tier", "Próg ${t.tier}") }
         h.raw("<div class=\"talents\">")
         for option in t.options {
             let text = option.text()
@@ -104,10 +106,14 @@ priv fn talent_sheet(mut h: Html, f: Frame, v: krypta.core.View, hero: str, tier
             h.el("p", "", text.rule)
             if own(f, hero, { a => if a is .Learn { talent, .. } { talent == option } else { false } }) is .Some(d) {
                 let taken = if t.taken is .Some(now) { now == option } else { false }
-                h.button(Button {
-                    id: "talent-${key(option)}", label: "Wybierz", decision: .Play { action: d.action.clone() }, why: d.reason.clone()
+                h.button_open(Button {
+                    id: "talent-${key(option)}", label: "", decision: .Play { action: d.action.clone() }, why: d.reason.clone()
                     state: .Some(taken)
                 })
+                h.el("span", "label", "Wybierz")
+                h.unseen(": ${text.name}")
+                if !d.reason.is_empty() { h.unseen(" ${d.reason}") }
+                h.close("button")
             }
             h.raw("</article>")
         }

@@ -15,6 +15,8 @@ pub struct Button {
     /// Stan wybrania; atrybut zależy od roli: `aria-pressed`, `aria-checked` albo `aria-selected`.
     pub state: Option<bool> = .None
     pub role: str = ""
+    /// Czy przycisk rozwija treść pod sobą (`aria-expanded`).
+    pub expanded: Option<bool> = .None
 }
 
 pub fn Html.button_open(mut h: Html, b: Button) {
@@ -27,6 +29,7 @@ pub fn Html.button_open(mut h: Html, b: Button) {
         let name = if b.role == "switch" { "aria-checked" } else if b.role == "tab" { "aria-selected" } else { "aria-pressed" }
         h.attr(name, if on { "true" } else { "false" })
     }
+    if b.expanded is .Some(open) { h.attr("aria-expanded", if open { "true" } else { "false" }) }
     if off {
         h.raw(" aria-disabled=\"true\"")
         h.attr("data-why", b.why)
@@ -146,12 +149,24 @@ priv fn takes_spark(a: krypta.core.Action) -> bool { a is .Attack { .. } | .Shov
 /// Czynność, dla której otwarta jest karta próby.
 priv fn carded(play: krypta.desk.Play) -> Option<krypta.core.Action> {
     match play.aim {
-        .Pointed { action } => .Some(action.clone())
-        .Confirmed { action } => .Some(action.clone())
-        .Resolved { action, .. } => .Some(action.clone())
+        .Pointed { trial } => .Some(trial.action())
+        .Resolved { trial, .. } => .Some(trial.action())
         .Idle => .None
-        .Armed { .. } => .None
+        .Glance { .. } => .None
     }
+}
+
+/// Czy ta czynność poszła już do serwera i czeka na odpowiedź.
+priv fn rolling(f: Frame, a: krypta.core.Action) -> bool {
+    if f.desk.sent is .Some(.Play { command: .Act { action } }) { action == a } else { false }
+}
+
+/// Decyzja dla czynności z celem: z rachunkiem otwiera kartę próby, bez niego idzie od razu.
+priv fn decide(d: krypta.core.Deed) -> krypta.desk.Decision {
+    if d.preview.is_some() {
+        if krypta.desk.Trial.from_action(d.action) is .Some(trial) { return .Point { trial: move trial } }
+    }
+    .Play { action: d.action.clone() }
 }
 
 /// Czy czynność pasuje do narzędzia wybranego na pasku.

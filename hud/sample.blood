@@ -148,6 +148,11 @@ priv fn base(move view: krypta.core.View, move legal: Vec<krypta.core.Legal>, le
     krypta.hud.Frame {
         desk: krypta.desk.Desk { screen: .Table { play: krypta.desk.Play { leader: leader.clone() } } }
         view: .Some(move view)
+        thing_spots: [
+            krypta.hud.Spot { id: "krata", at: .Some(krypta.hud.Point { x: 660, y: 300 }) },
+            krypta.hud.Spot { id: "oliwa", at: .Some(krypta.hud.Point { x: 700, y: 560 }) },
+            krypta.hud.Spot { id: "znicz", at: .Some(krypta.hud.Point { x: 150, y: 400 }) },
+        ]
         legal: move legal
         log: [
             "Bran i Ilsa schodzą do kruchty.",
@@ -156,14 +161,30 @@ priv fn base(move view: krypta.core.View, move legal: Vec<krypta.core.Legal>, le
             "Mira dołącza do drużyny.",
         ]
         spots: [
-            krypta.hud.Spot { unit: "bran", at: krypta.hud.Point { x: 340, y: 520 } },
-            krypta.hud.Spot { unit: "ilsa", at: krypta.hud.Point { x: 220, y: 600 } },
-            krypta.hud.Spot { unit: "mira", at: krypta.hud.Point { x: 460, y: 640 } },
-            krypta.hud.Spot { unit: "straznik-1", at: krypta.hud.Point { x: 580, y: 340 } },
-            krypta.hud.Spot { unit: "straznik-2", at: krypta.hud.Point { x: 720, y: 440 } },
-            krypta.hud.Spot { unit: "lucznik", at: krypta.hud.Point { x: 800, y: 260 } },
+            krypta.hud.Spot { id: "bran", at: .Some(krypta.hud.Point { x: 340, y: 520 }) },
+            krypta.hud.Spot { id: "ilsa", at: .Some(krypta.hud.Point { x: 220, y: 600 }) },
+            krypta.hud.Spot { id: "mira", at: .Some(krypta.hud.Point { x: 460, y: 640 }) },
+            krypta.hud.Spot { id: "straznik-1", at: .Some(krypta.hud.Point { x: 580, y: 340 }) },
+            krypta.hud.Spot { id: "straznik-2", at: .Some(krypta.hud.Point { x: 720, y: 440 }) },
+            krypta.hud.Spot { id: "lucznik", at: .Some(krypta.hud.Point { x: 800, y: 260 }) },
         ]
     }
+}
+
+/// Ta sama klatka z innym stanem ręki gracza.
+pub fn with_play(move f: krypta.hud.Frame, move play: krypta.desk.Play) -> krypta.hud.Frame {
+    f.desk.screen = .Table { play: move play }
+    f
+}
+
+/// Ta sama klatka z otwartym arkuszem stołu.
+pub fn with_panel(move f: krypta.hud.Frame, move panel: krypta.desk.Panel) -> krypta.hud.Frame {
+    if f.desk.screen is .Table { play } {
+        let next = play.clone()
+        next.panel = .Some(move panel)
+        f.desk.screen = .Table { play: move next }
+    }
+    f
 }
 
 /// Kruchta w eksploracji: troje bohaterów, dwóch strażników, krata z zamkiem.
@@ -171,6 +192,8 @@ pub fn explore() -> krypta.hud.Frame {
     let v = view(.Explore, [bran(), ilsa(), mira(), guard("straznik-1", 9, 4, .Asleep), guard("straznik-2", 11, 6, .Watching)])
     let f = base(move v, [explore_deeds("bran", 30, 51, 15), explore_deeds("ilsa", 40, 64, 13), explore_deeds("mira", 65, 88, 8)], "bran")
     f.heard = ["straznik-2"]
+    // Bran niesie pochodnię, więc rozlana oliwa zajmie się, gdy do niej podejdzie.
+    f.kindling = ["oliwa"]
     f.desk.tip = .Teach { hint: .Gate }
     f
 }
@@ -178,11 +201,8 @@ pub fn explore() -> krypta.hud.Frame {
 /// Ta sama kruchta z otwartą kartą próby: Mira otwiera zamek.
 pub fn trial() -> krypta.hud.Frame {
     let f = explore()
-    f.desk.screen = .Table { play: krypta.desk.Play {
-        leader: "bran", aim: .Pointed { action: .Use { unit: "mira", thing: "krata", verb: .Unlock } }
-    } }
     f.desk.tip = .Teach { hint: .Retry }
-    f
+    with_play(move f, krypta.desk.Play { leader: "bran", aim: .Pointed { trial: .Use { unit: "mira", thing: "krata", verb: .Unlock } } })
 }
 
 priv fn strike_preview() -> krypta.core.Preview {
@@ -201,7 +221,7 @@ priv fn battle_deeds() -> krypta.core.Legal {
         deeds: [
             tried(.Attack { unit: "bran", attack: "longsword", target: "straznik-1" }, "Długi miecz", strike_preview()),
             refused(.Attack { unit: "bran", attack: "longsword", target: "lucznik" }, "Długi miecz", "Za daleko."),
-            refused(.Attack { unit: "bran", attack: "javelin", target: "lucznik" }, "Oszczep", "Akcja w tej turze jest już zużyta."),
+            refused(.Attack { unit: "bran", attack: "javelin", target: "lucznik" }, "Oszczep", "Bran nie ma już akcji w tej turze."),
             deed(.Dash { unit: "bran" }, "Sprint"),
             tried(.Shove { unit: "bran", target: "straznik-1" }, "Odepchnij", krypta.core.Preview {
                 who: "bran", chance: 70, spark_chance: 91, need: 7, modifiers: [], warnings: ["Za strażnikiem płonie oliwa."]
@@ -236,11 +256,10 @@ pub fn battle() -> krypta.hud.Frame {
 
 /// Walka z kartą próby dla ciosu.
 pub fn strike() -> krypta.hud.Frame {
-    let f = battle()
-    f.desk.screen = .Table { play: krypta.desk.Play {
-        leader: "bran", aim: .Pointed { action: .Attack { unit: "bran", attack: "longsword", target: "straznik-1" } }
-    } }
-    f
+    with_play(battle(), krypta.desk.Play {
+        leader: "bran", tool: .Some(.Attack { attack: "longsword" })
+        aim: .Pointed { trial: .Attack { unit: "bran", attack: "longsword", target: "straznik-1" } }
+    })
 }
 
 /// Tura Ilsy, którą gra agent: zamiast czynności wiersz czekania.
@@ -252,9 +271,8 @@ pub fn waiting(long: bool) -> krypta.hud.Frame {
         f.view = .Some(move turn)
     }
     f.legal = []
-    f.desk.waiting = .For { who: "ilsa", long }
     f.desk.tip = .Quiet
-    f
+    with_play(move f, krypta.desk.Play { leader: "bran", waiting: .For { who: "ilsa", long } })
 }
 
 priv fn spoken(who: str, name: str, text: str) -> krypta.core.Spoken {
@@ -298,16 +316,18 @@ pub fn talk() -> krypta.hud.Frame {
 
 priv fn chapel_deeds(hero: str, topic: str) -> krypta.core.Legal {
     let options: Vec<krypta.core.Talent> = if hero == "bran" { [.Hold, .Command] } else if hero == "ilsa" { [.Sculpt, .Snuffer] } else { [.Ambush, .LightFeet] }
-    krypta.core.Legal {
-        unit: hero.clone(), moves: [], aims: []
-        deeds: [
+    let earlier: Vec<krypta.core.Deed> = if hero == "bran" {
+        [deed(.Learn { hero: "bran", talent: .Guard }, "Wybierz"), deed(.Learn { hero: "bran", talent: .Charge }, "Wybierz")]
+    } else { [] }
+    let deeds: Vec<krypta.core.Deed> = [
             deed(.Talk { unit: hero.clone(), to: hero.clone() }, "Porozmawiaj: $topic"),
             deed(.Learn { hero: hero.clone(), talent: options[0] }, "Wybierz"),
             deed(.Learn { hero: hero.clone(), talent: options[1] }, "Wybierz"),
             deed(.Rest { long: true }, "Nocleg"),
             deed(.Use { unit: hero.clone(), thing: "schody", verb: .Go }, "Zejdź niżej"),
-        ]
-    }
+    ]
+    for d in move earlier { deeds.push(move d) }
+    krypta.core.Legal { unit: hero.clone(), moves: [], aims: [], deeds: move deeds }
 }
 
 pub fn stops() -> Vec<krypta.hud.Stop> {
@@ -371,4 +391,74 @@ pub fn start(saved: bool) -> krypta.hud.Frame {
             krypta.core.ScenarioInfo { id: "relikwia-kaplicy", title: "Relikwia pod ołtarzem", intro: "Wynieś relikwię, zanim obudzi się kapitan." },
         ]
     }
+}
+
+/// Tura Ilsy, którą gra człowiek: czar z komórkami, pomoc stojącemu, kamyk i atak bez akcji.
+pub fn casting() -> krypta.hud.Frame {
+    let f = battle()
+    if f.view is .Some(v) {
+        let turn = v.clone()
+        turn.current = "ilsa"
+        turn.units[1].by = .Player
+        f.view = .Some(move turn)
+    }
+    f.legal = [krypta.core.Legal {
+        unit: "ilsa", moves: [], aims: [krypta.core.Pos { x: 9, y: 5 }]
+        deeds: [
+            tried(.Attack { unit: "ilsa", attack: "fire_bolt", target: "lucznik" }, "Ognisty pocisk", krypta.core.Preview {
+                who: "ilsa", chance: 55, spark_chance: 80, need: 10, modifiers: [modifier("osłona", -2)], damage: 5
+            }),
+            refused(.Attack { unit: "ilsa", attack: "quarterstaff", target: "straznik-1" }, "Kostur", "Za daleko."),
+            deed(.Cast { unit: "ilsa", at: krypta.core.Pos { x: 0, y: 0 } }, "Roztrzaskanie"),
+            deed(.Help { unit: "ilsa", target: "bran" }, "Pomóż"),
+            deed(.Throw { unit: "ilsa", at: krypta.core.Pos { x: 0, y: 0 } }, "Kamyk"),
+            refused(.Dash { unit: "ilsa" }, "Sprint", "Ilsa nie ma już akcji w tej turze."),
+            deed(.EndTurn { unit: "ilsa" }, "Zakończ turę"),
+        ]
+    }]
+    f.desk.tip = .Quiet
+    with_play(move f, krypta.desk.Play { leader: "bran", tool: .Some(.Cast), cursor: .Some(krypta.core.Pos { x: 9, y: 5 }) })
+}
+
+/// Rozmowa przy świecy z Mirą: jej kwestie są główne, a wtrąca się tylko reszta drużyny.
+pub fn companion() -> krypta.hud.Frame {
+    let v = view(.Talk, [bran(), ilsa(), mira()])
+    v.place = "kaplica"
+    v.place_name = "Kaplica"
+    v.safe = true
+    v.dark = false
+    v.talk = .Some(krypta.core.TalkView {
+        with: "mira"
+        said: [
+            spoken("mira", "Mira", "Gromnicę wzięłam ja. Wójt zapłacił z góry."),
+            spoken("bran", "Bran", "Wiedziałem, że coś ukrywasz."),
+            spoken("mira", "Mira", "Wróciłam, bo za murem płakało dziecko."),
+        ]
+        choices: [
+            krypta.core.ChoiceView { index: 0, text: "Oddaj niedopałek.", locked: "", stakes: [krypta.core.StakeView { hero: "mira", value: "wolność" }], previews: [] },
+            krypta.core.ChoiceView { index: 1, text: "Wójt o tym usłyszy.", locked: "", stakes: [krypta.core.StakeView { hero: "bran", value: "przysięga" }], previews: [] },
+        ]
+    })
+    let f = base(move v, [], "bran")
+    f.spots = []
+    f.thing_spots = []
+    f
+}
+
+priv const LONG: str = "Sto lat stoimy przy tej bramie i sto lat nikt nie zapytał, czego pilnujemy. Kapitan mówi, że za murem są już tylko zmarli, a ja liczę kroki, które słychać spod posadzki, i wychodzi mi więcej niż ośmiu. Przejdzie tylko ten, kto przysięgnie na gromnicę, że nie podejdzie do muru, nie dotknie pieczęci i nie wymówi żadnego imienia, dopóki pali się choć jeden znicz w tej sali, a ja będę patrzył mu na ręce."
+
+/// Rozmowa z bardzo długą kwestią i długimi odpowiedziami: kolumna musi dać się przewinąć od początku.
+pub fn long_talk() -> krypta.hud.Frame {
+    let f = talk()
+    if f.view is .Some(v) {
+        let w = v.clone()
+        if w.talk is .Some(t) {
+            let talk = t.clone()
+            talk.said[0].text = LONG
+            for c in mut talk.choices { c.text = LONG }
+            w.talk = .Some(move talk)
+        }
+        f.view = .Some(move w)
+    }
+    f
 }

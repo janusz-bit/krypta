@@ -23,8 +23,9 @@ pub struct Stop {
 @derive(Copy, Eq, Show)
 pub struct Point { pub x: i32, pub y: i32 }
 
+/// Gdzie na ekranie stoi istota albo rzecz. Brak punktu znaczy, że jest za kamerą.
 @derive(Eq, Show)
-pub struct Spot { pub unit: str, pub at: Point }
+pub struct Spot { pub id: str, pub at: Option<Point> }
 
 pub struct Frame {
     pub desk: krypta.desk.Desk
@@ -41,6 +42,12 @@ pub struct Frame {
     /// Wrogowie w kręgu hałasu drużyny.
     pub heard: Vec<str> = []
     pub spots: Vec<Spot> = []
+    /// Położenie rzeczy, nad którymi może stanąć podpis.
+    pub thing_spots: Vec<Spot> = []
+    /// Palne rzeczy, które zajmą się od ognia trzymanego albo wycelowanego przez drużynę.
+    pub kindling: Vec<str> = []
+    /// Poziom wyzwania trwającej gry: od niego zależy cena noclegu.
+    pub challenge: krypta.core.Challenge = .Journey
 }
 
 /// Zawartość elementu o stałym `id`. Pusty `html` znaczy, że obszar jest teraz pusty.
@@ -107,7 +114,7 @@ pub fn marks(f: Frame) -> Vec<Mark> {
             card = carded(play).is_some() && !camping(v) && v.mode != .Over
         }
     }
-    let sheet: Option<str> = if f.desk.sheet is .Some(open) { .Some(sheet_key(open)) } else { .None }
+    let sheet = open_key(f)
     [
         Mark { name: "data-screen", value: .Some(screen) },
         Mark { name: "data-mode", value: move mode },
@@ -118,6 +125,7 @@ pub fn marks(f: Frame) -> Vec<Mark> {
         flag("data-contrast", f.desk.settings.contrast),
         flag("data-touch", f.desk.pointer == .Touch),
         flag("data-lost", f.desk.link == .Lost),
+        flag("data-busy", f.desk.sent.is_some()),
     ]
 }
 

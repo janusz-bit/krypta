@@ -29,8 +29,8 @@ priv fn place(v: krypta.core.View) -> str {
 
 priv fn tools() -> str {
     let h = Html {}
-    h.button(Button { id: "tool-journal", label: "Dziennik", decision: .Open { sheet: .Journal { tab: .Events } }, class: "btn tool", icon: "log" })
-    h.button(Button { id: "tool-menu", label: "Menu", decision: .Open { sheet: .Menu }, class: "btn tool", icon: "settings" })
+    h.button(Button { id: "tool-journal", label: "Dziennik", decision: .Show { panel: .Journal { tab: .Events } }, class: "btn tool", icon: "log" })
+    h.button(Button { id: "tool-menu", label: "Menu", decision: .Show { panel: .Menu }, class: "btn tool", icon: "settings" })
     h.finish()
 }
 
@@ -100,10 +100,9 @@ priv fn odds_over(f: Frame, v: krypta.core.View, play: krypta.desk.Play, target:
         if preview_of(f, v, a) is .Some(p) { return .Some(chance(p, sparked(a))) }
         return .None
     }
-    if play.aim is .Armed { hero, tool } {
-        for l in f.legal {
-            if l.unit != hero { continue }
-            for d in l.deeds {
+    if play.tool is .Some(tool) {
+        if hand(f, v, play) is .Some(li) {
+            for d in f.legal[li].deeds {
                 if !fits(tool, d.action) || aimed_unit(d.action) != target || !d.reason.is_empty() { continue }
                 if d.preview is .Some(p) { return .Some(p.chance) }
             }
@@ -115,16 +114,24 @@ priv fn odds_over(f: Frame, v: krypta.core.View, play: krypta.desk.Play, target:
 /// Promile ekranu jako procent z jedną cyfrą po przecinku.
 priv fn share(n: i32) -> str { "${n / 10}.${n % 10}%" }
 
+/// Styl położenia etykiety; nic dla punktu za kamerą albo poza ekranem, bo etykieta nie może wisieć bez figurki.
+priv fn placed(s: Spot) -> Option<str> {
+    let .Some(at) = s.at else { return .None }
+    if at.x < 0 || at.x > 1000 || at.y < 0 || at.y > 1000 { return .None }
+    .Some("--x:${share(at.x)};--y:${share(at.y)}")
+}
+
 /// Etykiety nad figurkami: imię, PW i stan słowem. Położenie podaje scena.
 priv fn labels(f: Frame, v: krypta.core.View, play: krypta.desk.Play) -> str {
     let h = Html {}
     for s in f.spots {
-        let .Some(i) = unit_at(v, s.unit) else { continue }
+        let .Some(i) = unit_at(v, s.id) else { continue }
+        let .Some(style) = placed(s) else { continue }
         let u = v.units[i]
         h.raw("<div")
         h.attr("id", "label-${slug(u.id)}")
         h.attr("class", "over ${side_key(u.side)}")
-        h.attr("style", "--x:${share(s.at.x)};--y:${share(s.at.y)}")
+        h.attr("style", style)
         h.raw(">")
         h.el("b", "over-name", u.name)
         h.el("span", "over-hp", "${std.num.max(u.hp, 0)}/${u.max_hp}")
@@ -146,7 +153,33 @@ priv fn labels(f: Frame, v: krypta.core.View, play: krypta.desk.Play) -> str {
         if odds_over(f, v, play, u.id) is .Some(n) { h.el("b", "over-odds", "$n%") }
         h.raw("</div>")
     }
+    // Rzecz dostaje podpis tylko wtedy, gdy jest o czym mówić: zajmie się od ognia albo jest celem próby.
+    for s in f.thing_spots {
+        let .Some(i) = thing_at(v, s.id) else { continue }
+        let .Some(style) = placed(s) else { continue }
+        let burns = f.kindling.contains(s.id)
+        let odds = thing_odds(f, v, play, s.id)
+        if !burns && odds.is_none() { continue }
+        h.raw("<div")
+        h.attr("id", "label-thing-${slug(s.id)}")
+        h.attr("class", "over thing")
+        h.attr("style", style)
+        h.raw(">")
+        h.el("b", "over-name", v.things[i].name)
+        if burns { h.el("span", "over-hear", "zapali się") }
+        if odds is .Some(n) { h.el("b", "over-odds", "$n%") }
+        h.raw("</div>")
+    }
     h.finish()
+}
+
+/// Szansa nad rzeczą, na której otwarta jest karta próby.
+priv fn thing_odds(f: Frame, v: krypta.core.View, play: krypta.desk.Play, thing: str) -> Option<i32> {
+    let .Some(a) = carded(play) else { return .None }
+    if a is .Use { thing: aimed, .. } && aimed == thing {
+        if preview_of(f, v, a) is .Some(p) { return .Some(chance(p, sparked(a))) }
+    }
+    .None
 }
 
 /// Czy czynność ma cel, który da się wskazać z listy: istotę albo rzecz.
@@ -228,19 +261,38 @@ priv fn away(v: krypta.core.View, from: str, to: str) -> str {
     ""
 }
 
-/// Lista celów dla klawiatury i czytnika: prawdziwe przyciski, ukryte wizualnie.
+/// Odległość od wykonawcy do celu czynności; nieznany cel idzie na koniec.
+priv fn reach(v: krypta.core.View, a: krypta.core.Action) -> i32 {
+    let .Some(from) = unit_at(v, actor(a)) else { return 999 }
+    if a is .Use { thing, .. } {
+        if thing_at(v, thing) is .Some(t) { return v.units[from].at.dist(v.things[t].at) }
+        return 999
+    }
+    if unit_at(v, aimed_unit(a)) is .Some(to) { v.units[from].at.dist(v.units[to].at) } else { 999 }
+}
+
+@derive(Copy)
+priv struct Listed { rank: i32, hand: u64, deed: u64 }
+
+/// Lista celów dla klawiatury i czytnika: prawdziwe przyciski, ukryte wizualnie, od najbliższego.
 /// Każda czynność z celem występuje raz, u tego, kto zrobi ją najlepiej.
 priv fn targets(f: Frame, v: krypta.core.View, play: krypta.desk.Play) -> str {
-    let h = Html {}
+    let list: Vec<Listed> = []
     for li in 0..f.legal.len() {
         for di in 0..f.legal[li].deeds.len() {
             let d = f.legal[li].deeds[di]
             if !listed(d.action) { continue }
-            if play.aim is .Armed { tool, .. } && !fits(tool, d.action) { continue }
+            if play.tool is .Some(tool) && !fits(tool, d.action) { continue }
             if best(f, d.action, play.leader) is .Some(pick) && (pick.0 != li || pick.1 != di) { continue }
-            let decision: krypta.desk.Decision = if d.preview.is_some() { .Point { action: d.action.clone() } } else { .Play { action: d.action.clone() } }
-            h.button(Button { id: target_id(d.action), label: target_name(v, d), decision: move decision, class: "sr", why: d.reason.clone() })
+            // Przy równej odległości zostaje kolejność z rdzenia.
+            list.push(Listed { rank: reach(v, d.action) * 1000 + list.len().to_i32(), hand: li, deed: di })
         }
+    }
+    list.sort_by { a, b => a.rank.cmp(b.rank) }
+    let h = Html {}
+    for item in list {
+        let d = f.legal[item.hand].deeds[item.deed]
+        h.button(Button { id: target_id(d.action), label: target_name(v, d), decision: decide(d), class: "sr", why: d.reason.clone() })
     }
     h.finish()
 }
