@@ -1,0 +1,58 @@
+{
+  "id": "relikwia-kaplicy",
+  "title": "Relikwia pod ołtarzem",
+  "intro": "Mira i Tarn schodzą po skradzioną relikwię. Strażnicy podobno śpią, ale ołtarz nie lubi gości.",
+  "heroes": [
+    {"id": "tarn", "kind": "fighter", "name": "Tarn"},
+    {"id": "mira", "kind": "wizard", "name": "Mira"}
+  ],
+  "places": [
+    {
+      "id": "podziemie",
+      "name": "Podziemie kaplicy",
+      "dark": true,
+      "map": [
+        "####################",
+        "#.....#............#",
+        "#.....#.....o......#",
+        "#...........o......#",
+        "#.....#............#",
+        "#.....#..~~........#",
+        "#.....#............#",
+        "####################"
+      ],
+      "entries": [{"id": "schody", "at": [2, 3]}],
+      "props": [
+        {"id": "relikwiarz", "kind": "altar", "name": "Ołtarz", "at": [18, 3]},
+        {"id": "znicz-oltarz", "kind": "brazier", "name": "Znicz przy ołtarzu", "at": [18, 1], "lit": true}
+      ],
+      "units": [
+        {"id": "wart-1", "kind": "skeleton", "name": "Wartownik", "at": [10, 5], "stance": "asleep"},
+        {"id": "wart-2", "kind": "skeleton_archer", "name": "Łucznik", "at": [16, 2], "stance": "asleep"},
+        {"id": "wart-3", "kind": "skeleton", "name": "Strażnik", "at": [15, 5], "stance": "asleep"}
+      ],
+      "zones": [{"id": "oltarz", "at": [16, 3], "size": [3, 3]}]
+    }
+  ],
+  "scenes": [
+    {"id": "chlod-w-walce", "on": {"type": "round", "round": 3}, "do": [{"type": "play", "scene": "chlod"}]},
+    {
+      "id": "chlod",
+      "on": {"type": "zone", "zone": "oltarz"},
+      "do": [
+        {"type": "say", "who": "mira", "text": "Z ołtarza bije chłód. Ktoś jeszcze się budzi!"},
+        {"type": "spawn", "unit": {"id": "mag", "kind": "skeleton_mage", "name": "Strażnik relikwii", "at": [18, 5]}}
+      ]
+    },
+    {"id": "relikwia", "on": {"type": "use", "prop": "relikwiarz"}, "do": [{"type": "set", "fact": "relikwia"}]}
+  ],
+  "goals": [
+    {
+      "id": "stroze",
+      "text": "Pokonaj strażników",
+      "done": [{"type": "down", "unit": "wart-1"}, {"type": "down", "unit": "wart-2"}, {"type": "down", "unit": "wart-3"}, {"type": "down", "unit": "mag"}]
+    },
+    {"id": "relikwia", "text": "Zabierz relikwię spod ołtarza", "done": [{"type": "fact", "id": "relikwia"}]}
+  ],
+  "director_budget": 3
+}

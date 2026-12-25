@@ -1,0 +1,265 @@
+/// Kaplica: wójt, wyznanie Miry i rozmowy przy świecy, które pamiętają, co drużyna zrobiła.
+namespace krypta.scenarios
+
+/// Pierwsze wejście do kaplicy, bez Miry, z pytaniem wójta na ekranie.
+priv fn asked() -> krypta.core.Game needs { std.sys.Fs, std.test.Asserts } {
+    let g = started(WARTA, 1)
+    let _ = listen(mut g)
+    let _ = visit(mut g, "kaplica", "")
+    g
+}
+
+/// Kaplica z Mirą, która chce mówić, i po odmowie wójtowi.
+priv fn with_mira() -> krypta.core.Game needs { std.sys.Fs, std.test.Asserts } {
+    let g = asked()
+    let _ = answer(mut g, "Nie. Wieś")
+    conjure(mut g, .Set { fact: "mira" })
+    conjure(mut g, .Set { fact: "zwierzenie" })
+    conjure(mut g, .Join { hero: "mira" })
+    g
+}
+
+/// To samo, z trzema odpowiedziami na wyznanie na ekranie.
+priv fn confessed() -> krypta.core.Game needs { std.sys.Fs, std.test.Asserts } {
+    let g = with_mira()
+    let _ = does(mut g, "bran", "Porozmawiaj: o tym, co ma w torbie")
+    let _ = listen(mut g)
+    g
+}
+
+test "pierwsze wejście daje talent i dwa cele, a świec nie było: pierwsze ma wójt" {
+    provide { std.sys.Host } {
+        let g = asked()
+        assert g.state.level == 1 && g.state.candles == 0
+        for id in ["brama", "pukanie"] { assert g.state.quests.any { q => q.goal.id == id && !q.done } }
+        assert heard(answer(mut g, "Dobrze. Cisza"), "Wykupiłem wszystkie") && g.state.candles == 2 && fact(g, "cisza") == 1
+        assert remembers(g, "ilsa", false, "za dwie świece")
+        let _ = night(mut g)
+        assert heard(does(mut g, "bran", "Porozmawiaj: o tym, jak się tu śpi"), "Za wasze milczenie dziękuję")
+    }
+}
+
+test "odmowa nic nie daje do ręki, za to Ilsa ją pamięta, a poranek wygląda inaczej" {
+    provide { std.sys.Host } {
+        let g = asked()
+        assert heard(answer(mut g, "Nie. Wieś"), "Rano wszystko jest mniejsze") && g.state.candles == 0 && fact(g, "cisza") == 2
+        assert remembers(g, "ilsa", true, "Nie sprzedaliście")
+        let _ = night(mut g)
+        assert heard(does(mut g, "bran", "Porozmawiaj: o tym, jak się tu śpi"), "Dziś jakby większe")
+    }
+}
+
+test "zapytany o strach wójt wygaduje się albo obraża i ma już tylko jedną świecę" {
+    provide { std.sys.Host } {
+        let g = asked()
+        assert heard(attempts(mut g, "Czego się pan boi", .Success), "Że zejdziecie i ich obudzicie") && fact(g, "podejrzenie") == 1
+        let _ = answer(mut g, "Dobrze. Cisza za świece.")
+        assert g.state.candles == 2 && offers(g, "bran", "Porozmawiaj: o gromnicy")
+        let sour = asked()
+        assert heard(attempts(mut sour, "Czego się pan boi", .Failure), "przyszliście wy")
+        assert !asked_about(sour, "Dobrze. Cisza za świece.")
+        let _ = answer(mut sour, "Dobrze. Cisza za świecę.")
+        assert sour.state.candles == 1 && remembers(sour, "ilsa", false, "za jedną świecę")
+        let firm = asked()
+        let _ = attempts(mut firm, "Czego się pan boi", .Failure)
+        let _ = answer(mut firm, "Nie. Wieś")
+        assert fact(firm, "cisza") == 2
+    }
+}
+
+test "wójt nie jest łotrem: przyznaje, że chciał, żeby stróże się położyli" {
+    provide { std.sys.Host } {
+        let g = with_mira()
+        assert heard(does(mut g, "bran", "Przeszukaj: Pusty świecznik"), "Knot jest ucięty równo")
+        let _ = listen(mut g)
+        let _ = does(mut g, "bran", "Porozmawiaj: o gromnicy")
+        assert odds(g, "Kto kazał ją zgasić?").any { m => m.text == "knot był ucięty" && m.by == 2 }
+        let quiet = krypta.core.Game { world: krypta.core.World.new(g.world.scenario.clone()), state: g.state.clone() }
+        assert heard(attempts(mut g, "Kto kazał ją zgasić?", .Success), "to się wreszcie położą")
+        assert heard(answer(mut g, "Powie to pan ludziom sam."), "W niedzielę") && fact(g, "wojt-powie") == 1 && remembers(g, "ilsa", true, "Kazaliście wójtowi")
+        let _ = attempts(mut quiet, "Kto kazał ją zgasić?", .Success)
+        let _ = answer(mut quiet, "Niech to zostanie tutaj.")
+        assert quiet.state.candles == 1 && remembers(quiet, "ilsa", false, "dalej milczeć")
+    }
+}
+
+test "przyparty wójt wskazuje na Mirę, a bez niej zdradza siebie" {
+    provide { std.sys.Host } {
+        let g = with_mira()
+        conjure(mut g, .Set { fact: "podejrzenie" })
+        conjure(mut g, .Set { fact: "zwierzenie", value: 0 })
+        let _ = does(mut g, "bran", "Porozmawiaj: o gromnicy")
+        assert heard(attempts(mut g, "Kto kazał ją zgasić?", .Failure), "A tę z torbą to skąd macie?")
+        assert heard(does(mut g, "bran", "Porozmawiaj: o tym, co ma w torbie"), "jak na rachunek")
+        let alone = asked()
+        let _ = answer(mut alone, "Nie. Wieś")
+        conjure(mut alone, .Set { fact: "podejrzenie" })
+        let _ = does(mut alone, "bran", "Porozmawiaj: o gromnicy")
+        assert heard(attempts(mut alone, "Kto kazał ją zgasić?", .Failure), "Zapalicie ją z powrotem?")
+        // Bez Miry nie ma kogo wskazać, więc późniejsze wyznanie zacznie się po swojemu.
+        assert fact(alone, "wskazal") == 0 && fact(g, "wskazal") == 1
+        let polite = asked()
+        let _ = answer(mut polite, "Nie. Wieś")
+        conjure(mut polite, .Set { fact: "podejrzenie" })
+        let _ = does(mut polite, "bran", "Porozmawiaj: o gromnicy")
+        assert heard(answer(mut polite, "Nieważne."), "Przykryjcie się czymś")
+    }
+}
+
+// --- Dylemat 4: wyznanie Miry -----------------------------------------------------------
+
+test "wydana: wójt udaje, że jej nie zna, i zabiera niedopałek" {
+    provide { std.sys.Host } {
+        let g = confessed()
+        let lines = answer(mut g, "Wójcie, proszę tu podejść.")
+        assert heard(lines, "Ja tę panią widzę pierwszy raz") && fact(g, "wyznanie") == 1 && fact(g, "niedopalek") == 3
+        assert remembers(g, "ilsa", true, "Powiedzieliście prawdę na głos") && remembers(g, "mira", false, "Wydaliście ją")
+        assert heard(does(mut g, "bran", "Porozmawiaj: o tym, co teraz"), "Układam cennik")
+    }
+}
+
+test "wydana po przyznaniu się wójta: wypiera się już tylko jej" {
+    provide { std.sys.Host } {
+        let g = with_mira()
+        conjure(mut g, .Set { fact: "wojt-przyznal" })
+        let lines = does(mut g, "bran", "Porozmawiaj: o tym, co ma w torbie")
+        lines.append_move(listen(mut g))
+        assert heard(lines, "Nie mówił, komu. Mnie.")
+        assert heard(answer(mut g, "Wójcie, proszę tu podejść."), "Że kazałem, to powiedziałem")
+    }
+}
+
+test "wybaczona: zatrzymuje niedopałek i mówi o drugim wejściu, którego nikt inny nie znajdzie" {
+    provide { std.sys.Host } {
+        let g = confessed()
+        assert heard(answer(mut g, "Zostaje między nami."), "Żadnego „ale”?") && fact(g, "wyznanie") == 2 && fact(g, "niedopalek") == 1
+        assert remembers(g, "mira", true, "Zostawiliście jej niedopałek") && remembers(g, "ilsa", false, "przemilczeć")
+        let _ = visit(mut g, "sala-strozow", "")
+        let _ = act(mut g, .March { unit: "mira", to: at(19, 9) })
+        assert !g.view(.Party).things.any { t => t.id == "szczelina" }
+        let _ = visit(mut g, "kaplica", "")
+        assert heard(does(mut g, "bran", "Porozmawiaj: o tym, co teraz"), "Luźna płyta w ścianie")
+        let _ = listen(mut g)
+        let _ = visit(mut g, "sala-strozow", "")
+        assert g.view(.Party).things.any { t => t.id == "szczelina" }
+        // Kto jej nie wybaczył, nie usłyszy o płycie, choć zapyta, co teraz.
+        for other in ["Wójcie, proszę tu podejść.", "Oddaj niedopałek."] {
+            let sore = confessed()
+            let _ = answer(mut sore, other)
+            let _ = does(mut sore, "bran", "Porozmawiaj: o tym, co teraz")
+            let _ = listen(mut sore)
+            let _ = visit(mut sore, "sala-strozow", "")
+            assert !sore.view(.Party).things.any { t => t.id == "szczelina" }
+        }
+    }
+}
+
+test "wójtowi trudniej się wyprzeć: torba +2, świadek +4, ale nie ten, któremu obiecaliście milczenie" {
+    provide { std.sys.Host } {
+        let ways: Vec<(str, i32, i32)> = [("torba", 1, 2), ("wyznanie", 1, 4), ("wyznanie", 2, 0), ("wyznanie", 3, 4)]
+        for way in ways {
+            let g = with_mira()
+            conjure(mut g, .Set { fact: "podejrzenie" })
+            conjure(mut g, .Set { fact: way.0.clone(), value: way.1 })
+            let _ = does(mut g, "bran", "Porozmawiaj: o gromnicy")
+            let sum: i32 = 0
+            for m in odds(g, "Kto kazał ją zgasić?") { if !m.text.contains("pomaga") { sum += m.by } }
+            assert sum == way.2 && replies(g).len() == 2
+        }
+    }
+}
+
+test "zabrany niedopałek niesie Ilsa" {
+    provide { std.sys.Host } {
+        let g = confessed()
+        assert heard(answer(mut g, "Oddaj niedopałek."), "Tylko nie w przeciągu") && fact(g, "wyznanie") == 3 && fact(g, "niedopalek") == 2
+        assert remembers(g, "bran", true, "nie została bez światła") && remembers(g, "mira", false, "zamiast o niego poprosić")
+        assert heard(does(mut g, "bran", "Porozmawiaj: o tym, co teraz"), "między wtorkiem a środą")
+        let _ = listen(mut g)
+        assert heard(does(mut g, "bran", "Przeszukaj: Pusty świecznik"), "To znaczy: przepraszam")
+    }
+}
+
+test "bez wójta nie ma komu jej wydać, a śmierć wójta pamiętają oboje" {
+    provide { std.sys.Host } {
+        let g = with_mira()
+        g.state.units[g.state.find("sobek") ?? 0].hp = 1
+        assert heard(said(act(mut g, .Cast { unit: "ilsa", at: at(9, 4) })), "Prosił tylko o ciszę")
+        assert remembers(g, "bran", false, "z waszej ręki") && remembers(g, "ilsa", false, "niczego nie powie")
+        let _ = does(mut g, "bran", "Porozmawiaj: o tym, co ma w torbie")
+        let _ = listen(mut g)
+        assert replies(g)[0].locked == "Wójt już niczego nie usłyszy."
+        let _ = answer(mut g, "Oddaj niedopałek.")
+    }
+}
+
+// --- Rozmowy przy świecy ------------------------------------------------------------------
+
+test "kłótnia po pierwszej nocy: trzy odpowiedzi, trzy różne poranki" {
+    provide { std.sys.Host } {
+        let ways: Vec<(str, str, str)> = [
+            ("(Nie wtrącajcie się.)", "Powiedzieli mi, jak mają na imię", "Zapytam, czy mogę")
+            ("Bran ma rację.", "godziny zostają w notesie", "Pytam ciszej")
+            ("Ilsa ma rację.", "Ja będę przy drzwiach", "czy pilnuje nas, czy ich")
+        ]
+        for way in ways {
+            let g = asked()
+            let _ = answer(mut g, "Nie. Wieś")
+            let _ = act(mut g, .Rest(true))
+            let _ = listen(mut g)
+            assert g.state.clocks[0] == 1 && heard(answer(mut g, way.0), way.1)
+            assert heard(does(mut g, "bran", "Porozmawiaj: o jej notesie"), way.2)
+        }
+    }
+}
+
+test "druga noc pyli, a trzecia puszcza mur" {
+    provide { std.sys.Host } {
+        let g = asked()
+        let _ = answer(mut g, "Nie. Wieś")
+        let _ = night(mut g)
+        assert heard(night(mut g), "po dwa razy, nie po trzy")
+        assert g.legal("bran").deeds.any { d => d.label == "Nocleg" && d.price == "Rany znikną. Mur pęka: 3 z 3." }
+        let _ = night(mut g)
+        assert g.state.ending == "mur-puscil"
+    }
+}
+
+test "rozmowy Brana i Ilsy: każda odpowiedź zostawia ślad" {
+    provide { std.sys.Host } {
+        let ways: Vec<(str, str, i32)> = [("Miałeś rozkaz.", "Dobrze by było, żeby ten rozkaz miał sens", 1), ("Mogłeś otworzyć.", "Klucz miałem w ręce", 2), ("(Posiedźcie", "Dziękuję. Wystarczy.", 3)]
+        for way in ways {
+            let g = asked()
+            let _ = answer(mut g, "Nie. Wieś")
+            assert g.state.candles == 0
+            let _ = does(mut g, "bran", "Porozmawiaj: o jego bramie")
+            assert heard(answer(mut g, way.0), way.1) && fact(g, "brama-brana") == way.2
+        }
+        for way in [("Rodzina to nie dowód.", "powiecie to ładniej"), ("Może ktoś kazał", "Jak miał rozkaz, to nie zapisał")] {
+            let g = asked()
+            let _ = answer(mut g, "Nie. Wieś")
+            let _ = does(mut g, "bran", "Porozmawiaj: o kronice pradziada")
+            assert heard(answer(mut g, way.0), way.1) && fact(g, "pradziad") > 0
+        }
+    }
+}
+
+test "po liście z kufra każdy ma w kaplicy coś nowego do powiedzenia" {
+    provide { std.sys.Host } {
+        let ways: Vec<(str, str)> = [("(Nie wtrącajcie się.)", "Wszystkie osiem"), ("Bran, oni pilnowali", "Ja swojej bramy też pilnowałem"), ("Ilsa, oni dotrzymali", "W osobnej rubryce")]
+        for way in ways {
+            let g = with_mira()
+            let _ = visit(mut g, "sala-strozow", "")
+            let lines = tries(mut g, "mira", "Otwórz zamek: Kufer kapitana", .Success)
+            lines.append_move(listen(mut g))
+            assert heard(lines, "połowa przeżyje") && fact(g, "tropy") == 1 && g.state.quests.any { q => q.goal.id == "pukanie" && q.done }
+            let _ = visit(mut g, "kaplica", "")
+            assert heard(does(mut g, "bran", "Porozmawiaj: o liście jego pradziada"), "Chodziło o czterdzieści jeden osób") && fact(g, "wojt-wie") == 1
+            let _ = listen(mut g)
+            assert heard(does(mut g, "bran", "Porozmawiaj: o tym, kto puka"), "jeszcze kogoś, kto to słyszał")
+            let _ = listen(mut g)
+            let _ = does(mut g, "bran", "Porozmawiaj: o ośmiu z tablicy")
+            assert heard(answer(mut g, way.0), way.1)
+        }
+    }
+}

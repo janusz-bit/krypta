@@ -36,7 +36,7 @@ Każdy katalog to osobny pakiet Blood z własnym `package.blood` i osobny zakres
 | `server/` | `krypta.server` | wspólny stół na `127.0.0.1`: strona, wypychanie zmian, MCP | `core`, `http`, `mcp` | sieć, pliki, zegar |
 | `tools/` | `krypta.tools` | przygotowanie modeli z KayKit, kontrola i wyważanie scenariuszy z wiersza poleceń | `core`, `models`, `image` | pliki |
 | `web/` | – | `index.html`, `style.css`, `host.js` | – | – |
-| `scenarios/` | – | scenariusze JSON w nowym formacie | – | – |
+| `scenarios/` | `krypta.scenarios` | scenariusze JSON w nowym formacie i testy, które je rozgrywają | `core` | brak |
 | `poligon/` | `krypta.poligon` | scenariusz z każdą funkcją silnika i nagrane przejścia ([testy.md](testy.md)) *(w budowie)* | `core` | pliki (w testach) |
 
 **JavaScript** istnieje tylko w `web/host.js` i robi to, czego WASM nie umie: wczytuje moduł z postępem, wykonuje wywołania WebGL2, łata DOM gotowym HTML-em z `hud`, przekazuje wejście, gra próbki, zapisuje w `localStorage`, otwiera połączenie. Bez zasad gry, tekstów dla gracza i bibliotek. Cel: poniżej 500 wierszy.

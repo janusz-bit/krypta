@@ -1,0 +1,120 @@
+/// Próbne gry botów na prawdziwych plikach. Pełny raport z 200 gier drukuje `krypta.tools.scenario.main`.
+namespace krypta.scenarios
+
+/// Raport z gier o ziarnach `from..to`.
+priv fn trials(id: str, from: u32, to: u32) -> krypta.core.Report needs { std.sys.Fs, std.test.Asserts } {
+    let w = krypta.core.World.new(load(id))
+    let r = krypta.core.Report {}
+    for seed in from..to { r.play(w, krypta.core.Setup { seed }) }
+    r
+}
+
+/// Procent wygranych starć w miejscu o tym numerze.
+priv fn rate(r: krypta.core.Report, place: u64) -> i32 { 100 * r.fights[place].won / r.fights[place].fought }
+
+/// Rzadkie: bot sam nie strzela w drzwi ani we własnych rozmówców, a resztę widzi raz na kilkadziesiąt gier. Każde
+/// z nich ma przejście nagrane w `kruchta_tests`, `kaplica_tests` albo `sala_tests`.
+const RARE: [str; 14] = [
+    "`bez-drzwi`", "`wiezniarka-ginie`", "`wojt-ginie`", "`brama-bez-drzwi`", "`odzwierny-ginie`", "`odzwierny-ginie-brama`"
+    "`po-nocy`", "`po-nocy-prawdy`", "`druga-noc`", "`mira-po-pytaniach`"
+    "`odzwierny`/`na-dzis`", "`odzwierny`/`piesn`", "`odzwierny`/`slowo`", "`odzwierny`/`mur`: „Zaśpiewajcie"
+]
+
+/// Paczka próbnych gier. Pilnuje tego, co musi zajść w każdej grze z osobna: nikt nie utknął, sceny się nie
+/// zapętliły, bot nie dostał odmowy i żadna opowieść nie skończyła się ekranem klęski.
+priv fn assert_flows(r: krypta.core.Report) needs { std.test.Asserts } {
+    if !r.stuck.is_empty() || !r.looped.is_empty() || r.refused > 0 || r.defeats > 0 { std.test.fail_msg(r.text()) }
+}
+
+test "kontrola nie ma do trzech scenariuszy żadnych uwag" {
+    provide { std.sys.Host } { for id in [WARTA, KRYPTA, RELIKWIA] { assert krypta.core.review(load(id)) == [] } }
+}
+
+// Dwieście gier kampanii jest w ośmiu testach, bo jeden trwałby na CI dłużej niż limit.
+test "Ostatnia warta, gry 0-24: każda się kończy" { provide { std.sys.Host } { assert_flows(trials(WARTA, 0, 25)) } }
+test "Ostatnia warta, gry 25-49: każda się kończy" { provide { std.sys.Host } { assert_flows(trials(WARTA, 25, 50)) } }
+test "Ostatnia warta, gry 50-74: każda się kończy" { provide { std.sys.Host } { assert_flows(trials(WARTA, 50, 75)) } }
+test "Ostatnia warta, gry 75-99: każda się kończy" { provide { std.sys.Host } { assert_flows(trials(WARTA, 75, 100)) } }
+test "Ostatnia warta, gry 100-124: każda się kończy" { provide { std.sys.Host } { assert_flows(trials(WARTA, 100, 125)) } }
+test "Ostatnia warta, gry 125-149: każda się kończy" { provide { std.sys.Host } { assert_flows(trials(WARTA, 125, 150)) } }
+test "Ostatnia warta, gry 150-174: każda się kończy" { provide { std.sys.Host } { assert_flows(trials(WARTA, 150, 175)) } }
+test "Ostatnia warta, gry 175-199: każda się kończy" { provide { std.sys.Host } { assert_flows(trials(WARTA, 175, 200)) } }
+
+test "Ostatnia warta: trudność mieści się w celach, a bot widzi prawie całą opowieść" {
+    provide { std.sys.Host } {
+        // Cele z `docs/projekt.md`. Dwieście gier trwałoby tu kilkanaście sekund, a pięćdziesiąt to ok. 110 starć
+        // w kruchcie i 70 w sali. W czterdziestu takich próbkach wynik mieścił się w celu 39 razy, więc zmiana, która
+        // naprawdę psuje trudność, wyjdzie, a pozorna rzadko. Pełny pomiar robi `krypta.tools.scenario.main`.
+        let r = trials(WARTA, 0, 50)
+        for place in [0u64, 2] { if rate(r, place) < 55 || rate(r, place) > 85 { std.test.fail_msg(r.text()) } }
+        if r.nights * 10 < 8 * 50 || r.nights > 2 * 50 { std.test.fail_msg(r.text()) }
+        let missed: Vec<str> = []
+        for list in [r.endings.clone(), r.scenes.clone(), r.nodes.clone(), r.choices.clone()] {
+            for x in list {
+                let rare = false
+                for id in RARE { rare = rare || x.name.starts_with(id) }
+                if x.seen == 0 && !x.extra && !rare { missed.push(x.name.clone()) }
+            }
+        }
+        assert missed == []
+    }
+}
+
+test "to samo ziarno daje ten sam raport" {
+    provide { std.sys.Host } {
+        for id in [WARTA, KRYPTA, RELIKWIA] { assert trials(id, 7, 10).text() == trials(id, 7, 10).text() }
+    }
+}
+
+test "Krypta stróżów: dwieście gier, w tym wygrane i przegrane" {
+    provide { std.sys.Host } {
+        let r = trials(KRYPTA, 0, 200)
+        assert r.stuck.is_empty() && r.looped.is_empty() && r.refused == 0
+        assert rate(r, 0) >= 55 && rate(r, 0) <= 85 && r.scenes.all { s => s.seen > 0 }
+    }
+}
+
+test "Relikwia pod ołtarzem: dwieście gier, a strażnik relikwii budzi się w każdej wygranej" {
+    provide { std.sys.Host } {
+        let r = trials(RELIKWIA, 0, 200)
+        assert r.stuck.is_empty() && r.looped.is_empty() && r.refused == 0
+        assert rate(r, 0) >= 55 && rate(r, 0) <= 85 && r.scenes.all { s => s.seen > 0 }
+        for s in r.scenes { if s.name == "`chlod`" { assert s.seen >= r.games.to_i32() - r.defeats } }
+    }
+}
+
+// --- Te same mapy i teksty co w starych misjach --------------------------------------------------
+
+// Ten test znika razem z katalogiem `missions/`.
+test "krótkie misje zachowują mapy, imiona i teksty ze starych plików" {
+    provide { std.sys.Host } {
+        for id in [KRYPTA, RELIKWIA] {
+            let now = load(id)
+            let old = std.sys.Fs.read_text("missions/$id.json") ?? ""
+            assert !old.is_empty()
+            for row in now.places[0].map { assert old.contains("\"$row\"") }
+            assert old.contains(now.title) && old.contains(now.intro) && old.contains("\"text\": \"${now.goals[0].text}\"")
+            for h in now.heroes { assert old.contains("\"name\": \"${h.name}\"") }
+            for u in now.places[0].units { assert old.contains("\"name\": \"${u.name}\"") }
+            for s in now.scenes { for e in s.effects { if e is .Say { text, .. } { assert old.contains(text) } } }
+        }
+    }
+}
+
+// --- Dokument dla autora drugiej połowy --------------------------------------------------------------
+
+test "każdy fakt kampanii ma wiersz w docs/projekt.md" {
+    provide { std.sys.Host } {
+        let table = std.sys.Fs.read_text("docs/projekt.md") ?? ""
+        let text = std.json.encode(load(WARTA))
+        let missing: Vec<str> = []
+        let parts = text.split("\"fact\":\"")
+        assert parts.len() > 30
+        for i in 1..parts.len() {
+            let end = parts[i].find("\"") ?? 0
+            let id: str = parts[i][0..end].clone()
+            if !table.contains("| `$id` |") && !missing.contains(id) { missing.push(move id) }
+        }
+        assert missing == []
+    }
+}
