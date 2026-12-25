@@ -327,3 +327,31 @@ test "dwieście gier z dwoma progami: żadna nie utyka, a każdy talent i każda
     assert learned.len() == 12
     for what in ["${Talent.Command}", "${Talent.BoneReader}", "${Talent.Tripwire}", "${Verb.Light} z daleka", "${Verb.Snuff} z daleka"] { assert "$what ${used.contains(what)}" == "$what true" }
 }
+
+test "bot bez maga zapala pochodnię, żeby spalić skrzynie na jedynej drodze" {
+    let sc = sound()
+    sc.places[0].map = "############\n#....#.....#\n#....#.....#\n#....oo....#\n#....#.....#\n#....#.....#\n#....#.....#\n############".lines()
+    sc.places[0].zones = [Zone { id: "dalej", at: at(8, 1), size: at(3, 6) }]
+    sc.goals[0].done = [.PartyIn("dalej")]
+    assert review(sc) == [] && trial_of(sc, 5).stuck.is_empty()
+}
+
+test "plan z iskrą przeżywa dojście, a zasadzka na kogoś, kto odszedł, nie" {
+    let sc = sound()
+    sc.places[0].props = [PropSpec { id: "kufer", kind: .Chest, at: at(9, 3), lock: 12 }]
+    sc.goals = []
+    let t = Table.of(sc, 1)
+    assert t.play.state.sparks == 1
+    let go = t.next()
+    assert go is .Move { .. } && t.make(go) == ""
+    assert t.next() == .Use { unit: "bran", thing: "kufer", verb: .Unlock, spark: true }
+    let den = hall(SPLIT, at(1, 1), [hero("mira", .Rogue)], [foe("kosc", .Skeleton, 3, 5, .Asleep)])
+    for gone in [false, true] {
+        let hunt = Table.of(den, 2)
+        hunt.mind.bold = true
+        let near = hunt.next()
+        assert near is .Move { .. } && hunt.make(near) == ""
+        if gone { hunt.play.state.units[1].at = at(9, 1) }
+        assert "$gone ${hunt.next() is .Attack { .. }}" == "$gone ${!gone}"
+    }
+}

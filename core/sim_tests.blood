@@ -29,7 +29,7 @@ test "to samo ziarno daje ten sam raport i ten sam przebieg, a inne inny" {
 test "opowieść o bramie: każda gra się kończy, a liczby się zgadzają" {
     let r = trial_of(told_tale(), 60)
     assert r.games == 60 && r.stuck.is_empty() && r.looped.is_empty() && r.refused == 0
-    assert r.endings.len() == 2 && r.endings[0].seen + r.endings[1].seen == 60 && r.endings.all { e => e.seen > 0 }
+    assert r.endings[0].seen + r.endings[1].seen == 60 && r.endings.all { e => e.extra != (e.seen > 0) }
     for f in r.fights {
         assert f.fought == f.won + f.fled + f.lost + f.evaded && f.rounds >= f.fought
         assert f.won == 0 || (f.health / f.won > 0 && f.health / f.won <= 100)
@@ -130,7 +130,7 @@ priv fn logged(events: Vec<Event>, hurt: bool) -> Report {
     p.log.clear()
     for e in events { p.emit(e.clone(), true, "") }
     if hurt { p.state.units[0].hp = 4 }
-    let r = Report {}
+    let r = blank_report(w)
     let watch = Watch { place: 0, up: [true, true] }
     tally(mut r, w, mut watch, p)
     r
@@ -175,8 +175,9 @@ test "węzeł, który kończy opowieść, liczy się jako odwiedzony" {
 test "raport zaczyna od wniosku, a potem podaje liczby" {
     let r = Report {
         games: 200, stuck: [Setup { seed: 7 }, Setup { seed: 9, challenge: .Trial }], nights: 130, pauses: 10, commands: 20_000
-        endings: [Glimpse { name: "Imiona", seen: 197 }, Glimpse { name: "Nowa warta" }, Glimpse { name: "Klęska", seen: 1 }], defeats: 1
+        endings: [Glimpse { name: "Imiona", seen: 197 }, Glimpse { name: "Nowa warta" }, Glimpse { name: "Zwycięstwo", extra: true }, Glimpse { name: "Klęska", seen: 1, extra: true }], defeats: 1
         fights: [
+            Fights { place: "Kaplica" }
             Fights { place: "Sala", fought: 100, won: 70, fled: 10, lost: 15, evaded: 5, rounds: 455, health: 3500 }
             Fights { place: "Mur", fought: 40, won: 10, lost: 30, rounds: 120, health: 300 }
         ]
@@ -195,4 +196,69 @@ test "raport zaczyna od wniosku, a potem podaje liczby" {
         "Sceny, których nikt nie zobaczył: `b`."
     ]
     assert Report {}.text() == "Nie rozegrano żadnej gry."
+}
+
+test "raport nie zależy od kolejności gier, a miejsca o tej samej nazwie mają osobne wiersze" {
+    let sc = academy()
+    sc.places[1].name = sc.places[0].name.clone()
+    let w = World.new(move sc)
+    let up = Report {}
+    let down = Report {}
+    for i in 0..10u32 {
+        up.play(w, Setup { seed: i })
+        down.play(w, Setup { seed: 9 - i })
+    }
+    assert up == down && up.text() == down.text() && up.text().contains("- Sala (`krypta`): ")
+    // Także wbudowane zakończenia stoją zawsze tak samo.
+    let hard = hall(OPEN, at(1, 1), [hero("bran", .Fighter)], [foe("a", .SkeletonCaptain, 9, 2, .Alert)])
+    hard.goals = [Goal { id: "cel", text: "Wygrajcie.", done: [.Down("a")] }]
+    let r = trial_of(hard, 30)
+    assert [e.name.clone() for e in r.endings] == ["Zwycięstwo", "Klęska"] && r.endings.all { e => e.seen > 0 }
+}
+
+test "próbna gra po kilka komend kończy się tak samo jak grana za jednym razem" {
+    let w = World.new(told_tale())
+    let whole = Report {}
+    let pieces = Report {}
+    for seed in 0..6u32 {
+        whole.play(w, Setup { seed })
+        let game = Rehearsal.new(w, Setup { seed })
+        let steps: i32 = 0
+        while !game.advance(w, 7) { steps += 1 }
+        assert steps > 2 && game.advance(w, 7)
+        pieces.add(move game)
+    }
+    assert whole == pieces
+}
+
+test "raport urwany z braku czasu mówi, ile gier się zmieściło" {
+    let w = World.new(told_tale())
+    let r = Report { planned: 200 }
+    assert r.text().starts_with("Nie starczyło czasu na żadną próbną grę.")
+    for seed in 0..3u32 { r.play(w, Setup { seed }) }
+    assert first_row(r).contains("każda gra doszła do końca (rozegrane: 3 z 200, dalej trwałoby to za długo)")
+}
+
+/// Rozmowa na starcie: węzeł `a` z podanymi odpowiedziami i `next`, a za nim `zly` i `dobry`, które kończą opowieść.
+priv fn parley(choices: Vec<Choice>, next: str) -> Report {
+    let sc = sound()
+    sc.goals = []
+    sc.endings = [Ending { id: "koniec", title: "Koniec", lines: [] }]
+    sc.scenes = [Scene { id: "s", on: .Start, nodes: [
+        Node { id: "a", say: [], choices: choices.clone(), next: next.clone() }
+        Node { id: "zly", say: [], effects: [.Finish("koniec")] }, Node { id: "dobry", say: [], effects: [.Finish("koniec")] }
+    ] }]
+    trial_of(sc, 3)
+}
+
+test "raport liczy węzły, do których rozmowa weszła, i odpowiedzi, które naprawdę dało się wybrać" {
+    // Zamknięta odpowiedź zostawia wbudowane „Dalej”, a to prowadzi do `next` węzła.
+    let shut = parley([Choice { text: "Nie.", needs: [.Fact { id: "x" }], locked: "Nie teraz.", then: Outcome { next: "zly" } }], "dobry")
+    assert [n.seen for n in shut.nodes] == [3, 0, 3] && shut.choices[0].seen == 0
+    // Odpowiedź autora może się nazywać tak samo.
+    let named = parley([Choice { text: "Dalej", then: Outcome { next: "dobry" } }], "")
+    assert [n.seen for n in named.nodes] == [3, 0, 3] && named.choices[0].seen == 3
+    // Po końcu opowieści nie ma następnego węzła.
+    let over = parley([Choice { text: "Dość.", then: Outcome { effects: [.Finish("koniec")], next: "zly" } }], "")
+    assert [n.seen for n in over.nodes] == [3, 0, 0]
 }

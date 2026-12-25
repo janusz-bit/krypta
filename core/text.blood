@@ -381,7 +381,7 @@ priv fn Game.offer(g: Game, v: View, id: str, mut offers: Vec<Offer>, mut blocke
             .Cast { .. } => {
                 let .Some(at) = best_aim(g, v, me, legal.aims) else { continue }
                 action = .Cast { unit: id.clone(), at }
-                words.push(" na ${at.label()} (${caught_words(g, v, id, at)}); inne pola: ${spans(legal.aims)}")
+                words.push(" na ${at.label()} (${caught_words(g, v, me, at)}); inne pola: ${spans(legal.aims)}")
             }
             .Throw { .. } => {
                 let spots = [at for at in g.throws(id) if at != me.at]
@@ -418,24 +418,27 @@ priv fn put(mut offers: Vec<Offer>, move key: str, move row: str, score: i32) {
 
 /// Pole czaru, które obejmie najwięcej przeciwników i najmniej swoich. Bez przeciwnika w zasięgu nie ma po co rzucać.
 priv fn best_aim(g: Game, v: View, me: UnitView, aims: Vec<Pos>) -> Option<Pos> {
+    // Zimny krąg to kwadrat 3×3, a Roztrzaskanie koło.
+    let circle = me.kind == .SkeletonMage
     let best: Option<Pos> = .None
     let top: i32 = 0
     for at in aims {
         let score: i32 = 0
         for u in v.units {
-            if u.at.dist_sq(at) > SHATTER.radius * SHATTER.radius || u.side == .Others || u.hp <= 0 { continue }
+            if (if circle { u.at.dist(at) > 1 } else { u.at.dist_sq(at) > SHATTER.radius * SHATTER.radius }) || u.side == .Others || u.hp <= 0 { continue }
             score += if u.side == me.side { -3 } else if u.stance == .Yielded { 0 } else { 2 }
         }
-        if score <= top || (me.kind != .SkeletonMage && !g.blast(me.id, at).any({ p => v.units.any { u => u.at == p && u.side != me.side } })) { continue }
+        if score <= top || (!circle && !g.blast(me.id, at).any({ p => v.units.any { u => u.at == p && u.side != me.side } })) { continue }
         top = score
         best = .Some(at)
     }
-    if best is .None && me.kind == .SkeletonMage && !aims.is_empty() { .Some(aims[0]) } else { best }
+    if best is .None && circle && !aims.is_empty() { .Some(aims[0]) } else { best }
 }
 
-priv fn caught_words(g: Game, v: View, unit: str, at: Pos) -> str {
-    let area = g.blast(unit, at)
-    let names = [u.name.clone() for u in v.units if u.hp > 0 && area.contains(u.at)]
+priv fn caught_words(g: Game, v: View, me: UnitView, at: Pos) -> str {
+    let circle = me.kind == .SkeletonMage
+    let area = g.blast(me.id, at)
+    let names = [u.name.clone() for u in v.units if u.hp > 0 && if circle { u.at.dist(at) <= 1 } else { area.contains(u.at) }]
     if names.is_empty() { "nikogo nie obejmie" } else { "obejmie: ${std.text.join(names, ", ")}" }
 }
 

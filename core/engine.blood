@@ -23,6 +23,8 @@ pub struct Play {
     pub looped: bool = false
     /// Pola drogi, na których płonął ogień niewidziany, gdy drużyna ruszała.
     pub blind: Vec<Pos> = []
+    /// Węzły, do których weszła rozmowa: numer sceny i węzła. Czyta je symulacja.
+    pub visits: Vec<(u64, u64)> = []
 }
 
 pub struct Game { pub world: World, pub state: State }

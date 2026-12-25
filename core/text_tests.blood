@@ -219,6 +219,20 @@ test "w walce każda czynność to jeden wiersz z szansą i gotową komendą" {
     for json in foes { assert_works(mut g, json) }
 }
 
+test "Zimny krąg w opisie obejmuje tych, na których naprawdę spadnie" {
+    let sc = hall(OPEN, at(4, 4), [hero("bran", .Fighter), hero("ilsa", .Wizard), hero("mira", .Rogue)], [foe("mag", .SkeletonMage, 9, 4, .Alert)])
+    let g = duel(sc, "bran")
+    g.state.units[2].at = at(7, 3)
+    until(mut g, "mag")
+    let row = row_with(g.describe(.Director), "- Zimny krąg")
+    assert row.contains("(obejmie: bran, ilsa)")
+    let action: Action = std.json.decode(offers_in(row)[0])?
+    let log = act_now(mut g, action)
+    let marked: Vec<Pos> = []
+    for r in log { if r.event is .Threatened { tiles, .. } { marked = tiles.clone() } }
+    assert [u.id.clone() for u in g.state.units if marked.contains(u.at)] == ["bran", "ilsa"]
+}
+
 test "poza walką czynność pokazuje się raz, z bohaterem, któremu pójdzie najlepiej, a agent widzi swoich" {
     let sc = hall(OPEN, at(3, 3), [hero("bran", .Fighter), hero("mira", .Rogue)], [])
     sc.places[0].props = [PropSpec { id: "kufer", kind: .Chest, at: at(5, 3), lock: 15, name: "Kufer" }]
