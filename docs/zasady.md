@@ -208,7 +208,7 @@ Schemat danych: `core/content.blood`.
   - `join` stawia bohatera obok drużyny, a gdy jest tam pełno, na najbliższym wolnym polu; w walce od razu daje mu inicjatywę. `leave` nie zabierze ostatniego bohatera z mapy.
   - `hurt` z ujemną wartością leczy do maksimum i nie stawia leżących na nogi. `supply` nie schodzi poniżej zera, a iskier jest najwyżej 3.
   - `milestone` działa najwyżej do poziomu 2. `add_goal` o znanym identyfikatorze nic nie robi, a `drop_goal` nie skreśla spełnionego celu.
-  - `stand_down` i `rouse` bez `unit` dotyczą wszystkich wrogów w miejscu; kto już odstąpił, rusza znów tylko wywołany wprost. `remove` nie dotyczy bohaterów.
+  - `stand_down` i `rouse` bez `unit` dotyczą wszystkich wrogów w miejscu; kto już odstąpił, rusza znów tylko wywołany wprost. `remove` nie dotyczy bohaterów, a mag zabrany z mapy zabiera ze sobą zapowiedź.
 - **Warunek `down`:** bohater leży, a inna istota zginęła, poddała się albo znikła, także w innym miejscu. Kogo nigdy nie było, ten nie przegrał. `no_foes`: nikt w miejscu nie walczy ani nie nasłuchuje.
 - **Cele** sprawdzają się po każdej komendzie i na początku rundy, w pętli, aż nic się nie zmieni: spełniony cel może dodać następny.
 - **Zwycięstwo** `victory` pada samo tylko w scenariuszu bez `endings`: gdy jest co najmniej jeden cel, wszystkie są spełnione, a żadna rozmowa ani moment nie czeka.

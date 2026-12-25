@@ -178,9 +178,13 @@ priv fn summon(w: World, mut p: Play, spawn: Spawn) fails { Refusal } {
     p.emit(.Risen(move id), seen, "")
 }
 
-/// Zabiera istotę z mapy, także w innym miejscu. Bohatera zabiera tylko `leave`.
+/// Zabiera istotę z mapy, także w innym miejscu, a z nią jej zapowiedź. Bohatera zabiera tylko `leave`.
 priv fn remove(w: World, mut p: Play, id: str) {
-    for u in mut p.state.units { if u.id == id && u.side != .Party { u.present = false } }
+    for i in 0..p.state.units.len() {
+        if p.state.units[i].id != id || p.state.units[i].side == .Party { continue }
+        break_threat(mut p, i)
+        p.state.units[i].present = false
+    }
     for board in mut p.state.boards { for u in mut board.away { if u.id == id { u.present = false } } }
     let _ = look(w, mut p)
 }
