@@ -1,0 +1,238 @@
+/// Losowe opowieści: sceny, warunki, skutki i rozmowy dobrane na ślepo, także bez sensu. Rdzeń ma je przeżyć
+/// bez zastoju, bo scenariusz może napisać każdy.
+namespace krypta.core
+
+const WILD_HALL: str = "############\n#..o...+...#\n#..%%..#...#\n#..~...#.*.#\n#......#...#\n#......#...#\n#......+...#\n############"
+
+priv fn one_of(mut dice: Rng, all: Vec<str>) -> str { all[pick(mut dice, all.len())].clone() }
+
+/// Imiona, których używają warunki i skutki. Ostatniego nie ma nigdzie, a gościa dopiero wprowadza `spawn`.
+priv fn any_unit(mut dice: Rng) -> str { one_of(mut dice, ["bran", "ilsa", "mira", "kosc", "mag", "wojt", "duch", "gosc", "nikt"]) }
+
+priv fn any_hero(mut dice: Rng) -> str { one_of(mut dice, ["bran", "ilsa", "mira"]) }
+
+priv fn any_fact(mut dice: Rng) -> str { one_of(mut dice, ["f1", "f2", "f3"]) }
+
+priv fn any_place(mut dice: Rng) -> str { one_of(mut dice, ["sala", "krypta", "kaplica"]) }
+
+priv fn any_prop(mut dice: Rng) -> str { one_of(mut dice, ["drzwi-7-1", "drzwi-7-6", "znicz-9-3", "skrytka", "schody", "nic"]) }
+
+priv fn any_pos(mut dice: Rng) -> Pos { at(dice.die(14) - 2, dice.die(10) - 2) }
+
+priv fn wild_cond(mut dice: Rng) -> Cond {
+    match dice.die(12) {
+        1 | 2 => .Fact { id: any_fact(mut dice) }
+        3 => .Fact { id: any_fact(mut dice), at_least: .Some(dice.die(4) - 2) }
+        4 => .Down(any_unit(mut dice))
+        5 => .NoFoes
+        6 => .PartyIn(one_of(mut dice, ["lewa", "prawa"]))
+        7 => .With(any_hero(mut dice))
+        8 => .Honoured { hero: any_hero(mut dice), times: dice.die(2) }
+        9 => .Wronged { hero: any_hero(mut dice), times: dice.die(2) }
+        10 => .GoalDone(one_of(mut dice, ["c1", "c2", "c3"]))
+        11 => .At(any_place(mut dice))
+        _ => if dice.die(2) == 1 { .Round(dice.die(4)) } else { .Candles(dice.die(4)) }
+    }
+}
+
+priv fn wild_conds(mut dice: Rng) -> Vec<Cond> { if dice.die(3) == 1 { [wild_cond(mut dice)] } else { [] } }
+
+priv fn wild_goal(mut dice: Rng) -> Goal { Goal { id: one_of(mut dice, ["c1", "c2", "c3"]), text: "Cel", done: [wild_cond(mut dice)] } }
+
+priv fn wild_effect(mut dice: Rng, scenes: u64) -> Effect {
+    let kinds: [Kind; 3] = [.Skeleton, .SkeletonMage, .Villager]
+    match dice.die(28) {
+        1 | 2 => .Say { who: any_unit(mut dice), text: "…" }
+        3 | 4 => .Set { fact: any_fact(mut dice), value: dice.die(3) - 1 }
+        5 => .Add { fact: any_fact(mut dice), by: dice.die(3) - 2 }
+        6 | 7 => .Tick { clock: "mur", by: dice.die(4) - 2 }
+        8 => .Remember { hero: any_hero(mut dice), honoured: dice.die(2) == 1, text: one_of(mut dice, ["Tak.", "Nie."]) }
+        9 => .Spawn(foe("gosc", kinds[pick(mut dice, 3)], dice.die(12) - 1, dice.die(8) - 1, .Watching))
+        10 => .Remove(any_unit(mut dice))
+        11 => .StandDown(if dice.die(2) == 1 { "" } else { any_unit(mut dice) })
+        12 => .Rouse(if dice.die(2) == 1 { "" } else { any_unit(mut dice) })
+        13 => .AddGoal(wild_goal(mut dice))
+        14 => .FinishGoal(one_of(mut dice, ["c1", "c2", "c3"]))
+        15 => .DropGoal(one_of(mut dice, ["c1", "c2", "c3"]))
+        16 => .Supply { candles: dice.die(5) - 3, sparks: dice.die(5) - 3 }
+        17 => .Join(any_hero(mut dice))
+        18 => .Leave(any_hero(mut dice))
+        19 => .Light { prop: any_prop(mut dice), lit: dice.die(2) == 1 }
+        20 => .Open { prop: any_prop(mut dice), open: dice.die(3) > 1 }
+        21 => .Reveal(any_prop(mut dice))
+        22 => .Ignite(any_pos(mut dice))
+        23 => .Noise { at: any_pos(mut dice), loud: dice.die(12) }
+        24 => .Hurt { unit: if dice.die(2) == 1 { "" } else { any_unit(mut dice) }, amount: [99i32, 3, -5][pick(mut dice, 3)] }
+        25 => .Milestone
+        26 => .Travel { place: any_place(mut dice) }
+        27 => .Play("s${pick(mut dice, scenes)}")
+        // Koniec ma być rzadki, bo inaczej nie ma czego sprawdzać.
+        _ => if dice.die(4) == 1 { .Finish("koniec") } else { .Set { fact: any_fact(mut dice) } }
+    }
+}
+
+priv fn wild_effects(mut dice: Rng, scenes: u64) -> Vec<Effect> { [wild_effect(mut dice, scenes) for _ in 1..dice.die(4)] }
+
+priv fn wild_moment(mut dice: Rng) -> Moment {
+    match dice.die(16) {
+        1 => .Start
+        2 | 3 => .Enter(any_place(mut dice))
+        4 | 5 => .Zone(one_of(mut dice, ["lewa", "prawa"]))
+        6 | 7 => .Talk(any_unit(mut dice))
+        8 => .Use(any_prop(mut dice))
+        9 => .Down(any_unit(mut dice))
+        10 => .BattleStarted(any_place(mut dice))
+        11 => .BattleWon(any_place(mut dice))
+        12 => .Round(dice.die(3))
+        13 => .Rested
+        14 => .GoalDone(one_of(mut dice, ["c1", "c2", "c3"]))
+        15 => .Clock("mur")
+        _ => .PartyDown
+    }
+}
+
+priv fn wild_lines(mut dice: Rng) -> Vec<Line> { [Line { who: any_unit(mut dice), text: "…", needs: wild_conds(mut dice) } for _ in 0..dice.die(2)] }
+
+/// Następny węzeł, koniec rozmowy albo węzeł, którego nie ma.
+priv fn wild_next(mut dice: Rng) -> str { one_of(mut dice, ["", "", "n0", "n1", "brak"]) }
+
+priv fn wild_outcome(mut dice: Rng, scenes: u64) -> Outcome { Outcome { say: wild_lines(mut dice), effects: wild_effects(mut dice, scenes), next: wild_next(mut dice) } }
+
+priv fn wild_choice(mut dice: Rng, scenes: u64) -> Choice {
+    let c = Choice {
+        text: "?", who: if dice.die(4) == 1 { any_hero(mut dice) } else { "" }, needs: wild_conds(mut dice), locked: if dice.die(2) == 1 { "Nie teraz." } else { "" }
+        stakes: if dice.die(3) == 1 { [Stake { hero: any_hero(mut dice), honoured: dice.die(2) == 1, text: "Wybór." }] } else { [] }
+        then: wild_outcome(mut dice, scenes)
+    }
+    if dice.die(2) == 1 {
+        let skills: [Skill; 5] = [.Might, .Agility, .Lore, .Voice, .Wits]
+        c.check = .Some(CheckSpec { skill: skills[pick(mut dice, 5)], dc: 5 + dice.die(15), factors: [Factor { text: "coś", by: 2, needs: wild_conds(mut dice) }] })
+        if dice.die(2) == 1 { c.cost = .Some(wild_outcome(mut dice, scenes)) }
+        if dice.die(4) > 1 { c.failed = .Some(wild_outcome(mut dice, scenes)) }
+    }
+    c
+}
+
+priv fn wild_tale(seed: u32) -> Scenario {
+    let dice = Rng.new(seed + 7000)
+    let count = pick(mut dice, 10) + 6
+    let heroes: Vec<HeroSpec> = [hero("bran", .Fighter), hero("ilsa", .Wizard), HeroSpec { id: "mira", kind: .Rogue, name: "mira", present: dice.die(2) == 1 }]
+    let sc = hall(WILD_HALL, at(2, 5), move heroes, [])
+    sc.places[0].props = [
+        PropSpec { id: "schody", kind: .Stairs, at: at(1, 1), to: "krypta" }, PropSpec { id: "skrytka", kind: .Chest, at: at(10, 1), hidden: 12, lock: 12 }
+        PropSpec { id: "beczka", kind: .Barrel, at: at(5, 3) }
+    ]
+    sc.places[0].zones = [Zone { id: "lewa", at: at(1, 1), size: at(3, 6) }, Zone { id: "prawa", at: at(5, 1), size: at(6, 6) }]
+    let below = sc.places[0].clone()
+    below.id = "krypta"
+    below.dark = true
+    below.props[0].to = "kaplica"
+    let chapel = sc.places[0].clone()
+    chapel.id = "kaplica"
+    chapel.props[0].to = "sala"
+    // Bez bezpiecznego miejsca klęska kończy opowieść, a z nim toczy się dalej.
+    chapel.safe = dice.die(3) > 1
+    let stances: [Stance; 3] = [.Asleep, .Watching, .Alert]
+    sc.places[0].units = [foe("kosc", .Skeleton, 9, 5, stances[pick(mut dice, 3)]), foe("wojt", .Villager, 6, 2, .Watching)]
+    below.units = [foe("mag", .SkeletonMage, 9, 2, stances[pick(mut dice, 3)])]
+    chapel.units = [foe("duch", .Skeleton, 9, 5, .Asleep)]
+    sc.places.push(move below)
+    sc.places.push(move chapel)
+    if dice.die(3) == 1 { sc.places.swap(0, 2) }
+    sc.clocks = [Clock { id: "mur", name: "Mur", size: 3 }]
+    sc.goals = [Goal { id: "c1", text: "Cel", done: [wild_cond(mut dice)] }]
+    if dice.die(2) == 1 { sc.endings = [Ending { id: "koniec", title: "Koniec", lines: [Epilogue { text: "…", needs: wild_conds(mut dice) }] }] }
+    for i in 0..count {
+        sc.scenes.push(Scene {
+            id: "s$i", on: wild_moment(mut dice), needs: wild_conds(mut dice), unless: wild_conds(mut dice), again: dice.die(3) == 1
+            effects: wild_effects(mut dice, count)
+            nodes: if dice.die(2) == 1 {
+                [Node { id: "n$k", say: wild_lines(mut dice), choices: [wild_choice(mut dice, count) for _ in 1..dice.die(4)], effects: wild_effects(mut dice, count), next: wild_next(mut dice) } for k in 0..2]
+            } else { [] }
+        })
+    }
+    sc.director_budget = 3
+    sc
+}
+
+/// Następna czynność z tych, które pokazuje gra. Odmowa oznaczałaby, że gra kłamie.
+priv fn wild_step(g: Game, mut dice: Rng) -> Action {
+    let v = g.view(.Party)
+    let .Some(t) = v.talk else {
+        if v.mode == .Battle && dice.die(3) == 1 { return .EndTurn(v.current) }
+        return offered(g, mut dice)
+    }
+    let open = [c.clone() for c in t.choices if c.locked.is_empty()]
+    let c = open[pick(mut dice, open.len())]
+    .Choose { choice: c.index, hero: if c.previews.is_empty() { "" } else { c.previews[pick(mut dice, c.previews.len())].who.clone() }, spark: !c.previews.is_empty() && v.sparks > 0 && dice.die(2) == 1 }
+}
+
+/// Zawsze jest co zrobić: odpowiedź, tura bohatera albo ktoś na nogach.
+priv fn assert_alive(g: Game) {
+    let v = g.view(.Party)
+    match v.mode {
+        .Over => { assert v.ending is .Some(_) && v.talk is .None }
+        .Talk => { assert talking(g).choices.any({ c => c.locked.is_empty() }) }
+        .Battle => { assert g.legal(v.current).deeds.any({ d => d.reason.is_empty() }) }
+        .Explore => {
+            let up = [u.id.clone() for u in v.units if u.side == .Party && u.hp > 0]
+            assert !up.is_empty() && g.legal(up[0]).deeds.any({ d => d.reason.is_empty() }) && g.state.waiting.is_empty()
+        }
+    }
+    assert v.candles >= 0 && v.sparks >= 0 && v.sparks <= 3 && v.level <= 2 && v.clocks[0].value >= 0 && v.clocks[0].value <= 3
+    let sums = [q.id.clone() for q in v.goals]
+    for i in 0..sums.len() { for j in 0..i { assert sums[i] != sums[j] } }
+}
+
+/// Komenda na chybił trafił, zwykle błędna. Mówi, czy ją odrzucono.
+priv fn wild_command(mut dice: Rng) -> Command {
+    match dice.die(6) {
+        1 => .Act(.Choose { choice: dice.die(5) - 2, hero: any_unit(mut dice), spark: dice.die(2) == 1 })
+        2 => .Act(.Talk { unit: any_unit(mut dice), to: any_unit(mut dice) })
+        3 => .Act(.Rest(dice.die(2) == 1))
+        4 => .Act(.Use { unit: any_hero(mut dice), thing: any_prop(mut dice), verb: if dice.die(2) == 1 { .Go } else { .Open } })
+        // Dwa skutki, z których drugi zwykle jest zły, sprawdzają cofanie.
+        _ => .Direct([.Set { fact: "f1", value: dice.die(3) }, wild_effect(mut dice, 6)])
+    }
+}
+
+test "sto losowych opowieści: żadna nie utyka, powtórka daje ten sam skrót, a odmowa niczego nie zmienia" {
+    let over: i32 = 0
+    let talked: i32 = 0
+    let fought: i32 = 0
+    let refused: i32 = 0
+    let travelled: i32 = 0
+    let burned: i32 = 0
+    for seed in 0..100u32 {
+        let sc = wild_tale(seed)
+        let dice = Rng.new(seed)
+        let (g, opening) = fresh(sc, Setup { seed })
+        assert_alive(g)
+        let played: Vec<Command> = []
+        let log = opening.clone()
+        for _ in 0..60 {
+            if g.view(.Party).mode == .Over { break }
+            let stray = wild_command(mut dice)
+            let before = g.checksum()
+            let done = try { log.append_move(g.apply(stray)?); true } catch { Refusal { why } => { assert !why.is_empty(); false } }
+            if done { played.push(move stray) } else { refused += 1; assert g.checksum() == before }
+            assert_alive(g)
+            if g.view(.Party).mode == .Over { break }
+            let next = Command.Act(wild_step(g, mut dice))
+            log.append_move(run(mut g, next))
+            played.push(move next)
+            assert_alive(g)
+            assert_sane(g)
+        }
+        let (again, _) = fresh(sc, Setup { seed })
+        for command in played { let _ = run(mut again, command) }
+        assert again.checksum() == g.checksum()
+        if g.view(.Party).mode == .Over { over += 1 }
+        if log.any({ r => r.event is .TalkStarted(_) }) { talked += 1 }
+        if log.any({ r => r.event is .BattleStarted }) { fought += 1 }
+        if log.any({ r => r.event is .Travelled(_) }) { travelled += 1 }
+        if log.any({ r => r.event is .FireSpread { .. } }) { burned += 1 }
+    }
+    // Generator, który niczego nie uruchamia, niczego by nie sprawdzał.
+    assert over > 20 && over < 80 && talked > 60 && fought > 50 && travelled > 20 && burned > 40 && refused > 1000
+}

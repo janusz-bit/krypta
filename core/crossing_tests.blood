@@ -99,3 +99,22 @@ test "wyniesiony za próg nadal jest powalony, a nie zaginiony" {
     }
     assert heard == ["ilsa leży za progiem"]
 }
+
+test "sceny, które na zmianę zaczynają i kończą walkę, oddają w końcu komuś turę" {
+    // Cele przesuwają chwilę, w której wyczerpie się cierpliwość silnika: raz wypada w walce, raz poza nią.
+    for extra in 0..5u64 {
+        let sc = stage([
+            cue("proba", [.Rouse("kosc")])
+            Scene { id: "zgoda", on: .BattleStarted("sala"), again: true, effects: [.StandDown("kosc")] }
+            Scene { id: "zwada", on: .BattleWon("sala"), again: true, effects: [.Rouse("kosc")] }
+        ])
+        sc.goals = [Goal { id: "g$i", text: "g", done: [.Round(i.to_i32())] } for i in 0..extra]
+        let (g, _) = fresh(sc, Setup { seed: 1 })
+        let _ = step_in(mut g)
+        for _ in 0..3 {
+            let v = g.view(.Party)
+            assert v.mode == .Explore || !v.current.is_empty()
+            let _ = act_now(mut g, if v.mode == .Battle { .EndTurn(v.current) } else { .Torch { unit: "ilsa", lit: !someone(g, "ilsa").torch } })
+        }
+    }
+}

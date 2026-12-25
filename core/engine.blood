@@ -15,6 +15,8 @@ pub struct Play {
     pub depth: u64 = 0
     /// Drużyna leży po klęsce: rozmowy ze scen poczekają w `State.waiting`, aż się obudzi.
     pub asleep: bool = false
+    /// Sceny zapętliły się i milczą do końca tej czynności.
+    pub muted: bool = false
 }
 
 pub struct Game { pub world: World, pub state: State }
@@ -45,7 +47,7 @@ pub fn Play.travelled(p: Play, since: u64) -> bool {
 /// czeka na swoją kolej w `State.due`, a po końcu opowieści już się nie liczy. Czeka też moment ze zbyt
 /// głęboko zagnieżdżonej sceny: dwie sceny, które budzą się nawzajem, nie zatrzymają gry.
 pub fn trigger(w: World, mut p: Play, move moment: Moment) {
-    if !p.state.ending.is_empty() { return }
+    if !p.state.ending.is_empty() || p.muted { return }
     if p.state.talk is .None && p.state.waiting.is_empty() && p.state.due.is_empty() && p.depth < MAX_NESTED { return happen(w, mut p, moment) }
     let place = p.state.place
     p.state.due.push(Due { moment: move moment, place })
@@ -466,7 +468,12 @@ priv fn torch(w: World, mut p: Play, unit: u64, lit: bool) fails { Refusal } {
 priv fn settle(w: World, mut p: Play) {
     for _ in 0..MAX_SETTLE { if !settle_step(w, mut p) { return } }
     // Sceny powalają drużynę za każdym razem, gdy się budzi: bez nikogo na nogach nie byłoby już czym grać.
-    if p.state.talk is .None && !p.state.standing(w) { conclude(w, mut p, DEFEAT) }
+    if p.state.talk is .None && !p.state.standing(w) { return conclude(w, mut p, DEFEAT) }
+    // Bez scen kolejka zawsze dochodzi do czyjejś czynności, więc walka nie zostanie między turami.
+    p.muted = true
+    p.state.due = []
+    for _ in 0..MAX_SETTLE { if !settle_step(w, mut p) { break } }
+    p.muted = false
 }
 
 /// Robi jedną rzecz i zwraca `true` albo `false`, gdy czeka się już na czyjąś czynność. Po każdej

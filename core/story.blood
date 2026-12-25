@@ -316,6 +316,7 @@ priv fn play(w: World, mut p: Play, i: u64) {
 /// Scena może zmienić wszystko, łącznie z miejscem, więc po powrocie nie wolno ufać starym numerom.
 /// Po podróży szuka dalej tylko moment, który nie dotyczy miejsca (`Moment.local`).
 pub fn happen(w: World, mut p: Play, moment: Moment) {
+    if p.muted { return }
     let place = p.state.place
     for i in 0..w.scenario.scenes.len() {
         if w.scenario.scenes[i].on != moment || !fits(w, p.state, i) { continue }
