@@ -3,9 +3,9 @@
 namespace krypta.core
 
 /// Od takiej premii w danej cesze towarzysz umie pomóc.
-const HELPER_SKILL: i32 = 2
-const HELPER_RANGE: i32 = 6
-const ASSIST: i32 = 2
+pub const HELPER_SKILL: i32 = 2
+pub const HELPER_RANGE: i32 = 6
+pub const ASSIST: i32 = 2
 
 /// Czy bohater trzyma urazę: jego wartość złamano więcej razy, niż uszanowano.
 pub fn State.resents(s: State, hero: str) -> bool { s.remembered(hero, false) > s.remembered(hero, true) }

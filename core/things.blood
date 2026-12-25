@@ -1,21 +1,21 @@
 /// Rzeczy na mapie: czasowniki, ogień, schody i podróż (`docs/zasady.md` 4 i 5).
 namespace krypta.core
 
-const BURN: Dice = Dice { count: 1, sides: 6 }
+pub const BURN: Dice = Dice { count: 1, sides: 6 }
 
 pub const DOOR_NOISE: i32 = 2
 /// Nieudany albo okupiony zamek.
-const LOCK_NOISE: i32 = 4
+pub const LOCK_NOISE: i32 = 4
 /// Przepchnięcie skrzyń i odsunięcie płyty.
-const PUSH_NOISE: i32 = 5
-const BASH_NOISE: i32 = 8
+pub const PUSH_NOISE: i32 = 5
+pub const BASH_NOISE: i32 = 8
 /// Obrażenia tego, kto wyważył z kosztem.
-const BASH_COST: i32 = 4
+pub const BASH_COST: i32 = 4
 const AFLAME: str = "Tu płonie ogień."
 /// Kto podpala, nie robi tego pod własnymi nogami.
 const STEP_OFF: str = "Najpierw zejdź z tego pola."
 /// Z tylu pól przytomny bohater zauważa ukryte rzeczy.
-const SPOT_RANGE: i32 = 5
+pub const SPOT_RANGE: i32 = 5
 
 // --- Czasowniki -----------------------------------------------------------------
 
@@ -34,6 +34,27 @@ priv fn offers(t: Thing) -> Vec<Verb> {
     }
     if t.flammable() { out.push(.Light) }
     out
+}
+
+/// Co rzecz danego rodzaju robi na mapie: to, co autor musi wiedzieć, zanim ją postawi.
+pub struct PropTraits {
+    /// Tyle chwil płonie; 0 oznacza, że się nie zapali.
+    pub fuel: u8
+    pub solid: bool
+    pub covers: bool
+    /// Zamknięta nie przepuszcza wzroku.
+    pub blocks_sight: bool
+    pub lights: bool
+    /// Czasowniki z każdego stanu: zamkniętej, z zamkiem, otwartej i zapalonej.
+    pub verbs: Vec<Verb>
+}
+
+pub fn PropKind.traits(k: PropKind) -> PropTraits {
+    let shut = Thing { id: "", kind: k, name: "", at: Pos { x: 0, y: 0 } }
+    let states = [shut.clone(), Thing { lock: 1, ..shut.clone() }, Thing { open: true, ..shut.clone() }, Thing { lit: true, ..shut.clone() }]
+    let verbs: Vec<Verb> = []
+    for t in states { for v in offers(t) { if !verbs.contains(v) { verbs.push(v) } } }
+    PropTraits { fuel: k.fuel(), solid: shut.solid(), covers: shut.covers(), blocks_sight: shut.shut(), lights: k.shines(), verbs: move verbs }
 }
 
 /// Czasowniki dla tego bohatera. Z Zimnym płomieniem da się zgasić każdą rzecz, na której polu widać ogień.

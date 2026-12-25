@@ -34,6 +34,10 @@ struct WaitArgs { since: Option<u64> = .None, timeout_seconds: u64 = 30, perspec
 @std.Json(deny_unknown_fields)
 struct NoArgs {}
 
+@derive(std.Json, Copy)
+@std.Json(deny_unknown_fields)
+struct GuideArgs { topic: Option<Topic> = .None }
+
 @derive(std.Json)
 @std.Json(deny_unknown_fields)
 struct CheckArgs { mission: krypta.core.Scenario }
@@ -140,8 +144,8 @@ pub fn run_tool(mut t: Table, root: str, call: mcp.Tool.Call) -> Step needs { Di
                 answer(if lines.is_empty() { "Nie ma jeszcze scenariuszy. Napisz pierwszy: `mission_guide`." } else { std.text.join(lines, "\n") })
             }
             "mission_guide" => {
-                let _ = call.decode<NoArgs>()?
-                answer(mission_text())
+                let GuideArgs { topic } = call.decode<GuideArgs>()?
+                answer(mission_text(topic))
             }
             "check_mission" => {
                 let CheckArgs { mission } = call.decode<CheckArgs>()?

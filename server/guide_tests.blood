@@ -1,0 +1,285 @@
+/// Przewodnik i schematy narzędzi powstają z księgi typów, więc testy chodzą po niej, a nie po liście.
+namespace krypta.server
+
+priv fn chars(text: str) -> u64 {
+    let n: u64 = 0
+    for _ in text.chars() { n += 1 }
+    n
+}
+
+priv fn page(name: str) -> str {
+    let topic: Option<Topic> = match name { "scenario" => .Some(.Scenario), "catalog" => .Some(.Catalog), "rules" => .Some(.Rules), "example" => .Some(.Example), _ => .None }
+    mission_text(topic)
+}
+
+/// Rozdział o typie: od jego nagłówka do następnego.
+priv fn chapter(text: str, name: str) -> str {
+    let from = text.find("## $name —") catch { NotFound => text.len() }
+    if from == text.len() { return "" }
+    let rest = text[from + 3..text.len()].clone()
+    let to = rest.find("\n\n") catch { NotFound => rest.len() }
+    rest[0..to].clone()
+}
+
+priv fn line_of(text: str, head: str) -> str {
+    for line in text.lines() { if line.starts_with(head) { return line.clone() } }
+    ""
+}
+
+priv fn json_tag<T: std.Json>(value: T) -> str { std.json.encode(value).replace("\"", "") }
+
+test "format obejmuje każdy typ, wariant i pole dostępne ze scenariusza" {
+    let book = krypta.core.Book.game()
+    let text = page("scenario")
+    let missing: Vec<str> = []
+    for name in book.reachable("Scenario") {
+        let t = book.find(name) ?? krypta.core.TypeDoc { name: "", doc: "", fields: [], variants: [] }
+        let part = chapter(text, name)
+        if part.is_empty() { missing.push(name.clone()); continue }
+        for f in t.fields { if line_of(part, "${f.key} ").is_empty() && line_of(part, "${f.key}? ").is_empty() { missing.push("$name.${f.key}") } }
+        for v in t.variants {
+            // `finish` nie może trafić na wiersz `finish_goal`.
+            let own = line_of(part, if v.fields.is_empty() { "- ${v.tag} —" } else { "- ${v.tag}{" })
+            let head = if t.tagged() { own[0..own.len()] } else { part[0..part.len()] }
+            if !head.contains(v.tag) { missing.push("$name.${v.tag}") }
+            for f in v.fields { if !head.contains(f.key) { missing.push("$name.${v.tag}.${f.key}") } }
+        }
+    }
+    assert "$missing" == "[]"
+}
+
+test "granice, domyślne i listy stoją przy swoich polach" {
+    let text = page("scenario")
+    let root = chapter(text, "Scenario")
+    assert line_of(root, "candles? ").contains("0..20") && line_of(root, "candles? ").contains("=3")
+    assert line_of(root, "heroes ").contains("[HeroSpec]") && line_of(root, "heroes ").contains("1..4")
+    assert line_of(root, "title ").contains("1..60")
+    assert line_of(chapter(text, "HeroSpec"), "value? ").contains("→value")
+    assert line_of(chapter(text, "Effect"), "- noise{").contains("1..12")
+}
+
+test "bez tematu jest format z przykładem i listą tematów" {
+    let whole = page("")
+    assert whole.contains(page("scenario"))
+    assert whole.contains("Przykład:") && whole.contains(EXAMPLE)
+    for name in ["scenario", "catalog", "rules", "example"] { assert whole.contains("`$name`") }
+    assert page("example").contains(EXAMPLE)
+}
+
+test "każdy temat mieści się w swoim limicie" {
+    for (name, most) in [("", 16_000u64), ("scenario", 16_000), ("catalog", 8_000), ("rules", 8_000), ("example", 8_000)] {
+        let text = page(name)
+        assert "$name: ${chars(text) <= most}" == "$name: true"
+    }
+}
+
+test "mission_guide oddaje agentowi wybrany temat, a nieznanego odmawia" {
+    provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
+        let lab = Lab.open()?
+        defer lab.close()
+        for name in ["", "scenario", "catalog", "rules", "example"] {
+            let got = use_tool(mut lab, "mission_guide", if name.is_empty() { "{}" } else { "{\"topic\":\"$name\"}" })?
+            assert "$name ${!got.failed && got.text == page(name)}" == "$name true"
+        }
+        let got = use_tool(mut lab, "mission_guide", r#"{"topic":"potwory"}"#)?
+        assert got.failed && got.text.contains("Złe argumenty")
+    }
+}
+
+test "katalog podaje liczby każdej istoty i każdej rzeczy, i talenty" {
+    let book = krypta.core.Book.game()
+    let text = page("catalog")
+    let wrong: Vec<str> = []
+    for v in (book.find("Kind") ?? krypta.core.TypeDoc { name: "", doc: "", fields: [], variants: [] }).variants {
+        let line = line_of(text, "- ${v.tag}:")
+        try {
+            let kind: krypta.core.Kind = std.json.decode("\"${v.tag}\"")?
+            let stats = kind.stats()
+            if !line.contains("KP ${stats.ac}") || !line.contains("PW ${stats.hp}") { wrong.push(v.tag.clone()) }
+            for a in stats.attacks { if !line.contains(a.id.name()) { wrong.push("${v.tag}: ${a.id.name()}") } }
+            if stats.vulnerable.is_some() && !line.contains("wrażliwy") { wrong.push("${v.tag}: słabość") }
+        } catch { e => wrong.push(e.format()) }
+    }
+    for v in (book.find("PropKind") ?? krypta.core.TypeDoc { name: "", doc: "", fields: [], variants: [] }).variants {
+        let line = line_of(text, "- ${v.tag}:")
+        try {
+            let kind: krypta.core.PropKind = std.json.decode("\"${v.tag}\"")?
+            let traits = kind.traits()
+            for verb in traits.verbs { if !line.contains(json_tag(verb)) { wrong.push("${v.tag}: ${json_tag(verb)}") } }
+            if line.contains("płonie") != (traits.fuel > 0) { wrong.push("${v.tag}: ogień") }
+            if line.contains("zajmuje pole") != traits.solid { wrong.push("${v.tag}: pole") }
+            if line.contains("daje osłonę") != traits.covers { wrong.push("${v.tag}: osłona") }
+            if line.contains("zasłania") != traits.blocks_sight { wrong.push("${v.tag}: wzrok") }
+            if line.contains("świeci") != traits.lights { wrong.push("${v.tag}: światło") }
+        } catch { e => wrong.push(e.format()) }
+    }
+    for v in (book.find("Talent") ?? krypta.core.TypeDoc { name: "", doc: "", fields: [], variants: [] }).variants {
+        try {
+            let talent: krypta.core.Talent = std.json.decode("\"${v.tag}\"")?
+            if !line_of(text, "- ${v.tag}:").contains(talent.text().rule) { wrong.push(v.tag.clone()) }
+        } catch { e => wrong.push(e.format()) }
+    }
+    assert "$wrong" == "[]"
+}
+
+test "zasady mówią o wszystkim, co autor musi wiedzieć o starciu" {
+    let text = page("rules")
+    for part in ["## Próba", "## Światło", "## Hałas", "## Ogień", "## Zapasy", "## Boty", "## Walka"] { assert "$part ${text.contains(part)}" == "$part true" }
+    // Każda liczba stoi przy tym, czego dotyczy, i pochodzi z rdzenia.
+    let said: Vec<str> = [
+        "Brak najwyżej ${krypta.core.COST_MARGIN} to", "najwyżej ${krypta.core.MAX_SPARKS},", "premią co najmniej +${krypta.core.HELPER_SKILL}"
+        "do ${krypta.core.HELPER_RANGE} pól", "daje +${krypta.core.ASSIST},", "wrogów do ${krypta.core.ALARM} pól", "przez ${krypta.core.TRAIL_ROUNDS} rundy"
+        "(-${krypta.core.WOUND_COST} do maksimum PW", "bohatera (${krypta.core.TORCH_LIGHT} pól)", "znicz (${krypta.core.BRAZIER_LIGHT}), ogień (${krypta.core.FIRE_LIGHT})"
+        "do ${krypta.core.NEAR} pól widać", "w świetle do ${krypta.core.NOTICE} pól", "w ciemności do ${krypta.core.NEAR}", "sam z ${krypta.core.SPOT_RANGE} pól"
+        "(+${krypta.core.MUFFLE} za ścianą", "do ${krypta.core.PROWL} pól na chwilę", "krok ${krypta.core.STEP_NOISE},", "drużyna razem ${krypta.core.PARTY_NOISE},"
+        "gruz +${krypta.core.RUBBLE_NOISE},", "dźwignia ${krypta.core.DOOR_NOISE},", "zły zamek ${krypta.core.LOCK_NOISE},", "(rzut do ${krypta.core.STONE_RANGE} pól) ${krypta.core.STONE_NOISE},"
+        "płyta ${krypta.core.PUSH_NOISE},", "strzał ${krypta.core.SHOT_NOISE},", "wręcz ${krypta.core.MELEE_NOISE},", "wyważanie ${krypta.core.BASH_NOISE},"
+        "początek walki ${krypta.core.BATTLE_NOISE},", "Roztrzaskanie ${krypta.core.SHATTER.loud}.", "dostaje ${krypta.core.BURN.count}k${krypta.core.BURN.sides};", "albo ${krypta.core.STEPS_PER_MOMENT} kroków"
+        "dodaje ${krypta.core.SNEAK.count}k${krypta.core.SNEAK.sides} celowi"
+    ]
+    for m in krypta.core.edge_list() { said.push("${m.text} ${if m.by > 0 { "+" } else { "" }}${m.by}") }
+    let wits: Vec<i32> = []
+    for kind in krypta.core.ALL_KINDS { if kind.stats().side == .Party { wits.push(kind.stats().skills.wits) } }
+    wits.sort()
+    said.push("czujność od +${wits[0]} do +${wits[wits.len() - 1]}")
+    said.push("`hidden` powyżej ${10 + wits[wits.len() - 1]}")
+    let missing: Vec<str> = [phrase.clone() for phrase in said if !text.contains(phrase)]
+    assert "$missing" == "[]"
+}
+
+test "format nazywa rzeczy ze znaków mapy tak jak gra" {
+    let text = page("scenario")
+    let row = "\"........\""
+    let rows = std.text.join([row.clone() for _ in 0..7], ",")
+    let json = "{\"id\":\"z\",\"title\":\"z\",\"intro\":\"\",\"heroes\":[{\"id\":\"bran\",\"kind\":\"fighter\",\"name\":\"B\"}],\"places\":[{\"id\":\"p\",\"name\":\"P\",\"map\":[\".o%+*...\",$rows],\"entries\":[{\"id\":\"a\",\"at\":[1,2]}]}]}"
+    let scenario: krypta.core.Scenario = std.json.decode(json)?
+    let (game, _) = krypta.core.Game.new(move scenario, krypta.core.Setup { seed: 1 })?
+    let things = game.view(.Director).things
+    assert things.len() == 4
+    for t in things {
+        let prefix = t.id.split("-")[0].clone()
+        assert "$prefix ${text.contains("`$prefix-x-y`")}" == "$prefix true"
+    }
+}
+
+priv fn refers_word(r: krypta.core.Refers) -> str {
+    match r {
+        .Nothing => "", .Unit => "unit", .Npc => "npc", .Hero => "hero", .Foe => "foe", .Target => "target", .Controlled => "controlled"
+        .Prop => "prop", .Zone => "zone", .Place => "place", .Entry => "entry", .Scene => "scene", .Node => "node", .Goal => "goal"
+        .Clock => "clock", .Ending => "ending", .Value => "value", .Fact => "fact", .Attack => "attack"
+    }
+}
+
+/// Co musi stać w wierszu pola: rodzaj, granice, domyślna i rodzaje rzeczy.
+priv fn expected_marks(f: krypta.core.FieldDoc) -> Vec<str> {
+    let out: Vec<str> = []
+    if f.refers != .Nothing { out.push("→${refers_word(f.refers)}${if f.open { "+" } else { "" }}") }
+    let low: Option<i64> = f.min
+    let high: Option<i64> = f.max
+    if f.least is .Some(n) { low = .Some(n.to_i64()) }
+    if f.most is .Some(n) { high = .Some(n.to_i64()) }
+    match (low, high) {
+        (.Some(l), .Some(h)) => out.push("$l..$h")
+        (.Some(l), .None) => out.push("≥$l")
+        (.None, .Some(h)) => out.push("≤$h")
+        (.None, .None) => {}
+    }
+    let unsaid: Vec<str> = ["", "\"\"", "[]", "null", "false"]
+    if !unsaid.contains(f.default) { out.push("=${f.default.replace("\"", "")}") }
+    if !f.kinds.is_empty() { out.push("tylko:${std.text.join(f.kinds, ",")}") }
+    out
+}
+
+/// Opis jednego pola w wierszu rekordu albo wewnątrz `{…}` wariantu.
+priv fn field_text(part: str, t: krypta.core.TypeDoc, tag: str, key: str) -> str {
+    if !t.tagged() {
+        let plain = line_of(part, "$key ")
+        return if plain.is_empty() { line_of(part, "$key? ") } else { move plain }
+    }
+    let line = line_of(part, "- $tag{")
+    let from = (line.find("{") catch { NotFound => line.len() }) + 1
+    let to = line.find("} —") catch { NotFound => line.len() }
+    if from > to { return "" }
+    let inside = line[from..to].clone()
+    for piece in inside.split(", ") { if piece.starts_with("$key ") || piece.starts_with("$key? ") { return piece.clone() } }
+    ""
+}
+
+test "każde pole ma przy sobie granice, domyślną, listę i rodzaje z księgi" {
+    let book = krypta.core.Book.game()
+    let text = page("scenario")
+    let wrong: Vec<str> = []
+    for name in book.reachable("Scenario") {
+        let t = book.find(name) ?? krypta.core.TypeDoc { name: "", doc: "", fields: [], variants: [] }
+        let part = chapter(text, name)
+        let groups: Vec<(str, Vec<krypta.core.FieldDoc>)> = [("", t.fields.clone())]
+        for v in t.variants { groups.push((v.tag.clone(), v.fields.clone())) }
+        for (tag, fields) in groups {
+            for f in fields {
+                let found = field_text(part, t, tag, f.key)
+                // Opis po kresce mówi słowami, więc znaki liczą się tylko przed nią.
+                let head = found[0..found.find(" — ") catch { NotFound => found.len() }].clone()
+                for mark in expected_marks(f) { if !head.contains(mark) { wrong.push("$name $tag.${f.key}: brak `$mark` w `$head`") } }
+            }
+        }
+    }
+    assert "$wrong" == "[]"
+}
+
+/// Wartości w cudzysłowach, rozdzielone przecinkami: tak stoją w `enum` schematu.
+priv fn quoted(tags: Vec<str>) -> str { "\"enum\":[${std.text.join(["\"$t\"" for t in tags], ",")}]" }
+
+/// Schemat jednego narzędzia z `tools/list`, jeśli następne po nim to `next`.
+priv fn between(list: str, name: str, next: str) -> str {
+    let from = list.find("\"name\":\"$name\"") catch { NotFound => list.len() }
+    let to = list.find_from("\"name\":\"$next\"", from) catch { NotFound => list.len() }
+    list[from..to].clone()
+}
+
+test "schemat act zna każdą czynność, pole, czasownik i talent" {
+    provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
+        let lab = Lab.open()?
+        defer lab.close()
+        let list = lab.call(agent_post(r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#))?.body.clone()
+        let book = krypta.core.Book.game()
+        let act = between(list, "act", "direct")
+        for name in ["Action", "Verb", "Talent"] {
+            let t = book.find(name) ?? krypta.core.TypeDoc { name: "", doc: "", fields: [], variants: [] }
+            assert "$name ${act.contains(quoted([v.tag.clone() for v in t.variants]))}" == "$name true"
+            for v in t.variants { for f in v.fields { assert "${f.key} ${act.contains("\"${f.key}\":{")}" == "${f.key} true" } }
+        }
+        // Te same listy stoją w `control` i `start_mission`.
+        for name in ["Controller", "Challenge"] {
+            let t = book.find(name) ?? krypta.core.TypeDoc { name: "", doc: "", fields: [], variants: [] }
+            assert "$name ${list.contains(quoted([v.tag.clone() for v in t.variants]))}" == "$name true"
+        }
+        assert list.contains(quoted(["scenario", "catalog", "rules", "example"]))
+        let action = book.find("Action") ?? krypta.core.TypeDoc { name: "", doc: "", fields: [], variants: [] }
+        for v in action.variants {
+            for f in v.fields {
+                // Pole, które w wariantach znaczy co innego, nie ma typu w schemacie.
+                let mixed = action.variants.any { other => other.fields.any({ g => g.key == f.key && g.form != f.form }) }
+                let kind = match f.form {
+                    .Number => "\"type\":\"integer\""
+                    .Flag => "\"type\":\"boolean\""
+                    .Tile => "\"type\":\"array\",\"items\":{\"type\":\"integer\"}"
+                    .Text | .Named(_) => "\"type\":\"string\""
+                }
+                let head = "\"${f.key}\":{${if mixed { "\"description\"" } else { kind }}"
+                assert "${v.tag}.${f.key} ${act.contains(head)}" == "${v.tag}.${f.key} true"
+            }
+        }
+        // Granice komend też idą z księgi.
+        assert between(list, "direct", "control").contains("\"minItems\":1,\"maxItems\":10")
+        assert between(list, "start_mission", "koniec").contains("\"seed\":{\"type\":\"integer\",\"minimum\":0")
+    }
+}
+
+/// Opisy narzędzi siedzą w kontekście agenta przez całą sesję. Przed wyprowadzeniem z księgi miały 5227 bajtów.
+test "tools/list urosło najwyżej o 2 kB" {
+    provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
+        let lab = Lab.open()?
+        defer lab.close()
+        assert lab.call(agent_post(r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#))?.body.len() <= 5227 + 2048
+    }
+}

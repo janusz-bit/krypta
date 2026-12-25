@@ -21,17 +21,19 @@ Rdzeń, kontrola scenariusza, boty, opis dla agentów, stół, pasek, scena i d�
 
 | Dodajesz | Rdzeń | Poza rdzeniem |
 |---|---|---|
-| warunek (`Cond`) | `content` → `story.met` → `director.knowable` → `review.check_conds` → `outlook` | przewodnik agenta |
+| warunek (`Cond`) | `content` → `story.met` → `director.knowable` → `review.check_conds` → `outlook` | – |
 | skutek (`Effect`) | `content` → `story.affect` → `director.bestow` (dozwolony czy nie, granice) → `review.check_effects` → `outlook` (co może spowodować) | zdarzenie i jego obsługa w kliencie, jeśli widać je na ekranie |
-| moment (`Moment`) | `content` (w tym `Moment.local`) → `engine.trigger` w miejscu, gdzie zachodzi → `review` → `outlook` (kiedy może ruszyć) | przewodnik agenta |
+| moment (`Moment`) | `content` (w tym `Moment.local`) → `engine.trigger` w miejscu, gdzie zachodzi → `review` → `outlook` (kiedy może ruszyć) | – |
 | rodzaj rzeczy | `content` → `catalog` (nazwa) → `state` (zajmuje, zasłania, pali się) → `things` → `review` → `outlook` → `text` | `stage/board`, `client/paint`, ikona w `hud` |
 | czasownik | `command` → `things.verbs`, `use_thing` → `text` → `bot` (czy go rozumie) | `desk/offer`, `hud/texts`, dźwięk |
 | istota, atak | `content`, `catalog` → `battle` → `bot` → `text` | `stage/actors`, `hud/texts`, model w `tools` |
 | talent | `talents` (tekst i próg) → miejsce, w którym zmienia regułę → `bot` → `legal` | `desk/aim`, `hud`, animacja |
-| czynność (`Action`) | `command` → `engine.perform` → `legal` (podpowiedź z rachunkiem) → `text` → `bot` | `desk/aim`, `desk/bar`, `hud/bar`, przewodnik agenta |
+| czynność (`Action`) | `command` → `engine.perform` → `legal` (podpowiedź z rachunkiem) → `text` → `bot` | `desk/aim`, `desk/bar`, `hud/bar` |
 | zdarzenie (`Event`) | `command` → miejsce, które je zapisuje, z `seen` → `text.summarize` | `client/events`: animacja, dźwięk, liczba, dymek albo jawne „nic” |
-| pole scenariusza | `content` z wartością domyślną → `review` (granica i nazwa) | przewodnik agenta |
+| pole scenariusza | `content` z wartością domyślną, `///` i `@Described(refers, open, kinds, min, max, least, most)` → `review` (ta sama granica, nazwa i martwe pole) | – |
 | narzędzie agenta | – | `server/agent`, `server/guide`, `testy/mcp.mjs`, `docs/architektura.md` |
+
+**Przewodnik agenta** i schemat `act` powstają z typów (`docs/architektura.md`, „Opis języka scenariuszy”): wystarczą komentarze `///` i atrybuty `@Described`, a nowy typ potrzebuje `@derive(Described)`. Ręcznie dopisujesz tylko to, czego z typów nie widać: nową mechanikę w `rules_text`, a to, co robi istota albo rzecz, w `catalog_text` (`server/guide.blood`).
 
 Listę miejsc potwierdź kompilatorem: dodaj wariant i uruchom `blood check`. Każdy wyczerpujący `match` sam się zgłosi. `match` z `_ =>` nie zgłosi się nigdy, więc przejrzyj je ręcznie: `rg "_ =>" core/`.
 
@@ -45,7 +47,7 @@ Listę miejsc potwierdź kompilatorem: dodaj wariant i uruchom `blood check`. Ka
 
 ## 4. Gotowe, gdy
 
-- [ ] typ ma komentarz `///` napisany dla autora scenariusza
+- [ ] typ, każdy wariant i pole mają komentarz `///` napisany dla autora scenariusza, a granice, `refers` i `kinds` z `@Described` zgadzają się z `review` (w komendzie: z silnikiem)
 - [ ] test zachowania w pakiecie i test granicy w `review_tests`
 - [ ] losowe gry (`engine_tests`, `wild_tests`) losują też nową rzecz
 - [ ] jest w poligonie (`docs/testy.md`, gdy `poligon/` już istnieje): użyta, zaszła i sprawdzona

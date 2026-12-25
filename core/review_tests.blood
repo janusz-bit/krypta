@@ -433,6 +433,36 @@ test "nieznane nazwy wracają z listą tego, co można podać" {
     }
 }
 
+test "odstąpienie i poderwanie kogoś, kto nie jest wrogiem, to martwy skutek" {
+    for (effect, name) in [(Effect.StandDown("wojt"), "stand_down"), (Effect.Rouse("wojt"), "rouse")] {
+        spoiled(["Uwaga: Scena `noc`: skutek `$name` działa tylko na wrogów, a `wojt` nim nie jest."]) { mut s =>
+            s.scenes[2].effects.push(effect.clone())
+        }
+    }
+    // Wrogiem jest także ktoś, kogo wrogiem czyni dopiero `side`, i przybysz ze skutku `spawn`.
+    spoiled([]) { mut s =>
+        s.scenes[2].effects.push(.Spawn(Spawn { id: "zbir", kind: .Villager, at: at(3, 3), side: .Some(.Foes) }))
+        s.scenes[2].effects.push(.StandDown("zbir"))
+    }
+}
+
+test "pole, z którym przy tym rodzaju rzeczy nic się nie dzieje, to martwe pole" {
+    spoiled([
+        "Uwaga: Miejsce `sala`, rzecz `kufer`: pole `lit` nic nie robi, bo działa tylko przy zniczu (`brazier`). Usuń je."
+        "Uwaga: Miejsce `sala`, rzecz `kufer`: pole `entry` nic nie robi, bo działa tylko przy schodach (`stairs`). Usuń je."
+    ]) { mut s =>
+        s.places[0].props[1].lit = true
+        s.places[0].props[1].entry = "schody"
+    }
+    spoiled([
+        "Uwaga: Miejsce `sala`, rzecz `w-dol`: pole `open` nic nie robi, bo działa tylko przy drzwiach, skrzyni i grobowcu. Usuń je."
+        "Uwaga: Miejsce `sala`, rzecz `w-dol`: pole `lock` nic nie robi, bo działa tylko przy drzwiach, skrzyni i grobowcu. Usuń je."
+    ]) { mut s =>
+        s.places[0].props[0].open = true
+        s.places[0].props[0].lock = 12
+    }
+}
+
 test "liczby w warunkach i skutkach nie przepełnią gry" {
     spoiled([
         "Scena `noc`: pole `times` ma wartość 0, a może od 1 do 50."
@@ -542,6 +572,7 @@ test "scenariusz ma osiągalny koniec" {
         s.scenes[4].effects = []
     }
     spoiled([
+        "Uwaga: Miejsce `sala`, rzecz `w-dol`: pole `to` nic nie robi, bo działa tylko przy schodach (`stairs`). Usuń je."
         "Uwaga: Miejsce `krypta`: nic do niego nie prowadzi. Dodaj schody albo skutek `travel`."
         "Uwaga: Scena `noc` nigdy nie ruszy: nocuje się tylko w bezpiecznym miejscu, a do żadnego nie da się trafić."
         "Uwaga: Scena `puscil` nigdy nie ruszy: zegar `mur` dojdzie najwyżej do 0 z 3."
