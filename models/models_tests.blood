@@ -1,8 +1,19 @@
-/// Testy pakietu `krypta.models`: format binarny, układ wierzchołków, próbkowanie i brak alokacji.
+/// Testy pakietu `krypta.models`: format binarny, układ wierzchołków, próbkowanie, walidacja i brak alokacji.
 namespace krypta.models
 
 priv fn approx(a: f32, b: f32, eps: f32) -> bool {
     std.f32.abs(a - b) <= eps
+}
+
+priv fn assert_decode_fails(bytes: [u8]) {
+    let rejected: bool = try {
+        let _ = decode(bytes)?
+        false
+    } catch {
+        std.Malformed { .. } => true
+        bind.TooLarge { .. } => true
+    }
+    assert rejected
 }
 
 priv fn sample_rigged_model() -> Model {
@@ -43,7 +54,7 @@ priv fn sample_rigged_model() -> Model {
         vertices: verts
         indices: idx
     }
-    // Klip `lift`: przesuwa korzeń o +2 po Y w ciągu 1 s.
+    // Klip `lift`: 3 klatki nieliniowe (0.0->0, 0.4->1.6, 1.0->2.0) ze skalą (sprawdza wyszukiwanie binarne i skalę).
     let lift: Clip = Clip {
         name: "lift"
         duration: 1.0
@@ -52,15 +63,21 @@ priv fn sample_rigged_model() -> Model {
                 bone: 0
                 translations: [
                     Vec3Key { time: 0.0, value: Vec3 { x: 0.0, y: 0.0, z: 0.0 } },
+                    Vec3Key { time: 0.4, value: Vec3 { x: 0.0, y: 1.6, z: 0.0 } },
                     Vec3Key { time: 1.0, value: Vec3 { x: 0.0, y: 2.0, z: 0.0 } },
                 ]
                 rotations: []
-                scales: []
+                scales: [
+                    Vec3Key { time: 0.0, value: Vec3 { x: 1.0, y: 1.0, z: 1.0 } },
+                    Vec3Key { time: 1.0, value: Vec3 { x: 2.0, y: 3.0, z: 1.0 } },
+                ]
             },
         ]
     }
-    // Klip `turn`: obraca kość dziecka o 90 stopni wokół Z w chwili t = 1 s.
-    let q90: Quat = Quat.from_axis_angle(Vec3 { x: 0.0, y: 0.0, z: 1.0 }, 1.5707964)
+    // Klip `turn`: 3 klatki obrotu, w tym kwaternion o ujemnym iloczynie skalarnym z poprzednim.
+    let q45: Quat = Quat.from_axis_angle(Vec3 { x: 0.0, y: 0.0, z: 1.0 }, 0.7853982)
+    let q90_raw: Quat = Quat.from_axis_angle(Vec3 { x: 0.0, y: 0.0, z: 1.0 }, 1.5707964)
+    let q90_neg: Quat = Quat { x: -q90_raw.x, y: -q90_raw.y, z: -q90_raw.z, w: -q90_raw.w }
     let turn: Clip = Clip {
         name: "turn"
         duration: 1.0
@@ -70,7 +87,8 @@ priv fn sample_rigged_model() -> Model {
                 translations: []
                 rotations: [
                     QuatKey { time: 0.0, value: Quat.identity() },
-                    QuatKey { time: 1.0, value: q90 },
+                    QuatKey { time: 0.5, value: q45 },
+                    QuatKey { time: 1.0, value: q90_neg },
                 ]
                 scales: []
             },
@@ -112,47 +130,66 @@ test "format zapisuje i odczytuje model bez utraty danych" {
 
 test "format odrzuca uciety, cudzy i zepsuty plik" {
     let bytes: Vec<u8> = encode(sample_rigged_model())
-    // Ucięty plik.
-    let truncated_bad: bool = try {
-        let _ = decode(bytes.view_of()[0..bytes.len() - 1])?
-        false
-    } catch {
-        std.Malformed { .. } => true
-        bind.TooLarge { .. } => true
-    }
-    assert truncated_bad
-    // Zły nagłówek (cudzy plik).
+    assert_decode_fails(bytes.view_of()[0..bytes.len() - 1])
     let alien: Vec<u8> = b"GLTF\x01\x00\x00\x00"
-    let alien_bad: bool = try {
-        let _ = decode(alien)?
-        false
-    } catch {
-        std.Malformed { .. } => true
-        bind.TooLarge { .. } => true
-    }
-    assert alien_bad
-    // Zła wersja.
+    assert_decode_fails(alien)
     let wrong_ver: Vec<u8> = bytes.clone()
     wrong_ver[4] = VERSION + 1
-    let ver_bad: bool = try {
-        let _ = decode(wrong_ver)?
-        false
-    } catch {
-        std.Malformed { .. } => true
-        bind.TooLarge { .. } => true
-    }
-    assert ver_bad
-    // Dodatkowy bajt na końcu.
+    assert_decode_fails(wrong_ver)
     let extra: Vec<u8> = bytes.clone()
     extra.push(0)
-    let extra_bad: bool = try {
-        let _ = decode(extra)?
-        false
-    } catch {
-        std.Malformed { .. } => true
-        bind.TooLarge { .. } => true
+    assert_decode_fails(extra)
+}
+
+test "decode odrzuca petle rodzicow, zle dlugosci buforow, zle indeksy, zle kosci i nadmiar kosci" {
+    // 1. Pętla rodzica (parent == indeks).
+    let bad_self_parent: Model = sample_rigged_model()
+    bad_self_parent.bones[0].parent = 0
+    assert_decode_fails(encode(bad_self_parent))
+
+    // 2. Rodzic wskazuje w przód (parent > indeks).
+    let bad_fwd_parent: Model = sample_rigged_model()
+    bad_fwd_parent.bones[0].parent = 1
+    assert_decode_fails(encode(bad_fwd_parent))
+
+    // 3. Zła długość bufora wierzchołków.
+    let bad_vbuf: Model = sample_rigged_model()
+    bad_vbuf.meshes[0].vertices.push(0)
+    assert_decode_fails(encode(bad_vbuf))
+
+    // 4. Zła długość bufora indeksów.
+    let bad_ibuf: Model = sample_rigged_model()
+    bad_ibuf.meshes[0].indices.push(0)
+    assert_decode_fails(encode(bad_ibuf))
+
+    // 5. index_count niepodzielny przez 3.
+    let bad_tri: Model = sample_rigged_model()
+    bad_tri.meshes[0].index_count = 2
+    bad_tri.meshes[0].indices.truncate(4)
+    assert_decode_fails(encode(bad_tri))
+
+    // 6. Indeks wierzchołka poza zakresem (>= vertex_count).
+    let bad_idx: Model = sample_rigged_model()
+    bad_idx.meshes[0].indices[0] = 99
+    bad_idx.meshes[0].indices[1] = 0
+    assert_decode_fails(encode(bad_idx))
+
+    // 7. Indeks kości poza zakresem (>= bones.len()) przy wadze > 0.
+    let bad_joint: Model = sample_rigged_model()
+    bad_joint.meshes[0].vertices[OFFSET_JOINTS] = 7
+    assert_decode_fails(encode(bad_joint))
+
+    // 8. Liczba kości przekracza MAX_BONES (32).
+    let too_many: Model = sample_rigged_model()
+    for bi in 2u64..33 {
+        too_many.bones.push(Bone {
+            name: "b$bi"
+            parent: 0
+            inverse_bind: Mat4.identity()
+            rest: Pose.identity()
+        })
     }
-    assert extra_bad
+    assert_decode_fails(encode(too_many))
 }
 
 test "kwantyzacja wag zawsze sumuje sie do 255" {
@@ -164,21 +201,41 @@ test "kwantyzacja wag zawsze sumuje sie do 255" {
     assert w3[0] == 255 && w3[1] == 0
 }
 
-test "probkowanie klipu i mieszanie dwoch poz daje dokladne macierze" {
+test "probkowanie klipu z 3 klatkami, skala, najkrotsza droga slerp i mieszaniem 0.25" {
     let m: Model = sample_rigged_model()
     let buf: RigBuffer = RigBuffer.for_model(m)
     // W chwili t = 0 paleta to macierze jednostkowe.
     sample_clip(m, Sample { clip: 0, time: 0.0, mode: .Once }, mut buf)
-    assert approx(buf.palette[0], 1.0, 1.0e-5) && approx(buf.palette[13], 0.0, 1.0e-5)
-    assert approx(buf.palette[16], 1.0, 1.0e-5) && approx(buf.palette[29], 0.0, 1.0e-5)
-    // W chwili t = 0.5 korzeń unosi się o +1.0 po Y, dziecko idzie za nim.
-    sample_clip(m, Sample { clip: 0, time: 0.5, mode: .Once }, mut buf)
-    assert approx(buf.palette[13], 1.0, 1.0e-5)
-    assert approx(buf.palette[29], 1.0, 1.0e-5)
-    // Pętla w t = 1.25 daje t = 0.25 -> Y = +0.5.
-    sample_clip(m, Sample { clip: 0, time: 1.25, mode: .Loop }, mut buf)
-    assert approx(buf.palette[13], 0.5, 1.0e-5)
-    // Klip `turn` w t = 1.0 obraca punkt (0, 3, 0) wokół pivota dziecka (0, 2, 0) o 90° wokół Z -> (-1, 2, 0).
+    assert approx(buf.palette[0], 1.0, 1.0e-5) && approx(buf.palette[5], 1.0, 1.0e-5) && approx(buf.palette[13], 0.0, 1.0e-5)
+
+    // Dolny przedział 3-klatkowego klipu: t = 0.2 (połowa [0.0..0.4]) -> dy = 0.8, scale = (1.2, 1.4, 1.0).
+    sample_clip(m, Sample { clip: 0, time: 0.2, mode: .Once }, mut buf)
+    assert approx(buf.palette[13], 0.8, 1.0e-5)
+    assert approx(buf.palette[0], 1.2, 1.0e-5) && approx(buf.palette[5], 1.4, 1.0e-5)
+
+    // Górny przedział 3-klatkowego klipu: t = 0.7 (połowa [0.4..1.0]) -> dy = 1.8, scale = (1.7, 2.4, 1.0).
+    sample_clip(m, Sample { clip: 0, time: 0.7, mode: .Once }, mut buf)
+    assert approx(buf.palette[13], 1.8, 1.0e-5)
+    assert approx(buf.palette[0], 1.7, 1.0e-5) && approx(buf.palette[5], 2.4, 1.0e-5)
+
+    // Pętla w t = 1.2 daje t = 0.2 -> dy = 0.8.
+    sample_clip(m, Sample { clip: 0, time: 1.2, mode: .Loop }, mut buf)
+    assert approx(buf.palette[13], 0.8, 1.0e-5)
+
+    // Najkrótsza droga w slerp dla pary kwaternionów o ujemnym iloczynie (t = 0.75 między 45° a -q(90°)):
+    // musi dać kąt 67.5° (cos=0.3827, sin=0.9239), a nie długi łuk ~247.5°.
+    sample_clip(m, Sample { clip: 1, time: 0.75, mode: .Once }, mut buf)
+    let skin_mid: Mat4 = Mat4 {
+        c0: buf.palette[16], c1: buf.palette[17], c2: buf.palette[18], c3: buf.palette[19]
+        c4: buf.palette[20], c5: buf.palette[21], c6: buf.palette[22], c7: buf.palette[23]
+        c8: buf.palette[24], c9: buf.palette[25], c10: buf.palette[26], c11: buf.palette[27]
+        c12: buf.palette[28], c13: buf.palette[29], c14: buf.palette[30], c15: buf.palette[31]
+    }
+    let mid_pt: Vec3 = Mat4.transform_point(skin_mid, Vec3 { x: 0.0, y: 3.0, z: 0.0 })
+    // Punkt (0, 3, 0) względem pivota (0, 2, 0) ma wektor (0, 1, 0), po obrocie +67.5° wokół Z -> (-sin 67.5°, cos 67.5°, 0).
+    assert approx(mid_pt.x, -0.9239, 0.002) && approx(mid_pt.y, 2.3827, 0.002)
+
+    // Klip `turn` w t = 1.0 obraca punkt (0, 3, 0) o 90° wokół Z -> (-1, 2, 0).
     sample_clip(m, Sample { clip: 1, time: 1.0, mode: .Once }, mut buf)
     let skin1: Mat4 = Mat4 {
         c0: buf.palette[16], c1: buf.palette[17], c2: buf.palette[18], c3: buf.palette[19]
@@ -188,10 +245,12 @@ test "probkowanie klipu i mieszanie dwoch poz daje dokladne macierze" {
     }
     let moved: Vec3 = Mat4.transform_point(skin1, Vec3 { x: 0.0, y: 3.0, z: 0.0 })
     assert approx(moved.x, -1.0, 1.0e-4) && approx(moved.y, 2.0, 1.0e-4) && approx(moved.z, 0.0, 1.0e-4)
-    // Mieszanie 50% `lift`(t=1.0, dy=2) i `turn`(t=0.0, dy=0) daje dy = 1.0.
-    sample_blend(m, Sample { clip: 0, time: 1.0, mode: .Once }, Sample { clip: 1, time: 0.0, mode: .Once }, 0.5, mut buf)
-    assert approx(buf.palette[13], 1.0, 1.0e-5)
-    assert approx(buf.palette[29], 1.0, 1.0e-5)
+
+    // Asymetryczne mieszanie wagą 0.25: 75% `lift`(t=1.0, dy=2.0, sx=2.0) + 25% `turn`(t=0.0, dy=0.0, sx=1.0)
+    // musi dać dy = 1.5, sx = 1.75 (odwrócona waga dałaby 0.5 i 1.25).
+    sample_blend(m, Sample { clip: 0, time: 1.0, mode: .Once }, Sample { clip: 1, time: 0.0, mode: .Once }, 0.25, mut buf)
+    assert approx(buf.palette[13], 1.5, 1.0e-5)
+    assert approx(buf.palette[0], 1.75, 1.0e-5)
 }
 
 @budget(max_heap_allocs: 0)
@@ -199,7 +258,7 @@ priv fn run_hot_sample_loop(m: Model, mut buf: RigBuffer) {
     for step in 0u64..10 {
         let t: f32 = step.to_f32() * 0.1
         sample_clip(m, Sample { clip: 0, time: t, mode: .Loop }, mut buf)
-        sample_blend(m, Sample { clip: 0, time: t, mode: .Loop }, Sample { clip: 1, time: t, mode: .Once }, 0.35, mut buf)
+        sample_blend(m, Sample { clip: 0, time: t, mode: .Loop }, Sample { clip: 1, time: t, mode: .Once }, 0.25, mut buf)
     }
 }
 
@@ -210,9 +269,17 @@ test "probkowanie po rozgrzewce nie alokuje na stercie" {
     assert buf.palette.len() == 32
 }
 
-test "opis ukladu wierzcholkow zgadza sie ze stride" {
+test "opis ukladu wierzcholkow i stale planszy" {
     let s: Vec<VertexAttr> = vertex_layout(false)
     let k: Vec<VertexAttr> = vertex_layout(true)
     assert s.len() == 3 && vertex_stride(false) == STATIC_STRIDE
     assert k.len() == 5 && vertex_stride(true) == SKINNED_STRIDE
+    assert k[0].format is .Float
+    assert k[1].format is .Normalized
+    assert k[2].format is .Normalized
+    assert k[3].kind is .Joints && k[3].format is .Integer
+    assert k[4].kind is .Weights && k[4].format is .Normalized
+    assert MAX_BONES == 32
+    assert approx(TILE_SIZE, 2.0, 1.0e-6)
+    assert approx(WALL_HEIGHT, 1.25, 1.0e-6)
 }

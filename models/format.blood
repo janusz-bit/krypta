@@ -3,7 +3,16 @@ namespace krypta.models
 
 pub const MAGIC: str = "KMOD"
 pub const VERSION: u8 = 1
-pub const MAX_BONES: u64 = 128
+/// Limit kości na figurkę dobrany pod gwarantowane uniformy macierzy WebGL2.
+pub const MAX_BONES: u64 = 32
+
+/// Wspólny układ planszy (`board.kmod`):
+/// - pole ma wymiary `TILE_SIZE × TILE_SIZE` (2×2) ze środkiem w `(0, 0, 0)` i posadzką na `y = 0`,
+/// - każda siatka stoi w skali 1, przodem zwróconym w stronę `+Z`,
+/// - ściana `wall` ma lico na krawędzi `z = +TILE_SIZE / 2` i wysokość `WALL_HEIGHT`,
+/// - `wall_core` to bryła z wiekiem minimalnie mniejsza od pola (`0.985 * TILE_SIZE`), by lico nie migotało.
+pub const TILE_SIZE: f32 = 2.0
+pub const WALL_HEIGHT: f32 = 1.25
 
 @derive(Copy, Show, bind.Pack)
 pub struct Bounds {
@@ -152,8 +161,28 @@ priv fn validate_model(m: Model) fails { std.Malformed } {
         if mesh.indices.len() != mesh.index_count.to_u64() * INDEX_STRIDE {
             fail std.Malformed { at: 0 }
         }
-        if mesh.skinned && m.bones.is_empty() && mesh.vertex_count > 0 {
+        if mesh.index_count % 3 != 0 {
             fail std.Malformed { at: 0 }
+        }
+        for i in 0u64..mesh.index_count.to_u64() {
+            let idx: u16 = read_index_u16(mesh.indices, i)
+            if idx.to_u32() >= mesh.vertex_count {
+                fail std.Malformed { at: 0 }
+            }
+        }
+        if mesh.skinned {
+            if m.bones.is_empty() && mesh.vertex_count > 0 {
+                fail std.Malformed { at: 0 }
+            }
+            for v in 0u64..mesh.vertex_count.to_u64() {
+                let js: [u8; 4] = read_vertex_joints(mesh.vertices, v)
+                let ws: [u8; 4] = read_vertex_weights(mesh.vertices, v)
+                for k in 0u64..4 {
+                    if ws[k] > 0 && js[k].to_u64() >= m.bones.len() {
+                        fail std.Malformed { at: 0 }
+                    }
+                }
+            }
         }
     }
     for ci in 0u64..m.clips.len() {

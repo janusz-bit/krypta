@@ -177,7 +177,7 @@ priv fn build_character_specs(root: str) -> Vec<CharSpec> {
             glb_path: std.path.join(adv, "Characters/gltf/Barbarian.glb")
             tex_name: "villager.png"
             write_tex: true
-            drop: ["1H_Axe_Offhand", "Barbarian_Round_Shield", "1H_Axe", "2H_Axe", "Mug", "Barbarian_Cape"]
+            drop: ["1H_Axe_Offhand", "Barbarian_Round_Shield", "1H_Axe", "2H_Axe", "Mug", "Barbarian_Cape", "Barbarian_Hat"]
             hold_slots: []
             clips: hero_clips(HeroAnims { idle: "Idle", melee: "Unarmed_Melee_Attack_Punch_A", shoot: "Throw", cast: "Interact" })
         },
@@ -253,15 +253,20 @@ pub fn run_assets(kaykit_root: str, assets_out: str, preview_dir: Option<str>) n
     // 1. Istoty (8 rodzajów z Kind).
     let specs: Vec<CharSpec> = build_character_specs(kaykit_root)
     let tex_cache: Map<str, image.Image> = Map.new()
+    let villager_model: Option<krypta.models.Model> = .None
     for si in 0u64..specs.len() {
         let spec: view CharSpec = specs[si]
         let doc: GltfDoc = load_gltf_file(spec.glb_path)?
         if spec.write_tex {
-            let raw_tex: Vec<u8> = load_gltf_image_bytes(doc, 0)?
-            let png: Vec<u8> = resize_png_bytes(raw_tex, MAX_TEX_DIM)?
-            if preview_dir is .Some(_) {
+            let raw_tex: Vec<u8> = load_gltf_image_bytes(doc, 0) catch {
+                GltfError { message } => fail GltfError { message: "${spec.glb_path}: $message" }
+            }
+            let png: Vec<u8> = resize_png_bytes(raw_tex, MAX_TEX_DIM) catch {
+                GltfError { message } => fail GltfError { message: "${spec.glb_path}: $message" }
+            }
+            if preview_dir is .Some(_) || spec.name == "villager" {
                 let decoded: image.Image = image.decode(png, image.Caps {}) catch {
-                    e => fail GltfError { message: "błąd dekodowania tekstury podglądu: $e" }
+                    e => fail GltfError { message: "${spec.glb_path}: błąd dekodowania tekstury: $e" }
                 }
                 tex_cache.insert(spec.tex_name.clone(), decoded)
             }
@@ -272,7 +277,9 @@ pub fn run_assets(kaykit_root: str, assets_out: str, preview_dir: Option<str>) n
             let slot: str = spec.hold_slots[hi].0.clone()
             let weapon_path: str = spec.hold_slots[hi].1.clone()
             let wdoc: GltfDoc = load_gltf_file(weapon_path)?
-            let wmesh: RawMesh = extract_static_scene(wdoc, slot, [])?
+            let wmesh: RawMesh = extract_static_scene(wdoc, slot, []) catch {
+                GltfError { message } => fail GltfError { message: "$weapon_path: $message" }
+            }
             held.push(HeldAttachment { slot, mesh: wmesh })
         }
         let model: krypta.models.Model = build_skinned_model(
@@ -282,7 +289,9 @@ pub fn run_assets(kaykit_root: str, assets_out: str, preview_dir: Option<str>) n
             spec.drop,
             held,
             spec.clips,
-        )?
+        ) catch {
+            GltfError { message } => fail GltfError { message: "${spec.glb_path}: $message" }
+        }
         let encoded: Vec<u8> = krypta.models.encode(model)
         let kmod_path: str = std.path.join(models_dir, "${spec.name}.kmod")
         let byte_len: u64 = encoded.len()
@@ -296,6 +305,9 @@ pub fn run_assets(kaykit_root: str, assets_out: str, preview_dir: Option<str>) n
             write_bytes(std.path.join(pdir, "${spec.name}_idle.png"), idle_png)?
             let melee_png: Vec<u8> = render_preview_png(model, 0, "melee", 0.45, tex_opt)?
             write_bytes(std.path.join(pdir, "${spec.name}_melee.png"), melee_png)?
+        }
+        if spec.name == "villager" {
+            villager_model = .Some(model)
         }
     }
 
@@ -333,39 +345,73 @@ pub fn run_assets(kaykit_root: str, assets_out: str, preview_dir: Option<str>) n
         }
     }
 
-    // 3. Nowe portrety: Mira (`rogue.png`) i wieśniak (`villager.png`).
+    // 3. Nowe portrety: Mira (`rogue.png`) z `Samples/` i wieśniak (`villager.png`) z własnego renderera bez kaptura.
     // Istniejących portretów w `assets/ui/` nie nadpisujemy: używa ich stara gra.
     let adv_samples: str = std.path.join(kaykit_root, "KayKit-Character-Pack-Adventures-1.0/addons/kaykit_character_pack_adventures/Samples")
     let rogue_p: Vec<u8> = build_portrait_png(std.path.join(adv_samples, "rogue.png"), 0.418, 0.378, 0.160)?
     write_bytes(std.path.join(ui_dir, "rogue.png"), rogue_p)?
-    let villager_p: Vec<u8> = build_portrait_png(std.path.join(adv_samples, "barbarian.png"), 0.418, 0.345, 0.175)?
+    let .Some(vm) = villager_model else {
+        fail GltfError { message: "brak modelu villager do wyrenderowania portretu" }
+    }
+    let villager_p: Vec<u8> = render_portrait_png(vm, tex_cache.lookup("villager.png"))?
     write_bytes(std.path.join(ui_dir, "villager.png"), villager_p)?
     write_out("Portrety rogue.png i villager.png gotowe.\n")?
+}
+
+pub struct CliArgs {
+    pub kaykit_root: str
+    pub assets_out: str
+    pub preview_dir: Option<str>
+}
+
+pub fn parse_cli_args(args: [str]) -> CliArgs fails { GltfError } {
+    if args.is_empty() {
+        fail GltfError { message: "brak katalogu z repozytoriami KayKit" }
+    }
+    let kaykit_root: str = ""
+    let assets_out: str = "assets"
+    let has_out: bool = false
+    let preview_dir: Option<str> = .None
+    let i: u64 = 0
+    while i < args.len() {
+        let a: view str = args[i]
+        if a == "--preview" {
+            if i + 1 >= args.len() || args[i + 1].starts_with("-") {
+                fail GltfError { message: "flaga --preview wymaga ścieżki katalogu" }
+            }
+            preview_dir = .Some(args[i + 1].clone())
+            i += 2
+        } else if a.starts_with("-") {
+            fail GltfError { message: "nieznana flaga: $a" }
+        } else if kaykit_root.is_empty() {
+            kaykit_root = args[i].clone()
+            i += 1
+        } else if !has_out {
+            assets_out = args[i].clone()
+            has_out = true
+            i += 1
+        } else {
+            fail GltfError { message: "nadmiarowy argument: $a" }
+        }
+    }
+    if kaykit_root.is_empty() {
+        fail GltfError { message: "brak katalogu z repozytoriami KayKit" }
+    }
+    CliArgs { kaykit_root, assets_out, preview_dir }
 }
 
 namespace krypta.tools.assets
 
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
-    let args: Vec<str> = std.os.args()
-    if args.is_empty() {
-        std.sys.Stdio.eprintln("Użycie: krypta.tools.assets <KATALOG_KAYKIT> [KATALOG_WYJSCIA] [--preview KATALOG_PODGLADU]")
-        return 2
-    }
-    let kaykit_root: str = args[0].clone()
-    let assets_out: str = "assets"
-    let preview_dir: Option<str> = .None
-    let i: u64 = 1
-    while i < args.len() {
-        if args[i] == "--preview" && i + 1 < args.len() {
-            preview_dir = .Some(args[i + 1].clone())
-            i += 2
-        } else {
-            assets_out = args[i].clone()
-            i += 1
+    let parsed: krypta.tools.CliArgs = krypta.tools.parse_cli_args(std.os.args()) catch {
+        krypta.tools.GltfError { message } => {
+            std.sys.Stdio.eprintln("błąd: $message")
+            std.sys.Stdio.eprintln("Użycie: krypta.tools.assets <KATALOG_KAYKIT> [KATALOG_WYJSCIA] [--preview KATALOG_PODGLADU]")
+            return 2
         }
     }
     try {
-        krypta.tools.run_assets(kaykit_root, assets_out, preview_dir)?
+        krypta.tools.run_assets(parsed.kaykit_root, parsed.assets_out, parsed.preview_dir)?
         0u8
     } catch {
         krypta.tools.GltfError { message } => {

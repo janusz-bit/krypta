@@ -162,10 +162,26 @@ priv fn decode_data_uri(uri: str) -> Vec<u8> fails { GltfError } {
     decoded
 }
 
+/// Sprawdza, czy ścieżka URI w `.gltf` jest bezpieczną ścieżką względną (bez `..` i bez ścieżek bezwzględnych).
+pub fn validate_relative_uri(uri: str) fails { GltfError } {
+    if uri.is_empty() {
+        fail GltfError { message: "puste URI w glTF" }
+    }
+    if uri.starts_with("/") || uri.starts_with("\\") || uri.contains("\\") || uri.contains(":") {
+        fail GltfError { message: "niedozwolona ścieżka bezwzględna w URI: $uri" }
+    }
+    let parts: Vec<str> = uri.split("/")
+    for i in 0u64..parts.len() {
+        if parts[i] == ".." {
+            fail GltfError { message: "niedozwolone wyjście poza katalog (`..`) w URI: $uri" }
+        }
+    }
+}
+
 /// Parsuje binarny plik GLB w pamięci (bez dostępu do dysku).
 pub fn parse_glb_bytes(bytes: [u8]) -> GltfDoc fails { GltfError } {
     if bytes.len() < 12 {
-        fail GltfError { message: "plik GLB jest za krótki" }
+        fail GltfError { message: "plik GLB jest za krótki (${bytes.len()} B)" }
     }
     let magic: u32 = u32_le(bytes, 0)
     let version: u32 = u32_le(bytes, 4)
@@ -228,7 +244,9 @@ pub fn load_gltf_file(path: str) -> GltfDoc needs { std.sys.Fs } fails { GltfErr
         std.NotFound { .. } => "."
     }
     if bytes.len() >= 4 && u32_le(bytes, 0) == 0x46546C67 {
-        let doc: GltfDoc = parse_glb_bytes(bytes)?
+        let doc: GltfDoc = parse_glb_bytes(bytes) catch {
+            GltfError { message } => fail GltfError { message: "$path: $message" }
+        }
         return GltfDoc { root: doc.root, buffers: doc.buffers, base_dir }
     }
     let root: GltfRoot = std.json.decode_bytes<GltfRoot>(bytes) catch {
@@ -240,6 +258,7 @@ pub fn load_gltf_file(path: str) -> GltfDoc needs { std.sys.Fs } fails { GltfErr
         if uri.starts_with("data:") {
             buffers.push(decode_data_uri(uri)?)
         } else {
+            validate_relative_uri(uri)?
             let full: str = std.path.join(base_dir, uri)
             let data: Vec<u8> = std.sys.Fs.read(full) catch {
                 e => fail GltfError { message: "nie można wczytać bufora $full: $e" }
@@ -258,10 +277,16 @@ pub fn load_gltf_image_bytes(doc: GltfDoc, img_idx: u64) -> Vec<u8> needs { std.
     let img: view GltfImage = doc.root.images[img_idx]
     if img.bufferView is .Some(bv_idx) {
         if bv_idx >= doc.root.bufferViews.len() {
-            fail GltfError { message: "zły bufferView obrazu" }
+            fail GltfError { message: "zły bufferView obrazu: $bv_idx" }
         }
         let bv: view GltfBufferView = doc.root.bufferViews[bv_idx]
+        if bv.buffer >= doc.buffers.len() {
+            fail GltfError { message: "bufor obrazu ${bv.buffer} poza zakresem" }
+        }
         let buf: view Vec<u8> = doc.buffers[bv.buffer]
+        if bv.byteOffset > buf.len() || bv.byteLength > buf.len() - bv.byteOffset {
+            fail GltfError { message: "bufferView obrazu wychodzi poza bufor" }
+        }
         let out: Vec<u8> = Vec.with_capacity(bv.byteLength)
         for i in 0u64..bv.byteLength {
             out.push(buf[bv.byteOffset + i])
@@ -272,6 +297,7 @@ pub fn load_gltf_image_bytes(doc: GltfDoc, img_idx: u64) -> Vec<u8> needs { std.
         return decode_data_uri(img.uri)?
     }
     if !img.uri.is_empty() {
+        validate_relative_uri(img.uri)?
         let full: str = std.path.join(doc.base_dir, img.uri)
         let data: Vec<u8> = std.sys.Fs.read(full) catch {
             e => fail GltfError { message: "nie można wczytać tekstury $full: $e" }
@@ -361,6 +387,9 @@ priv fn open_accessor(doc: GltfDoc, acc_idx: u64, expect_kind: str) -> AccessorV
     }
     let .Some(bv_idx) = acc.bufferView else {
         fail GltfError { message: "akcesor $acc_idx nie ma bufferView" }
+    }
+    if bv_idx >= doc.root.bufferViews.len() {
+        fail GltfError { message: "bufferView $bv_idx poza zakresem w akcesorze $acc_idx" }
     }
     let bv: view GltfBufferView = doc.root.bufferViews[bv_idx]
     let csize: u64 = component_size(acc.componentType)?

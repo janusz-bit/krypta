@@ -5,8 +5,17 @@
 /// - dolna połowa (`v` w `[0.5, 1.0]`): `halloweenbits_texture.png`
 namespace krypta.tools
 
-priv const WALL_CUT: f32 = 1.25
 priv const PI: f32 = 3.14159265
+
+/// Rdzeń ściany: pełna bryła z wiekiem, minimalnie mniejsza od pola (`0.985 * TILE_SIZE`),
+/// żeby cegły na licu `wall` nie migotały.
+priv fn make_wall_core() -> RawMesh {
+    let m: RawMesh = RawMesh.empty("wall_core", false)
+    let w: f32 = krypta.models.TILE_SIZE * 0.985
+    let h: f32 = krypta.models.WALL_HEIGHT
+    push_box(mut m, 0.0, h * 0.5, 0.0, w, h, w, 0.06, 0.05, false)
+    m
+}
 
 /// Próbki kolorów w górnej połowie atlasu (`dungeon_texture.png`, siatka 8×4 bloków):
 /// - ciemny kamień/żelazo: kolumna 0, wiersz 0 -> u=0.06, v=0.06
@@ -316,7 +325,7 @@ priv fn build_door_piece(dun_dir: str, name: str, open: bool) -> RawMesh needs {
         krypta.models.Vec3 { x: 0.5, y: 0.62, z: 0.5 },
     )
     transform_raw_mesh(mut frame, fit)
-    let cut: RawMesh = clip_raw_mesh_y(frame, WALL_CUT)
+    let cut: RawMesh = clip_raw_mesh_y(frame, krypta.models.WALL_HEIGHT)
     remap_uv_raw_mesh(mut cut, 0.0, 0.0, 1.0, 0.5)
     cut
 }
@@ -338,7 +347,7 @@ priv fn build_chest_piece(dun_dir: str, name: str, open: bool) -> RawMesh needs 
     let rot: krypta.models.Quat = if open {
         krypta.models.Quat.mul(
             pose.rotation,
-            krypta.models.Quat.from_axis_angle(krypta.models.Vec3 { x: 1.0, y: 0.0, z: 0.0 }, -1.25),
+            krypta.models.Quat.from_axis_angle(krypta.models.Vec3 { x: 1.0, y: 0.0, z: 0.0 }, -1.18),
         )
     } else {
         pose.rotation
@@ -346,9 +355,9 @@ priv fn build_chest_piece(dun_dir: str, name: str, open: bool) -> RawMesh needs 
     transform_raw_mesh(mut lid, krypta.models.Mat4.from_trs(pose.translation, rot, pose.scale))
     append_raw_mesh(mut body, lid)
     let fit: krypta.models.Mat4 = krypta.models.Mat4.from_trs(
-        krypta.models.Vec3.zero(),
+        krypta.models.Vec3 { x: 0.0, y: 0.0, z: 0.08 },
         krypta.models.Quat.identity(),
-        krypta.models.Vec3 { x: 0.72, y: 0.72, z: 0.72 },
+        krypta.models.Vec3 { x: 0.70, y: 0.70, z: 0.70 },
     )
     transform_raw_mesh(mut body, fit)
     remap_uv_raw_mesh(mut body, 0.0, 0.0, 1.0, 0.5)
@@ -371,8 +380,8 @@ priv fn build_tomb_piece(hal_dir: str, name: str, open: bool) -> RawMesh needs {
     let pose: krypta.models.Pose = node_pose(lid_node)
     let xform: krypta.models.Mat4 = if open {
         krypta.models.Mat4.from_trs(
-            krypta.models.Vec3 { x: pose.translation.x + 0.65, y: pose.translation.y, z: pose.translation.z + 0.25 },
-            krypta.models.Quat.from_axis_angle(krypta.models.Vec3 { x: 0.0, y: 1.0, z: 0.0 }, 0.24),
+            krypta.models.Vec3 { x: pose.translation.x + 0.48, y: pose.translation.y, z: pose.translation.z + 0.16 },
+            krypta.models.Quat.from_axis_angle(krypta.models.Vec3 { x: 0.0, y: 1.0, z: 0.0 }, 0.20),
             pose.scale,
         )
     } else {
@@ -383,7 +392,7 @@ priv fn build_tomb_piece(hal_dir: str, name: str, open: bool) -> RawMesh needs {
     let fit: krypta.models.Mat4 = krypta.models.Mat4.from_trs(
         krypta.models.Vec3.zero(),
         krypta.models.Quat.identity(),
-        krypta.models.Vec3 { x: 0.60, y: 0.65, z: 0.60 },
+        krypta.models.Vec3 { x: 0.58, y: 0.62, z: 0.58 },
     )
     transform_raw_mesh(mut body, fit)
     remap_uv_raw_mesh(mut body, 0.0, 0.5, 1.0, 0.5)
@@ -397,45 +406,89 @@ priv fn find_node_index(doc: GltfDoc, name: str) -> i64 {
     -1
 }
 
-/// Składa całą planszę `board.kmod` (26 nazwanych siatek statycznych).
+/// Składa całą planszę `board.kmod` (27 nazwanych siatek statycznych we wspólnym układzie pola 2×2).
+/// Każda siatka stoi w środku pola `(0, 0)` w skali 1, na podłodze `y = 0`, przodem ku `+Z`.
 pub fn build_board_model(dun_dir: str, hal_dir: str) -> krypta.models.Model needs { std.sys.Fs } fails { GltfError } {
     let raw_list: Vec<RawMesh> = []
 
-    // 1. Ściana ucięta na 1,25 (jak w tools/assets.mjs).
+    // 1. Ściana ucięta na `WALL_HEIGHT` (1,25) z licem na krawędzi `z = +1.0` (`x ∈ [-1, 1]`).
     let wall: RawMesh = load_dungeon_piece(dun_dir, "wall_half.gltf.glb", "wall")?
-    raw_list.push(clip_raw_mesh_y(wall, WALL_CUT))
+    transform_raw_mesh(mut wall, krypta.models.Mat4.from_trs(
+        krypta.models.Vec3 { x: -1.0, y: 0.0, z: 0.5 },
+        krypta.models.Quat.identity(),
+        krypta.models.Vec3.one(),
+    ))
+    raw_list.push(clip_raw_mesh_y(wall, krypta.models.WALL_HEIGHT))
 
-    // 2-10. Podłogi, gruz, skrzynie, beczka, skrzynka, pochodnia.
+    // 2. Rdzeń ściany z wiekiem (minimalnie mniejszy od pola 2×2, żeby lico nie migotało).
+    raw_list.push(make_wall_core())
+
+    // 3-7. Cztery podłogi (już 2×2) i gruz (skalowany 0,5 z 4×4 do 2×2).
     raw_list.push(load_dungeon_piece(dun_dir, "floor_tile_small.gltf.glb", "floor")?)
     raw_list.push(load_dungeon_piece(dun_dir, "floor_tile_small_broken_A.gltf.glb", "floor_worn")?)
     raw_list.push(load_dungeon_piece(dun_dir, "floor_tile_small_broken_B.gltf.glb", "floor_cracked")?)
     raw_list.push(load_dungeon_piece(dun_dir, "floor_tile_small_weeds_A.gltf.glb", "floor_weeds")?)
-    raw_list.push(load_dungeon_piece(dun_dir, "floor_tile_large_rocks.gltf.glb", "rubble")?)
-    raw_list.push(load_dungeon_piece(dun_dir, "crates_stacked.gltf.glb", "crates")?)
-    raw_list.push(load_dungeon_piece(dun_dir, "barrel_large.gltf.glb", "barrel")?)
-    raw_list.push(load_dungeon_piece(dun_dir, "box_large.gltf.glb", "box")?)
-    raw_list.push(load_dungeon_piece(dun_dir, "torch_mounted.gltf.glb", "torch")?)
+    let rubble: RawMesh = load_dungeon_piece(dun_dir, "floor_tile_large_rocks.gltf.glb", "rubble")?
+    transform_raw_mesh(mut rubble, krypta.models.Mat4.from_trs(
+        krypta.models.Vec3.zero(),
+        krypta.models.Quat.identity(),
+        krypta.models.Vec3 { x: 0.5, y: 0.5, z: 0.5 },
+    ))
+    raw_list.push(rubble)
 
-    // 11-12. Drzwi zamknięte i otwarte.
+    // 8-11. Skrzynie, beczka, skrzynka (wypalona skala 0,82) i pochodnia na krawędzi ściany `z = -1.0` ku `+Z`.
+    let crates: RawMesh = load_dungeon_piece(dun_dir, "crates_stacked.gltf.glb", "crates")?
+    transform_raw_mesh(mut crates, krypta.models.Mat4.from_trs(
+        krypta.models.Vec3 { x: 0.04, y: 0.0, z: 0.03 },
+        krypta.models.Quat.identity(),
+        krypta.models.Vec3 { x: 0.82, y: 0.82, z: 0.82 },
+    ))
+    raw_list.push(crates)
+
+    let barrel: RawMesh = load_dungeon_piece(dun_dir, "barrel_large.gltf.glb", "barrel")?
+    transform_raw_mesh(mut barrel, krypta.models.Mat4.from_trs(
+        krypta.models.Vec3.zero(),
+        krypta.models.Quat.identity(),
+        krypta.models.Vec3 { x: 0.82, y: 0.82, z: 0.82 },
+    ))
+    raw_list.push(barrel)
+
+    let box_prop: RawMesh = load_dungeon_piece(dun_dir, "box_large.gltf.glb", "box")?
+    transform_raw_mesh(mut box_prop, krypta.models.Mat4.from_trs(
+        krypta.models.Vec3.zero(),
+        krypta.models.Quat.identity(),
+        krypta.models.Vec3 { x: 0.82, y: 0.82, z: 0.82 },
+    ))
+    raw_list.push(box_prop)
+
+    let torch: RawMesh = load_dungeon_piece(dun_dir, "torch_mounted.gltf.glb", "torch")?
+    transform_raw_mesh(mut torch, krypta.models.Mat4.from_trs(
+        krypta.models.Vec3 { x: 0.0, y: 0.50, z: -1.0 },
+        krypta.models.Quat.identity(),
+        krypta.models.Vec3.one(),
+    ))
+    raw_list.push(torch)
+
+    // 12-13. Drzwi zamknięte i otwarte.
     raw_list.push(build_door_piece(dun_dir, "door_closed", false)?)
     raw_list.push(build_door_piece(dun_dir, "door_open", true)?)
 
-    // 13-14. Znicz zgaszony i zapalony.
+    // 14-15. Znicz zgaszony i zapalony.
     raw_list.push(make_brazier("brazier_unlit", false))
     raw_list.push(make_brazier("brazier_lit", true))
 
-    // 15-16. Kufer (skrzynia) zamknięty i otwarty.
+    // 16-17. Kufer (skrzynia) zamknięty i otwarty.
     raw_list.push(build_chest_piece(dun_dir, "chest_closed", false)?)
     raw_list.push(build_chest_piece(dun_dir, "chest_open", true)?)
 
-    // 17-18. Grobowiec zamknięty i odsunięty.
+    // 18-19. Grobowiec zamknięty i odsunięty.
     raw_list.push(build_tomb_piece(hal_dir, "tomb_closed", false)?)
     raw_list.push(build_tomb_piece(hal_dir, "tomb_open", true)?)
 
-    // 19. Dźwignia.
+    // 20. Dźwignia.
     raw_list.push(make_lever())
 
-    // 20. Ołtarz (kamienna kapliczka ze świecami z Halloween Bits).
+    // 21. Ołtarz (kamienna kapliczka ze świecami z Halloween Bits).
     let altar: RawMesh = load_halloween_piece(hal_dir, "shrine_candles.gltf", "altar")?
     transform_raw_mesh(mut altar, krypta.models.Mat4.from_trs(
         krypta.models.Vec3.zero(),
@@ -444,7 +497,7 @@ pub fn build_board_model(dun_dir: str, hal_dir: str) -> krypta.models.Model need
     ))
     raw_list.push(altar)
 
-    // 21. Inskrypcja (kamienna stela z Halloween Bits).
+    // 22. Inskrypcja (kamienna stela z Halloween Bits).
     let inscr: RawMesh = load_halloween_piece(hal_dir, "gravestone.gltf", "inscription")?
     transform_raw_mesh(mut inscr, krypta.models.Mat4.from_trs(
         krypta.models.Vec3.zero(),
@@ -453,7 +506,7 @@ pub fn build_board_model(dun_dir: str, hal_dir: str) -> krypta.models.Model need
     ))
     raw_list.push(inscr)
 
-    // 22-23. Schody w dół i w górę.
+    // 23-24. Schody w dół i w górę.
     raw_list.push(make_stairs_down())
     let up: RawMesh = load_dungeon_piece(dun_dir, "stairs_narrow.gltf.glb", "stairs_up")?
     transform_raw_mesh(mut up, krypta.models.Mat4.from_trs(
@@ -461,9 +514,9 @@ pub fn build_board_model(dun_dir: str, hal_dir: str) -> krypta.models.Model need
         krypta.models.Quat.identity(),
         krypta.models.Vec3 { x: 0.45, y: 0.42, z: 0.45 },
     ))
-    raw_list.push(clip_raw_mesh_y(up, WALL_CUT))
+    raw_list.push(clip_raw_mesh_y(up, krypta.models.WALL_HEIGHT))
 
-    // 24-26. Pajęczyna, plama oliwy, płomień.
+    // 25-27. Pajęczyna, plama oliwy, płomień.
     raw_list.push(make_web())
     raw_list.push(make_oil())
     raw_list.push(make_flame())

@@ -27,6 +27,13 @@ pub enum AttrKind { Position, Normal, Uv, Joints, Weights }
 @derive(Copy, Eq, Show)
 pub enum ComponentType { Float32, Int8, Uint16, Uint8 }
 
+/// Jak WebGL2 przekazuje atrybut do shadera:
+/// - `Float`: `vertexAttribPointer(..., normalized=false)`
+/// - `Normalized`: `vertexAttribPointer(..., normalized=true)`
+/// - `Integer`: `vertexAttribIPointer(...)` (dla całkowitych indeksów kości `uvec4`)
+@derive(Copy, Eq, Show)
+pub enum AttrFormat { Float, Normalized, Integer }
+
 /// Opis jednego atrybutu wierzchołka dla konfiguracji VAO w WebGL2.
 @derive(Copy, Eq, Show)
 pub struct VertexAttr {
@@ -34,7 +41,7 @@ pub struct VertexAttr {
     pub location: u8
     pub components: u8
     pub ty: ComponentType
-    pub normalized: bool
+    pub format: AttrFormat
     pub offset: u64
 }
 
@@ -44,13 +51,13 @@ pub fn vertex_stride(skinned: bool) -> u64 {
 
 pub fn vertex_layout(skinned: bool) -> Vec<VertexAttr> {
     let attrs: Vec<VertexAttr> = [
-        VertexAttr { kind: .Position, location: 0, components: 3, ty: .Float32, normalized: false, offset: OFFSET_POSITION },
-        VertexAttr { kind: .Normal, location: 1, components: 4, ty: .Int8, normalized: true, offset: OFFSET_NORMAL },
-        VertexAttr { kind: .Uv, location: 2, components: 2, ty: .Uint16, normalized: true, offset: OFFSET_UV },
+        VertexAttr { kind: .Position, location: 0, components: 3, ty: .Float32, format: .Float, offset: OFFSET_POSITION },
+        VertexAttr { kind: .Normal, location: 1, components: 4, ty: .Int8, format: .Normalized, offset: OFFSET_NORMAL },
+        VertexAttr { kind: .Uv, location: 2, components: 2, ty: .Uint16, format: .Normalized, offset: OFFSET_UV },
     ]
     if skinned {
-        attrs.push(VertexAttr { kind: .Joints, location: 3, components: 4, ty: .Uint8, normalized: false, offset: OFFSET_JOINTS })
-        attrs.push(VertexAttr { kind: .Weights, location: 4, components: 4, ty: .Uint8, normalized: true, offset: OFFSET_WEIGHTS })
+        attrs.push(VertexAttr { kind: .Joints, location: 3, components: 4, ty: .Uint8, format: .Integer, offset: OFFSET_JOINTS })
+        attrs.push(VertexAttr { kind: .Weights, location: 4, components: 4, ty: .Uint8, format: .Normalized, offset: OFFSET_WEIGHTS })
     }
     attrs
 }

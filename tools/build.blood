@@ -289,6 +289,9 @@ priv fn walk_static_node(
     skip_nodes: [str],
     mut out: RawMesh,
 ) fails { GltfError } {
+    if node_idx >= doc.root.nodes.len() {
+        fail GltfError { message: "węzeł $node_idx poza zakresem" }
+    }
     let n: view GltfNode = doc.root.nodes[node_idx]
     if str_in(n.name, skip_nodes) {
         return
@@ -377,10 +380,16 @@ pub fn build_skinned_model(
     for i in 0u64..node_count {
         let ch: view Vec<u64> = doc.root.nodes[i].children
         for j in 0u64..ch.len() {
+            if ch[j] >= node_count {
+                fail GltfError { message: "potomek ${ch[j]} węzła $i poza zakresem" }
+            }
             node_parent[ch[j]] = i.to_i64()
         }
     }
     for ji in 0u64..joint_count {
+        if skin.joints[ji] >= node_count {
+            fail GltfError { message: "kość $ji wskazuje na węzeł ${skin.joints[ji]} poza zakresem" }
+        }
         node_to_joint[skin.joints[ji]] = ji.to_i64()
     }
 
@@ -819,11 +828,17 @@ priv fn extract_clip(
     for ci in 0u64..anim.channels.len() {
         let ch: view GltfAnimChannel = anim.channels[ci]
         let .Some(target_node) = ch.target.node else { continue }
+        if target_node >= node_to_joint.len() {
+            fail GltfError { message: "kanał animacji $out_name wskazuje węzeł $target_node poza zakresem" }
+        }
         let old_j: i64 = node_to_joint[target_node]
         if old_j < 0 { continue }
         let new_b: i64 = old_to_new[old_j.to_u64()]
         if new_b < 0 { continue }
         let bi: u64 = new_b.to_u64()
+        if ch.sampler >= anim.samplers.len() {
+            fail GltfError { message: "próbnik ${ch.sampler} poza zakresem w animacji $out_name" }
+        }
         let smp: view GltfAnimSampler = anim.samplers[ch.sampler]
         let times: Vec<f32> = read_scalars_f32(doc, smp.input)?
         if !times.is_empty() {
@@ -831,8 +846,12 @@ priv fn extract_clip(
             if last_t > duration { duration = last_t }
         }
         let is_cubic: bool = smp.interpolation == "CUBICSPLINE"
+        let needed_vals: u64 = if is_cubic { times.len() * 3 } else { times.len() }
         if ch.target.path == "translation" {
             let vals: Vec<krypta.models.Vec3> = read_vec3(doc, smp.output)?
+            if vals.len() < needed_vals {
+                fail GltfError { message: "za mało wartości translacji w animacji $out_name" }
+            }
             let keys: Vec<krypta.models.Vec3Key> = Vec.with_capacity(times.len())
             for k in 0u64..times.len() {
                 let vi: u64 = if is_cubic { k * 3 + 1 } else { k }
@@ -841,6 +860,9 @@ priv fn extract_clip(
             trs[bi] = simplify_vec3_keys(keys, bones[bi].rest.translation, 0.001)
         } else if ch.target.path == "rotation" {
             let vals: Vec<[f32; 4]> = read_vec4_f32(doc, smp.output)?
+            if vals.len() < needed_vals {
+                fail GltfError { message: "za mało wartości obrotu w animacji $out_name" }
+            }
             let keys: Vec<krypta.models.QuatKey> = Vec.with_capacity(times.len())
             let prev: krypta.models.Quat = bones[bi].rest.rotation
             for k in 0u64..times.len() {
@@ -856,10 +878,13 @@ priv fn extract_clip(
                 prev = aligned
                 keys.push(krypta.models.QuatKey { time: times[k], value: aligned })
             }
-            // Tolerancja błędu 1 - |dot| <= 5e-5 odpowiada ok. 0.5 stopnia.
-            rots[bi] = simplify_quat_keys(keys, bones[bi].rest.rotation, 5.0e-5)
+            // Próg 1 - |dot| <= 3.8e-6 to 2 * acos(1 - 3.8e-6) ≈ 0.32° na pojedynczą kość (< 1.3° w łańcuchu 4 kości).
+            rots[bi] = simplify_quat_keys(keys, bones[bi].rest.rotation, 3.8e-6)
         } else if ch.target.path == "scale" {
             let vals: Vec<krypta.models.Vec3> = read_vec3(doc, smp.output)?
+            if vals.len() < needed_vals {
+                fail GltfError { message: "za mało wartości skali w animacji $out_name" }
+            }
             let keys: Vec<krypta.models.Vec3Key> = Vec.with_capacity(times.len())
             for k in 0u64..times.len() {
                 let vi: u64 = if is_cubic { k * 3 + 1 } else { k }

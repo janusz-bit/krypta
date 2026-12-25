@@ -1,5 +1,9 @@
-/// Testy wczytywania GLB, obcinania ścian, szkieletów i upraszczania klipów — bez sieci.
+/// Testy wczytywania GLB, obcinania ścian, szkieletów, skinningu i bezpieczeństwa ścieżek — bez sieci.
 namespace krypta.tools
+
+priv fn approx_f32(a: f32, b: f32, eps: f32) -> bool {
+    std.f32.abs(a - b) <= eps
+}
 
 priv fn push_u32_le_buf(mut out: Vec<u8>, v: u32) {
     out.push((v & 0xFF).to_u8())
@@ -15,6 +19,11 @@ priv fn push_u16_le_buf(mut out: Vec<u8>, v: u16) {
 
 priv fn push_f32_le_buf(mut out: Vec<u8>, v: f32) {
     push_u32_le_buf(mut out, std.f32.to_bits(v))
+}
+
+priv fn push_mat4_le_buf(mut out: Vec<u8>, m: krypta.models.Mat4) {
+    let a: [f32; 16] = krypta.models.Mat4.to_array(m)
+    for k in 0u64..16 { push_f32_le_buf(mut out, a[k]) }
 }
 
 priv fn build_glb(json_text: str, bin_data: [u8]) -> Vec<u8> {
@@ -40,55 +49,89 @@ priv fn build_glb(json_text: str, bin_data: [u8]) -> Vec<u8> {
     out
 }
 
-/// Buduje mały, poprawny GLB w pamięci: trójkąt o skórze z 2 kośćmi (plus 1 zbędna kość) i 1 klipem.
-priv fn synthetic_rigged_glb() -> Vec<u8> {
-    let bin: Vec<u8> = []
-    // 0: POSITION (3 x vec3 f32 = 36 B, offset 0)
-    let pos_off: u64 = bin.len()
-    push_f32_le_buf(mut bin, 0.0); push_f32_le_buf(mut bin, 0.0); push_f32_le_buf(mut bin, 0.0)
-    push_f32_le_buf(mut bin, 1.0); push_f32_le_buf(mut bin, 0.0); push_f32_le_buf(mut bin, 0.0)
-    push_f32_le_buf(mut bin, 0.0); push_f32_le_buf(mut bin, 2.0); push_f32_le_buf(mut bin, 0.0)
-    // 1: NORMAL (3 x vec3 f32 = 36 B, offset 36)
-    let norm_off: u64 = bin.len()
-    for _ in 0u64..3 {
-        push_f32_le_buf(mut bin, 0.0); push_f32_le_buf(mut bin, 0.0); push_f32_le_buf(mut bin, 1.0)
+priv fn skin_pos_cpu(mesh: krypta.models.Mesh, vi: u64, palette: [f32]) -> krypta.models.Vec3 {
+    let p: krypta.models.Vec3 = krypta.models.read_vertex_pos(mesh.vertices, krypta.models.SKINNED_STRIDE, vi)
+    let js: [u8; 4] = krypta.models.read_vertex_joints(mesh.vertices, vi)
+    let ws: [u8; 4] = krypta.models.read_vertex_weights(mesh.vertices, vi)
+    let rx: f32 = 0.0
+    let ry: f32 = 0.0
+    let rz: f32 = 0.0
+    for k in 0u64..4 {
+        if ws[k] == 0 { continue }
+        let w: f32 = ws[k].to_u32().to_f32() / 255.0
+        let b: u64 = js[k].to_u64() * 16
+        let m: krypta.models.Mat4 = krypta.models.Mat4 {
+            c0: palette[b + 0], c1: palette[b + 1], c2: palette[b + 2], c3: palette[b + 3]
+            c4: palette[b + 4], c5: palette[b + 5], c6: palette[b + 6], c7: palette[b + 7]
+            c8: palette[b + 8], c9: palette[b + 9], c10: palette[b + 10], c11: palette[b + 11]
+            c12: palette[b + 12], c13: palette[b + 13], c14: palette[b + 14], c15: palette[b + 15]
+        }
+        let tp: krypta.models.Vec3 = krypta.models.Mat4.transform_point(m, p)
+        rx += tp.x * w
+        ry += tp.y * w
+        rz += tp.z * w
     }
-    // 2: TEXCOORD_0 (3 x vec2 f32 = 24 B, offset 72)
-    let uv_off: u64 = bin.len()
+    krypta.models.Vec3 { x: rx, y: ry, z: rz }
+}
+
+/// Syntetyczny GLB bez sieci:
+/// - `skin.joints = [0: unused_ik, 1: root, 2: arm]` -> przycinana kość stoi PRZED używanymi!
+/// - niejednostkowe macierze odwrotne (`root` w `(0, 1, 0)`, `arm` w `(1, 1, 0)`),
+/// - siatka skórna (trójkąt w płaszczyźnie XY, normalna +Z),
+/// - sztywna część potomna `Helmet` pod `arm` z lokalnym przesunięciem `(0, 0.5, 0)`,
+/// - klip `Swing` z translacją korzenia (0,1,0)->(0,2,0) i obrotem `arm` 0°->90° wokół Z.
+priv fn synthetic_full_glb() -> Vec<u8> {
+    let bin: Vec<u8> = []
+    // 0: Body POSITION (3 x vec3): trójkąt CCW w XY (normalna +Z): (1,2,0), (1,1,0), (2,1,0)
+    let pos0_off: u64 = bin.len()
+    push_f32_le_buf(mut bin, 1.0); push_f32_le_buf(mut bin, 2.0); push_f32_le_buf(mut bin, 0.0)
+    push_f32_le_buf(mut bin, 1.0); push_f32_le_buf(mut bin, 1.0); push_f32_le_buf(mut bin, 0.0)
+    push_f32_le_buf(mut bin, 2.0); push_f32_le_buf(mut bin, 1.0); push_f32_le_buf(mut bin, 0.0)
+    // 1: Body NORMAL (+Z)
+    let norm0_off: u64 = bin.len()
+    for _ in 0u64..3 { push_f32_le_buf(mut bin, 0.0); push_f32_le_buf(mut bin, 0.0); push_f32_le_buf(mut bin, 1.0) }
+    // 2: Body UV
+    let uv0_off: u64 = bin.len()
     push_f32_le_buf(mut bin, 0.0); push_f32_le_buf(mut bin, 0.0)
     push_f32_le_buf(mut bin, 1.0); push_f32_le_buf(mut bin, 0.0)
     push_f32_le_buf(mut bin, 0.5); push_f32_le_buf(mut bin, 1.0)
-    // 3: JOINTS_0 (3 x vec4 u8 = 12 B, offset 96)
-    let j_off: u64 = bin.len()
-    bin.push(0); bin.push(0); bin.push(0); bin.push(0)
-    bin.push(0); bin.push(1); bin.push(0); bin.push(0)
+    // 3: Body JOINTS_0 (u8): używa starych indeksów 2 (`arm`) i 1 (`root`) — nigdy 0 (`unused_ik`)
+    let j0_off: u64 = bin.len()
+    bin.push(2); bin.push(0); bin.push(0); bin.push(0)
     bin.push(1); bin.push(0); bin.push(0); bin.push(0)
-    // 4: WEIGHTS_0 (3 x vec4 f32 = 48 B, offset 108)
-    let w_off: u64 = bin.len()
-    push_f32_le_buf(mut bin, 1.0); push_f32_le_buf(mut bin, 0.0); push_f32_le_buf(mut bin, 0.0); push_f32_le_buf(mut bin, 0.0)
-    push_f32_le_buf(mut bin, 0.5); push_f32_le_buf(mut bin, 0.5); push_f32_le_buf(mut bin, 0.0); push_f32_le_buf(mut bin, 0.0)
-    push_f32_le_buf(mut bin, 1.0); push_f32_le_buf(mut bin, 0.0); push_f32_le_buf(mut bin, 0.0); push_f32_le_buf(mut bin, 0.0)
-    // 5: INDICES (3 x u16 = 6 B + 2 B pad, offset 156)
-    let idx_off: u64 = bin.len()
-    push_u16_le_buf(mut bin, 0); push_u16_le_buf(mut bin, 1); push_u16_le_buf(mut bin, 2)
-    push_u16_le_buf(mut bin, 0)
-    // 6: IBMs (3 x mat4 f32 = 192 B, offset 164): 3 kości (root, tip, unused_ik)
-    let ibm_off: u64 = bin.len()
-    let id_arr: [f32; 16] = krypta.models.Mat4.to_array(krypta.models.Mat4.identity())
+    bin.push(2); bin.push(0); bin.push(0); bin.push(0)
+    // 4: Body WEIGHTS_0
+    let w0_off: u64 = bin.len()
     for _ in 0u64..3 {
-        for k in 0u64..16 { push_f32_le_buf(mut bin, id_arr[k]) }
+        push_f32_le_buf(mut bin, 1.0); push_f32_le_buf(mut bin, 0.0); push_f32_le_buf(mut bin, 0.0); push_f32_le_buf(mut bin, 0.0)
     }
-    // 7: Animacja: 5 klatek liniowych czasu (0, 0.25, 0.5, 0.75, 1.0) -> powinno zredukować się do 2 klatek!
+    // 5: INDICES (0, 1, 2)
+    let idx_off: u64 = bin.len()
+    push_u16_le_buf(mut bin, 0); push_u16_le_buf(mut bin, 1); push_u16_le_buf(mut bin, 2); push_u16_le_buf(mut bin, 0)
+    // 6: Helmet POSITION (sztywna część pod `arm` w t=(0,0.5,0)): (0,0,0), (0,-0.2,0), (0.2,-0.2,0) -> CCW +Z
+    let hpos_off: u64 = bin.len()
+    push_f32_le_buf(mut bin, 0.0); push_f32_le_buf(mut bin, 0.0); push_f32_le_buf(mut bin, 0.0)
+    push_f32_le_buf(mut bin, 0.0); push_f32_le_buf(mut bin, -0.2); push_f32_le_buf(mut bin, 0.0)
+    push_f32_le_buf(mut bin, 0.2); push_f32_le_buf(mut bin, -0.2); push_f32_le_buf(mut bin, 0.0)
+    // 7: IBMs (3 x mat4): unused_ik=I, root=T(0,-1,0), arm=T(-1,-1,0)
+    let ibm_off: u64 = bin.len()
+    push_mat4_le_buf(mut bin, krypta.models.Mat4.identity())
+    push_mat4_le_buf(mut bin, krypta.models.Mat4.from_trs(krypta.models.Vec3 { x: 0.0, y: -1.0, z: 0.0 }, krypta.models.Quat.identity(), krypta.models.Vec3.one()))
+    push_mat4_le_buf(mut bin, krypta.models.Mat4.from_trs(krypta.models.Vec3 { x: -1.0, y: -1.0, z: 0.0 }, krypta.models.Quat.identity(), krypta.models.Vec3.one()))
+    // 8: Czasy (5 klatek: 0, 0.25, 0.5, 0.75, 1.0)
     let t_off: u64 = bin.len()
-    push_f32_le_buf(mut bin, 0.0)
-    push_f32_le_buf(mut bin, 0.25)
-    push_f32_le_buf(mut bin, 0.5)
-    push_f32_le_buf(mut bin, 0.75)
-    push_f32_le_buf(mut bin, 1.0)
+    for k in 0u64..5 { push_f32_le_buf(mut bin, k.to_f32() * 0.25) }
+    // 9: Translacja `root`: liniowo z (0,1,0) do (0,2,0) -> redukcja do 2 klatek!
     let tr_off: u64 = bin.len()
     for k in 0u64..5 {
-        let y: f32 = k.to_f32() * 0.5
-        push_f32_le_buf(mut bin, 0.0); push_f32_le_buf(mut bin, y); push_f32_le_buf(mut bin, 0.0)
+        push_f32_le_buf(mut bin, 0.0); push_f32_le_buf(mut bin, 1.0 + k.to_f32() * 0.25); push_f32_le_buf(mut bin, 0.0)
+    }
+    // 10: Obrót `arm`: 0° -> 90° wokół Z w 5 klatkach
+    let rot_off: u64 = bin.len()
+    for k in 0u64..5 {
+        let ang: f32 = (k.to_f32() * 0.25) * 1.5707964
+        let q: krypta.models.Quat = krypta.models.Quat.from_axis_angle(krypta.models.Vec3 { x: 0.0, y: 0.0, z: 1.0 }, ang)
+        push_f32_le_buf(mut bin, q.x); push_f32_le_buf(mut bin, q.y); push_f32_le_buf(mut bin, q.z); push_f32_le_buf(mut bin, q.w)
     }
     let blen: u64 = bin.len()
     let json: str = """
@@ -97,36 +140,43 @@ priv fn synthetic_rigged_glb() -> Vec<u8> {
       "scene": 0,
       "scenes": [{"nodes": [3]}],
       "nodes": [
-        {"name": "root", "children": [1, 2]},
-        {"name": "tip", "translation": [0.0, 1.0, 0.0]},
-        {"name": "unused_ik", "translation": [2.0, 0.0, 0.0]},
-        {"name": "Rig", "children": [0, 4]},
-        {"name": "Body", "mesh": 0, "skin": 0}
+        {"name": "unused_ik", "translation": [5.0, 0.0, 0.0]},
+        {"name": "root", "translation": [0.0, 1.0, 0.0], "children": [2, 0]},
+        {"name": "arm", "translation": [1.0, 0.0, 0.0], "children": [5]},
+        {"name": "Rig", "children": [1, 4]},
+        {"name": "Body", "mesh": 0, "skin": 0},
+        {"name": "Helmet", "translation": [0.0, 0.5, 0.0], "mesh": 1}
       ],
-      "skins": [{"joints": [0, 1, 2], "inverseBindMatrices": 6}],
-      "meshes": [{
-        "name": "Body",
-        "primitives": [{
-          "attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2, "JOINTS_0": 3, "WEIGHTS_0": 4},
-          "indices": 5
-        }]
-      }],
+      "skins": [{"joints": [0, 1, 2], "inverseBindMatrices": 7}],
+      "materials": [{"name": "Glow", "emissiveFactor": [1.0, 1.0, 0.2]}],
+      "meshes": [
+        {"name": "Body", "primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2, "JOINTS_0": 3, "WEIGHTS_0": 4}, "indices": 5}]},
+        {"name": "Helmet", "primitives": [{"attributes": {"POSITION": 6, "NORMAL": 1, "TEXCOORD_0": 2}, "indices": 5, "material": 0}]}
+      ],
       "animations": [{
-        "name": "Idle",
-        "channels": [{"sampler": 0, "target": {"node": 0, "path": "translation"}}],
-        "samplers": [{"input": 7, "interpolation": "LINEAR", "output": 8}]
+        "name": "Swing",
+        "channels": [
+          {"sampler": 0, "target": {"node": 1, "path": "translation"}},
+          {"sampler": 1, "target": {"node": 2, "path": "rotation"}}
+        ],
+        "samplers": [
+          {"input": 8, "interpolation": "LINEAR", "output": 9},
+          {"input": 8, "interpolation": "LINEAR", "output": 10}
+        ]
       }],
       "buffers": [{"byteLength": $blen}],
       "bufferViews": [
-        {"buffer": 0, "byteOffset": $pos_off, "byteLength": 36},
-        {"buffer": 0, "byteOffset": $norm_off, "byteLength": 36},
-        {"buffer": 0, "byteOffset": $uv_off, "byteLength": 24},
-        {"buffer": 0, "byteOffset": $j_off, "byteLength": 12},
-        {"buffer": 0, "byteOffset": $w_off, "byteLength": 48},
+        {"buffer": 0, "byteOffset": $pos0_off, "byteLength": 36},
+        {"buffer": 0, "byteOffset": $norm0_off, "byteLength": 36},
+        {"buffer": 0, "byteOffset": $uv0_off, "byteLength": 24},
+        {"buffer": 0, "byteOffset": $j0_off, "byteLength": 12},
+        {"buffer": 0, "byteOffset": $w0_off, "byteLength": 48},
         {"buffer": 0, "byteOffset": $idx_off, "byteLength": 6},
+        {"buffer": 0, "byteOffset": $hpos_off, "byteLength": 36},
         {"buffer": 0, "byteOffset": $ibm_off, "byteLength": 192},
         {"buffer": 0, "byteOffset": $t_off, "byteLength": 20},
-        {"buffer": 0, "byteOffset": $tr_off, "byteLength": 60}
+        {"buffer": 0, "byteOffset": $tr_off, "byteLength": 60},
+        {"buffer": 0, "byteOffset": $rot_off, "byteLength": 80}
       ],
       "accessors": [
         {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"},
@@ -135,44 +185,95 @@ priv fn synthetic_rigged_glb() -> Vec<u8> {
         {"bufferView": 3, "componentType": 5121, "count": 3, "type": "VEC4"},
         {"bufferView": 4, "componentType": 5126, "count": 3, "type": "VEC4"},
         {"bufferView": 5, "componentType": 5123, "count": 3, "type": "SCALAR"},
-        {"bufferView": 6, "componentType": 5126, "count": 3, "type": "MAT4"},
-        {"bufferView": 7, "componentType": 5126, "count": 5, "type": "SCALAR"},
-        {"bufferView": 8, "componentType": 5126, "count": 5, "type": "VEC3"}
+        {"bufferView": 6, "componentType": 5126, "count": 3, "type": "VEC3"},
+        {"bufferView": 7, "componentType": 5126, "count": 3, "type": "MAT4"},
+        {"bufferView": 8, "componentType": 5126, "count": 5, "type": "SCALAR"},
+        {"bufferView": 9, "componentType": 5126, "count": 5, "type": "VEC3"},
+        {"bufferView": 10, "componentType": 5126, "count": 5, "type": "VEC4"}
       ]
     }
     """
     build_glb(json, bin)
 }
 
-test "wczytuje syntetyczny GLB, przycina nieuzywane kosci i skraca klipy" {
-    let glb: Vec<u8> = synthetic_rigged_glb()
+test "syntetyczny GLB z niejednostkowym IBM, przycieta koscia przed uzywana, obrotem, czescia sztywna i bronia" {
+    let glb: Vec<u8> = synthetic_full_glb()
     let doc: GltfDoc = parse_glb_bytes(glb)?
+    // Zewnętrzna broń doczepiona do `arm`: trójkąt w lokalnym (0, 0, 1), (0, -0.2, 1), (0.2, -0.2, 1).
+    let weapon: RawMesh = RawMesh.empty("sword", false)
+    let nz: krypta.models.Vec3 = krypta.models.Vec3 { x: 0.0, y: 0.0, z: 1.0 }
+    weapon.verts.push(RawVertex { pos: krypta.models.Vec3 { x: 0.0, y: 0.0, z: 1.0 }, normal: nz, u: 0.1, v: 0.1, emissive: false, joints: [0, 0, 0, 0], weights: [0, 0, 0, 0] })
+    weapon.verts.push(RawVertex { pos: krypta.models.Vec3 { x: 0.0, y: -0.2, z: 1.0 }, normal: nz, u: 0.2, v: 0.1, emissive: false, joints: [0, 0, 0, 0], weights: [0, 0, 0, 0] })
+    weapon.verts.push(RawVertex { pos: krypta.models.Vec3 { x: 0.2, y: -0.2, z: 1.0 }, normal: nz, u: 0.2, v: 0.2, emissive: false, joints: [0, 0, 0, 0], weights: [0, 0, 0, 0] })
+    weapon.indices.push(0); weapon.indices.push(1); weapon.indices.push(2)
+
     let model: krypta.models.Model = build_skinned_model(
         doc,
         "dummy.png",
         "dummy",
         [],
-        [],
-        [ClipMap { out_name: "idle", src_name: "Idle" }],
+        [HeldAttachment { slot: "arm", mesh: weapon }],
+        [ClipMap { out_name: "swing", src_name: "Swing" }],
     )?
-    // Nie używana kość `unused_ik` powinna zostać wycięta -> 2 kości.
+    // `unused_ik` (indeks 0) został wycięty -> zostały `root` (0) i `arm` (1).
     assert model.bones.len() == 2
     assert model.bones[0].name == "root" && model.bones[0].parent == -1
-    assert model.bones[1].name == "tip" && model.bones[1].parent == 0
+    assert model.bones[1].name == "arm" && model.bones[1].parent == 0
     assert model.meshes.len() == 1
-    assert model.meshes[0].vertex_count == 3
-    assert model.meshes[0].index_count == 3
-    // Suma wag każdego wierzchołka wynosi 255.
-    for i in 0u64..3 {
-        let w: [u8; 4] = krypta.models.read_vertex_weights(model.meshes[0].vertices, i)
-        assert w[0].to_u32() + w[1].to_u32() + w[2].to_u32() + w[3].to_u32() == 255
-    }
-    // 5 klatek idealnie liniowych upraszcza się do dokładnie 2 klatek (0.0 i 1.0).
-    assert model.clips.len() == 1
-    assert model.clips[0].name == "idle"
-    assert model.clips[0].tracks.len() == 1
+    let mesh: view krypta.models.Mesh = model.meshes[0]
+    assert mesh.vertex_count == 9 && mesh.index_count == 9
+    // Świecący materiał `Glow` na hełmie musi przetrwać pakowanie.
+    assert !krypta.models.read_vertex_emissive(mesh.vertices, krypta.models.SKINNED_STRIDE, 0)
+    assert krypta.models.read_vertex_emissive(mesh.vertices, krypta.models.SKINNED_STRIDE, 3)
+    // Translacja korzenia upraszcza się do 2 klatek, obrót `arm` jest obecny.
+    assert model.clips.len() == 1 && approx_f32(model.clips[0].duration, 1.0, 1.0e-4)
+    assert model.clips[0].tracks.len() == 2
     assert model.clips[0].tracks[0].translations.len() == 2
-    // Zapis i odczyt dają identyczne bajty.
+    assert !model.clips[0].tracks[1].rotations.is_empty()
+
+    // Nawinięcie wszystkich 3 trójkątów zgadza się z normalną +Z.
+    for t in 0u64..3 {
+        let i0: u64 = krypta.models.read_index_u16(mesh.indices, t * 3).to_u64()
+        let i1: u64 = krypta.models.read_index_u16(mesh.indices, t * 3 + 1).to_u64()
+        let i2: u64 = krypta.models.read_index_u16(mesh.indices, t * 3 + 2).to_u64()
+        let p0: krypta.models.Vec3 = krypta.models.read_vertex_pos(mesh.vertices, krypta.models.SKINNED_STRIDE, i0)
+        let p1: krypta.models.Vec3 = krypta.models.read_vertex_pos(mesh.vertices, krypta.models.SKINNED_STRIDE, i1)
+        let p2: krypta.models.Vec3 = krypta.models.read_vertex_pos(mesh.vertices, krypta.models.SKINNED_STRIDE, i2)
+        let face_n: krypta.models.Vec3 = krypta.models.Vec3.cross(krypta.models.Vec3.sub(p1, p0), krypta.models.Vec3.sub(p2, p0))
+        let vn: krypta.models.Vec3 = krypta.models.read_vertex_normal(mesh.vertices, krypta.models.SKINNED_STRIDE, i0)
+        assert krypta.models.Vec3.dot(face_n, vn) > 0.0
+    }
+
+    // Sprawdzamy dokładne położenia po skinningu w t = 0.0 i t = 1.0 względem rachunku ręcznego.
+    let buf: krypta.models.RigBuffer = krypta.models.RigBuffer.for_model(model)
+    krypta.models.sample_clip(model, krypta.models.Sample { clip: 0, time: 0.0, mode: .Once }, mut buf)
+    // t = 0: poza spoczynkowa -> Body[0]=(1,2,0), Helmet[0]=(1,1.5,0), Weapon[0]=(1,1,1)
+    let b0_t0: krypta.models.Vec3 = skin_pos_cpu(mesh, 0, buf.palette)
+    let h0_t0: krypta.models.Vec3 = skin_pos_cpu(mesh, 3, buf.palette)
+    let w0_t0: krypta.models.Vec3 = skin_pos_cpu(mesh, 6, buf.palette)
+    assert approx_f32(b0_t0.x, 1.0, 1.0e-3) && approx_f32(b0_t0.y, 2.0, 1.0e-3) && approx_f32(b0_t0.z, 0.0, 1.0e-3)
+    assert approx_f32(h0_t0.x, 1.0, 1.0e-3) && approx_f32(h0_t0.y, 1.5, 1.0e-3) && approx_f32(h0_t0.z, 0.0, 1.0e-3)
+    assert approx_f32(w0_t0.x, 1.0, 1.0e-3) && approx_f32(w0_t0.y, 1.0, 1.0e-3) && approx_f32(w0_t0.z, 1.0, 1.0e-3)
+
+    // t = 1.0: root w (0,2,0), arm w (1,2,0) obrócone o +90° wokół Z: (x,y,z) -> (-y,x,z).
+    krypta.models.sample_clip(model, krypta.models.Sample { clip: 0, time: 1.0, mode: .Once }, mut buf)
+    let b0_t1: krypta.models.Vec3 = skin_pos_cpu(mesh, 0, buf.palette)
+    let b1_t1: krypta.models.Vec3 = skin_pos_cpu(mesh, 1, buf.palette)
+    let h0_t1: krypta.models.Vec3 = skin_pos_cpu(mesh, 3, buf.palette)
+    let w0_t1: krypta.models.Vec3 = skin_pos_cpu(mesh, 6, buf.palette)
+    let w1_t1: krypta.models.Vec3 = skin_pos_cpu(mesh, 7, buf.palette)
+    // Body[0]: lokalnie (0,1,0) w arm -> (-1,0,0) + (1,2,0) = (0,2,0)
+    assert approx_f32(b0_t1.x, 0.0, 1.0e-3) && approx_f32(b0_t1.y, 2.0, 1.0e-3) && approx_f32(b0_t1.z, 0.0, 1.0e-3)
+    // Body[1]: przywiązany do root -> (1,1,0) + (0,1,0) = (1,2,0)
+    assert approx_f32(b1_t1.x, 1.0, 1.0e-3) && approx_f32(b1_t1.y, 2.0, 1.0e-3) && approx_f32(b1_t1.z, 0.0, 1.0e-3)
+    // Helmet[0]: lokalnie (0,0.5,0) w arm -> (-0.5,0,0) + (1,2,0) = (0.5,2,0)
+    assert approx_f32(h0_t1.x, 0.5, 1.0e-3) && approx_f32(h0_t1.y, 2.0, 1.0e-3) && approx_f32(h0_t1.z, 0.0, 1.0e-3)
+    // Weapon[0]: lokalnie (0,0,1) w arm -> (0,0,1) + (1,2,0) = (1,2,1)
+    assert approx_f32(w0_t1.x, 1.0, 1.0e-3) && approx_f32(w0_t1.y, 2.0, 1.0e-3) && approx_f32(w0_t1.z, 1.0, 1.0e-3)
+    // Weapon[1]: lokalnie (0,-0.2,1) w arm -> (0.2,0,1) + (1,2,0) = (1.2,2,1)
+    assert approx_f32(w1_t1.x, 1.2, 1.0e-3) && approx_f32(w1_t1.y, 2.0, 1.0e-3) && approx_f32(w1_t1.z, 1.0, 1.0e-3)
+
+    // Zapis i odczyt zachowują dokładne bajty.
     let encoded: Vec<u8> = krypta.models.encode(model)
     let back: krypta.models.Model = krypta.models.decode(encoded)?
     assert krypta.models.encode(back).eq(encoded)
@@ -190,4 +291,33 @@ test "obcinanie siatki na wysokosci 1.25 dzieli trojkat i nic nie wystaje" {
     assert packed.index_count == 6
     assert packed.bounds.max.y <= 1.2501
     assert packed.bounds.min.y >= -0.0001
+}
+
+test "odrzuca niebezpieczne URI, zle indeksy w GLB oraz bledne flagi CLI" {
+    let up_bad: bool = try { validate_relative_uri("../tajne.bin")?; false } catch { GltfError { .. } => true }
+    assert up_bad
+    let abs_bad: bool = try { validate_relative_uri("/etc/passwd")?; false } catch { GltfError { .. } => true }
+    assert abs_bad
+    let mid_bad: bool = try { validate_relative_uri("sub/../../tajne.bin")?; false } catch { GltfError { .. } => true }
+    assert mid_bad
+    validate_relative_uri("textures/dungeon_texture.png")?
+
+    // GLB z bufferView poza zakresem daje GltfError, nie pułapkę.
+    let bad_glb: Vec<u8> = build_glb(
+        """
+        {"asset":{"version":"2.0"},"buffers":[{"byteLength":4}],"bufferViews":[],"accessors":[{"bufferView":9,"componentType":5126,"count":1,"type":"VEC3"}]}
+        """,
+        [0, 0, 0, 0],
+    )
+    let doc: GltfDoc = parse_glb_bytes(bad_glb)?
+    let bad_acc: bool = try { let _ = read_vec3(doc, 0)?; false } catch { GltfError { .. } => true }
+    assert bad_acc
+
+    // Błędne flagi CLI.
+    let missing_prev: bool = try { let _ = parse_cli_args(["dir", "--preview"])?; false } catch { GltfError { .. } => true }
+    assert missing_prev
+    let unknown_flag: bool = try { let _ = parse_cli_args(["dir", "--bogus"])?; false } catch { GltfError { .. } => true }
+    assert unknown_flag
+    let ok_cli: CliArgs = parse_cli_args(["dir", "out", "--preview", "prev"])?
+    assert ok_cli.kaykit_root == "dir" && ok_cli.assets_out == "out"
 }
