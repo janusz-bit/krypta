@@ -152,7 +152,7 @@ test "o kimś i czymś nieznanym odmowa mówi to samo, co o nieistniejącym" {
 test "czynności bez reguł odmawiają zrozumiale" {
     let (g, _) = fresh(hall(OPEN, at(1, 1), [hero("bran", .Fighter)], []), Setup { seed: 1 })
     let wrong: Vec<Action> = [
-        .March { unit: "bran", to: at(3, 3) }, .Throw { unit: "bran", at: at(3, 3) }, .Use { unit: "bran", thing: "x", verb: .Open }
+        .Use { unit: "bran", thing: "x", verb: .Open }
         .Talk { unit: "bran", to: "ilsa" }, .Choose { choice: 0 }, .Rest(true), .Learn { hero: "bran", talent: .Guard }
         .Trick { unit: "bran", talent: .Command }, .EndTurn("bran"), .Dash("bran")
     ]
@@ -190,6 +190,17 @@ priv fn crypt(rng: Rng, dark: bool) -> Scenario {
     }
     let sc = hall(MAZE, at(3, 9), [hero("bran", .Fighter), hero("ilsa", .Wizard), hero("mira", .Rogue)], move units)
     sc.places[0].dark = dark
+    sc.places[0].props = [
+        PropSpec { id: "w-dol", kind: .Stairs, at: at(1, 7), to: "dol" }, PropSpec { id: "krata", kind: .Door, at: at(4, 6), lock: 12 }
+        PropSpec { id: "beczka", kind: .Barrel, at: at(4, 8) }, PropSpec { id: "siec-1", kind: .Web, at: at(5, 8) }, PropSpec { id: "siec-2", kind: .Web, at: at(6, 8) }
+        PropSpec { id: "grob", kind: .Tomb, at: at(1, 1), lock: 10 }, PropSpec { id: "tajna", kind: .Lever, at: at(2, 5), hidden: 12 }, PropSpec { id: "kufer", kind: .Chest, at: at(14, 1), lock: 14 }
+    ]
+    let below = sc.places[0].clone()
+    below.id = "dol"
+    below.dark = !dark
+    below.units = [foe("dol-0", .Skeleton, 6, 9, .Watching), foe("dol-1", .SkeletonArcher, 5, 3, .Asleep)]
+    below.props = [PropSpec { id: "w-gore", kind: .Stairs, at: at(1, 7), to: "sala" }, PropSpec { id: "drzwi-dolne", kind: .Door, at: at(4, 6) }]
+    sc.places.push(move below)
     sc
 }
 
@@ -201,10 +212,20 @@ priv fn offered(g: Game, mut dice: Rng) -> Action {
     let party = [u.id.clone() for u in v.units if u.side == .Party]
     let unit = if v.mode == .Battle { v.current.clone() } else { party[pick(mut dice, party.len())].clone() }
     let legal = g.legal(unit)
-    let here = [d.action.clone() for d in legal.deeds if d.reason.is_empty() && !(d.action is .Cast { .. }) && d.from == someone(g, unit).at]
-    let roll = dice.die(10)
-    if roll <= 4 && !legal.moves.is_empty() { return .Move { unit, to: legal.moves[pick(mut dice, legal.moves.len())].to } }
+    let here = [d.action.clone() for d in legal.deeds if d.reason.is_empty() && !(d.action is .Cast { .. } | .March { .. }) && d.from == someone(g, unit).at]
+    let roll = dice.die(12)
+    if roll <= 4 && !legal.moves.is_empty() {
+        let to = legal.moves[pick(mut dice, legal.moves.len())].to
+        return if v.mode == .Explore && roll <= 2 { .March { unit, to } } else { .Move { unit, to } }
+    }
     if roll == 5 && !legal.aims.is_empty() { return .Cast { unit, at: legal.aims[pick(mut dice, legal.aims.len())] } }
+    if roll == 6 && legal.deeds.any({ d => d.action is .Throw { .. } && d.reason.is_empty() }) {
+        let spots = g.throws(unit)
+        return .Throw { unit, at: spots[pick(mut dice, spots.len())] }
+    }
+    // Podejdź i zrób: rzecz stoi przy polu, na które da się dojść.
+    let far = [d.from for d in legal.deeds if d.reason.is_empty() && d.action is .Use { .. } && d.from != someone(g, unit).at]
+    if roll == 7 && !far.is_empty() { return .Move { unit, to: far[pick(mut dice, far.len())] } }
     if here.is_empty() { return .EndTurn(unit) }
     here[pick(mut dice, here.len())].clone()
 }
@@ -220,9 +241,15 @@ priv fn assert_sane(g: Game) {
         for j in 0..i { assert all.units[j].at != u.at }
     }
     let fog = g.fog()
-    let w = g.world.grids[0].w
+    let w = g.world.grids[g.state.place].w
     for u in party.units { assert fog[(u.at.y * w + u.at.x).to_u64()] == .Visible || u.hp == 0 }
     assert all.mode != .Battle || (!all.current.is_empty() && all.units.any({ u => u.side == .Foes && u.stance == .Alert }))
+    // Poza walką nikt nie czeka za progiem, a co stoi na planszy, stoi na podłodze.
+    assert all.waiting.is_empty() || all.mode == .Battle || all.mode == .Over
+    for t in all.things { assert g.world.grids[g.state.place].tile(t.at) != .Wall }
+    // Widok drużyny nie mówi nic o rzeczach i ogniu, których nie widać.
+    for p in party.fires { assert fog[(p.y * w + p.x).to_u64()] == .Visible }
+    for t in party.things { assert fog[(t.at.y * w + t.at.x).to_u64()] != .Unknown }
 }
 
 /// Drużyna nie dostaje niczego o kimś, kogo jeszcze nie zobaczyła. `met` to imiona już widzianych.
@@ -234,6 +261,8 @@ priv fn assert_discreet(log: Vec<Record>, mut met: Vec<str>) {
         for i in 0..6 {
             let id = "wrog-$i"
             assert !told.contains(id) || met.contains(id)
+            let below = "dol-$i"
+            assert !told.contains(below) || met.contains(below)
         }
     }
 }
@@ -246,18 +275,25 @@ test "losowe komendy: odmowa nie zmienia skrótu, a podpowiedziane czynności za
     let refused: u64 = 0
     let names: Vec<str> = ["bran", "ilsa", "mira", "wrog-0", "wrog-1", "nikt"]
     let keys: Vec<str> = ["longsword", "fire_bolt", "dagger", "shortbow", "nic"]
+    let things: Vec<str> = ["w-dol", "w-gore", "krata", "beczka", "siec-1", "tajna", "grob", "drzwi-7-2", "oliwa-12-4", "skrzynie-3-3", "znicz-3-5", "nic"]
+    let verbs: Vec<Verb> = [.Open, .Close, .Unlock, .Bash, .Light, .Snuff, .Push, .Search, .Read, .Pull, .Go]
     for _ in 0..120 {
         if g.view(.Party).mode == .Over { break }
         for _ in 0..4 {
             let who = names[pick(mut dice, names.len())].clone()
             let whom = names[pick(mut dice, names.len())].clone()
             let to = at(dice.die(20) - 3, dice.die(16) - 3)
-            let wild: Action = match dice.die(8) {
+            let thing = things[pick(mut dice, things.len())].clone()
+            let wild: Action = match dice.die(12) {
                 1 | 2 => .Move { unit: who, to }
                 3 | 4 => .Attack { unit: who, attack: keys[pick(mut dice, keys.len())].clone(), target: whom, spark: dice.die(2) == 1 }
                 5 => .Cast { unit: who, at: to }
                 6 => .Shove { unit: who, target: whom, spark: dice.die(2) == 1 }
                 7 => .Help { unit: who, target: whom }
+                8 => .March { unit: who, to }
+                9 => .Throw { unit: who, at: to }
+                10 => .Use { unit: who, thing, verb: verbs[pick(mut dice, verbs.len())], spark: dice.die(2) == 1 }
+                11 => .Attack { unit: who, attack: keys[pick(mut dice, keys.len())].clone(), target: thing }
                 _ => .Torch { unit: who, lit: dice.die(2) == 1 }
             }
             let before = g.checksum()
@@ -273,6 +309,99 @@ test "losowe komendy: odmowa nie zmienia skrótu, a podpowiedziane czynności za
         assert_sane(g)
     }
     assert refused > 20
+}
+
+/// Rzut, który istota wykonała tą czynnością; okazyjny atak po drodze nim nie jest.
+priv fn own_roll(log: Vec<Record>, id: str) -> Option<Roll> {
+    for r in log {
+        match r.event {
+            .Checked { unit, roll, .. } | .Shoved { unit, roll, .. } => if unit == id { return .Some(roll.clone()) }
+            .Attacked { unit, roll, reaction, .. } => if unit == id && !reaction { return .Some(roll.clone()) }
+            _ => {}
+        }
+    }
+    .None
+}
+
+/// Wykonuje podpowiedzianą czynność na kopii stanu i sprawdza, czy podpowiedź mówiła prawdę.
+priv fn assert_honest(g: Game, id: str, d: Deed) {
+    let p = Play { state: g.state.clone() }
+    let why = try { perform(g.world, mut p, .Act(d.action.clone()))?; "" } catch { Refusal { why } => why }
+    assert "${d.label}: $why" == "${d.label}: "
+    // Szansa: rzut miał ten sam próg, a bez próby nie było go wcale.
+    match own_roll(p.log, id) {
+        .Some(roll) => {
+            let need = std.num.clamp(roll.dc - (roll.total - roll.kept), 2, 20)
+            assert d.preview is .Some(sheet) && sheet.need == need && sheet.chance == (21 - need) * 5
+        }
+        .None => assert d.preview is .None || d.preview is .Some(sheet) && sheet.chance == 100
+    }
+    let heard = ""
+    if d.preview is .Some(sheet) { for text in sheet.warnings { if text.starts_with("Usłyszy: ") { heard = text.clone() } } }
+    let shot = d.action is .Attack { target, .. } && g.state.find(target) is .None
+    let loud = shot || (d.action is .Use { verb, .. } && verb is .Open | .Unlock | .Bash | .Push | .Pull)
+    if !loud { assert heard == ""; return }
+    let first = p.log.find_index { r => r.event is .Noise { .. } }
+    if first is .None || p.log.any({ r => r.line.starts_with("Zablokowane") }) { return }
+    // Kto z widzianych nasłuchuje od tego hałasu, stał w ostrzeżeniu.
+    for k in ((first ?? 0) + 1)..p.log.len() {
+        if p.log[k].event is .Noise { .. } { break }
+        if p.log[k].event is .Sensed { unit, stance } && stance == .Wary && g.state.units.any({ u => u.id == unit && u.seen }) { assert heard.contains(unit) }
+    }
+    // Kto stał w ostrzeżeniu, usłyszał. Tylko zamek, który puścił bez kosztu, jest cichszy, niż mógł być.
+    if d.action is .Use { verb, .. } && verb == .Unlock && own_roll(p.log, id) is .Some(roll) && roll.grade is .Success | .Triumph { return }
+    for u in g.state.units {
+        if !(u.stance is .Asleep | .Watching) || !heard.contains(u.id) || p.state.place != g.state.place { continue }
+        assert p.state.units.any { v => v.id == u.id && (v.stance != u.stance || !v.up()) }
+    }
+}
+
+test "każda podpowiedź na bieżącym polu mówi prawdę: szansa, kto usłyszy i brak odmowy" (seed: u64) {
+    let dice = Rng.new(seed.to_u32() + 500)
+    let (g, _) = fresh(crypt(dice, seed % 2 == 0), Setup { seed: seed.to_u32() })
+    let compared: u64 = 0
+    for _ in 0..60 {
+        let v = g.view(.Party)
+        if v.mode == .Over { break }
+        for u in v.units {
+            if u.side != .Party { continue }
+            for d in g.legal(u.id).deeds {
+                // Marsz i czar mają w `Legal` pole zastępcze; ich pola sprawdza `offered`.
+                if !d.reason.is_empty() || d.from != u.at || d.action is .March { .. } | .Cast { .. } { continue }
+                assert_honest(g, u.id, d)
+                compared += 1
+            }
+        }
+        let action = offered(g, mut dice)
+        let _ = act_now(mut g, action)
+    }
+    assert compared > 20
+}
+
+test "losowe podpowiedzi prowadzą przez schody, ogień, zamki, odwrót i zgubiony trop, a gra nigdy nie staje" {
+    // Bez tego poprzedni test mógłby omijać rzeczy i nikt by nie zauważył.
+    let count: [i32; 6] = [0, 0, 0, 0, 0, 0]
+    for seed in 0..60u32 {
+        let dice = Rng.new(seed + 9000)
+        let (g, _) = fresh(crypt(dice, seed % 2 == 0), Setup { seed })
+        for _ in 0..150 {
+            if g.view(.Party).mode == .Over { break }
+            let action = offered(g, mut dice)
+            for r in act_now(mut g, action) {
+                match r.event {
+                    .Travelled(_) => count[0] += 1
+                    .FireSpread(_) => count[1] += 1
+                    .Checked { .. } => count[2] += 1
+                    .TrailLost => count[3] += 1
+                    .Launched { .. } => count[4] += 1
+                    _ => {}
+                }
+            }
+            if !g.view(.Party).waiting.is_empty() { count[5] += 1 }
+            assert_sane(g)
+        }
+    }
+    for n in count { assert n > 0 }
 }
 
 /// Jedna walka: drużyna rozsądnie wybiera z podpowiedzi, a wrogami gra bot. Zwraca liczbę rund.
@@ -301,7 +430,8 @@ priv fn sensible(g: Game, v: View, mut dice: Rng) -> Action {
     let best: i32 = 0
     let choice: Option<Action> = .None
     for d in g.legal(v.current).deeds {
-        if !d.reason.is_empty() || !(d.action is .Attack { .. }) { continue }
+        // Ognisty pocisk trafia w rzeczy zawsze, ale nikogo to nie rani.
+        if !d.reason.is_empty() || !(d.action is .Attack { target, .. } && v.units.any({ u => u.id == target })) { continue }
         let .Some(p) = d.preview else { continue }
         if p.chance <= best { continue }
         best = p.chance
@@ -341,7 +471,8 @@ test "krok po kroku: najpierw okazyjny atak, potem przesunięcie, na końcu wzro
     let g = duel(hall("############\n#...#......#\n#...#......#\n#...#......#\n#...#......#\n#...#......#\n#..........#\n############", at(3, 6), [hero("bran", .Fighter)], move foes), "bran")
     let log = act_now(mut g, .Move { unit: "bran", to: at(8, 6) })
     let kinds: Vec<str> = []
-    for r in log { kinds.push(match r.event { .Attacked { .. } => "cios", .Step { .. } => "krok", .Spotted { .. } => "widać", _ => "inne" }) }
+    // Kroku słychać już tam, gdzie się skończył, więc hałas stoi za każdym z osobna.
+    for r in log { if !(r.event is .Noise { .. }) { kinds.push(match r.event { .Attacked { .. } => "cios", .Step { .. } => "krok", .Spotted { .. } => "widać", _ => "inne" }) } }
     assert kinds[0] == "cios" && kinds[1] == "krok" && kinds[kinds.len() - 1] == "widać" && kinds[kinds.len() - 2] == "krok"
 }
 
@@ -372,8 +503,10 @@ test "istota nie może grać po stronie drużyny, ani wprost, ani z rodzaju" {
 }
 
 test "klęskę liczy się po bohaterach, a boty bez gracza nie zapętlają gry" {
-    let g = duel(hall("########\n#..##..#\n########", at(1, 1), [hero("bran", .Fighter)], [foe("wrog", .SkeletonCaptain, 6, 1, .Alert)]), "bran")
-    // Dwaj wrogowie przez mur nigdy się nie spotkają, a stan bez gracza ustawia test.
+    let sc = hall("########\n#......#\n########", at(1, 1), [hero("bran", .SkeletonCaptain)], [foe("wrog", .SkeletonCaptain, 6, 1, .Alert)])
+    sc.places[0].props = [PropSpec { id: "skrzynia", kind: .Chest, at: at(3, 1) }]
+    let g = duel(sc, "bran")
+    // Dwaj bez broni miotanej widzą się przez skrzynię, ale nigdy nie sięgną, a stan bez gracza ustawia test.
     let _ = run(mut g, .Control { who: "enemies", by: .Bot })
     let endless = Play { state: g.state.clone() }
     endless.state.units[0].by = .Bot

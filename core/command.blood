@@ -92,6 +92,8 @@ pub struct Hit { pub unit: str, pub save: i32, pub saved: bool, pub damage: i32,
 pub enum Event {
     BattleStarted
     BattleWon
+    /// Walka skończyła się bez zwycięstwa: wrogowie zgubili drużynę i tylko nasłuchują.
+    TrailLost
     RoundStarted { round: i32 }
     TurnStarted { unit: str }
     Step { unit: str, from: Pos, to: Pos }
@@ -104,6 +106,8 @@ pub enum Event {
     Risen { unit: str }
     Attacked { unit: str, target: str, attack: AttackId, reaction: bool, roll: Roll, crit: bool, damage: i32, hp: i32 }
     Cast { unit: str, at: Pos, hits: Vec<Hit> }
+    /// Pocisk wymierzony w rzecz albo kamyk (bez `attack`): leci na pole, a skutki stoją w następnych zdarzeniach.
+    Launched { unit: str, attack: Option<AttackId>, at: Pos }
     /// Zapowiedź: na te pola spadnie cios w następnej turze istoty. Pusta lista oznacza przerwaną.
     Threatened { unit: str, name: str, tiles: Vec<Pos> }
     Shoved { unit: str, target: str, roll: Roll, to: Pos }

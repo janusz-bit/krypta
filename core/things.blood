@@ -1,27 +1,384 @@
-/// Rzeczy na mapie: czasowniki, ogień, schody i podróż.
-///
-/// Gniazdo: sygnatury są ostateczne. Działa to, czego potrzebuje walka i opowieść: oparzenie, rozbicie,
-/// światło, drzwi, odsłanianie i podróż. Resztę opisuje `docs/zasady.md` 4 i 5.
+/// Rzeczy na mapie: czasowniki, ogień, schody i podróż (`docs/zasady.md` 4 i 5).
 namespace krypta.core
 
 const BURN: Dice = Dice { count: 1, sides: 6 }
 
-/// Czynności na rzeczach w zasięgu istoty, z rachunkiem i ostrzeżeniami, gotowe do `Legal`.
-pub fn verbs(_w: World, _s: State, _unit: u64) -> Vec<Deed> { [] }
+pub const DOOR_NOISE: i32 = 2
+/// Nieudany albo okupiony zamek.
+const LOCK_NOISE: i32 = 4
+/// Przepchnięcie skrzyń i odsunięcie płyty.
+const PUSH_NOISE: i32 = 5
+const BASH_NOISE: i32 = 8
+/// Obrażenia tego, kto wyważył z kosztem.
+const BASH_COST: i32 = 4
+const AFLAME: str = "Tu płonie ogień."
+/// Kto podpala, nie robi tego pod własnymi nogami.
+const STEP_OFF: str = "Najpierw zejdź z tego pola."
+/// Z tylu pól przytomny bohater zauważa ukryte rzeczy.
+const SPOT_RANGE: i32 = 5
+
+// --- Czasowniki -----------------------------------------------------------------
+
+/// Co da się zrobić z rzeczą w jej obecnym stanie, najwyżej trzy czasowniki.
+priv fn offers(t: Thing) -> Vec<Verb> {
+    let out: Vec<Verb> = match t.kind {
+        .Door | .Chest => if t.open { [.Close] } else if t.lock > 0 { [.Unlock, .Bash] } else { [.Open] }
+        .Tomb => if t.open { [] } else { [.Push] }
+        .Crates | .Barrel => [.Push]
+        .Brazier => if t.lit { [.Snuff] } else { [.Light] }
+        .Oil | .Web => []
+        .Lever => [.Pull]
+        .Altar => [.Search]
+        .Inscription => [.Read]
+        .Stairs => [.Go]
+    }
+    if t.flammable() { out.push(.Light) }
+    out
+}
+
+/// Napis na przycisku, np. „Otwórz zamek: Krata”.
+priv fn caption(t: Thing, verb: Verb) -> str {
+    let word = match verb {
+        .Open => "Otwórz", .Close => "Zamknij", .Unlock => "Otwórz zamek", .Bash => "Wyważ", .Snuff => "Zgaś"
+        .Light => if t.kind == .Brazier { "Zapal" } else { "Podpal" }
+        .Push => if t.kind == .Tomb { "Odsuń" } else { "Przepchnij" }
+        .Search => "Przeszukaj", .Read => "Przeczytaj", .Pull => "Pociągnij", .Go => "Przejdź"
+    }
+    "$word: ${t.name}"
+}
+
+/// Próba, której wymaga czasownik: cecha, cena za brak najwyżej 5 i czynność do dziennika.
+priv struct Trial { skill: Skill, cost: str, what: str }
+
+priv fn trial(t: Thing, verb: Verb) -> Option<Trial> {
+    match verb {
+        .Unlock => .Some(Trial { skill: .Agility, cost: "Z kosztem: zamek zgrzytnie.", what: "otwiera zamek" })
+        .Bash => .Some(Trial { skill: .Might, cost: "Z kosztem: 1k$BASH_COST obrażeń.", what: "wyważa" })
+        .Push if t.kind == .Tomb && t.lock > 0 => .Some(Trial { skill: .Might, cost: "", what: "odsuwa płytę" })
+        _ => .None
+    }
+}
+
+/// Rachunek próby z pola `from`. Liczy z niego i podpowiedź, i rzut.
+priv fn trial_odds(w: World, s: State, unit: u64, from: Pos, t: Thing, it: Trial) -> Odds {
+    attempt_odds_from(w, s, unit, from, it.skill, t.lock, [], !it.cost.is_empty())
+}
+
+/// Najgłośniejszy hałas, jaki może z tego wyniknąć. Stoi w ostrzeżeniu, także gdy sukces byłby cichszy.
+priv fn loudest(t: Thing, verb: Verb) -> i32 {
+    match verb {
+        .Open if t.kind == .Door => DOOR_NOISE
+        .Pull => DOOR_NOISE
+        .Unlock => LOCK_NOISE
+        .Push => PUSH_NOISE
+        .Bash => BASH_NOISE
+        _ => 0
+    }
+}
+
+/// Czy w walce kosztuje akcję.
+priv fn costly(t: Thing, verb: Verb) -> bool { !(verb == .Go || (t.kind == .Door && verb is .Open | .Close)) }
+
+/// Rzecz, o której drużyna wie: odkryta i na poznanym polu.
+priv fn familiar(w: World, s: State, t: Thing) -> bool { !t.gone && t.hidden == 0 && s.boards[s.place].explored[w.grids[s.place].index(t.at)] }
+
+/// Pole, na które rzecz popchnie bohater stojący na `from`.
+priv fn beyond(t: Thing, from: Pos) -> Pos { Pos { x: 2 * t.at.x - from.x, y: 2 * t.at.y - from.y } }
+
+/// Rzecz, przez którą nie przepchnie się skrzyń. Oliwa i pajęczyna leżą na posadzce i nie przeszkadzają.
+priv fn stops_crates(t: Thing) -> bool { !t.gone && !(t.kind is .Oil | .Web) }
+
+/// Czy na pole za rzeczą da się ją przepchnąć, o ile drużyna wie. Czego nie wie, o tym się nie dowie z odmowy.
+priv fn has_room(w: World, s: State, unit: u64, t: Thing, from: Pos) -> bool {
+    let g = w.grids[s.place]
+    let to = beyond(t, from)
+    if !g.contains(to) { return false }
+    let board = s.boards[s.place]
+    if !board.explored[g.index(to)] { return true }
+    let one = Pos { x: t.at.x, y: to.y }
+    let two = Pos { x: to.x, y: t.at.y }
+    if g.tile(to) == .Wall || g.tile(one) == .Wall || g.tile(two) == .Wall || (board.fire[g.index(to)] > 0 && party_sees(w, s, to)) { return false }
+    if board.things.any({ o => o.hidden == 0 && ((o.at == to && stops_crates(o)) || (o.at != t.at && (o.at == one || o.at == two) && (o.covers() || o.shut()))) }) { return false }
+    !in_the_way(s, unit, from, to)
+}
+
+/// Czy na polu stoi ktoś, o kim drużyna wie. Wykonawcę liczy się tam, gdzie stanie, a nie tam, skąd przyjdzie.
+priv fn in_the_way(s: State, unit: u64, from: Pos, at: Pos) -> bool {
+    for i in 0..s.units.len() {
+        let u = s.units[i]
+        if (if i == unit { from } else { u.at }) == at && u.stands() && (u.side == .Party || u.seen) { return true }
+    }
+    false
+}
+
+/// Miejsce i wejście, do których prowadzą schody. Puste, gdy scenariusz ich nie ma.
+priv fn landing(w: World, t: Thing) -> Option<u64> {
+    let i = w.scenario.places.find_index({ place => place.id == t.to }) ?? return .None
+    if w.scenario.places[i].entries.any({ e => t.entry.is_empty() || e.id == t.entry }) { .Some(i) } else { .None }
+}
+
+/// Czy ze schodów korzysta się z każdego pola: w bezpiecznym miejscu i nie w walce.
+priv fn from_afar(w: World, s: State, verb: Verb) -> bool { verb == .Go && w.scenario.places[s.place].safe && s.battle is .None }
+
+priv fn burning(w: World, s: State, t: Thing) -> bool { s.boards[s.place].fire[w.grids[s.place].index(t.at)] > 0 }
+
+/// Dlaczego nie da się tego zrobić z pola `from`, nawet stojąc obok; pusty tekst, gdy się da. Tę samą
+/// odpowiedź dostaje podpowiedź i komenda. Mówi tylko o tym, co drużyna wie.
+priv fn obstacle(w: World, s: State, unit: u64, from: Pos, t: Thing, verb: Verb) -> str {
+    let me = s.units[unit]
+    if burning(w, s, t) && party_sees(w, s, t.at) { return AFLAME }
+    match verb {
+        .Light if !me.torch && me.kind != .Wizard => "Potrzebna pochodnia."
+        .Light if t.flammable() && from == t.at => STEP_OFF
+        .Close if in_the_way(s, unit, from, t.at) => "Ktoś stoi w przejściu."
+        .Push if t.kind != .Tomb && !has_room(w, s, unit, t, from) => "Nie ma dokąd przepchnąć."
+        .Go if landing(w, t) is .None => "Te schody donikąd nie prowadzą."
+        .Go if s.battle is .Some(_) => match left_behind(w, s, unit, from) { .Some(i) => "${s.units[i].name} leży. Nikogo nie zostawicie.", .None => "" }
+        _ => ""
+    }
+}
 
 /// Używa rzeczy o podanym numerze; silnik sprawdził, że strona istoty ją zna. W walce samo zabiera akcję, jeśli czasownik jej wymaga.
-pub fn use_thing(_w: World, mut _p: Play, _unit: u64, _thing: u64, _verb: Verb, _spark: bool) fails { Refusal } {
-    fail Refusal { why: "Tej rzeczy nie da się jeszcze użyć." }
+pub fn use_thing(w: World, mut p: Play, unit: u64, thing: u64, verb: Verb, spark: bool) fails { Refusal } {
+    let place = p.state.place
+    let t = p.state.boards[place].things[thing].clone()
+    let me = p.state.units[unit]
+    if me.side != .Party { fail Refusal { why: "Rzeczy używają tylko bohaterowie. Wrogowie otwierają drzwi po drodze." } }
+    let able = offers(t)
+    if !able.contains(verb) {
+        fail Refusal { why: if able.is_empty() { "${t.name}: nie ma tu nic do zrobienia." } else { "Tego się nie da. Można: ${std.text.join([caption(t, v) for v in able], ", ")}." } }
+    }
+    if me.at.dist(t.at) > 1 && !from_afar(w, p.state, verb) { fail Refusal { why: "Za daleko." } }
+    let why = obstacle(w, p.state, unit, me.at, t, verb)
+    if !why.is_empty() { fail Refusal { why } }
+    // Ognia przy dalekich schodach podpowiedź mogła nie znać.
+    if burning(w, p.state, t) { fail Refusal { why: AFLAME } }
+    if p.state.battle is .Some(_) && costly(t, verb) {
+        can_act(p.state, unit)?
+        p.state.units[unit].action = false
+    }
+    if verb == .Go { return climb(w, mut p, unit, t) }
+    // Scena `use` rusza po skutkach, a po nieudanej próbie wcale.
+    if work(w, mut p, unit, thing, t, verb, spark) && !p.left(place) { trigger(w, mut p, .Use(t.id.clone())) }
+}
+
+/// Robi z rzeczą to, co mówi czasownik. Zwraca `false`, gdy się nie udało.
+priv fn work(w: World, mut p: Play, unit: u64, thing: u64, t: Thing, verb: Verb, spark: bool) -> bool {
+    let place = p.state.place
+    let grade: Grade = match trial(t, verb) {
+        .Some(it) => attempt(mut p, unit, it.what, trial_odds(w, p.state, unit, p.state.units[unit].at, t, it), spark)
+        .None => .Success
+    }
+    let won = grade != .Failure
+    match verb {
+        .Open | .Unlock | .Bash => { if won { let _ = set_open(w, mut p, t.id, true) } }
+        .Close => if !set_open(w, mut p, t.id, false) {
+            // W przejściu stoi ktoś, o kim drużyna nie wie, inaczej byłaby odmowa.
+            changed(w, mut p, thing, "Coś nie daje się domknąć")
+            noise(w, mut p, t.at, DOOR_NOISE)
+            return false
+        }
+        .Push => if t.kind != .Tomb { return shift(w, mut p, unit, thing) } else if won { let _ = set_open(w, mut p, t.id, true) }
+        .Light => if t.kind == .Brazier { let _ = set_lit(w, mut p, t.id, true) } else { ignite(w, mut p, t.at) }
+        .Snuff => { let _ = set_lit(w, mut p, t.id, false) }
+        .Pull => changed(w, mut p, thing, "Pociągnięte")
+        .Search => changed(w, mut p, thing, "Przeszukane")
+        .Read => changed(w, mut p, thing, "Przeczytane")
+        .Go => {}
+    }
+    if verb == .Bash && grade == .Cost {
+        let damage = p.state.rng.die(BASH_COST)
+        bruise(w, mut p, unit, damage)
+    }
+    if p.left(place) { return won }
+    // Zamek, który puścił bez kosztu, milczy: słychać najwyżej otwierane drzwi.
+    let loud: i32 = if verb == .Unlock && grade is .Success | .Triumph { loudest(t, .Open) } else { loudest(t, verb) }
+    if loud > 0 { noise(w, mut p, t.at, loud) }
+    won
+}
+
+/// Rana z własnej czynności.
+priv fn bruise(w: World, mut p: Play, unit: u64, damage: i32) {
+    let u = p.state.units[unit]
+    let event = Event.Hurt { unit: u.id.clone(), damage, hp: std.num.max(u.hp - damage, 0) }
+    let line = "${u.name}: $damage obr."
+    p.emit(move event, true, move line)
+    hurt(w, mut p, unit, damage)
+}
+
+/// Przepycha skrzynie albo beczkę o pole. Gdy blokuje je coś, czego drużyna nie zna, stoją dalej, a zwraca `false`.
+priv fn shift(w: World, mut p: Play, unit: u64, thing: u64) -> bool {
+    let place = p.state.place
+    let from = p.state.boards[place].things[thing].at
+    let to = beyond(p.state.boards[place].things[thing], p.state.units[unit].at)
+    let free = can_step(w, p.state, from, to) && p.state.boards[place].fire[w.grids[place].index(to)] == 0 && !taken(p.state, to) && !p.state.boards[place].things.any({ o => o.at == to && stops_crates(o) })
+    if free { p.state.boards[place].things[thing].at = to }
+    changed(w, mut p, thing, if free { "Przepchnięte" } else { "Zablokowane" })
+    if free { look(w, mut p) }
+    noise(w, mut p, if free { to } else { from }, PUSH_NOISE)
+    free
 }
 
 /// Atak wymierzony w znaną rzecz zamiast w istotę, np. ognisty pocisk w oliwę. Akcję zabiera silnik.
-pub fn shoot_thing(_w: World, mut _p: Play, _unit: u64, _attack: Attack, _thing: u64) fails { Refusal } {
-    fail Refusal { why: "Nie da się jeszcze celować w rzeczy." }
+pub fn shoot_thing(w: World, mut p: Play, unit: u64, attack: Attack, thing: u64) fails { Refusal } {
+    let t = p.state.boards[p.state.place].things[thing].clone()
+    let me = p.state.units[unit]
+    let from = me.at
+    if attack.damage != .Fire { fail Refusal { why: "W rzeczy celuje się tylko ogniem." } }
+    if !kindles(t) { fail Refusal { why: "${t.name}: to się nie zapali." } }
+    if from.dist(t.at) > attack.long { fail Refusal { why: "Za daleko." } }
+    if !in_range(w.grids[p.state.place], p.state.shut_doors(), from, attack, t.at) { fail Refusal { why: "Coś zasłania cel." } }
+    if burning(w, p.state, t) { fail Refusal { why: AFLAME } }
+    if from == t.at { fail Refusal { why: STEP_OFF } }
+    let event = Event.Launched { unit: me.id.clone(), attack: .Some(attack.id), at: t.at }
+    let line = "${me.name} → ${t.name} (${attack.id.name()})"
+    let seen = me.seen
+    p.emit(move event, seen, move line)
+    if t.kind == .Brazier { let _ = set_lit(w, mut p, t.id, true) } else { ignite(w, mut p, t.at) }
+    noise(w, mut p, from, SHOT_NOISE)
 }
+
+/// Czy zapali ją ognisty pocisk: palna rzecz albo zgaszony znicz.
+priv fn kindles(t: Thing) -> bool { t.flammable() || (!t.gone && t.kind == .Brazier && !t.lit) }
+
+// --- Podpowiedzi ----------------------------------------------------------------
+
+/// Czynności na rzeczach, które zna drużyna, z rachunkiem i ostrzeżeniami, gotowe do `Legal`. Każda stoi przy
+/// najtańszym polu, z którego da się ją zrobić.
+pub fn verbs(w: World, s: State, unit: u64) -> Vec<Deed> {
+    let me = s.units[unit]
+    if me.side != .Party { return [] }
+    let ways = reach(w, s, unit, budget(s, unit))
+    let out: Vec<Deed> = []
+    for t in s.boards[s.place].things {
+        if !familiar(w, s, t) { continue }
+        for verb in offers(t) { out.push(verb_deed(w, s, unit, ways, t, verb)) }
+        for attack in me.kind.stats().attacks {
+            if attack.damage == .Fire && kindles(t) { out.push(shot_deed(w, s, unit, ways, t, attack)) }
+        }
+    }
+    out
+}
+
+/// Kolejność pól: mniej okazyjnych ataków, potem bliżej.
+priv fn detour(ways: Reach, i: u64) -> i64 { ways.provokes[i].to_i64() * 1_000_000 + ways.cost[i].to_i64() }
+
+priv fn verb_deed(w: World, s: State, unit: u64, ways: Reach, t: Thing, verb: Verb) -> Deed {
+    let g = w.grids[s.place]
+    let me = s.units[unit]
+    let afar = from_afar(w, s, verb)
+    let best: Option<Pos> = if afar { .Some(me.at) } else { .None }
+    let rank: i64 = 0
+    for y in -1..2i32 {
+        for x in -1..2i32 {
+            let from = Pos { x: t.at.x + x, y: t.at.y + y }
+            if afar || !g.contains(from) || !ways.stops(g.index(from)) { continue }
+            // Skrzynie przepycha się tylko z niektórych stron, więc zagrodzone pole przegrywa z każdym dobrym.
+            let next = detour(ways, g.index(from)) + if obstacle(w, s, unit, from, t, verb).is_empty() { 0 } else { 1_000_000_000_000 }
+            if best is .Some(_) && next >= rank { continue }
+            best = .Some(from)
+            rank = next
+        }
+    }
+    let from = best ?? me.at
+    let loud = loudest(t, verb)
+    let warnings: Vec<str> = []
+    let sheet: Option<Preview> = .None
+    if trial(t, verb) is .Some(it) {
+        let odds = trial_odds(w, s, unit, from, t, it)
+        if odds.cost_chance(false) > 0 { warnings.push(it.cost.clone()) }
+        sheet = .Some(attempt_preview(me.id, it.skill, odds))
+    }
+    if loud > 0 { warnings.append_move(overheard(w, s, if verb == .Push && t.kind != .Tomb { beyond(t, from) } else { t.at }, loud)) }
+    if verb == .Light && t.flammable() { warnings.append_move(also_burns(w, s, t.at)) }
+    let tired = s.battle is .Some(_) && costly(t, verb) && !me.action
+    Deed {
+        action: .Use { unit: me.id.clone(), thing: t.id.clone(), verb }, label: caption(t, verb), from
+        reason: if tired { spent(me) } else if best is .None { unreachable(s) } else { obstacle(w, s, unit, from, t, verb) }
+        preview: warned(me.id, move sheet, move warnings, ways.provokes[g.index(from)])
+    }
+}
+
+priv fn shot_deed(w: World, s: State, unit: u64, ways: Reach, t: Thing, attack: Attack) -> Deed {
+    let g = w.grids[s.place]
+    let me = s.units[unit]
+    let shut = s.shut_doors()
+    let best: Option<u64> = .None
+    for i in 0..g.len() {
+        if !ways.stops(i) || g.pos(i) == t.at || (best is .Some(old) && detour(ways, i) >= detour(ways, old)) || !in_range(g, shut, g.pos(i), attack, t.at) { continue }
+        best = .Some(i)
+    }
+    let from = match best { .Some(i) => g.pos(i), .None => me.at }
+    let aflame = burning(w, s, t) && party_sees(w, s, t.at)
+    let warnings = overheard(w, s, from, SHOT_NOISE)
+    if t.flammable() { warnings.append_move(also_burns(w, s, t.at)) }
+    Deed {
+        action: .Attack { unit: me.id.clone(), attack: attack.id.key(), target: t.id.clone() }, label: "${t.name}: ${attack.id.name()}", from
+        reason: if !me.action { spent(me) } else if aflame { AFLAME } else if best is .Some(_) { "" } else if me.at == t.at { STEP_OFF } else { unreachable(s) }
+        preview: warned(me.id, .None, move warnings, ways.provokes[g.index(from)])
+    }
+}
+
+priv fn unreachable(s: State) -> str { if s.battle is .Some(_) { "Za daleko." } else { "Nie da się tam dojść." } }
+
+/// Karta z ostrzeżeniami. Czynność bez próby ma szansę 100, a bez ostrzeżeń nie potrzebuje karty wcale.
+priv fn warned(who: str, move sheet: Option<Preview>, move warnings: Vec<str>, provokes: i32) -> Option<Preview> {
+    if provokes > 0 { warnings.push("Okazyjne ataki po drodze: $provokes.") }
+    if sheet is .None && warnings.is_empty() { return .None }
+    let out = sheet ?? Preview { who: who.clone(), chance: 100, spark_chance: 100, need: 1, modifiers: [] }
+    out.warnings = move warnings
+    .Some(move out)
+}
+
+/// „Zapali się też: Skrzynie.”: wszystko, dokąd ogień dojdzie sam, o ile drużyna o tym wie. Każda rzecz płonie
+/// co najmniej chwilę, więc ogień obejmie cały łańcuch.
+priv fn also_burns(w: World, s: State, at: Pos) -> Vec<str> {
+    let things = s.boards[s.place].things
+    let reached = [t.at == at for t in things]
+    let grew = true
+    while grew {
+        grew = false
+        for i in 0..things.len() {
+            if reached[i] || !things[i].flammable() || !familiar(w, s, things[i]) { continue }
+            for k in 0..things.len() {
+                if !reached[k] || !things[k].flammable() || !familiar(w, s, things[k]) { continue }
+                if reaches(w, s, things[k], things[i].at) {
+                    reached[i] = true
+                    grew = true
+                    break
+                }
+            }
+        }
+    }
+    let names: Vec<str> = []
+    for i in 0..things.len() { if reached[i] && things[i].at != at && !names.contains(things[i].name) { names.push(things[i].name.clone()) } }
+    if names.is_empty() { [] } else { ["Zapali się też: ${std.text.join(names, ", ")}."] }
+}
+
+/// Czy ogień z rzeczy dojdzie na pole. Beczka zapala też posadzkę wokół siebie, a stamtąd idzie on dalej.
+priv fn reaches(w: World, s: State, t: Thing, to: Pos) -> bool {
+    if t.at.dist_sq(to) <= 1 { return true }
+    if t.kind != .Barrel || t.at.dist(to) > 2 { return false }
+    for by in AROUND { if t.at.step(by).dist_sq(to) <= 1 && bursts_onto(w, s, t.at, t.at.step(by)) { return true } }
+    false
+}
+
+/// Czy wybuch na polu `from` obejmie sąsiednie. Rogów nie ścina, tak jak ruch.
+priv fn bursts_onto(w: World, s: State, from: Pos, to: Pos) -> bool { w.grids[s.place].tile(to) != .Wall && open_corner(w, s, from, to) }
 
 /// Odsłania ukryte rzeczy, które właśnie zauważył przytomny bohater (`docs/zasady.md` 2).
 /// `look` woła to po odświeżeniu światła i mgły, więc samo `look` jest tu zakazane.
-pub fn spot(_w: World, mut _p: Play) {}
+pub fn spot(w: World, mut p: Play) {
+    let here = p.state.place
+    for i in 0..p.state.boards[here].things.len() {
+        let t = p.state.boards[here].things[i]
+        if t.gone || t.hidden == 0 { continue }
+        let bright = p.state.boards[here].lit[w.grids[here].index(t.at)]
+        let found = p.state.units.any({ u => u.side == .Party && u.up() && 10 + u.kind.stats().skills.wits >= t.hidden && u.at.dist(t.at) <= SPOT_RANGE && (bright || u.at.dist(t.at) <= NEAR) && sees(w, p.state, u.at, t.at) })
+        // Otwartych drzwi nie trzeba szukać: wystarczy zobaczyć przejście.
+        if found || (t.kind == .Door && t.open && party_sees(w, p.state, t.at)) { let _ = reveal(w, mut p, p.state.boards[here].things[i].id.clone()) }
+    }
+}
 
 /// Rzecz, którą zna strona istoty. O nieznanej odmowa mówi to samo, co o nieistniejącej.
 pub fn known_thing(w: World, s: State, unit: u64, id: str) -> Option<u64> {
@@ -32,8 +389,91 @@ pub fn known_thing(w: World, s: State, unit: u64, id: str) -> Option<u64> {
     .Some(i)
 }
 
+// --- Ogień ----------------------------------------------------------------------
+
 /// Podpala palną rzecz na polu.
-pub fn ignite(_w: World, mut _p: Play, _at: Pos) {}
+pub fn ignite(w: World, mut p: Play, at: Pos) {
+    if !w.grids[p.state.place].contains(at) { return }
+    kindle(w, mut p, [at])
+    look(w, mut p)
+}
+
+/// Rozpala pola z listy. Beczka wybucha i od razu zapala wszystkie sąsiednie, więc jedna może odpalić drugą.
+/// Mgłę i wzrok odświeża potem ten, kto woła.
+priv fn kindle(w: World, mut p: Play, move queue: Vec<Pos>) {
+    let place = p.state.place
+    let g = w.grids[place]
+    let fresh: Vec<(Pos, str)> = []
+    let next: u64 = 0
+    while next < queue.len() {
+        let at = queue[next]
+        next += 1
+        if p.state.boards[place].fire[g.index(at)] > 0 { continue }
+        let fuel: u8 = 0
+        let names: Vec<str> = []
+        let burst = false
+        for t in mut p.state.boards[place].things {
+            if t.at != at || !t.flammable() { continue }
+            fuel = std.num.max(fuel, t.kind.fuel())
+            if t.hidden == 0 { names.push(t.name.clone()) }
+            if t.kind == .Barrel {
+                t.gone = true
+                burst = true
+            }
+        }
+        if fuel == 0 { continue }
+        p.state.boards[place].fire[g.index(at)] = fuel
+        fresh.push((at, if names.is_empty() { "" } else { "${if burst { "Wybuch" } else { "W ogniu" }}: ${std.text.join(names, ", ")}." }))
+        if !burst { continue }
+        for by in AROUND {
+            let q = at.step(by)
+            if !bursts_onto(w, p.state, at, q) || p.state.boards[place].fire[g.index(q)] > 0 { continue }
+            if p.state.boards[place].things.any({ t => t.at == q && t.flammable() }) { queue.push(q); continue }
+            p.state.boards[place].fire[g.index(q)] = 1
+            fresh.push((q, ""))
+        }
+    }
+    // Ogień sam się oświetla, więc najpierw światło, a potem to, co widziała drużyna.
+    relight(w, mut p)
+    for it in fresh { p.emit(.FireSpread(it.0), party_sees(w, p.state, it.0), it.1.clone()) }
+}
+
+/// Chwila ognia. Najpierw istniejący przechodzi na palnych sąsiadów w linii prostej, potem parzy tych, którzy
+/// nie mają własnej tury, a na końcu ubywa mu czasu; świeżemu dopiero w następnej chwili.
+pub fn fire_spreads(w: World, mut p: Play) {
+    let place = p.state.place
+    let g = w.grids[place]
+    let old = [i for i in 0..g.len() if p.state.boards[place].fire[i] > 0]
+    if old.is_empty() { return }
+    let next: Vec<Pos> = []
+    for i in old {
+        for by in [AROUND[0], AROUND[1], AROUND[2], AROUND[3]] {
+            let q = g.pos(i).step(by)
+            if g.contains(q) { next.push(q) }
+        }
+    }
+    kindle(w, mut p, move next)
+    let fight = p.state.battle is .Some(_)
+    for i in 0..p.state.units.len() {
+        // Śmierć w ogniu mogła zabrać drużynę albo zacząć rozmowę: wtedy reszta chwili przepada.
+        if p.left(place) || p.state.talk is .Some(_) { return }
+        if !fight || !ready(p.state.units[i]) { burn(w, mut p, i) }
+    }
+    if p.left(place) || p.state.talk is .Some(_) { return }
+    for i in old {
+        if p.state.boards[place].fire[i] == 0 { continue }
+        p.state.boards[place].fire[i] -= 1
+        if p.state.boards[place].fire[i] > 0 { continue }
+        let at = g.pos(i)
+        for k in 0..p.state.boards[place].things.len() {
+            if p.state.boards[place].things[k].at != at || !p.state.boards[place].things[k].flammable() { continue }
+            changed(w, mut p, k, "Spalone")
+            p.state.boards[place].things[k].gone = true
+        }
+        p.emit(.FireDied(at), party_sees(w, p.state, at), "")
+    }
+    look(w, mut p)
+}
 
 /// Parzy istotę, która właśnie weszła w ogień albo zaczyna w nim turę.
 pub fn burn(w: World, mut p: Play, unit: u64) {
@@ -74,7 +514,7 @@ pub fn set_lit(w: World, mut p: Play, id: str, lit: bool) -> bool {
     if p.state.boards[here].things[i].lit == lit { return true }
     p.state.boards[here].things[i].lit = lit
     changed(w, mut p, i, if lit { "Zapalone" } else { "Zgaszone" })
-    let _ = look(w, mut p)
+    look(w, mut p)
     true
 }
 
@@ -91,7 +531,7 @@ pub fn set_open(w: World, mut p: Play, id: str, open: bool) -> bool {
     p.state.boards[here].things[i].open = open
     if open { p.state.boards[here].things[i].lock = 0 }
     changed(w, mut p, i, if open { "Otwarte" } else { "Zamknięte" })
-    let _ = look(w, mut p)
+    look(w, mut p)
     true
 }
 
@@ -111,6 +551,19 @@ pub fn reveal(w: World, mut p: Play, id: str) -> bool {
     true
 }
 
+// --- Schody i podróż ------------------------------------------------------------
+
+/// Bohater wchodzi na schody. Scena `use` rusza przed odejściem, bo potem jej miejsce byłoby już za drużyną;
+/// gdy zacznie rozmowę albo walkę, drużyna zostaje i schodów trzeba użyć jeszcze raz.
+priv fn climb(w: World, mut p: Play, unit: u64, t: Thing) {
+    let place = p.state.place
+    trigger(w, mut p, .Use(t.id.clone()))
+    if p.left(place) || p.state.talk is .Some(_) || !p.state.units[unit].up() { return }
+    if p.state.battle is .Some(_) {
+        if left_behind(w, p.state, unit, p.state.units[unit].at) is .None { withdraw(w, mut p, unit, t) }
+    } else if !p.state.units.any({ u => u.fighting() }) { let _ = travel(w, mut p, t.to, t.entry) }
+}
+
 /// Prowadzi całą drużynę do miejsca `to`, na wejście `entry` (puste: pierwsze). Zwraca `false` i niczego nie
 /// zmienia, gdy nie ma takiego miejsca albo wejścia.
 ///
@@ -121,11 +574,12 @@ pub fn travel(w: World, mut p: Play, to: str, entry: str) -> bool {
     let into = w.scenario.places[there]
     let .Some(door) = into.entries.find_index({ e => entry.is_empty() || e.id == entry }) else { return false }
     let party = w.scenario.heroes.len()
-    let walking = [p.state.units[i].present for i in 0..party]
+    let walking = [p.state.units[i].present || p.state.units[i].out for i in 0..party]
     p.state.battle = .None
     for i in 0..party {
         p.state.units[i].calm()
         p.state.units[i].present = false
+        p.state.units[i].out = false
     }
     disband(w, mut p, party)
     let away = [p.state.units[i].clone() for i in party..p.state.units.len()]
@@ -139,7 +593,7 @@ pub fn travel(w: World, mut p: Play, to: str, entry: str) -> bool {
     gather(w, mut p.state, walking, into.entries[door].at)
     p.emit(.Travelled(to.clone()), true, "Wchodzicie: ${into.name}.")
     let _ = raise_fallen(w, mut p)
-    let _ = look(w, mut p)
+    look(w, mut p)
     if !p.left(there) { trigger(w, mut p, .Enter(to.clone())) }
     true
 }
@@ -147,11 +601,13 @@ pub fn travel(w: World, mut p: Play, to: str, entry: str) -> bool {
 /// Wrogowie opuszczanego miejsca przestają walczyć i szukać, i wracają na posterunki.
 priv fn disband(w: World, mut p: Play, party: u64) {
     let returning = [u.up() && u.side == .Foes && u.stance is .Alert | .Wary for u in p.state.units]
+    for u in mut p.state.units { u.remember() }
     // Najpierw wszyscy schodzą z planszy: na posterunku jednego może właśnie stać drugi.
     for i in party..p.state.units.len() { if returning[i] { p.state.units[i].present = false } }
     for i in party..p.state.units.len() {
         p.state.units[i].calm()
         p.state.units[i].seen = false
+        if p.state.units[i].recalled is .Some(.Alert) | .Some(.Wary) { p.state.units[i].recalled = .Some(.Watching) }
         if !returning[i] { continue }
         let post = free_near(w, p.state, p.state.units[i].post) ?? p.state.units[i].at
         p.state.units[i].at = post

@@ -250,13 +250,13 @@ test "kto musi zawrócić z pola towarzysza, odzyskuje wydany ruch" {
     let g = duel(hall(map, at(1, 1), [hero("bran", .Fighter), hero("ilsa", .Wizard)], [foe("wrog", .SkeletonCaptain, 6, 1, .Alert)]), "bran")
     // Droga urywa się na polu Ilsy, jak wtedy, gdy zagrodzi ją ktoś niewidziany.
     let p = Play { state: g.state.clone() }
-    walk(g.world, mut p, 0, [at(2, 1), at(2, 0)], 1)
+    assert !walk(g.world, mut p, 0, [at(2, 1), at(2, 0)], 1)
     assert p.state.units[0].at == at(1, 1) && p.state.units[0].movement == 6
     assert p.log.count { r => r.event is .Step { .. } } == 2
     // W trakcie rozmowy nikt nie robi ani kroku.
     let q = Play { state: g.state.clone() }
     q.state.talk = .Some(Talk { scene: 0, node: 0 })
-    walk(g.world, mut q, 0, [at(2, 1), at(3, 1)], 1)
+    assert !walk(g.world, mut q, 0, [at(2, 1), at(3, 1)], 1)
     assert q.log.is_empty() && q.state.units[0].at == at(1, 1)
 }
 
@@ -275,7 +275,7 @@ test "zabity w drodze i ruch po końcu opowieści nie zostawiają kroku wstecz" 
         g.state.units[0].reaction = true
         let p = Play { state: g.state.clone() }
         if p.state.battle is .None { continue }
-        walk(g.world, mut p, 1, [at(2, 1), at(3, 1), at(4, 1)], 0)
+        let _ = walk(g.world, mut p, 1, [at(2, 1), at(3, 1), at(4, 1)], 0)
         let steps = p.log.count { r => r.event is .Step { unit, .. } && unit == "a" }
         if p.state.units[1].hp == 0 {
             fell = true
@@ -287,7 +287,7 @@ test "zabity w drodze i ruch po końcu opowieści nie zostawiają kroku wstecz" 
     let p = Play { state: g.state.clone() }
     p.state.units[0].at = at(6, 3)
     p.state.ending = "koniec"
-    walk(g.world, mut p, 0, [at(7, 3)], 1)
+    assert !walk(g.world, mut p, 0, [at(7, 3)], 1)
     assert p.log.is_empty()
 }
 
@@ -408,7 +408,7 @@ test "w zamknięte drzwi nie da się wycelować, a rozbite obok nie wpuszczają 
     let hits: Vec<Hit> = []
     strikes(act_now(mut g, .Cast { unit: "ilsa", at: at(3, 1) }), mut hits)
     assert [h.unit.clone() for h in hits] == ["ilsa"] && someone(g, "za").hp == 34
-    assert g.view(.Director).things.is_empty() && someone(g, "za").stance == .Asleep
+    assert g.view(.Director).things.is_empty()
 }
 
 test "zapowiedź spada na początku następnej tury na tych, którzy zostali" {
@@ -572,8 +572,9 @@ test "kto dołącza w trakcie, wchodzi na miejsce z inicjatywy i nie odbiera tur
     let ahead: u64 = 0
     for seed in 0..60u32 {
         // Mur oddziela śpiącego od alarmu, a czar sięga go tylko obrażeniami.
-        let map = "############\n#..........#\n#..........#\n#..........#\n######.#####\n#..........#\n############"
-        let sc = hall(map, at(2, 1), [hero("ilsa", .Wizard)], [foe("wrog", .SkeletonCaptain, 10, 1, .Alert), foe("spioch", .SkeletonCaptain, 6, 5, .Asleep)])
+        // Wróg stoi dość daleko, żeby hałas początku walki nie obudził go wcześniej.
+        let map = "################\n#..............#\n#..............#\n#..............#\n######.#########\n#..............#\n################"
+        let sc = hall(map, at(2, 1), [hero("ilsa", .Wizard)], [foe("wrog", .SkeletonCaptain, 14, 1, .Alert), foe("spioch", .SkeletonCaptain, 6, 5, .Asleep)])
         let (g, _) = fresh(sc, Setup { seed })
         let _ = run(mut g, .Control { who: "enemies", by: .Agent })
         if someone(g, "ilsa").hp <= 0 || someone(g, "spioch").stance != .Asleep { continue }

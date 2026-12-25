@@ -34,7 +34,7 @@ Drużyna to tylko bohaterowie scenariusza. Istota z listy miejsca albo ze skutku
 - **Czuwający** i **nasłuchujący** wróg zauważa bohatera w linii wzroku do 12 pól, jeśli bohater stoi w świetle, a do 2 pól zawsze. **Śpiący** nie widzi nic.
 - Kto zauważy drużynę, podnosi alarm: wrogowie do 5 pól w jego linii wzroku też ruszają do walki, śpiący również. Alarm przechodzi dalej łańcuchem. Podnosi go w tej jednej chwili każdy, kto zaczyna walczyć: zauważył, oberwał albo został poderwany przez scenę.
 - Zauważenie przez drużynę nowej wrogiej istoty przerywa ruch na pierwszym polu, na którym można stanąć. Nowa to także ta, która wyszła zza rogu ponownie. Tak samo przerywa ruch początek walki, a rozmowa zatrzymuje go od razu, choćby na cudzym polu. Niewykorzystany ruch zostaje.
-- Rzeczy z `hidden` odsłaniają się same, gdy przytomny bohater ma je w linii wzroku do 5 pól i `10 + czujność ≥ hidden`.
+- Rzeczy z `hidden` odsłaniają się same, gdy przytomny bohater widzi ich pole (w świetle albo do 2 pól), najdalej z 5 pól, i `10 + czujność ≥ hidden`. Ukryte drzwi, które ktoś otworzył, odkrywa każdy, kto zobaczy przejście.
 
 ## 3. Hałas
 
@@ -44,44 +44,55 @@ Hałas ma miejsce i siłę. Wróg słyszy go, gdy `odległość + 3 (jeśli dzie
 |---|---|
 | krok jednego bohatera / drużyny razem (dwoje i więcej) | 1 / 3 |
 | krok po gruzie | +2 |
-| otwarcie drzwi, pociągnięcie dźwigni | 2 |
+| otwarcie drzwi (także przez wroga), pociągnięcie dźwigni | 2 |
 | nieudany albo okupiony zamek | 4 |
-| kamyk, przepchnięcie skrzyń | 5 |
+| kamyk, przepchnięcie skrzyń, odsunięcie płyty | 5 |
 | cios wręcz / strzał | 6 / 3 |
 | wyważanie | 8 |
 | Roztrzaskanie | 12 |
 
-Śpiący i czuwający, którzy usłyszą, zaczynają **nasłuchiwać** i idą w stronę hałasu. Po dojściu czekają jedną chwilę, wracają na posterunek i czuwają. Nowy hałas zmienia cel. Walczących i poddanych hałas nie obchodzi.
+Hałas rzeczy powstaje na jej polu, a skrzyń tam, dokąd wjechały. Samotny prowadzący stąpa jak jeden bohater.
+
+Śpiący i czuwający, którzy usłyszą, zaczynają **nasłuchiwać** i idą w stronę hałasu. Kogo obudził krok tuż obok, ten od razu widzi drużynę według rozdz. 2. Po dojściu, albo gdy bliżej podejść się nie da, czekają jedną chwilę, wracają na posterunek i czuwają. Nowy hałas zmienia cel. Walczących i poddanych hałas nie obchodzi, a własny nikogo nie odciąga.
+
+**Kto usłyszy**, podpowiedź mówi tylko o wrogach, których drużyna widzi, i liczy najgłośniejszy możliwy wynik czynności (przy zamku porażkę).
+
+**Drzwi i wrogowie.** Walczący i nasłuchujący wróg otwiera na swojej drodze drzwi bez zamka i zostawia je otwarte. Kosztuje to jedno pole ruchu więcej i robi hałas 2. Zamkniętych na zamek nie otwiera.
 
 ## 4. Ogień
 
-- Palne są: oliwa, pajęczyna, skrzynie, beczka i drzwi. Podpala je ognisty pocisk, pochodnia bohatera obok, płonący sąsiad i skutek `ignite`. Ognistym pociskiem można celować w rzecz: trafia zawsze i zapala też znicz.
-- Płonie się: pajęczyna 1 chwilę, oliwa 2, skrzynie i drzwi 3. Potem rzecz znika. Beczka zapala od razu wszystkie sąsiednie pola na 1 chwilę.
-- Co chwilę ogień przechodzi na palne rzeczy stojące obok w linii prostej (nie na skos). Najpierw rozchodzi się ogień istniejący, potem ubywa czasu.
-- Kto wejdzie na płonące pole albo zacznie na nim turę, dostaje 1k6 od ognia. Nikt nie wchodzi w ogień z własnej woli; wpycha się tam innych. Kto już stoi w ogniu, może z niego wyjść.
+- Palne są: oliwa, pajęczyna, skrzynie, beczka i drzwi. Podpala je ognisty pocisk, bohater obok (z pochodnią albo jako Ilsa), płonący sąsiad i skutek `ignite`. Ognistym pociskiem można celować w rzecz: trafia zawsze, zapala też znicz i robi hałas strzału.
+- Płonie się: pajęczyna 1 chwilę, oliwa 2, skrzynie i drzwi 3. Potem rzecz znika. Beczka wybucha: znika i zapala od razu wszystkie sąsiednie pola na 1 chwilę, a palne rzeczy na nich na ich własny czas. Rogów wybuch nie ścina, tak jak ruch.
+- Co chwilę ogień przechodzi na palne rzeczy stojące obok w linii prostej (nie na skos). Najpierw rozchodzi się ogień istniejący, potem ubywa mu czasu; świeżemu dopiero w następnej chwili, więc obejmie cały łańcuch.
+- Kto wejdzie na płonące pole albo zacznie na nim turę, dostaje 1k6 od ognia. Nikt nie wchodzi w ogień z własnej woli; wpycha się tam innych. Kto już stoi w ogniu, może z niego wyjść. Kto nie ma własnej tury (poza walką każdy, w walce śpiący, nasłuchujący i postronny), płonie co chwilę, zanim ubędzie jej ogniowi.
+- Płonącej rzeczy nie da się użyć, a pola pod własnymi nogami podpalić ani pochodnią, ani pociskiem.
 
-**Chwila** to runda walki, a poza walką każda czynność oraz każde 6 kroków. Kroki liczy się osobno dla każdego bohatera i sumuje między ruchami, więc krótki ruch nie jest ani czynnością, ani darmowy. Rozmowa i podróż nie zużywają chwili.
+**Chwila** to runda walki, a poza walką każda czynność oraz każde 6 kroków. Kroki liczy się osobno dla każdego bohatera i sumuje między ruchami, więc krótki ruch nie jest ani czynnością, ani darmowy. Rozmowa, podróż (także na inne wejście tego samego miejsca) i czynność, która zaczęła walkę, nie zużywają chwili. Gdy w jej trakcie zacznie się rozmowa albo drużyna opuści miejsce, reszta chwili przepada.
 
 ## 5. Eksploracja
 
 - Bez inicjatywy i limitu ruchu. Droga prowadzi tylko przez poznane pola.
-- `march`: bohater prowadzi, reszta idzie gęsiego i staje najbliżej. `move`: idzie jeden, ciszej.
-- Rzeczy używa się z sąsiedniego pola. Drzwi i schody bez zamka nie wymagają próby.
+- `march`: bohater prowadzi, a po każdym jego kroku reszta dochodzi za nim gęsiego i staje najbliżej, nie wyprzedzając go. Hałas robi (jeden na krok) i chwilę odmierza tylko prowadzący. Nikt nie kończy na zajętym polu, a wąski korytarz nie rozdziela drużyny. Nowy wróg, rozmowa i początek walki zatrzymują wszystkich. Leżący i nieobecny nie idzie. `move`: idzie jeden, ciszej.
+- Kamyk leci do 8 pól, na poznane pole w linii wzroku. Rzucają tylko bohaterowie.
+- Rzeczy używa się z sąsiedniego pola, a używają ich tylko bohaterowie. Drzwi i schody bez zamka nie wymagają próby.
 - Pola skrzyń, beczki, zamkniętych drzwi, skrzyni, grobowca, ołtarza i znicza są zajęte: nie da się tam wejść.
 
 | Rzecz | Czasowniki |
 |---|---|
-| drzwi, skrzynia | otwórz, zamknij; z zamkiem: otwórz zamek (zwinność ≥ `lock`; koszt i porażka: hałas 4), wyważ (krzepa ≥ `lock`; zawsze hałas 8; koszt: 1k4 obrażeń) |
-| grobowiec | odsuń (krzepa ≥ `lock`; hałas 5) |
-| skrzynie, beczka | przepchnij o pole od siebie, jeśli jest wolne (hałas 5) |
+| drzwi, skrzynia | otwórz, zamknij; z zamkiem: otwórz zamek (zwinność ≥ `lock`; koszt i porażka: hałas 4), wyważ (krzepa ≥ `lock`; zawsze hałas 8; koszt: 1k4 obrażeń); udana próba od razu otwiera |
+| grobowiec | odsuń (krzepa ≥ `lock`, bez progu od razu; zawsze hałas 5) |
+| skrzynie, beczka | przepchnij o pole od siebie, jeśli jest wolne (hałas 5); oliwa i pajęczyna nie przeszkadzają, inne rzeczy tak |
 | znicz | zapal (z pochodnią albo jako Ilsa), zgaś |
-| oliwa, pajęczyna | podpal (z pochodnią albo jako Ilsa) |
+| każda palna rzecz | podpal (z pochodnią albo jako Ilsa) |
 | dźwignia, ołtarz, inskrypcja | pociągnij, przeszukaj, przeczytaj |
-| schody | przejdź: cała drużyna zmienia miejsce |
+| schody | przejdź: cała drużyna zmienia miejsce, gdziekolwiek stoi reszta; w bezpiecznym miejscu z każdego pola |
 
-- Próba zamka i wyważania z porażką nie blokuje rzeczy, ale hałas zostaje. Udane użycie uruchamia sceny `use`.
-- Po każdej chwili nasłuchujący idą do 3 pól w stronę hałasu.
+- Próba zamka i wyważania z porażką nie blokuje rzeczy, ale hałas zostaje. Udane użycie, także bez próby, uruchamia sceny `use`, a porażka nie. Przy schodach scena rusza przed odejściem; gdy zacznie rozmowę albo walkę, drużyna zostaje i schodów trzeba użyć jeszcze raz.
+- Gdy skrzynie blokuje coś albo ktoś, o kim drużyna nie wie, odmowy nie ma: robią hałas i stoją dalej. Tak samo drzwi, które nie dają się domknąć: hałas 2.
+- Po każdej chwili, także w walce, nasłuchujący idą do 3 pól ruchu w stronę hałasu. Kto po drodze zauważy drużynę, staje i walczy od swojej tury.
 - Atak albo czar na wroga, który nie walczy, to **zasadzka**: rozstrzyga się od razu, a dopiero potem zaczyna się walka. Bohater, który zaatakował, nie ma akcji w pierwszej turze.
+
+**Mapa zejścia** pokazuje miejsca, w których drużyna była, i te, do których widziała schody. Głębokość liczy się po schodach, które zna. O wrogu mówi to, co robił, gdy widziano go ostatnio; po odejściu drużyny walczący i nasłuchujący liczą się jako czuwający. Miejsce jest bez powrotu, gdy żadne schody, także przez inne miejsca, nie prowadzą stamtąd tutaj.
 
 ## 6. Walka
 
@@ -119,9 +130,11 @@ Liczą się tylko istoty, które zna strona atakującego: niewidziany kapitan ni
 
 **Powalenie.** Bohater z 0 PW leży. Wrogowie go nie atakują. Inna istota z 0 PW ginie. Po walce leżący wstają z 1 PW i raną. Rana to -3 do maksimum PW aż do noclegu.
 
-**Koniec walki.** Gdy nikt już nie walczy. Znikają pomoc, rozpoznanie i zapowiedzi, leżący wstają, a nasłuchujący dalej szukają. Wróg, który przez dwie kolejne rundy nie widzi nikogo z drużyny, przestaje walczyć i nasłuchuje tam, gdzie widział ją ostatnio.
+**Koniec walki.** Gdy nikt już nie walczy. Znikają pomoc, rozpoznanie i zapowiedzi, leżący wstają, a nasłuchujący dalej szukają.
 
-**Odwrót.** W walce bohater obok schodów może wyjść. Leżący towarzysz obok niego wychodzi razem z nim. Ostatni przytomny nie wyjdzie, dopóki na mapie ktoś leży: „Bran leży. Nikogo nie zostawicie.” Po wyjściu wszystkich miejsce zapamiętuje swój stan, a wrogowie wracają na posterunki.
+**Zgubiony trop.** Walczący dzielą się wiedzą, więc gubią drużynę razem. Gdy przez dwie pełne rundy żaden nie zobaczy nikogo z niej, przestają walczyć, nasłuchują tam, gdzie widzieli ją ostatnio, a potem wracają na posterunki. To koniec walki bez zwycięstwa: `Zgubili wasz trop.`, bez momentu `battle_won`.
+
+**Odwrót.** W walce bohater obok schodów może wyjść; nie prowokuje to ataków. Leżący towarzysze obok niego wychodzą razem z nim. Ostatni przytomny na mapie nie wyjdzie, dopóki ktoś inny na niej leży: „Bran leży. Nikogo nie zostawicie.” Kto wyszedł, czeka za progiem i nie ma go na mapie. Gdy wyjdą wszyscy, idą razem tam, dokąd prowadzą schody ostatniego; miejsce zapamiętuje swój stan, a wrogowie wracają na posterunki. Gdy walka skończy się wcześniej, czekający wracają na pola obok schodów. Gdy na mapie nie stoi już nikt, jest klęska całej drużyny, także tych zza progu.
 
 **Klęska.** Gdy nie ma przytomnego bohatera (inne istoty się nie liczą), uruchamiają się sceny `party_down`. Jeśli żadna nie przeniosła drużyny ani nie skończyła opowieści, drużyna od razu budzi się przy wejściu do ostatniego bezpiecznego miejsca, także gdy właśnie w nim padła: każdy ma 1 PW i nową ranę, przepada jedna świeca, a wrogowie opuszczonego miejsca wracają na posterunki. Rozmowa rozpoczęta przez scenę toczy się już tam. Bez bezpiecznego miejsca opowieść kończy się zakończeniem `defeat`.
 
@@ -196,6 +209,6 @@ Schemat danych: `core/content.blood`.
 2. Odrzucona komenda nie zmienia niczego, nawet generatora liczb losowych.
 3. Kolejność rzutów jest częścią zasad: k20 (przy iskrze dwa), potem obrażenia tylko po trafieniu; inicjatywa w kolejności listy istot.
 4. `seen` w zdarzeniu mówi, czy drużyna je widziała. Klient, dziennik gracza i agent drużyny nie dostają reszty.
-5. Każdy krok marszu po kolei: kolizja, okazyjne ataki, przesunięcie, ogień, światło i wzrok, strefy, przerwanie.
+5. Każdy krok marszu po kolei: kolizja, okazyjne ataki, przesunięcie, ogień, światło i wzrok, strefy, przerwanie. Wróg przed kolizją otwiera drzwi.
 6. Przybysz z wyższą inicjatywą nie odbiera nikomu trwającej tury.
 7. Dwa skutki z jednej komendy mogą zależeć od siebie: `[spawn b, add_goal „pokonaj b”]` jest poprawne.
