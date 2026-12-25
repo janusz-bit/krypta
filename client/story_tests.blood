@@ -3,7 +3,7 @@ namespace krypta.client
 
 /// Misja, którą przechodzi test w przeglądarce.
 fn mission() -> krypta.core.Scenario needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
-    std.json.decode(std.sys.Fs.read_text("testy/misja.json")?)?
+    std.json.decode(std.sys.Fs.read_text("testy/misja/misja-probna.json")?)?
 }
 
 fn torch(unit: str, lit: bool) -> krypta.core.Command { .Act(.Torch { unit: unit.clone(), lit }) }

@@ -45,7 +45,7 @@ function agrees(session) {
 }
 
 try {
-  execFileSync('blood', ['run', '--release', 'krypta.testy.record.main', '--', work, 'testy/misja.json', 'testy/wszystko.json'], { cwd: repo, stdio: ['ignore', 'ignore', 'inherit'] });
+  execFileSync('blood', ['run', '--release', 'krypta.testy.record.main', '--', work, 'testy/misja/misja-probna.json', 'testy/wszystko.json'], { cwd: repo, stdio: ['ignore', 'ignore', 'inherit'] });
   const games = readdirSync(work).map(name => ({ name, session: JSON.parse(readFileSync(join(work, name))) }));
   assert.equal(games.length, 50);
   let commands = 0, time = 0;

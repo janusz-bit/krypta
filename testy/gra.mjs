@@ -1,5 +1,5 @@
 // Cała gra w Chromium bez okna: z serwerem i bez, także w podkatalogu.
-// Sam buduje grę z misją z `testy/misja.json`. Czeka na stan strony, nigdy na upływ czasu.
+// Sam buduje grę z misją z `testy/misja/misja-probna.json`. Czeka na stan strony, nigdy na upływ czasu.
 //   node testy/gra.mjs [--gotowe KATALOG] [--zrzuty KATALOG] [--krok TEKST]
 // `--gotowe` bierze zbudowane już dist/, a do `--zrzuty` trafia obraz karty, w której coś poszło źle.
 // Potrzebne: Node 22+, Blood, wasm-opt i Chromium albo Chrome. Błąd to kod 1.

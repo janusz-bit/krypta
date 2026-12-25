@@ -1,6 +1,6 @@
 // Wspólne dla testów w przeglądarce: zbudowana gra, serwer stołu, agent przez MCP i zwykła strona bez serwera.
 import { execFileSync, spawn } from 'node:child_process';
-import { cpSync, createReadStream, existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
+import { cpSync, createReadStream, existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
@@ -15,8 +15,7 @@ export const MISSION = 'misja-probna';
 
 /// Buduje serwer i grę z misją próbną; `ready` to gotowe już dist/.
 export async function prepare(ready) {
-  mkdirSync(join(root, 'scenarios'), { recursive: true });
-  cpSync(join(repo, 'testy/misja.json'), join(root, `scenarios/${MISSION}.json`));
+  cpSync(join(repo, 'testy/misja'), join(root, 'scenarios'), { recursive: true });
   if (ready) cpSync(ready, join(root, 'dist'), { recursive: true });
   else execFileSync(join(repo, 'build-gry.sh'), [join(root, 'scenarios'), join(root, 'dist')], { stdio: 'inherit' });
   execFileSync('blood', ['build', 'krypta.server.main', '-o', binary], { cwd: repo, stdio: ['ignore', 'ignore', 'inherit'] });

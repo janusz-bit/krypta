@@ -492,9 +492,9 @@ function soundCalls() {
   const unlock = code => {
     context = new AudioContext({ sampleRate: RATE });
     worker = new Worker(import.meta.url, { type: 'module' });
-    worker.onmessage = ({ data: { kind, code, variant, channels, samples } }) => {
-      const buffer = context.createBuffer(channels, samples.length / channels, RATE);
-      for (let c = 0; c < channels; c++) buffer.getChannelData(c).forEach((_, i, out) => { out[i] = samples[i * channels + c]; });
+    worker.onmessage = ({ data: { kind, code, variant, sides } }) => {
+      const buffer = context.createBuffer(sides.length, sides[0].length, RATE);
+      sides.forEach((side, c) => buffer.copyToChannel(side, c));
       ready.set(`${kind}/${code}/${variant}`, buffer);
       if (kind) loop(code);
     };
@@ -566,17 +566,21 @@ export async function play(module) {
 
 if (typeof document === 'undefined') {
   const memory = memoryOf();
-  let ready, samples, channels;
+  let ready, sides;
   onmessage = async ({ data }) => {
     if (data instanceof WebAssembly.Module) {
       const env = Object.fromEntries(WebAssembly.Module.imports(data).map(({ name }) => [name, () => 0]));
-      env.page_samples = (count, at, length) => { channels = count; samples = new Float32Array(memory.bytes().buffer, at, length).slice(); };
+      // Moduł podaje kanały na przemian, a przeglądarka chce każdy osobno.
+      env.page_samples = (channels, at, length) => {
+        const all = new Float32Array(memory.bytes().buffer, at, length);
+        sides = Array.from({ length: channels }, (_, c) => all.filter((_, i) => i % channels === c));
+      };
       ready = WebAssembly.instantiate(data, { env }).then(({ exports }) => { memory.wasm = exports; exports.__wasm_call_ctors?.(); });
       return;
     }
     await ready;
     const [kind, code, variant] = data;
     memory.wasm.app_render(kind, code, variant);
-    postMessage({ kind, code, variant, channels, samples }, [samples.buffer]);
+    postMessage({ kind, code, variant, sides }, sides.map(side => side.buffer));
   };
 }
