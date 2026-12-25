@@ -12,12 +12,13 @@ priv fn nothing_missing(missing: Vec<str>) needs { std.test.Asserts } {
     assert missing.is_empty()
 }
 
-/// Co mówi rzecz, gdy jej użyć: kwestie ze sceny.
+/// Co mówi rzecz, gdy jej użyć: kwestie ze skutków sceny i z jej rozmowy.
 priv fn told(sc: krypta.core.Scenario, prop: str) -> Vec<str> {
     let out: Vec<str> = []
     for scene in sc.scenes {
         if !(scene.on is .Use(id) && id == prop) { continue }
         for e in scene.effects { if e is .Say { text, .. } { out.push(text.clone()) } }
+        for n in scene.nodes { for l in n.say { out.push(l.text.clone()) } }
     }
     out
 }
@@ -63,7 +64,7 @@ test "przy wejściu na każde stanowisko stoi tablica: co zrobić i co ma się s
         // Każda inskrypcja coś mówi, i to krótko.
         for p in sc.places {
             for t in p.props {
-                if t.kind != .Inscription || t.id == "licznik" { continue }
+                if t.kind != .Inscription { continue }
                 let texts = told(sc, t.id)
                 if texts.is_empty() { std.test.fail_msg("Napis `${t.id}` milczy.") }
                 for text in texts { if sentences(text) == 0 || sentences(text) > 3 { std.test.fail_msg("Napis `${t.id}` ma ${sentences(text)} zdań: $text") } }
@@ -157,6 +158,38 @@ test "stanowisko da się powtórzyć: dźwignia, napis i ołtarz odpowiadają za
                 if !mine.is_empty() && !mine.contains(true) { missing.push("`${t.id}` działa tylko raz.") }
                 if t.kind is .Lever | .Altar | .Inscription && mine.is_empty() { missing.push("`${t.id}` nie odpowiada wcale.") }
             }
+        }
+        nothing_missing(missing)
+    }
+}
+
+/// Gra, w której na stanowisku otwarto wszystkie drzwi, wezwano i obudzono wszystkich, a potem stało się `after`.
+priv fn stirred(world: krypta.core.World, place: krypta.core.Place, after: Vec<krypta.core.Effect>) -> krypta.core.Game needs { std.test.Asserts } {
+    let start: Vec<krypta.core.Effect> = [.Travel { place: place.id.clone() }]
+    for t in place.props { if t.kind == .Door { start.push(.Open { prop: t.id.clone() }) } }
+    for s in world.scenario.scenes {
+        let here = s.on is .Use(prop) && place.props.any { t => t.id == prop }
+        if here && s.effects.any({ e => e is .Spawn(_) }) { start.push(.Play(s.id.clone())) }
+    }
+    start.push(.Rouse {})
+    start.append_move(after.clone())
+    try { krypta.core.Game.new(world.scenario.clone(), krypta.core.Setup { seed: 1, start: move start })?.0 } catch {
+        krypta.core.Refusal { why } => {
+            std.test.fail_msg(why)
+            krypta.core.Game { world: world.clone(), state: krypta.core.State { rng: krypta.core.Rng.new(0) } }
+        }
+    }
+}
+
+test "na każde stanowisko wraca się spokojnie, a po klęsce można odpocząć, choćby wszyscy byli obudzeni i drzwi otwarte" {
+    provide { std.sys.Host } {
+        let world = krypta.core.World.new(scenario("poligon"))
+        let missing: Vec<str> = []
+        for place in world.scenario.places {
+            let back = stirred(world, place, [.Travel { place: "plac" }, .Travel { place: place.id.clone() }])
+            if back.view(.Party).mode != .Explore { missing.push("Powrót na `${place.id}` od razu zaczyna walkę.") }
+            let woken = stirred(world, place, [.Hurt { amount: 99 }])
+            try { let _ = woken.apply(.Act(.Rest(true)))? } catch { krypta.core.Refusal { why } => missing.push("Po klęsce na `${place.id}` nie da się przenocować: $why") }
         }
         nothing_missing(missing)
     }

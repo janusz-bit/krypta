@@ -97,6 +97,40 @@ priv fn seen_after(world: krypta.core.World, all: Vec<krypta.core.Walkthrough>, 
     game.view(.Party)
 }
 
+/// Co po `steps` krokach przejścia widać u istoty albo na planszy, słowami z tabeli niżej.
+priv fn trait_of(v: krypta.core.View, what: str, id: str) -> str {
+    if what == "linki" { return "${v.wires.len()}" }
+    if what == "zapowiedzi" { return "${v.threats.len() + v.units.count({ u => u.threat is .Some(_) })}" }
+    let .Some(i) = v.units.find_index({ u => u.id == id }) else { return "nie widać" }
+    let u = v.units[i]
+    match what {
+        "reakcja" => if u.reaction { "ma" } else { "nie ma" }
+        "gra" => match u.by { .Player => "człowiek", .Agent => "agent", .Bot => "bot" }
+        "ranny" => if u.hp < u.max_hp { "tak" } else { "nie" }
+        "zamiar" => if u.intent.is_empty() { "nieznany" } else { "znany" }
+        _ => "nie wiem, co to: $what"
+    }
+}
+
+test "skutek reguły widać w stanie, a nie tylko w dzienniku" {
+    provide { std.sys.Host } {
+        let world = krypta.core.World.new(scenario("poligon"))
+        let all = walks("poligon")
+        // Przejście, krok, istota, cecha i jej wartość: przed działaniem reguły i po nim.
+        for (name, step, id, what, wanted) in [
+            ("skutki-kto-gra", 1u64, "bran", "gra", "agent"), ("skutki-kto-gra", 4, "bran", "gra", "człowiek"), ("skutki-kto-gra", 4, "ilsa", "gra", "człowiek")
+            ("walka-odpychanie-na-mur", 3, "straznik", "reakcja", "ma"), ("walka-odpychanie-na-mur", 4, "straznik", "reakcja", "nie ma")
+            ("talenty-rozkaz", 4, "mira", "reakcja", "ma"), ("talenty-rozkaz", 5, "mira", "reakcja", "nie ma")
+            ("talenty-zaslona", 5, "bran", "reakcja", "ma"), ("talenty-zaslona", 6, "bran", "reakcja", "nie ma")
+            ("talenty-echo", 5, "trojak-3", "reakcja", "nie ma"), ("talenty-czytanie", 3, "przeciwnik", "zamiar", "nieznany"), ("talenty-czytanie", 4, "przeciwnik", "zamiar", "znany")
+            ("walka-krag", 3, "", "zapowiedzi", "1"), ("walka-krag-przerwany", 6, "", "zapowiedzi", "0"), ("walka-krag", 6, "bran", "ranny", "nie"), ("walka-krag", 7, "bran", "ranny", "tak")
+            ("walka-czar", 1, "bran", "ranny", "tak"), ("ogien-linka", 6, "", "linki", "1"), ("ogien-linka", 7, "", "linki", "0")
+        ] {
+            assert "$name, krok $step, $what $id: ${trait_of(seen_after(world, all, name, .Some(step)), what, id)}" == "$name, krok $step, $what $id: $wanted"
+        }
+    }
+}
+
 test "epilog mówi o tym, co naprawdę się stało" {
     provide { std.sys.Host } {
         let world = krypta.core.World.new(scenario("poligon"))

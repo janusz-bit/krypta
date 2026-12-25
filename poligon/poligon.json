@@ -113,7 +113,7 @@
         "###.#####.######",
         "#..............#",
         "#..............#",
-        "#..............#",
+        "#........~.....#",
         "##########.#####",
         "#..............#",
         "#.......~......#",
@@ -160,7 +160,7 @@
         "################"
       ],
       "entries": [
-        {"id": "wejscie", "at": [5, 6]},
+        {"id": "wejscie", "at": [14, 6]},
         {"id": "u-straznika", "at": [2, 3]},
         {"id": "u-maga", "at": [7, 3]},
         {"id": "u-kapitana", "at": [12, 3]},
@@ -168,8 +168,8 @@
         {"id": "u-trojki", "at": [7, 10]}
       ],
       "props": [
-        {"id": "na-plac", "kind": "stairs", "name": "Schody na plac", "at": [1, 6], "to": "plac", "entry": "od-walki"},
-        {"id": "tablica-walka", "kind": "inscription", "name": "Tablica „Walka”", "at": [5, 7]},
+        {"id": "na-plac", "kind": "stairs", "name": "Schody na plac", "at": [14, 8], "to": "plac", "entry": "od-walki"},
+        {"id": "tablica-walka", "kind": "inscription", "name": "Tablica „Walka”", "at": [13, 7]},
         {"id": "napis-straznik", "kind": "inscription", "name": "Napis (strażnik i łucznik)", "at": [3, 5]},
         {"id": "napis-mag", "kind": "inscription", "name": "Napis (mag)", "at": [8, 5]},
         {"id": "napis-kapitan", "kind": "inscription", "name": "Napis (kapitan)", "at": [13, 5]},
@@ -271,7 +271,7 @@
         {"id": "l-odejdz", "kind": "lever", "name": "Dźwignia (Janko odchodzi)", "at": [4, 7]},
         {"id": "l-gosc", "kind": "lever", "name": "Dźwignia (przychodzi gość)", "at": [6, 7]},
         {"id": "l-gosc-odeslij", "kind": "lever", "name": "Dźwignia (gość znika)", "at": [8, 7]},
-        {"id": "l-wrog", "kind": "lever", "name": "Dźwignia (przychodzi wróg)", "at": [10, 7]},
+        {"id": "l-wrog", "kind": "lever", "name": "Dźwignia (wróg przychodzi do klatki)", "at": [10, 7]},
         {"id": "l-obudz", "kind": "lever", "name": "Dźwignia (wróg w klatce rusza)", "at": [12, 7]},
         {"id": "l-uspokoj", "kind": "lever", "name": "Dźwignia (wszyscy wrogowie odstępują)", "at": [14, 7]},
         {"id": "l-zapal", "kind": "lever", "name": "Dźwignia (znicz zapalony)", "at": [2, 9]},
@@ -304,7 +304,9 @@
         "#..............#",
         "#..............#",
         "#..............#",
+        "#.......########",
         "#..............#",
+        "#.......#......#",
         "################"
       ],
       "entries": [{"id": "wejscie", "at": [3, 5]}, {"id": "przy-spiacym", "at": [4, 8]}, {"id": "przy-kregu", "at": [12, 7]}],
@@ -334,7 +336,7 @@
         {"id": "w-kolysanka", "kind": "lever", "name": "Dźwignia (szkielet odstępuje)", "at": [4, 9]}
       ],
       "units": [
-        {"id": "budzony", "kind": "skeleton", "name": "Śpiący szkielet", "at": [8, 9], "stance": "asleep"}
+        {"id": "budzony", "kind": "skeleton", "name": "Śpiący szkielet", "at": [12, 11], "stance": "asleep"}
       ],
       "zones": [{"id": "krag", "at": [11, 6], "size": [4, 3]}]
     },
@@ -344,45 +346,46 @@
       "safe": true,
       "map": [
         "################",
+        "#....#.........#",
         "#..............#",
-        "#..............#",
-        "#..............#",
-        "#..............#",
-        "#..............#",
-        "#..............#",
-        "#..............#",
-        "##.######.######",
+        "#....#.........#",
+        "#....#.........#",
+        "#....#.........#",
+        "#....#.........#",
+        "#....#.........#",
+        "#.#######.######",
         "#....#.........#",
         "#....#.........#",
         "#....#.........#",
         "################"
       ],
-      "entries": [{"id": "wejscie", "at": [3, 5]}, {"id": "na-arenie", "at": [7, 5]}, {"id": "przy-spiacym", "at": [4, 11]}, {"id": "przy-zniczach", "at": [7, 10]}],
+      "entries": [{"id": "wejscie", "at": [3, 5]}, {"id": "na-arenie", "at": [7, 5]}, {"id": "przy-spiacym", "at": [2, 11]}, {"id": "przy-zniczach", "at": [7, 10]}],
       "props": [
         {"id": "na-plac", "kind": "stairs", "name": "Schody na plac", "at": [1, 1], "to": "plac", "entry": "od-talentow"},
         {"id": "tablica-talenty", "kind": "inscription", "name": "Tablica „Talenty”", "at": [3, 6]},
         {"id": "kamien", "kind": "altar", "name": "Kamień milowy", "at": [1, 6]},
-        {"id": "z-zaslona", "kind": "inscription", "name": "Zasłona", "at": [3, 1]},
-        {"id": "z-szarza", "kind": "inscription", "name": "Szarża", "at": [4, 1]},
-        {"id": "z-nie-przejda", "kind": "inscription", "name": "Nie przejdą", "at": [5, 1]},
-        {"id": "z-rozkaz", "kind": "inscription", "name": "Rozkaz", "at": [6, 1]},
-        {"id": "z-ksztalt", "kind": "inscription", "name": "Kształt czaru", "at": [7, 1]},
-        {"id": "z-echo", "kind": "inscription", "name": "Echo", "at": [8, 1]},
-        {"id": "z-czytanie", "kind": "inscription", "name": "Czytanie kości", "at": [9, 1]},
-        {"id": "z-znikam", "kind": "inscription", "name": "Znikam", "at": [10, 1]},
-        {"id": "z-linka", "kind": "inscription", "name": "Linka", "at": [11, 1]},
-        {"id": "gong", "kind": "lever", "name": "Dźwignia (gong na jednego)", "at": [13, 1]},
-        {"id": "gong-trojki", "kind": "lever", "name": "Dźwignia (gong na trójkę)", "at": [13, 3]},
-        {"id": "odwolanie", "kind": "lever", "name": "Dźwignia (odwołanie przeciwników)", "at": [14, 2]},
-        {"id": "drzwi-sypialni", "kind": "door", "name": "Drzwi sypialni", "at": [2, 8]},
-        {"id": "z-cienia", "kind": "inscription", "name": "Z cienia", "at": [3, 7]},
-        {"id": "z-lekkie-stopy", "kind": "inscription", "name": "Lekkie stopy", "at": [1, 7]},
+        {"id": "odwolanie", "kind": "lever", "name": "Dźwignia (odwołanie przeciwników)", "at": [2, 3]},
+        {"id": "drzwi-areny", "kind": "door", "name": "Drzwi areny", "at": [5, 2]},
+        {"id": "drzwi-sypialni", "kind": "door", "name": "Drzwi sypialni", "at": [1, 8]},
+        {"id": "z-zaslona", "kind": "inscription", "name": "Zasłona", "at": [6, 1]},
+        {"id": "z-szarza", "kind": "inscription", "name": "Szarża", "at": [7, 1]},
+        {"id": "z-nie-przejda", "kind": "inscription", "name": "Nie przejdą", "at": [8, 1]},
+        {"id": "z-rozkaz", "kind": "inscription", "name": "Rozkaz", "at": [9, 1]},
+        {"id": "z-ksztalt", "kind": "inscription", "name": "Kształt czaru", "at": [10, 1]},
+        {"id": "z-echo", "kind": "inscription", "name": "Echo", "at": [11, 1]},
+        {"id": "z-czytanie", "kind": "inscription", "name": "Czytanie kości", "at": [12, 1]},
+        {"id": "z-znikam", "kind": "inscription", "name": "Znikam", "at": [13, 1]},
+        {"id": "z-linka", "kind": "inscription", "name": "Linka", "at": [14, 1]},
+        {"id": "gong", "kind": "lever", "name": "Dźwignia (gong na jednego)", "at": [14, 3]},
+        {"id": "gong-trojki", "kind": "lever", "name": "Dźwignia (gong na trójkę)", "at": [14, 4]},
+        {"id": "z-cienia", "kind": "inscription", "name": "Z cienia", "at": [2, 7]},
+        {"id": "z-lekkie-stopy", "kind": "inscription", "name": "Lekkie stopy", "at": [3, 7]},
         {"id": "z-plomien", "kind": "inscription", "name": "Zimny płomień", "at": [10, 7]},
         {"id": "znicz-daleki", "kind": "brazier", "name": "Daleki znicz", "at": [13, 10]},
         {"id": "znicz-dalszy", "kind": "brazier", "name": "Dalszy znicz", "at": [14, 11], "lit": true}
       ],
       "units": [
-        {"id": "spiacy-talenty", "kind": "skeleton", "name": "Śpiący w sypialni", "at": [2, 11], "stance": "asleep"}
+        {"id": "spiacy-talenty", "kind": "skeleton_mage", "name": "Mag śpiący w sypialni", "at": [4, 11], "stance": "asleep"}
       ]
     },
     {
@@ -472,7 +475,7 @@
       "on": {"type": "enter", "place": "talenty"},
       "if": [{"type": "fact", "id": "po-klesce"}],
       "again": true,
-      "do": [{"type": "set", "fact": "po-klesce", "value": 0}, {"type": "say", "who": "Narrator", "text": "Budzicie się obok areny. Gong jeszcze drży."}]
+      "do": [{"type": "set", "fact": "po-klesce", "value": 0}, {"type": "say", "who": "Narrator", "text": "Budzicie się przed drzwiami areny. Tu nikt was nie widzi, więc najpierw przenocujcie."}]
     },
     {
       "id": "bran-o-cwiczeniach",
@@ -559,7 +562,7 @@
         {
           "type": "say",
           "who": "Narrator",
-          "text": "Ktoś tu śpi. Jedna osoba podejdzie po cichu na dwa pola, a cała drużyna obudzi go już z trzech. Oliwa leży tuż przy nim: kogo w nią wepchniecie, gdy płonie, ten się poparzy."
+          "text": "Ktoś tu śpi. Jedna osoba podejdzie po cichu na dwa pola, byle nie po gruzie, a cała drużyna obudzi go już z trzech. Oliwa leży tuż przy nim: kogo w nią wepchniecie, gdy płonie, ten się poparzy."
         }
       ]
     },
@@ -661,7 +664,12 @@
       "do": [
         {"type": "set", "fact": "haslo", "value": 0},
         {"type": "set", "fact": "znajomy", "value": 0},
-        {"type": "say", "who": "Narrator", "text": "Kowal mruga i patrzy na was, jakby widział was pierwszy raz. Hasło też wyleciało wam z głowy."}
+        {"type": "set", "fact": "zaproszenie", "value": 0},
+        {"type": "set", "fact": "obietnica", "value": 0},
+        {"type": "set", "fact": "udane", "value": 0},
+        {"type": "set", "fact": "okupione", "value": 0},
+        {"type": "set", "fact": "nieudane", "value": 0},
+        {"type": "say", "who": "Narrator", "text": "Kowal mruga i patrzy na was, jakby widział was pierwszy raz. Hasło też wyleciało wam z głowy, zostały tylko wspomnienia."}
       ]
     },
     {
@@ -782,7 +790,13 @@
     {"id": "l-podroz", "on": {"type": "use", "prop": "l-podroz"}, "again": true, "do": [{"type": "travel", "place": "skutki", "entry": "przy-klatce"}]},
     {"id": "l-szacunek", "on": {"type": "use", "prop": "l-szacunek"}, "again": true, "do": [{"type": "remember", "hero": "bran", "honoured": true, "text": "Pociągnęliście za właściwą dźwignię."}]},
     {"id": "l-zawod", "on": {"type": "use", "prop": "l-zawod"}, "again": true, "do": [{"type": "remember", "hero": "bran", "honoured": false, "text": "Pociągnęliście za niewłaściwą dźwignię."}]},
-    {"id": "l-cel", "on": {"type": "use", "prop": "l-cel"}, "again": true, "do": [{"type": "add_goal", "goal": {"id": "cwiczenie", "text": "Spełnijcie albo skreślcie ten cel dźwignią obok."}}]},
+    {
+      "id": "l-cel",
+      "on": {"type": "use", "prop": "l-cel"},
+      "unless": [{"type": "goal_done", "goal": "cwiczenie"}],
+      "again": true,
+      "do": [{"type": "add_goal", "goal": {"id": "cwiczenie", "text": "Spełnijcie albo skreślcie ten cel dźwignią obok."}}]
+    },
     {"id": "l-cel-spelnij", "on": {"type": "use", "prop": "l-cel-spelnij"}, "again": true, "do": [{"type": "finish_goal", "goal": "cwiczenie"}]},
     {"id": "l-cel-skresl", "on": {"type": "use", "prop": "l-cel-skresl"}, "again": true, "do": [{"type": "drop_goal", "goal": "cwiczenie"}]},
     {"id": "l-zapasy", "on": {"type": "use", "prop": "l-zapasy"}, "again": true, "do": [{"type": "supply", "candles": 1, "sparks": 1}]},
@@ -795,7 +809,7 @@
       "id": "l-wrog",
       "on": {"type": "use", "prop": "l-wrog"},
       "again": true,
-      "do": [{"type": "spawn", "unit": {"id": "intruz", "kind": "skeleton", "name": "Intruz", "at": [3, 12], "stance": "alert"}}]
+      "do": [{"type": "spawn", "unit": {"id": "intruz", "kind": "skeleton", "name": "Intruz", "at": [11, 11], "stance": "alert"}}]
     },
     {"id": "l-obudz", "on": {"type": "use", "prop": "l-obudz"}, "again": true, "do": [{"type": "rouse", "unit": "klatkowy"}]},
     {"id": "l-uspokoj", "on": {"type": "use", "prop": "l-uspokoj"}, "again": true, "do": [{"type": "stand_down"}]},
@@ -821,6 +835,13 @@
           "choices": [{"text": "Kończymy.", "then": {"do": [{"type": "finish", "ending": "przerwana"}]}}, {"text": "Jeszcze nie.", "then": {}}]
         }
       ]
+    },
+    {
+      "id": "l-cel-po-spelnieniu",
+      "on": {"type": "use", "prop": "l-cel"},
+      "if": [{"type": "goal_done", "goal": "cwiczenie"}],
+      "again": true,
+      "do": [{"type": "say", "who": "Narrator", "text": "Ten cel jest już spełniony, a spełnionego nie da się dodać drugi raz."}]
     },
     {"id": "l-gosc-po-raz-drugi", "on": {"type": "use", "prop": "l-gosc"}, "again": true, "do": [{"type": "say", "who": "Narrator", "text": "Gość już był. Drugi raz nie przyjdzie."}]},
     {
@@ -1032,8 +1053,21 @@
         {
           "type": "say",
           "who": "Narrator",
-          "text": "Dotknijcie dwa razy kamienia milowego i wybierzcie talenty: tu można je zmieniać za darmo, ile razy chcecie. Każdy napis podaje zadanie dla jednego talentu i mówi, co ma się wydarzyć. Przeciwnika wzywa gong, a odwołuje go dźwignia obok."
+          "text": "Dotknijcie dwa razy kamienia milowego i wybierzcie talenty: tu można je zmieniać za darmo, ile razy chcecie. Każdy napis podaje zadanie dla jednego talentu i mówi, co ma się wydarzyć. Za drzwiami jest arena: przeciwnika wzywa tam gong, a odwołuje dźwignia koło schodów."
         }
+      ]
+    },
+    {
+      "id": "odwolanie",
+      "on": {"type": "use", "prop": "odwolanie"},
+      "again": true,
+      "do": [
+        {"type": "stand_down"},
+        {"type": "remove", "unit": "przeciwnik"},
+        {"type": "remove", "unit": "trojak-1"},
+        {"type": "remove", "unit": "trojak-2"},
+        {"type": "remove", "unit": "trojak-3"},
+        {"type": "say", "who": "Narrator", "text": "Na arenie nikt już nie walczy. Pierwsi wezwani znikają, a następni odkładają broń i zostają na miejscu."}
       ]
     },
     {
@@ -1058,7 +1092,7 @@
       "id": "z-rozkaz",
       "on": {"type": "use", "prop": "z-rozkaz"},
       "again": true,
-      "do": [{"type": "say", "who": "Narrator", "text": "Bran rozkazuje komuś, kto stoi obok wroga. Cios pada od razu, choć tura należy do Brana."}]
+      "do": [{"type": "say", "who": "Narrator", "text": "Bran rozkazuje komuś, kto sięga wroga. Cios pada od razu, choć tura należy do Brana, a towarzysz traci reakcję."}]
     },
     {
       "id": "z-ksztalt",
@@ -1099,19 +1133,6 @@
         {"type": "spawn", "unit": {"id": "trojak-1", "kind": "skeleton", "name": "Trojak z lewej", "at": [12, 5]}},
         {"type": "spawn", "unit": {"id": "trojak-2", "kind": "skeleton", "name": "Trojak ze środka", "at": [13, 5]}},
         {"type": "spawn", "unit": {"id": "trojak-3", "kind": "skeleton", "name": "Trojak z prawej", "at": [13, 6]}}
-      ]
-    },
-    {
-      "id": "odwolanie",
-      "on": {"type": "use", "prop": "odwolanie"},
-      "again": true,
-      "do": [
-        {"type": "stand_down"},
-        {"type": "remove", "unit": "przeciwnik"},
-        {"type": "remove", "unit": "trojak-1"},
-        {"type": "remove", "unit": "trojak-2"},
-        {"type": "remove", "unit": "trojak-3"},
-        {"type": "say", "who": "Narrator", "text": "Arena jest pusta. Kto nie zniknął, odłożył broń."}
       ]
     },
     {
