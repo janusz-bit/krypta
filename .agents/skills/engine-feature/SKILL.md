@@ -30,7 +30,7 @@ Rdzeń, kontrola scenariusza, boty, opis dla agentów, stół, pasek, scena i d�
 | talent | `talents` (tekst i próg) → miejsce, w którym zmienia regułę → `bot` → `legal` | `desk/aim`, `hud`, animacja |
 | czynność (`Action`) | `command` → `engine.perform` → `legal` (podpowiedź z rachunkiem) → `text` → `bot` | `desk/aim`, `desk/bar`, `hud/bar` |
 | zdarzenie (`Event`) | `command` → miejsce, które je zapisuje, z `seen` → `text.summarize` | `client/events`: animacja, dźwięk, liczba, dymek albo jawne „nic” |
-| pole scenariusza | `content` z wartością domyślną, `///` i `@Described(refers, min, max, most)` → `review` (ta sama granica i nazwa) | – |
+| pole scenariusza | `content` z wartością domyślną, `///` i `@Described(refers, open, kinds, min, max, least, most)` → `review` (ta sama granica, nazwa i martwe pole) | – |
 | narzędzie agenta | – | `server/agent`, `server/guide`, `testy/mcp.mjs`, `docs/architektura.md` |
 
 **Przewodnik agenta** i schemat `act` powstają z typów (`docs/architektura.md`, „Opis języka scenariuszy”): wystarczą komentarze `///` i atrybuty `@Described`, a nowy typ potrzebuje `@derive(Described)`. Ręcznie dopisujesz tylko to, czego z typów nie widać: nową mechanikę w `rules_text`, a to, co robi istota albo rzecz, w `catalog_text` (`server/guide.blood`).
@@ -47,7 +47,7 @@ Listę miejsc potwierdź kompilatorem: dodaj wariant i uruchom `blood check`. Ka
 
 ## 4. Gotowe, gdy
 
-- [ ] typ, każdy wariant i pole mają komentarz `///` napisany dla autora scenariusza, a granice i `refers` z `@Described` zgadzają się z `review`
+- [ ] typ, każdy wariant i pole mają komentarz `///` napisany dla autora scenariusza, a granice, `refers` i `kinds` z `@Described` zgadzają się z `review` (w komendzie: z silnikiem)
 - [ ] test zachowania w pakiecie i test granicy w `review_tests`
 - [ ] losowe gry (`engine_tests`, `wild_tests`) losują też nową rzecz
 - [ ] jest w poligonie (`docs/testy.md`, gdy `poligon/` już istnieje): użyta, zaszła i sprawdzona

@@ -82,12 +82,14 @@ Jedynym źródłem są typy (`content`, `command`, `talents`). Każdy, który da
 | Atrybut | Co znaczy |
 |---|---|
 | `rename` | klucz JSON inny niż nazwa pola; powtarza `@std.Json(rename:)`, bo tamtych atrybutów wyprowadzenie nie widzi |
-| `refers` | na którą listę wskazuje identyfikator (`krypta.core.Refers`); literówkę odrzuca kompilator. `Speaker` to lista otwarta, a `Refers.builtins` dodaje nazwy, które gra zna sama |
-| `min`, `max` | granice liczby, te same co w `review` |
-| `most` | najwięcej znaków tekstu albo elementów listy, jak w `review` |
+| `refers` | na którą listę wskazuje identyfikator (`krypta.core.Refers`); literówkę odrzuca kompilator. Ma go każde pole z identyfikatorem, także w komendach. `Refers.lists` mówi, w których listach ta nazwa jest zdefiniowana (po tym `rename` znajduje odwołania), a `Refers.builtins` dodaje nazwy, które gra zna sama |
+| `open` | obok listy z `refers` wolno wpisać nową nazwę (mówca, nazwa faktu w `set` i `add`) |
+| `kinds` | rodzaje rzeczy, przy których pole działa (`to` przy schodach) albo na które może wskazywać (`light` na znicz); `review` daje uwagę o martwym polu |
+| `min`, `max` | granice liczby, te same co w `review`, a w komendach te same co w silniku |
+| `least`, `most` | najmniej i najwięcej znaków tekstu albo elementów listy, jak wyżej |
 | `default` | domyślna wartość wyliczenia jako napis; bez niej takie pole nie skompiluje się |
 
-Komentarze nad typami czyta autor scenariusza, więc mówią o grze, a nie o kodzie. `core/described_tests.blood` chodzi po księdze, więc nowy typ, wariant i pole obejmuje sam: każdy ma opis, lista pól i wariantów zgadza się ze źródłem i z JSON-em, `refers`, `min`, `max` i `most` pilnuje `review`. Z księgi powstają `mission_guide`, pole `action` w `act` i listy wartości w schematach narzędzi. Liczby w przewodniku to `catalog` i stałe rdzenia.
+Komentarze nad typami czyta autor scenariusza, więc mówią o grze, a nie o kodzie. `core/described_tests.blood` chodzi po księdze, więc nowy typ, wariant i pole obejmuje sam: każdy ma opis, lista pól i wariantów zgadza się ze źródłem i z JSON-em, `refers`, granice i `kinds` pilnuje `review`, a pole bez atrybutu dostaje skrajną wartość i `review` nie może jej odrzucić. `core/refers_tests.blood` sprawdza to samo dla komend przez silnik i zbiera z księgi wszystkie odwołania. Z księgi powstają `mission_guide`, pole `action` w `act` i listy wartości w schematach narzędzi. Liczby w przewodniku to `catalog` i stałe rdzenia.
 
 Nowy wariant bez komentarza wywraca test. Do przewodnika i schematów trafia bez niczyjej pomocy.
 
