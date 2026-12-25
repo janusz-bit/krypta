@@ -268,3 +268,14 @@ test "klawisze: przytrzymany Enter i Spacja nie naciskają przycisku, a strzałk
     r.tick(0.02)
     assert !r.app.key("ArrowDown", press) && !r.app.key("KeyW", press) && r.app.key("Escape", press)
 }
+
+test "fokus trafia na przycisk karty, która właśnie się otworzyła, a po zamknięciu wraca do celu" {
+    let r = begun_at_chest()
+    r.focus.clear()
+    r.click("aim-use-unlock-skrzynia")
+    r.tick(0.02)
+    assert r.focus == ["card-roll"]
+    r.app.key("Escape", Stroke { down: true })
+    r.tick(0.02)
+    assert r.focus == ["card-roll", "aim-use-unlock-skrzynia"]
+}

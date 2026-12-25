@@ -77,7 +77,9 @@ fn App.refresh(mut app: App) {
     app.dirty = false
     if app.frame.view is .Some(v) { for u in v.units.clone() { app.dress(u) } }
     app.mark()
-    if app.ready { app.publish() }
+    if !app.ready { return }
+    app.publish()
+    if std.mem.take(mut app.focus) is .Some(to) { app.acts.push(.Focus { id: to.0, other: to.1 }) }
 }
 
 // --- Obszary -------------------------------------------------------------------------------

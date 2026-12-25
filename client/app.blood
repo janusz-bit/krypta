@@ -103,6 +103,8 @@ pub struct App {
     sizes: Vec<krypta.stage.Spot> = []
     tags: Vec<krypta.hud.Tag> = []
     pub acts: Vec<Act> = []
+    /// Dokąd przenieść fokus, gdy nowa treść będzie już na stronie.
+    focus: Option<(str, str)> = .None
     html: Vec<str> = []
     marks: Vec<krypta.hud.Mark> = []
     /// HTML trzeba złożyć od nowa.
@@ -470,7 +472,7 @@ priv fn App.obey(mut app: App, order: krypta.desk.Order) {
             let spot = app.stage.project(at.x.to_f32(), at.y.to_f32(), 0.0)
             if !in_sight(spot, app.walls, app.screen.x, app.screen.y) { app.stage.camera.glide(at.x.to_f32(), at.y.to_f32()) }
         }
-        .Focus { id, other } => app.acts.push(.Focus { id: id.clone(), other: other.clone() })
+        .Focus { id, other } => app.focus = .Some((id.clone(), other.clone()))
         .Save { prefs } => app.acts.push(.Keep { key: KEY_PREFS, text: std.json.encode(prefs) })
         .Click => app.sound(.Click, 0.5, .None)
         .Dismiss => app.speech.dismiss()

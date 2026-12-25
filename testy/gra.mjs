@@ -1,6 +1,7 @@
 // Cała gra w Chromium bez okna: z serwerem i bez, także w podkatalogu.
-// Uruchomienie: `./build-gry.sh` niepotrzebne, test sam buduje grę z misją z `testy/misja.json`.
-//   node testy/gra.mjs [--gotowe KATALOG] [--zrzuty KATALOG]
+// Sam buduje grę z misją z `testy/misja.json`. Czeka na stan strony, nigdy na upływ czasu.
+//   node testy/gra.mjs [--gotowe KATALOG] [--zrzuty KATALOG] [--krok TEKST]
+// `--gotowe` bierze zbudowane już dist/, a do `--zrzuty` trafia obraz karty, w której coś poszło źle.
 // Potrzebne: Node 22+, Blood, wasm-opt i Chromium albo Chrome. Błąd to kod 1.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
@@ -82,6 +83,9 @@ async function idle(p) {
 /// Prostokąty widocznych napisów nad figurkami.
 const labels = p => p.run(`[...document.querySelectorAll('#labels > *')].filter(e => e.style.visibility === 'visible').map(e => { const b = e.getBoundingClientRect(); return { id: e.id, foe: e.classList.contains('foe'), x: b.left + b.width / 2, y: b.bottom, left: b.left, top: b.top, right: b.right, bottom: b.bottom }; })`);
 
+/// Ziarno gry losuje przeglądarka. Stałe „losowanie” daje w każdym przebiegu te same rzuty.
+const fix = (p, seed) => p.send('Page.addScriptToEvaluateOnNewDocument', { source: `crypto.getRandomValues = list => list.fill(${seed});` });
+
 async function open(p, url) {
   await p.open(url);
   await p.wait('ekran początkowy', "'ready' in document.body.dataset && !!document.getElementById('start-new')", 90000);
@@ -129,8 +133,27 @@ async function begin(p) {
   await idle(p);
 }
 
+/// Ustawienia przy stole: animacje dwa razy szybciej, jak zrobiłby niecierpliwy gracz.
+async function hurry(p) {
+  await p.press('tool-menu');
+  await p.press('menu-settings');
+  await p.press('set-pace-2');
+  await p.wait('tempo 2×', "document.getElementById('set-pace-2')?.getAttribute('aria-pressed') === 'true'");
+  await p.press('sheet-close');
+  await p.press('sheet-close');
+  await p.wait('zamknięty arkusz', "!document.documentElement.dataset.sheet");
+  await idle(p);
+}
+
+/// Napis rzeczy, która zajmie się od pochodni w ręku: wskazuje, gdzie na ekranie stoi.
+async function marked(p, id) {
+  const label = await until(`napis ${id}`, async () => (await labels(p)).find(l => l.id === `label-thing-${id}`), 30000);
+  return { x: label.x, y: label.y + body(p) * 0.8 };
+}
+
 /// Cała misja myszą: rozmowa, zamek, walka, schody i ołtarz.
 async function clickThrough(p) {
+  await hurry(p);
   await p.press('act-torch');
   await idle(p);
   const wit = await figure(p, 'wit');
@@ -142,7 +165,7 @@ async function clickThrough(p) {
   await idle(p);
 
   await until('otwarta krata', async () => {
-    const gate = await find(p, 'Krata', middle(p));
+    const gate = await find(p, 'Krata', await marked(p, 'krata'), 100);
     await p.tap(gate.x, gate.y);
     await p.wait('wynik przy kracie', "!!document.getElementById('card-result')", 60000);
     await idle(p);
@@ -150,10 +173,12 @@ async function clickThrough(p) {
   }, 240000);
 
   // Przez otwartą kratę po prostu się idzie. Bran niesie pochodnię, więc z progu widać stróża.
-  const gate = (await labels(p)).find(l => l.id === 'label-thing-krata');
-  await p.tap(gate.x, gate.y + body(p) * 0.8);
-  await idle(p);
-  assert.ok((await labels(p)).some(l => l.foe), 'z progu widać stróża');
+  if (!await threatened(p)) {
+    const gate = await marked(p, 'krata');
+    await p.tap(gate.x, gate.y);
+    await idle(p);
+    assert.ok(await threatened(p), 'z progu widać stróża');
+  }
   await fight(p, async () => {
     const foe = (await labels(p)).find(l => l.foe);
     if (!foe) return;
@@ -172,6 +197,9 @@ async function clickThrough(p) {
   await p.tap(altar.x, altar.y);
   await p.wait('zakończenie', "document.documentElement.dataset.mode === 'over'", 60000);
 }
+
+/// Stróż jest na widoku albo zgrzyt zamka już go obudził.
+const threatened = async p => await mode(p) === 'battle' || (await labels(p)).some(l => l.foe);
 
 /// Walka do końca: `strike` to jedna próba ciosu w turze bohatera.
 async function fight(p, strike) {
@@ -204,8 +232,40 @@ async function pressTarget(p, prefix) {
   await p.key('Enter');
 }
 
-/// Druga połowa misji samą klawiaturą: od kraty do zakończenia.
-async function typeThrough(p) {
+/// Prowadzi drużynę na pole rzeczy: z pól obok jest to jedna z ośmiu kombinacji strzałek, a dobra zmienia miejsce.
+async function walkTo(p, id) {
+  const near = async () => {
+    const thing = await marked(p, id);
+    const leader = await figure(p, await p.run("document.querySelector('.hero[aria-pressed=true]').id.replace('hero-', '')"));
+    return Math.hypot(leader.x - thing.x, leader.y - thing.y);
+  };
+  for (const way of [['ArrowRight'], ['ArrowRight', 'ArrowUp'], ['ArrowRight', 'ArrowDown'], ['ArrowUp'], ['ArrowDown'], ['ArrowLeft']]) {
+    for (const code of way) await p.key(code);
+    await p.key('Enter');
+    await idle(p);
+    if (await threatened(p) || await near() < 30) return;
+    await p.key('Escape');
+  }
+}
+
+/// Cała misja samą klawiaturą. `pause` dzieje się w połowie, przy otwartej kracie.
+async function typeThrough(p, pause) {
+  await tabTo(p, 'start-missions');
+  await p.key('Enter');
+  await p.wait('misje', `!!document.getElementById('mission-${MISSION}')`);
+  await tabTo(p, `mission-${MISSION}`);
+  await p.key('Enter');
+  await p.wait('stół', "!!document.getElementById('act-torch')", 60000);
+  await idle(p);
+  // Trzecia czynność paska to pochodnia.
+  await p.key('Digit3');
+  await idle(p);
+  await pressTarget(p, 'aim-talk-wit');
+  await p.wait('rozmowa', "!!document.getElementById('choice-1')", 60000);
+  await idle(p);
+  await p.key('Digit2');
+  await p.wait('koniec rozmowy', "document.documentElement.dataset.mode === 'explore'", 60000);
+  await idle(p);
   await until('otwarta krata', async () => {
     await pressTarget(p, 'aim-use-unlock-krata');
     await p.wait('karta', "document.activeElement?.id === 'card-roll'");
@@ -214,14 +274,12 @@ async function typeThrough(p) {
     await idle(p);
     return (await outcome(p)).startsWith('udało się');
   }, 240000);
-  await until('stróż na widoku', async () => {
-    if ((await labels(p)).some(l => l.foe)) return true;
-    // Kursor idzie strzałkami od prowadzącego, a Enter prowadzi drużynę.
-    for (let i = 0; i < 3; i++) await p.key('ArrowRight');
-    await p.key('Enter');
-    await idle(p);
-    return false;
-  }, 120000);
+  await pause();
+  if (!await threatened(p)) {
+    // Kursor idzie strzałkami od prowadzącego do progu, a Enter prowadzi drużynę: kto otwierał, stoi obok kraty.
+    await walkTo(p, 'krata');
+    assert.ok(await threatened(p), 'z progu widać stróża');
+  }
   await fight(p, async () => {
     const id = await target(p, 'aim-attack');
     if (!id) return;
@@ -247,19 +305,149 @@ const steps = [];
 const step = (name, run) => steps.push({ name, run });
 const clean = p => assert.deepEqual(p.errors, []);
 // Mniej punktów do narysowania: karta programowa jest wolna, a tu liczy się zachowanie.
-const SMALL = { width: 1280, height: 960, scale: 0.3 };
+const SMALL = { width: 1280, height: 960, scale: 0.1 };
+
+/// Czego nie da się uniknąć, gdy serwera nie ma: przeglądarka sama zgłasza nieudane połączenia.
+const offline = text => /ERR_|\/events|\/ask/.test(text);
+const version = async () => Number(/Wersja (\d+)/.exec(await tool('get_state'))[1]);
+const alert = p => p.text('alert');
 
 step('z serwerem: cała misja klikaniem w planszę i pasek', async browser => {
   const p = await browser.page(SMALL);
+  await fix(p, 7);
   const began = Date.now();
   await open(p, `http://127.0.0.1:${port}/`);
   console.log(`    ekran początkowy po ${Date.now() - began} ms`);
   assert.equal(await has(p, 'start-continue'), false);
   await begin(p);
+  console.log(`    pierwszy ruch możliwy po ${Date.now() - began} ms`);
   await clickThrough(p);
+  assert.match(await p.text('cover'), /Świeca na ołtarzu/);
+  await p.press('end-home');
+  await p.wait('początek bez Kontynuuj', "!!document.getElementById('start-new') && !document.getElementById('start-continue')");
+  clean(p);
+  await p.close();
+});
+
+step('bez serwera, w podkatalogu: cała misja klawiaturą z odświeżeniem w połowie', async browser => {
+  const site = await pages();
+  const url = `http://127.0.0.1:${site.address().port}${BASE}`;
+  const p = await browser.page(SMALL);
+  await fix(p, 11);
+  await open(p, url);
+  await typeThrough(p, async () => {
+    const saved = () => p.run("JSON.parse(localStorage.getItem('krypta.gra')).checksum");
+    const before = [await p.text('place'), await p.text('bar'), await saved()];
+    await open(p, url);
+    assert.ok(await has(p, 'start-continue'));
+    await tabTo(p, 'start-continue');
+    await p.key('Enter');
+    await p.wait('stół', "!!document.getElementById('bar').textContent", 60000);
+    await idle(p);
+    assert.deepEqual([await p.text('place'), await p.text('bar'), await saved()], before);
+  });
   assert.match(await p.text('cover'), /Świeca na ołtarzu/);
   clean(p);
   await p.close();
+  await new Promise(done => { site.close(done); site.closeAllConnections(); });
+});
+
+step('agent przy stole, dwie karty, zerwanie i powrót serwera w trakcie tury', async browser => {
+  await tool('start_mission', { id: MISSION, seed: 5 });
+  const a = await browser.page(SMALL), b = await browser.page({ ...SMALL, context: a.context });
+  for (const p of [a, b]) {
+    await open(p, `http://127.0.0.1:${port}/`);
+    await p.press('start-continue');
+    await p.wait('stół', "!!document.getElementById('act-torch')", 60000);
+    await idle(p);
+  }
+  // Agent zapala pochodnię, gdy gracz patrzy na kartę: karta i fokus zostają, a ruch widać w obu kartach.
+  await pressTarget(a, 'aim-use-unlock-krata');
+  await a.wait('fokus na karcie', "document.activeElement?.id === 'card-roll'");
+  await tool('act', { action: { type: 'torch', unit: 'ilsa', lit: true } });
+  for (const p of [a, b]) await p.wait('ruch agenta w karcie', "document.getElementById('labels').querySelectorAll('.thing').length > 0 || document.getElementById('label-ilsa')?.textContent.includes('w świetle')", 60000);
+  await idle(a);
+  assert.match(await a.text('card'), /Krata/);
+  assert.equal(await a.run('document.activeElement.id'), 'card-roll');
+  await a.key('Escape');
+
+  await tool('direct', { effects: [{ type: 'rouse', unit: 'stroz' }] });
+  for (const p of [a, b]) {
+    await p.wait('walka', "document.documentElement.dataset.mode === 'battle' && !!document.getElementById('act-end')", 60000);
+    await idle(p);
+  }
+  // Przytrzymany Enter kończy jedną turę, a nie wszystkie po kolei.
+  const before = await version();
+  await tabTo(a, 'act-end');
+  await a.key('Enter', { repeat: 12 });
+  await until('koniec jednej tury', async () => await version() > before);
+  await idle(a);
+  assert.equal(await version(), before + 1);
+  await idle(b);
+  assert.equal(await a.text('bar'), await b.text('bar'));
+  assert.equal(await a.text('order'), await b.text('order'));
+  clean(a);
+  clean(b);
+
+  await stopServer();
+  for (const p of [a, b]) await p.wait('komunikat o zerwaniu', "document.getElementById('alert').textContent.includes('Utracono połączenie')", 60000);
+  const bar = await a.text('bar');
+  await startServer();
+  for (const p of [a, b]) {
+    await p.wait('powrót połączenia', "!document.getElementById('alert').textContent", 60000);
+    await idle(p);
+  }
+  assert.equal(await a.text('bar'), bar);
+  await b.press('act-end');
+  await until('tura po powrocie', async () => await version() > before + 1);
+  await idle(a);
+  await idle(b);
+  assert.equal(await a.text('bar'), await b.text('bar'));
+  for (const p of [a, b]) { p.errors = p.errors.filter(text => !offline(text)); clean(p); await p.close(); }
+});
+
+step('przycisk, który wyrósł pod palcem, nie jest naciskany; dźwięk rusza po pierwszym geście', async browser => {
+  await tool('start_mission', { id: MISSION, seed: 5 });
+  const p = await browser.page(SMALL);
+  await p.send('Page.addScriptToEvaluateOnNewDocument', { source: `window.played = 0; const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...a) { window.played++; return start.apply(this, a); };` });
+  await open(p, `http://127.0.0.1:${port}/`);
+  assert.equal(await p.run('played'), 0);
+  await p.press('start-continue');
+  await p.wait('stół', "!!document.getElementById('act-torch')", 60000);
+  await idle(p);
+  // Wskaźnik schodzi na planszę tam, gdzie za chwilę stanie „Rzuć”, i podnosi się już nad przyciskiem.
+  await pressTarget(p, 'aim-use-unlock-krata');
+  const roll = await until('Rzuć', () => p.spot('card-roll'));
+  await p.key('Escape');
+  await p.wait('karta zamknięta', "!document.getElementById('card-roll')");
+  assert.equal(await p.run(`document.elementFromPoint(${roll.x}, ${roll.y}).id`), 'stage');
+  await p.move(roll.x, roll.y);
+  await p.point('mousePressed', roll.x, roll.y, { button: 'left', clickCount: 1, buttons: 1 });
+  await pressTarget(p, 'aim-use-unlock-krata');
+  await until('Rzuć pod wskaźnikiem', () => p.spot('card-roll'));
+  await p.point('mouseReleased', roll.x, roll.y, { button: 'left', clickCount: 1 });
+  await idle(p);
+  assert.equal(await version(), 2);
+  assert.ok(await has(p, 'card-roll'));
+  await p.wait('dźwięki policzone i zagrane', 'played > 0', 60000);
+  clean(p);
+  await p.close();
+});
+
+step('błąd startu mówi, co się stało', async browser => {
+  const p = await browser.page(SMALL);
+  await p.send('Page.addScriptToEvaluateOnNewDocument', { source: 'HTMLCanvasElement.prototype.getContext = () => null;' });
+  await p.open(`http://127.0.0.1:${port}/`);
+  await p.wait('komunikat o WebGL2', "document.getElementById('status').textContent.includes('WebGL2') && !!document.getElementById('loading').dataset.hasOwnProperty('error')");
+  await p.close();
+  const q = await browser.page(SMALL);
+  await q.send('Network.setBlockedURLs', { urls: ['*rogue.kmod*'] });
+  await q.open(`http://127.0.0.1:${port}/`);
+  await q.wait('komunikat o wczytaniu', "document.getElementById('loading').dataset.error === ''", 60000);
+  assert.match(await q.text('status'), /Gra się zatrzymała|Nie udało się wczytać/);
+  assert.ok(await q.spot('retry'));
+  await q.close();
 });
 
 try {
@@ -275,7 +463,7 @@ try {
   await startServer();
   const browser = await launch();
   try {
-    for (const { name, run } of steps) {
+    for (const { name, run } of steps.filter(s => s.name.includes(flag('--krok') ?? ''))) {
       const began = Date.now();
       try { await run(browser); } catch (error) {
         for (const [i, p] of browser.pages.entries()) {
