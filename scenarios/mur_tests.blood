@@ -104,6 +104,13 @@ test "każdy trop mówi pod murem co innego: ktoś z drużyny powtarza to, co zn
             for k in 0..4u64 { assert "$i $k ${heard(lines, words[k])}" == "$i $k ${i == k}" }
             assert heard(lines, "To był mój rozkaz i moje kłamstwo.")
         }
+        // Drugi trop, którykolwiek, ułatwia próbę.
+        for n in [1i32, 2, 4] {
+            g.state = start.clone()
+            told(mut g, [("trop-list", 1), ("tropy", n)])
+            let _ = descends(mut g)
+            assert "$n ${odds(g, "Za murem byli żywi.").any { m => m.text == "macie drugi dowód" && m.by == 4 }}" == "$n ${n > 1}"
+        }
         // Bez żadnego tropu nie ma czym przekonać, a powód stoi przy odpowiedzi.
         g.state = start.clone()
         let _ = descends(mut g)

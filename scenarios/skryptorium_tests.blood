@@ -45,6 +45,13 @@ test "z każdego grobu wstaje dwóch, co drugą rundę, i więcej już nie ma kt
         assert risen == ["bak-1", "bak-2", "kos-1", "kos-2", "mlyn-1", "mlyn-2"]
         let names = [u.name.clone() for u in g.view(.Director).units if u.side == .Foes]
         for name in ["Stary Kos", "Młody Kos", "Starszy Bąk", "Młodszy Bąk", "Młynarz", "Parobek"] { assert names.contains(name) }
+        // Następna walka nie zaczyna liczenia od nowa: w grobach nie ma już nikogo.
+        conjure(mut g, .StandDown {})
+        let _ = act(mut g, .EndTurn { unit: g.view(.Party).current })
+        assert g.state.battle is .None
+        conjure(mut g, .Rouse { unit: "skryba" })
+        let _ = act(mut g, .Torch { unit: "bran", lit: true })
+        assert !(g.state.battle is .None) && risen_by(mut g, 6) == []
     }
 }
 
@@ -79,8 +86,13 @@ test "śmierć skryby kończy walkę: wezwani siadają, a na pulpicie zostaje zd
         let _ = wakes_scribe(mut g)
         let _ = risen_by(mut g, 2)
         g.state.units[g.state.find("skryba") ?? 0].hp = 1
-        let log = wins(mut g)
-        assert heard(said(log), "Dnia nie ma.") && !g.state.units.any { u => u.side == .Foes && u.up() && u.stance == .Alert }
+        let mind = krypta.core.Mind.new(g.world, 1)
+        let lines: Vec<str> = []
+        for u in mut g.state.units { if u.side == .Foes && u.id != "skryba" { u.hp = 200 } }
+        for _ in 0..200 { if up(g, "skryba") { lines.append_move(said(try { g.apply(krypta.core.party_command(g.world, g.state, mut mind))? } catch { krypta.core.Refusal { .. } => [] })) } }
+        assert heard(lines, "Dnia nie ma.") && g.state.battle is .None
+        let raised = [u.stance for u in g.state.units if u.side == .Foes && u.up()]
+        assert !raised.is_empty() && raised.all({ s => s == .Yielded })
         assert remembers(g, "ilsa", false, "Jej pradziad zginął drugi raz")
         assert heard(does(mut g, "bran", "Przeszukaj: Pulpit z kroniką"), "dnia czternastego") && fact(g, "kronika") == 1
     }
