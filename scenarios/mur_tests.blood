@@ -221,6 +221,22 @@ test "kto przysiągł kłamiąc, słyszy to od Wita i ma trudniejszą próbę, t
     }
 }
 
+test "zastaw spod bramy wraca przy Nowej warcie, także po śmierci tego, kto go wziął" {
+    provide { std.sys.Host } {
+        for gone in [false, true] {
+            let g = upstairs([("zastaw", 1), ("niedopalek", 2), ("wyznanie", 3)])
+            let _ = visit(mut g, "sala-strozow", "")
+            if gone { conjure(mut g, .Hurt { unit: "odzwierny", amount: 100 }) }
+            let _ = descends(mut g)
+            let _ = lights_up(mut g)
+            let _ = answer(mut g, "Warta trwa.")
+            let lines = answer(mut g, "Zostaje Bran.")
+            assert heard(lines, "Odźwierny odda wasz zastaw.") == !gone && heard(lines, "leży przy bramie") == gone
+            assert g.state.ending == "nowa-warta"
+        }
+    }
+}
+
 test "odmowa i przyłapane kłamstwo też doszły do kapitana" {
     provide { std.sys.Host } {
         let ways: Vec<(str, str, str, i32)> = [("odmowa", "Pierwszą od stu lat.", "odmówiliście pustej przysięgi", 2), ("przylapani", "fałszywą przysięgę", "złapano was na kłamstwie", -2)]
