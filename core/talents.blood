@@ -42,6 +42,7 @@ pub fn Kind.talents(k: Kind, tier: i32) -> Option<[Talent; 2]> {
 pub const MAX_LEVEL: i32 = 2
 
 /// Czynność z talentu, która wymaga celu. Gniazdo: talenty dojdą osobno.
+/// O niewidzianym celu odmowa mówi to samo, co o nieistniejącym.
 pub fn trick(_w: World, mut _p: Play, _unit: u64, _talent: Talent, _target: str, _at: Option<Pos>) fails { Refusal } {
     fail Refusal { why: "Talenty jeszcze nie działają." }
 }

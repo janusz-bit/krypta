@@ -442,9 +442,10 @@ priv fn settle(w: World, mut p: Play) {
         if check_goals(w, mut p) { continue }
         // Rozmowa wstrzymuje turę i świat.
         if p.state.talk is .Some(_) { return }
-        // Moment, który nadszedł w trakcie rozmowy, ma swoją kolej zaraz po niej.
-        if (try p.state.due.remove(0)).ok() is .Some(moment) {
-            happen(w, mut p, moment)
+        // Momenty, które nadeszły w trakcie rozmowy, mają swoją kolej zaraz po niej.
+        // Gdy pierwsza scena znowu zacznie rozmowę, reszta wraca do kolejki.
+        if !p.state.due.is_empty() {
+            for moment in move std.mem.take(mut p.state.due) { trigger(w, mut p, move moment) }
             continue
         }
         // Bohaterowie są zawsze na początku listy istot.

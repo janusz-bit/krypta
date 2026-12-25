@@ -2,6 +2,7 @@
 
 Specyfikacja rdzenia (`core/`). Gdy kod i ten dokument się różnią, popraw jedno z nich w tym samym PR-ze.
 Odległości są w polach, a skos liczy się jak jedno pole. Reguły działają tak samo na drużynę i na wrogów, chyba że napisano inaczej.
+Drużyna to tylko bohaterowie scenariusza. Istota z listy miejsca albo ze skutku `spawn` nie może mieć strony `party`; kto pomaga drużynie bez gracza, jest postronny (`others`).
 
 ## 1. Rozstrzyganie
 
@@ -28,10 +29,11 @@ Odległości są w polach, a skos liczy się jak jedno pole. Reguły działają 
 - Źródła światła: pochodnia bohatera 5, znicz 5, ogień 4, wszystkie w linii wzroku. Pochodnia leżącego pali się dalej. W miejscu bez `dark` jasno jest wszędzie.
 - Pole **widać**, gdy bohater ma je w linii wzroku i jest oświetlone albo leży najwyżej 2 pola od niego. Pole raz widziane zostaje zapamiętane.
 - Istotę widać na tych samych warunkach. Drużyna zna tylko istoty, które widzi. Walczący wrogowie widzą bohaterów tak samo i dzielą się tą wiedzą; gdy wszyscy stracą drużynę z oczu, idą tam, gdzie ją ostatnio widzieli, a potem na posterunek.
+- O niewidzianej istocie i nieznanej rzeczy odmowa mówi to samo, co o nieistniejącej.
 - Niewidziana istota nie ma imienia. Strzał z ciemności widać jako „Ktoś z ciemności”, a zapowiedziane pola bez sprawcy.
 - **Czuwający** i **nasłuchujący** wróg zauważa bohatera w linii wzroku do 12 pól, jeśli bohater stoi w świetle, a do 2 pól zawsze. **Śpiący** nie widzi nic.
 - Kto zauważy drużynę, podnosi alarm: wrogowie do 5 pól w jego linii wzroku też ruszają do walki, śpiący również. Alarm przechodzi dalej łańcuchem. Podnosi go w tej jednej chwili każdy, kto zaczyna walczyć: zauważył, oberwał albo został poderwany przez scenę.
-- Zauważenie przez drużynę nowej wrogiej istoty przerywa ruch na pierwszym polu, na którym można stanąć. Nowa to także ta, która wyszła zza rogu ponownie. Tak samo przerywają ruch rozmowa i początek walki. Niewykorzystany ruch zostaje.
+- Zauważenie przez drużynę nowej wrogiej istoty przerywa ruch na pierwszym polu, na którym można stanąć. Nowa to także ta, która wyszła zza rogu ponownie. Tak samo przerywa ruch początek walki, a rozmowa zatrzymuje go od razu, choćby na cudzym polu. Niewykorzystany ruch zostaje.
 - Rzeczy z `hidden` odsłaniają się same, gdy przytomny bohater ma je w linii wzroku do 5 pól i `10 + czujność ≥ hidden`.
 
 ## 3. Hałas
@@ -110,18 +112,18 @@ Liczą się tylko istoty, które zna strona atakującego: niewidziany kapitan ni
 - **Pomoc:** leżący sąsiad wstaje z 1 PW i raną; ruszy się dopiero w swojej następnej turze. Stojący sąsiad ma +4 do następnego rzutu.
 - **Odpychanie:** krzepa przeciw progowi 10 + wyższa z krzepy i zwinności celu. Sukces przesuwa sąsiedniego przeciwnika o pole od siebie. Gdy pole jest zajęte, to ściana albo droga ścinałaby róg, cel zostaje i traci reakcję. Z okoliczności działa tu tylko pomoc. Próba podrywa cel do walki. Odepchnięcie nie prowokuje ataków, ale wpycha w ogień.
 - **Okazyjny atak:** reakcja walczącego wręcz, gdy przeciwnik wychodzi z jego zasięgu. Każdy ma jedną reakcję, więc droga z kilkoma wyjściami z zasięgu tego samego wroga prowokuje raz.
-- **Roztrzaskanie:** 3k8 w promieniu 2 (kwadrat odległości ≤ 4) w linii wzroku środka; krzepa ≥ 13 zmniejsza o połowę (to zwykły rzut, więc naturalna 1 i 20 działają). Celuje się w poznane pole. Rani też swoich, rozbija skrzynie, beczki, znicze i drzwi. Jeden rzut obrażeń na czar, potem obrony w kolejności listy istot.
+- **Roztrzaskanie:** 3k8 w promieniu 2 (kwadrat odległości ≤ 4) w linii wzroku środka; krzepa ≥ 13 zmniejsza o połowę (to zwykły rzut, więc naturalna 1 i 20 działają). Celuje się w poznane pole, ale nie w same zamknięte drzwi: rozbija się je, celując obok, a czar nie przechodzi przy tym na drugą stronę. Rani też swoich, rozbija skrzynie, beczki, znicze i drzwi. Jeden rzut obrażeń na czar, potem obrony w kolejności listy istot.
 - **Każdy cios, także chybiony, i każdy zraniony wróg** podrywa cel do walki.
 
 **Zapowiedzi.** Szkielet mag, który widzi co najmniej dwóch bohaterów w kwadracie 3×3 i ostatnio nie zapowiadał, zamiast ataku zapowiada „Zimny krąg” na te 9 pól. Środek ma w linii wzroku, do 12 pól, a po zapowiedzi ma turę przerwy. Na początku jego następnej tury każdy w kręgu, także szkielet, dostaje 3k6 (krzepa ≥ 12 to połowa). Dowolne obrażenia albo odepchnięcie maga przerywają zapowiedź. Gracz widzi pola od razu.
 
 **Powalenie.** Bohater z 0 PW leży. Wrogowie go nie atakują. Inna istota z 0 PW ginie. Po walce leżący wstają z 1 PW i raną. Rana to -3 do maksimum PW aż do noclegu.
 
-**Koniec walki.** Gdy nikt już nie walczy. Znikają pomoc, rozpoznanie i zapowiedzi, leżący wstają, a nasłuchujący dalej szukają.
+**Koniec walki.** Gdy nikt już nie walczy. Znikają pomoc, rozpoznanie i zapowiedzi, leżący wstają, a nasłuchujący dalej szukają. Wróg, który przez dwie kolejne rundy nie widzi nikogo z drużyny, przestaje walczyć i nasłuchuje tam, gdzie widział ją ostatnio.
 
-**Odwrót.** W walce bohater obok schodów może wyjść. Leżący towarzysz obok niego wychodzi razem z nim. Ostatni przytomny nie wyjdzie, dopóki na mapie ktoś leży: „Bran leży. Nie zostawicie go.” Po wyjściu wszystkich miejsce zapamiętuje swój stan, a wrogowie wracają na posterunki.
+**Odwrót.** W walce bohater obok schodów może wyjść. Leżący towarzysz obok niego wychodzi razem z nim. Ostatni przytomny nie wyjdzie, dopóki na mapie ktoś leży: „Bran leży. Nikogo nie zostawicie.” Po wyjściu wszystkich miejsce zapamiętuje swój stan, a wrogowie wracają na posterunki.
 
-**Klęska.** Gdy nie ma przytomnego bohatera, uruchamiają się sceny `party_down`. Potem, jeśli scena sama nie przeniosła drużyny, budzi się ona w ostatnim bezpiecznym miejscu: każdy ma 1 PW i nową ranę, przepada jedna świeca, wrogowie tamtego miejsca wracają na posterunki. Bez bezpiecznego miejsca scenariusz kończy się zakończeniem `defeat`.
+**Klęska.** Gdy nie ma przytomnego bohatera (inne istoty się nie liczą), uruchamiają się sceny `party_down`. Potem, jeśli scena sama nie przeniosła drużyny, budzi się ona w ostatnim bezpiecznym miejscu: każdy ma 1 PW i nową ranę, przepada jedna świeca, wrogowie tamtego miejsca wracają na posterunki. Bez bezpiecznego miejsca scenariusz kończy się zakończeniem `defeat`.
 
 ## 7. Zapasy i odpoczynek
 
@@ -139,7 +141,7 @@ Schemat danych: `core/content.blood`.
 
 - **Kiedy gra szuka scen.** Przy każdej chwili z `Moment` sprawdza sceny w kolejności z pliku. Scena rusza, gdy zgadza się moment, wszystkie `if` i żaden `unless`. Skutki `do` wykonują się od razu, a rozmowa (`nodes`) czeka, aż skończy się trwająca. Scena bez `again` rusza raz i jest oznaczana jako odegrana, zanim wykonają się jej skutki.
 - **`talk` i `use`** wybierają tylko pierwszą pasującą scenę. `topic` jest napisem na przycisku.
-- **Rozmowa** wstrzymuje turę i świat. Węzeł bez odpowiedzi czeka na `choose` z numerem 0, czyli „Dalej”, i przechodzi do `next` albo się kończy.
+- **Rozmowa** wstrzymuje turę i świat. Momenty, które nadejdą w jej trakcie, czekają w kolejce na jej koniec; po końcu opowieści przepadają. Węzeł bez odpowiedzi czeka na `choose` z numerem 0, czyli „Dalej”, i przechodzi do `next` albo się kończy.
 - **Odpowiedzi** z niespełnionym warunkiem i polem `locked` widać z powodem, bez niego są ukryte. Numer odpowiedzi to miejsce na liście w pliku.
 - **Kto odpowiada:** bohater z `who`, wskazany w komendzie albo ten z najlepszą szansą.
 - **`stakes`** zapisują wspomnienia od razu po wyborze, bez względu na wynik próby.

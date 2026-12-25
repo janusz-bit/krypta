@@ -98,7 +98,7 @@ test "strażnik na widoku rusza do walki na oczach drużyny, a przybysz podnosi 
     assert opening.any { r => r.seen && r.event is .Sensed { unit, .. } && unit == "straz" }
     let w = World.new(hall(OPEN, at(1, 1), [hero("bran", .Fighter)], [foe("spi", .SkeletonCaptain, 10, 6, .Asleep)]))
     for stance in [Stance.Alert, .Asleep] {
-        let p = Play { state: fresh(w.scenario.clone(), Setup { seed: 1 }).0.state.clone() }
+        let p = begin(w, Setup { seed: 1 })?
         let _ = arrive(w, mut p, foe("nowy", .SkeletonCaptain, 8, 6, stance))?
         assert p.state.units[1].stance == .Alert && p.state.units[2].stance == .Alert
     }

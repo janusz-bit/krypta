@@ -27,19 +27,19 @@ priv fn fresh(scenario: Scenario, setup: Setup) -> (Game, Vec<Record>) {
 /// Walka, w której pierwszy ma turę `first`, a wróg jeszcze nic nie zrobił i słucha testu, nie bota.
 priv fn duel(scenario: Scenario, first: str) -> Game {
     for seed in 0..500u32 {
-        let (g, log) = fresh(scenario.clone(), Setup { seed })
+        let (g, log) = fresh(scenario, Setup { seed })
         let v = g.view(.Director)
         if v.current != first || v.round != 1 || log.count({ r => r.event is .TurnStarted(_) }) != 1 { continue }
         let _ = run(mut g, .Control { who: "enemies", by: .Agent })
         return g
     }
     assert false
-    fresh(scenario.clone(), Setup { seed: 0 }).0
+    fresh(scenario, Setup { seed: 0 }).0
 }
 
 /// Ta sama walka z jednym ziarnem albo nic, gdy zaczyna ktoś inny.
 priv fn duel_from(seed: u32, scenario: Scenario, first: str) -> Option<Game> {
-    let (g, log) = fresh(scenario.clone(), Setup { seed })
+    let (g, log) = fresh(scenario, Setup { seed })
     if g.view(.Director).current != first || log.count({ r => r.event is .TurnStarted(_) }) != 1 { return .None }
     .Some(move g)
 }
@@ -109,8 +109,8 @@ test "bohaterowie stają wokół wejścia, a znaki mapy stają się rzeczami" {
 test "na poziomie Opowieść drużyna ma dwie iskry więcej, ale najwyżej trzy" {
     let sc = skeleton_hall()
     sc.sparks = 2
-    assert fresh(sc.clone(), Setup { seed: 1, challenge: .Story }).0.view(.Party).sparks == 3
-    assert fresh(sc.clone(), Setup { seed: 1 }).0.view(.Party).sparks == 2
+    assert fresh(sc, Setup { seed: 1, challenge: .Story }).0.view(.Party).sparks == 3
+    assert fresh(sc, Setup { seed: 1 }).0.view(.Party).sparks == 2
 }
 
 test "odmowa mówi dlaczego i niczego nie zmienia" {
@@ -383,7 +383,7 @@ test "klęskę liczy się po bohaterach, a boty bez gracza nie zapętlają gry" 
     let helper = Play { state: g.state.clone() }
     helper.state.units.push(Unit.spawn(Spawn { id: "obcy", kind: .Rogue, at: at(2, 1) }, .Bot))
     helper.state.units[0].hp = 0
-    perform(g.world, mut helper, .Act(.EndTurn("bran"))) catch { Refusal { .. } => {} }
+    perform(g.world, mut helper, .Act(.EndTurn("bran")))?
     assert helper.state.ending == "defeat"
 }
 
