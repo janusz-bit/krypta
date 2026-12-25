@@ -565,11 +565,14 @@ html[data-sheet='talent'] :is(#place, #tools, #order, #labels, #camp, #foot), ht
   .move { grid-area: 1 / 3 / 6 / 4; }
   .wax { height: 3.5rem; }
   .stocks { display: flex; gap: 1rem; }
-  .acts { display: flex; flex-wrap: wrap; justify-content: center; }
+  .acts { flex: 1 1 100%; display: flex; flex-wrap: wrap; justify-content: center; }
   .pair { display: flex; }
   .pair .btn:first-child { border-radius: var(--r) 0 0 var(--r); }
   .pair .btn:last-child { border-radius: 0 var(--r) var(--r) 0; margin-left: calc(var(--line) * -1); }
-  .act { width: 7rem; min-height: 4.5rem; }
+  /* Dziewięć czynności walki mieści się w jednym rzędzie, a gdy jest ich mniej, każda ma pełne 112 px. */
+  .act { flex: 1 1 6.125rem; max-width: 7rem; min-height: 4.5rem; }
+  .pair { flex: none; }
+  .pair .act { flex: none; width: 7rem; }
   .act .icon { width: 1.75rem; height: 1.75rem; }
   .wait { flex: 1 1 18rem; padding-top: 1.125rem; }
 
@@ -637,6 +640,10 @@ html[data-sheet='talent'] :is(#place, #tools, #order, #labels, #camp, #foot), ht
   .pair { display: flex; gap: 0.25rem; }
   .act { flex: 1 1 auto; min-width: min-content; max-width: 6.5rem; padding: 0.25rem 0.3125rem; overflow-wrap: normal; hyphens: manual; }
   .act .label { min-width: 2.375rem; }
+  /* W walce czynności bywa dziewięć, a obok stoi jeszcze świeca ruchu: wtedy idą w dwóch rzędach. */
+  .acts:has(> .act:nth-child(7)) { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .acts:has(> .act:nth-child(7)) .act { max-width: none; min-width: 0; min-height: 3rem; padding: 0.125rem; gap: 0; }
+  .acts:has(> .act:nth-child(7)) .act .icon { width: 1.25rem; height: 1.25rem; }
   .camp-foot { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 }
 

@@ -238,8 +238,29 @@ pub fn App.measured(mut app: App, numbers: [f32]) {
     if mouse && app.carded() is .Some(_) && mode == app.covered { return }
     app.covered = mode
     let around = [app.walls[i] for i in 0..app.walls.len() if !(mouse && i == CARD_WALL)]
-    let covered = if mode is .Some(_) { cover(around, app.screen.x, app.screen.y) } else { krypta.stage.Spot { x: 0.0, y: 0.0 } }
+    let covered = if mode is .Some(_) { cover(around, app.screen.x, app.screen.y) } else { beside_menu(app.screen) }
     app.stage.camera.set_cover(covered.x, covered.y)
+}
+
+/// Na początku obraz odsuwa się od menu: w bok, a na ekranie wyższym niż szerszym do góry.
+priv fn beside_menu(screen: krypta.stage.Spot) -> krypta.stage.Spot {
+    if screen.x > screen.y { krypta.stage.Spot { x: -0.3 * screen.x, y: 0.0 } } else { krypta.stage.Spot { x: 0.0, y: 0.45 * screen.y } }
+}
+
+/// Zanim jest jakaś gra, za menu stoi pusta kaplica: ołtarz ze świecami i dwa znicze.
+fn App.porch(mut app: App) {
+    let rows: [str; 8] = ["###########", "#.........#", "#.........#", "#.........#", "#.........#", "#.........#", "#.........#", "###########"]
+    let tiles: Vec<krypta.stage.Tile> = []
+    for row in rows { for i in 0..row.len() { tiles.push(if row.byte(i) == '#' { .Wall } else { .Floor }) } }
+    let count = tiles.len()
+    let things: Vec<krypta.stage.Thing> = []
+    let kinds: [krypta.stage.Prop; 5] = [.Altar, .Brazier, .Brazier, .Tomb, .Tomb]
+    let cells: [(i32, i32); 5] = [(5, 1), (3, 2), (7, 2), (1, 4), (9, 4)]
+    for i in 0u64..5 { things.push(krypta.stage.Thing { kind: kinds[i], at: krypta.stage.Cell { x: cells[i].0, y: cells[i].1 }, lit: true }) }
+    app.stage.open(krypta.stage.Board { w: 11, h: 8, tiles: move tiles }, things)
+    app.stage.set_fog(Vec.filled(count, 2u8))
+    app.stage.set_light(Vec.filled(count, 255u8))
+    app.stage.camera.jump(5.0, 3.0)
 }
 
 /// Numer karty próby na liście `WALLS` strony.

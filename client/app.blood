@@ -122,10 +122,12 @@ pub struct App {
 
 pub fn App.new() -> App {
     let desk = krypta.desk.Desk.new(krypta.desk.Prefs { settings: krypta.desk.Settings {}, learned: [] }, false)
-    App {
+    let app = App {
         stage: krypta.stage.Stage.new(), frame: krypta.hud.Frame { desk: move desk }, scene: krypta.desk.Scene {}
         reel: Reel {}, speech: Speech {}, dice: krypta.core.Rng.new(1)
     }
+    app.porch()
+    app
 }
 
 // --- Co mówi strona -------------------------------------------------------------------
@@ -293,7 +295,7 @@ priv fn App.close_story(mut app: App) {
     app.frame.legal = []
     app.figures.clear()
     app.placed = .None
-    app.stage.open(krypta.stage.Board.empty(), [])
+    app.porch()
     app.dirty = true
 }
 
