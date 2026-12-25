@@ -1,0 +1,136 @@
+/// Światło, mgła, zauważanie, alarm i to, czego drużyna ma nie wiedzieć.
+namespace krypta.core
+
+priv fn dark_hall(map: str, door: Pos, move heroes: Vec<HeroSpec>, move units: Vec<Spawn>) -> Game {
+    let sc = hall(map, door, move heroes, move units)
+    sc.places[0].dark = true
+    Game.new(move sc, Setup { seed: 3 }).0
+}
+
+priv fn shade(g: Game, p: Pos) -> Shade { g.fog()[g.world.grids[0].index(p)] }
+
+/// Kogo widzi drużyna, oprócz siebie.
+priv fn strangers(g: Game) -> Vec<str> { [u.id.clone() for u in g.view(.Party).units if u.side != .Party] }
+
+test "w ciemności widać dwa pola, z pochodnią pięć, a zapamiętane zostaje" {
+    let g = dark_hall(OPEN, at(2, 3), [hero("bran", .Fighter)], [])
+    assert shade(g, at(4, 3)) == .Visible && shade(g, at(5, 3)) == .Unknown
+    let _ = act_now(mut g, .Torch { unit: "bran", lit: true })
+    assert someone(g, "bran").lit && shade(g, at(7, 3)) == .Visible && shade(g, at(8, 3)) == .Unknown
+    let _ = act_now(mut g, .Torch { unit: "bran", lit: false })
+    assert !someone(g, "bran").lit && shade(g, at(7, 3)) == .Remembered && shade(g, at(8, 3)) == .Unknown
+    assert refusal(mut g, .Torch { unit: "bran", lit: false }).contains("zgaszona")
+}
+
+test "znicz i ogień świecą z daleka, ale nie przez mur ani zamknięte drzwi" {
+    let map = "################\n#......+...*...#\n######.#########\n#......#########\n################"
+    let g = dark_hall(map, at(1, 1), [hero("bran", .Fighter)], [])
+    // Znicz stoi za zamkniętymi drzwiami.
+    assert shade(g, at(6, 1)) == .Unknown && shade(g, at(9, 1)) == .Unknown
+    let things = g.state.boards[0].things
+    g.state.boards[0].things = [Thing { id: t.id.clone(), kind: t.kind, name: t.name.clone(), at: t.at, lit: t.lit, open: true } for t in things]
+    let _ = act_now(mut g, .Move { unit: "bran", to: at(2, 1) })
+    assert shade(g, at(6, 1)) == .Visible && shade(g, at(9, 1)) == .Visible && shade(g, at(6, 3)) == .Unknown
+    let h = dark_hall(OPEN, at(1, 1), [hero("bran", .Fighter)], [])
+    h.state.boards[0].fire[h.world.grids[0].index(at(9, 1))] = 9
+    let _ = act_now(mut h, .Move { unit: "bran", to: at(1, 2) })
+    assert shade(h, at(5, 1)) == .Visible && shade(h, at(4, 1)) == .Unknown
+}
+
+const SPLIT: str = "############\n#...#......#\n#...#......#\n#...#......#\n#...#......#\n#...#......#\n#..........#\n############"
+
+test "zobaczenie wroga przerywa ruch, a przed spotkaniem nikt o nim nie wie" {
+    let (g, opening) = Game.new(hall(SPLIT, at(1, 6), [hero("bran", .Fighter)], [foe("kosc", .Skeleton, 9, 1, .Asleep)]), Setup { seed: 1 })
+    assert opening.is_empty() && strangers(g).is_empty() && g.view(.Director).units.len() == 2
+    assert !std.text.show(g.view(.Party)).contains("kosc") && !std.text.show(g.legal("bran")).contains("kosc")
+    let log = act_now(mut g, .Move { unit: "bran", to: at(10, 6) })
+    assert log[log.len() - 1].event is .Spotted { unit, .. } && unit == "kosc"
+    let bran = someone(g, "bran").at
+    assert bran != at(10, 6) && strangers(g) == ["kosc"] && g.view(.Party).mode == .Explore
+}
+
+test "niewykorzystany ruch zostaje po przerwaniu w walce" {
+    let foes: Vec<Spawn> = [foe("blisko", .SkeletonCaptain, 1, 1, .Alert), foe("daleko", .SkeletonCaptain, 9, 1, .Asleep)]
+    let g = duel(hall(SPLIT, at(3, 6), [hero("bran", .Fighter)], move foes), "bran")
+    let _ = act_now(mut g, .Move { unit: "bran", to: at(8, 6) })
+    let bran = someone(g, "bran")
+    assert bran.at != at(8, 6) && bran.movement == 6 - bran.at.dist(at(3, 6)) && bran.movement > 0
+    assert g.view(.Party).current == "bran" && !g.legal("bran").moves.is_empty()
+}
+
+test "czuwający zauważa w świetle z daleka, w ciemności dopiero z dwóch pól, a śpiący nigdy" {
+    let (bright, _) = Game.new(hall(OPEN, at(1, 1), [hero("bran", .Fighter)], [foe("straz", .Skeleton, 10, 1, .Watching)]), Setup { seed: 1 })
+    assert someone(bright, "straz").stance == .Alert && bright.view(.Party).mode == .Battle
+    let (sleeping, _) = Game.new(hall(OPEN, at(1, 1), [hero("bran", .Fighter)], [foe("straz", .Skeleton, 3, 1, .Asleep)]), Setup { seed: 1 })
+    let _ = act_now(mut sleeping, .Move { unit: "bran", to: at(2, 1) })
+    assert someone(sleeping, "straz").stance == .Asleep && sleeping.view(.Party).mode == .Explore
+    let g = dark_hall(OPEN, at(1, 1), [hero("bran", .Fighter)], [foe("straz", .SkeletonCaptain, 10, 1, .Watching)])
+    know_all(mut g)
+    let _ = act_now(mut g, .Move { unit: "bran", to: at(7, 1) })
+    assert someone(g, "straz").stance == .Watching && someone(g, "bran").at == at(7, 1)
+    let _ = act_now(mut g, .Move { unit: "bran", to: at(8, 1) })
+    assert someone(g, "straz").stance == .Alert && g.view(.Party).mode == .Battle
+}
+
+test "pochodnia zdradza bohatera czuwającemu w ciemności" {
+    let g = dark_hall(OPEN, at(1, 1), [hero("bran", .Fighter)], [foe("straz", .SkeletonCaptain, 10, 1, .Watching)])
+    let log = act_now(mut g, .Torch { unit: "bran", lit: true })
+    // Strażnik rusza niewidziany, więc drużyna wie tylko o początku walki.
+    assert log.any { r => !r.seen && r.event is .Sensed { unit, .. } && unit == "straz" }
+    assert log.any { r => r.seen && r.event is .BattleStarted }
+}
+
+test "alarm idzie łańcuchem po pięć pól w linii wzroku i budzi śpiących" {
+    let map = "####################\n#..................#\n#..........#.......#\n#..........#.......#\n####################"
+    let foes: Vec<Spawn> = [
+        foe("pierwszy", .SkeletonCaptain, 8, 1, .Watching), foe("drugi", .SkeletonCaptain, 13, 1, .Asleep), foe("trzeci", .SkeletonCaptain, 18, 1, .Asleep)
+        foe("sam", .SkeletonCaptain, 1, 3, .Asleep)
+    ]
+    let (g, _) = Game.new(hall(map, at(3, 1), [hero("bran", .Fighter)], move foes), Setup { seed: 1 })
+    assert [someone(g, id).stance for id in ["pierwszy", "drugi", "trzeci", "sam"]] == [.Alert, .Alert, .Alert, .Asleep]
+    let walled: Vec<Spawn> = [foe("pierwszy", .SkeletonCaptain, 10, 2, .Watching), foe("za-murem", .SkeletonCaptain, 12, 2, .Asleep)]
+    let (h, _) = Game.new(hall(map, at(3, 1), [hero("bran", .Fighter)], move walled), Setup { seed: 1 })
+    assert someone(h, "pierwszy").stance == .Alert && someone(h, "za-murem").stance == .Asleep
+}
+
+test "zamknięte drzwi zasłaniają drużynę i strażnika, a przejść się nimi nie da" {
+    let map = "##########\n#....+...#\n##########"
+    let (g, _) = Game.new(hall(map, at(1, 1), [hero("bran", .Fighter)], [foe("straz", .Skeleton, 7, 1, .Watching)]), Setup { seed: 1 })
+    assert someone(g, "straz").stance == .Watching && strangers(g).is_empty()
+    assert shade(g, at(5, 1)) == .Visible && shade(g, at(6, 1)) == .Unknown && g.path("bran", at(5, 1)).is_empty()
+}
+
+test "krok w ciemność znika drużynie z oczu, zanim zdradzi pole" {
+    let g = dark_hall(OPEN, at(1, 3), [hero("bran", .Fighter)], [foe("wrog", .SkeletonCaptain, 3, 3, .Alert)])
+    let _ = run(mut g, .Control { who: "enemies", by: .Agent })
+    until(mut g, "wrog")
+    let bran = someone(g, "bran").at
+    let log = act_now(mut g, .Move { unit: "wrog", to: at(6, 5) })
+    for r in log { if r.seen && r.event is .Step { unit, to, .. } && unit == "wrog" { assert to.dist(bran) <= 2 } }
+    assert log.any { r => !r.seen && r.event is .Step { .. } }
+    assert log.any { r => r.seen && r.event is .Vanished(unit) && unit == "wrog" } && strangers(g).is_empty()
+}
+
+test "strzał z ciemności nie zdradza strzelca" {
+    let g = dark_hall(OPEN, at(1, 3), [hero("bran", .Fighter)], [foe("lucznik", .SkeletonArcher, 10, 3, .Alert)])
+    let _ = run(mut g, .Control { who: "enemies", by: .Agent })
+    until(mut g, "bran")
+    let _ = act_now(mut g, .Torch { unit: "bran", lit: true })
+    let _ = act_now(mut g, .EndTurn("bran"))
+    // Kolejka stoi na kimś, kogo drużyna nie widzi: ani imienia, ani miejsca w inicjatywie.
+    let v = g.view(.Party)
+    assert v.current == "" && v.order == ["bran"] && refusal(mut g, .EndTurn("bran")) == "Teraz działa ktoś, kogo nie widać."
+    let log = act_now(mut g, .Attack { unit: "lucznik", attack: "shortbow", target: "bran" })
+    let shot = log.find { r => r.event is .Attacked { .. } }
+    assert shot is .Some(r) && r.seen && r.line.starts_with("Ktoś z ciemności → bran") && !r.line.contains("lucznik")
+}
+
+test "ukryta rzecz i budżet mistrza gry są tylko w jego widoku" {
+    let sc = hall(OPEN, at(1, 1), [hero("bran", .Fighter)], [])
+    sc.places[0].props = [PropSpec { id: "skrytka", kind: .Lever, at: at(3, 1), hidden: 14 }, PropSpec { id: "skrzynia", kind: .Chest, at: at(5, 1), lock: 12 }]
+    sc.director_budget = 7
+    let (g, _) = Game.new(move sc, Setup { seed: 1 })
+    let party = g.view(.Party)
+    assert [t.id.clone() for t in party.things] == ["skrzynia"] && party.things[0].locked && party.budget == 0
+    assert g.view(.Director).things.len() == 2 && g.view(.Director).budget == 7
+}

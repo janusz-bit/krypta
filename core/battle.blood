@@ -142,7 +142,7 @@ pub fn strike(w: World, mut p: Play, unit: u64, target: u64, attack: Attack, swi
     let loud = if attack.ranged { SHOT_NOISE } else { MELEE_NOISE }
     let from = me.at
     let event = Event.Attacked {
-        unit: me.id.clone(), target: foe.id.clone(), attack: attack.id, reaction: swing == .Reaction
+        unit: if seen { me.tag() } else { me.id.clone() }, target: foe.id.clone(), attack: attack.id, reaction: swing == .Reaction
         roll: move roll, crit, damage, hp: std.num.max(foe.hp - damage, 0)
     }
     p.emit(move event, seen, move line)
@@ -183,7 +183,7 @@ priv fn break_threat(mut p: Play, unit: u64) {
     p.state.units[unit].threat = .Some(Threat { name: COLD_NAME, tiles: [], dice: COLD_DICE })
     let u = p.state.units[unit]
     let line = "$COLD_NAME przepada."
-    let event = Event.Threatened { unit: u.id.clone(), name: COLD_NAME, tiles: [] }
+    let event = Event.Threatened { unit: u.tag(), name: COLD_NAME, tiles: [] }
     p.emit(move event, true, move line)
 }
 
@@ -231,13 +231,12 @@ priv fn blast(w: World, mut p: Play, unit: u64, name: str, at: Pos, inside: Vec<
         if u.seen { open.push(move hit) } else { hidden.push(move hit) }
     }
     let line = blast_line(p.state, name, open)
-    let id = p.state.units[unit].id.clone()
     // Kogo drużyna nie widzi, o tym się nie dowie; mistrz gry dostaje resztę osobno.
     if !hidden.is_empty() {
         let rest = blast_line(p.state, "$name poza wzrokiem drużyny", hidden)
-        p.emit(.Cast { unit: id.clone(), at, hits: move hidden }, false, move rest)
+        p.emit(.Cast { unit: p.state.units[unit].id.clone(), at, hits: move hidden }, false, move rest)
     }
-    p.emit(.Cast { unit: move id, at, hits: move open }, true, move line)
+    p.emit(.Cast { unit: p.state.units[unit].tag(), at, hits: move open }, true, move line)
     for i in 0..inside.len() { hurt(w, mut p, inside[i], owed[i]) }
 }
 
@@ -355,7 +354,7 @@ pub fn announce(w: World, mut p: Play, unit: u64, at: Pos) {
     let u = p.state.units[unit]
     let name = if u.seen { u.name.clone() } else { "Ktoś z ciemności" }
     let line = "$name zapowiada: $COLD_NAME ${at.label()}"
-    let event = Event.Threatened { unit: u.id.clone(), name: COLD_NAME, tiles: tiles.clone() }
+    let event = Event.Threatened { unit: u.tag(), name: COLD_NAME, tiles: tiles.clone() }
     p.state.units[unit].threat = .Some(Threat { name: COLD_NAME, tiles: move tiles, dice: COLD_DICE })
     // Pola widać od razu, nawet gdy mag stoi w ciemności.
     p.emit(move event, true, move line)

@@ -136,6 +136,26 @@ pub fn Unit.spawn(spawn: Spawn, by: Controller) -> Unit {
     }
 }
 
+/// Wprowadza nową istotę w trakcie gry: na najbliższe wolne pole i pod wolnym identyfikatorem
+/// (`stroz`, `stroz-2`, `stroz-3`). Wróg od razu wie o drużynie, a do walki dopisze go silnik.
+/// Zwraca numer istoty albo nic, gdy nie ma dla niej miejsca.
+pub fn arrive(w: World, mut p: Play, spawn: Spawn) -> Option<u64> {
+    let .Some(at) = free_near(w, p.state, spawn.at) else { return .None }
+    let u = Unit.spawn(spawn, p.state.enemies)
+    u.at = at
+    u.post = at
+    let n: i32 = 1
+    while p.state.find(u.id) is .Some(_) {
+        n += 1
+        u.id = "${spawn.id}-$n"
+    }
+    let i = p.state.units.len()
+    p.state.units.push(move u)
+    rouse(w, mut p, i)
+    let _ = look(w, mut p)
+    .Some(i)
+}
+
 /// Miejsce, do którego nikt jeszcze nie wszedł: rzeczy ze znaków mapy, potem z listy.
 priv fn World.board(w: World, place: u64) -> Board {
     let from = w.scenario.places[place]

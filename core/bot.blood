@@ -2,7 +2,8 @@
 namespace krypta.core
 
 /// Punkty, którymi bot waży plany. Cios jest wart: szansa w procentach × obrażenia × 10.
-const KILL_BONUS: i32 = 1500
+/// Powalenie celu liczy się jak tyle dodatkowych obrażeń.
+const KILL_WORTH: i32 = 6
 const PROVOKE_COST: i32 = 2500
 const FIRE_COST: i32 = 3000
 const STEP_COST: i32 = 5
@@ -11,7 +12,7 @@ const DISTANCE_BONUS: i32 = 60
 const FLANK_BONUS: i32 = 200
 /// Na poziomie „Próba”: ile razy więcej znaczy osaczenie i ile daje każdy procent ran celu.
 const TRIAL_FLANK: i32 = 4
-const TRIAL_FOCUS: i32 = 10
+const TRIAL_FOCUS: i32 = 30
 
 @derive(Copy)
 priv struct Plan { score: i32, from: Pos, attack: AttackId, target: u64 }
@@ -92,8 +93,8 @@ priv fn best_attack(w: World, s: State, unit: u64, ways: Reach, prey: Vec<u64>) 
                 let all = edges(w, s, shut, aware, Aim { unit, from, target: t, attack })
                 let odds = 21 - std.num.clamp(target.kind.stats().ac - attack.bonus - all.sum(), 2, 20)
                 let damage = expected_damage(me, target, attack, all)
-                let score = odds * 5 * std.num.min(damage, target.hp) * 10 - cost
-                if damage >= target.hp { score += KILL_BONUS }
+                let worth = if damage >= target.hp { target.hp + KILL_WORTH } else { damage }
+                let score = odds * 5 * worth * 10 - cost
                 if stats.distant { score += nearest * DISTANCE_BONUS }
                 let trial = s.challenge == .Trial
                 if all.has(.Flanked) { score += if trial { FLANK_BONUS * TRIAL_FLANK } else { FLANK_BONUS } }

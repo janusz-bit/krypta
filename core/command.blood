@@ -142,6 +142,7 @@ pub enum Event {
 
 /// Zdarzenie z opisem dla dziennika. `seen` mówi, czy drużyna je widziała: klient i gracz
 /// dostają tylko takie, a mistrz gry wszystkie. Pusty `line` nie trafia do dziennika.
+/// Pusty `unit` w widzianym ciosie, czarze i zapowiedzi to ktoś, kogo drużyna nie widzi.
 @derive(Eq, Show)
 pub struct Record { pub event: Event, pub seen: bool, pub line: str = "" }
 

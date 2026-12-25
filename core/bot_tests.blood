@@ -1,0 +1,118 @@
+/// Bot wrogów: co wie, dokąd idzie i kogo bije.
+namespace krypta.core
+
+priv fn choice(g: Game, unit: str) -> Action { foe_action(g.world, g.state, g.state.find(unit) ?? 0) }
+
+/// Walka, w której przyszła kolej na wroga, ale czeka on na test.
+priv fn foe_turn(sc: Scenario, unit: str) -> Game {
+    let g = duel(sc, sc.heroes[0].id)
+    until(mut g, unit)
+    g
+}
+
+test "ten sam stan daje tę samą czynność, a każda jest dozwolona" (seed: u64) {
+    let (g, _) = Game.new(crypt(Rng.new(seed.to_u32()), false), Setup { seed: seed.to_u32(), challenge: if seed % 2 == 0 { .Story } else { .Trial } })
+    let _ = run(mut g, .Control { who: "enemies", by: .Agent })
+    let dice = Rng.new(1)
+    let decided: u64 = 0
+    for _ in 0..150 {
+        let v = g.view(.Director)
+        if v.mode == .Over { break }
+        let i = g.state.find(v.current)
+        if v.mode == .Battle && i is .Some(k) && g.state.units[k].side == .Foes {
+            let action = choice(g, v.current)
+            assert action == choice(g, v.current)
+            let _ = act_now(mut g, action)
+            decided += 1
+        } else {
+            let action = sensible(g, g.view(.Party), mut dice)
+            let _ = act_now(mut g, action)
+        }
+    }
+    assert decided > 0 || g.view(.Party).mode != .Battle
+}
+
+test "bot nie zna bohatera, którego nikt z jego strony nie widzi" {
+    let map = "############\n#....#.....#\n#....#.....#\n#..........#\n############"
+    let sc = hall(map, at(1, 1), [hero("bran", .Fighter), hero("ilsa", .Wizard)], [foe("wrog", .SkeletonArcher, 9, 1, .Alert)])
+    // Oba stany różnią się tylko położeniem Brana za murem, więc wróg musi zrobić to samo.
+    let g = duel(sc, "bran")
+    until(mut g, "wrog")
+    let one = choice(g, "wrog")
+    g.state.units[0].at = at(3, 2)
+    g.state.units[1].at = at(4, 1)
+    assert one == choice(g, "wrog") && one == .EndTurn("wrog")
+}
+
+test "bot idzie tam, gdzie ostatnio widział drużynę" {
+    let g = foe_turn(hall(SPLIT, at(5, 6), [hero("bran", .Fighter)], [foe("wrog", .SkeletonCaptain, 10, 1, .Alert)]), "wrog")
+    // Bran chowa się za murem dopiero po tym, jak go widziano.
+    g.state.units[0].at = at(1, 1)
+    let .Move { to, .. } = choice(g, "wrog") else { assert false; return }
+    assert to.dist(at(5, 6)) < at(10, 1).dist(at(5, 6))
+}
+
+test "wróg bije najsłabszego, którego może powalić, a na Opowieści wybiera drugi najlepszy cios" {
+    let sc = hall(OPEN, at(5, 3), [hero("bran", .Fighter), hero("ilsa", .Wizard)], [foe("wrog", .SkeletonCaptain, 5, 2, .Alert)])
+    let g = foe_turn(sc, "wrog")
+    g.state.units[1].hp = 3
+    let best = choice(g, "wrog")
+    assert best is .Attack { target, .. } && target == "ilsa"
+    g.state.challenge = .Story
+    let second = choice(g, "wrog")
+    assert second is .Attack { .. } && second != best
+}
+
+test "na poziomie Próba wrogowie skupiają się na rannym" {
+    let sc = hall(OPEN, at(5, 3), [hero("bran", .Fighter), hero("ilsa", .Wizard)], [foe("wrog", .SkeletonCaptain, 5, 2, .Alert)])
+    let g = foe_turn(sc, "wrog")
+    g.state.units[0].hp = 14
+    let calm = choice(g, "wrog")
+    g.state.challenge = .Trial
+    let hard = choice(g, "wrog")
+    assert calm is .Attack { target, .. } && target == "ilsa"
+    assert hard is .Attack { target, .. } && target == "bran"
+}
+
+test "mag celuje krąg między dwóch bohaterów stojących o dwa pola od siebie" {
+    let sc = hall(OPEN, at(5, 3), [hero("bran", .Fighter), HeroSpec { id: "ilsa", kind: .Wizard, name: "ilsa", present: false }, hero("mira", .Rogue)], [foe("mag", .SkeletonMage, 5, 6, .Alert)])
+    let g = duel(sc, "bran")
+    let _ = act_now(mut g, .Move { unit: "bran", to: at(4, 3) })
+    until(mut g, "mag")
+    assert someone(g, "mira").at == at(6, 3)
+    let aim = choice(g, "mag")
+    assert aim is .Cast { at: centre, .. } && centre.dist(at(4, 3)) == 1 && centre.dist(at(6, 3)) == 1
+}
+
+test "z resztką ruchu przed gruzem bot sprintuje" {
+    let map = "##########\n#........#\n#.######~#\n#.######.#\n#.######.#\n#.######.#\n#.######.#\n#........#\n##########"
+    // Zwiadowca widzi Brana, a drugi musi do niego obejść za róg i przez gruz.
+    let foes: Vec<Spawn> = [foe("zwiad", .SkeletonCaptain, 6, 7, .Alert), foe("daleki", .SkeletonCaptain, 3, 1, .Alert)]
+    let sc = hall(map, at(8, 7), [hero("bran", .Fighter)], move foes)
+    let g = foe_turn(sc, "daleki")
+    g.state.units[2].at = at(3, 1)
+    let first = choice(g, "daleki")
+    assert first is .Move { to, .. } && to == at(8, 1)
+    let _ = act_now(mut g, first)
+    assert someone(g, "daleki").movement == 1 && choice(g, "daleki") == .Dash("daleki")
+    let _ = act_now(mut g, .Dash("daleki"))
+    assert choice(g, "daleki") is .Move { to, .. } && to == at(8, 6)
+}
+
+test "podpowiedź i bot liczą wrażliwość: obuch rani szkielet podwójnie" {
+    let (g, _) = Game.new(hall(OPEN, at(5, 3), [hero("ilsa", .Wizard)], [foe("wrog", .SkeletonCaptain, 5, 2, .Asleep)]), Setup { seed: 1 })
+    let deeds = g.legal("ilsa").deeds
+    let staff = deeds.find { d => d.action is .Attack { attack, .. } && attack == "quarterstaff" }
+    assert staff is .Some(d) && d.preview is .Some(p) && p.damage == 6
+}
+
+test "bot nie wchodzi w ogień, a stojąc w nim, wychodzi" {
+    let map = "########\n#......#\n########"
+    let g = foe_turn(hall(map, at(1, 1), [hero("bran", .Fighter)], [foe("wrog", .SkeletonCaptain, 6, 1, .Alert)]), "wrog")
+    let grid = g.world.grids[0]
+    g.state.boards[0].fire[grid.index(at(3, 1))] = 9
+    assert choice(g, "wrog") == .EndTurn("wrog")
+    g.state.boards[0].fire[grid.index(at(3, 1))] = 0
+    g.state.boards[0].fire[grid.index(at(6, 1))] = 9
+    assert choice(g, "wrog") is .Move { .. }
+}

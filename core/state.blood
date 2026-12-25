@@ -53,6 +53,9 @@ pub fn Unit.fallen(u: Unit) -> bool { u.present && u.hp <= 0 && u.side == .Party
 /// Wróg, który walczy z drużyną.
 pub fn Unit.fighting(u: Unit) -> bool { u.up() && u.side == .Foes && u.stance == .Alert }
 
+/// Identyfikator do zdarzenia, które drużyna widzi: pusty, gdy nie widzi samego sprawcy.
+pub fn Unit.tag(u: Unit) -> str { if u.seen { u.id.clone() } else { "" } }
+
 pub fn Unit.knows(u: Unit, t: Talent) -> bool { u.talents.contains(t) }
 
 /// Rzecz na mapie. Skrzynie, oliwa, drzwi i znicze ze znaków mapy też są rzeczami, np. `drzwi-3-4`.

@@ -1,0 +1,69 @@
+/// Koszty, rogi, zajęte pola i drogi.
+namespace krypta.core
+
+priv fn cost(g: Game, unit: str, to: Pos) -> i32 {
+    for m in g.legal(unit).moves { if m.to == to { return m.cost } }
+    -1
+}
+
+test "gruz kosztuje dwa, sprint dodaje szybkość, a akcja jest jedna" {
+    let map = OPEN.replace("#..........#\n#..........#\n#..........#\n#..........#\n#..........#\n#..........#", "#.~~.......#\n#..........#\n#..........#\n#..........#\n#..........#\n#..........#")
+    let g = duel(hall(map, at(1, 1), [hero("bran", .Fighter)], [foe("wrog", .SkeletonCaptain, 10, 6, .Alert)]), "bran")
+    assert cost(g, "bran", at(2, 1)) == 2 && cost(g, "bran", at(7, 1)) == 6 && cost(g, "bran", at(8, 1)) == -1
+    let _ = act_now(mut g, .Move { unit: "bran", to: at(2, 1) })
+    assert someone(g, "bran").movement == 4
+    let _ = act_now(mut g, .Dash("bran"))
+    assert someone(g, "bran").movement == 10 && refusal(mut g, .Dash("bran")).contains("nie ma już akcji")
+}
+
+test "przez towarzysza przechodzi się za dwa i nie staje na nim, a przez wroga wcale" {
+    let map = "########\n#......#\n########"
+    let g = duel(hall(map, at(1, 1), [hero("bran", .Fighter), hero("ilsa", .Wizard)], [foe("wrog", .SkeletonCaptain, 5, 1, .Alert)]), "bran")
+    assert cost(g, "bran", at(2, 1)) == -1 && cost(g, "bran", at(3, 1)) == 3 && cost(g, "bran", at(4, 1)) == 4
+    assert cost(g, "bran", at(5, 1)) == -1 && cost(g, "bran", at(6, 1)) == -1
+    let _ = act_now(mut g, .Move { unit: "bran", to: at(3, 1) })
+    assert someone(g, "bran").movement == 3 && refusal(mut g, .Move { unit: "bran", to: at(2, 1) }).contains("Zostało ruchu: 3")
+}
+
+test "rogów nie ścina się przy murze, skrzyniach i drzwiach, a przy ołtarzu można" {
+    let map = "########\n#......#\n#.o....#\n#......#\n########"
+    let sc = hall(map, at(1, 2), [hero("bran", .Fighter)], [])
+    sc.places[0].props = [PropSpec { id: "oltarz", kind: .Altar, at: at(4, 2) }]
+    let (g, _) = Game.new(move sc, Setup { seed: 1 })
+    assert cost(g, "bran", at(2, 1)) == 2 && cost(g, "bran", at(2, 2)) == -1 && cost(g, "bran", at(4, 2)) == -1
+    // Z (3, 2) na (4, 1) wolno na skos: ołtarz zajmuje pole, ale nie zagradza rogu.
+    let _ = act_now(mut g, .Move { unit: "bran", to: at(3, 2) })
+    assert cost(g, "bran", at(4, 1)) == 1 && cost(g, "bran", at(2, 1)) == 2
+}
+
+test "droga prowadzi tylko przez poznane pola, a mapa ma koszty zgodne z drogami" {
+    let (g, _) = Game.new(hall(SPLIT, at(2, 2), [hero("bran", .Fighter)], []), Setup { seed: 1 })
+    let fog = g.fog()
+    let grid = g.world.grids[0]
+    let moves = g.legal("bran").moves
+    assert moves.len() > 10 && g.path("bran", at(9, 1)).is_empty()
+    for m in moves {
+        assert fog[grid.index(m.to)] != .Unknown
+        let way = g.path("bran", m.to)
+        let sum: i32 = 0
+        for i in 1..way.len() { assert way[i].dist(way[i - 1]) == 1; sum += grid.tile(way[i]).cost() }
+        assert sum == m.cost && way[0] == at(2, 2) && way[way.len() - 1] == m.to
+    }
+}
+
+test "poza walką ruch nie ma limitu i idzie jeden bohater" {
+    let (g, _) = Game.new(hall(OPEN, at(1, 1), [hero("bran", .Fighter), hero("ilsa", .Wizard)], []), Setup { seed: 1 })
+    let log = act_now(mut g, .Move { unit: "ilsa", to: at(10, 6) })
+    assert someone(g, "ilsa").at == at(10, 6) && someone(g, "bran").at == at(1, 1) && log.len() == 8
+}
+
+test "niewidziany wróg na drodze zatrzymuje, zamiast zdradzić się odmową" {
+    let map = "##########\n#........#\n##########"
+    let sc = hall(map, at(1, 1), [hero("bran", .Fighter)], [foe("straz", .Skeleton, 7, 1, .Asleep)])
+    sc.places[0].dark = true
+    let (g, _) = Game.new(move sc, Setup { seed: 1 })
+    know_all(mut g)
+    assert cost(g, "bran", at(7, 1)) == 6
+    let log = act_now(mut g, .Move { unit: "bran", to: at(8, 1) })
+    assert log.any { r => r.event is .Spotted { .. } } && someone(g, "bran").at == at(5, 1)
+}

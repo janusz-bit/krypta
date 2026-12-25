@@ -44,6 +44,9 @@ priv fn refusal(mut g: Game, action: Action) -> str {
     why
 }
 
+/// Drużyna zna całą mapę, choć nie widzi, co się na niej dzieje.
+priv fn know_all(mut g: Game) { g.state.boards[0].explored = Vec.filled(g.world.grids[0].len(), true) }
+
 /// Oddaje tury, aż przyjdzie kolej na istotę.
 priv fn until(mut g: Game, unit: str) {
     for _ in 0..40 {
@@ -186,9 +189,24 @@ priv fn assert_sane(g: Game) {
     assert all.mode != .Battle || (!all.current.is_empty() && all.units.any({ u => u.side == .Foes && u.stance == .Alert }))
 }
 
+/// Drużyna nie dostaje niczego o kimś, kogo jeszcze nie zobaczyła. `met` to imiona już widzianych.
+priv fn assert_discreet(log: Vec<Record>, mut met: Vec<str>) {
+    for r in log {
+        if !r.seen { continue }
+        if r.event is .Spotted { unit, .. } { met.push(unit.clone()) }
+        let told = "${std.text.show(r.event)} ${r.line}"
+        for i in 0..6 {
+            let id = "wrog-$i"
+            assert !told.contains(id) || met.contains(id)
+        }
+    }
+}
+
 test "losowe komendy: odmowa nie zmienia skrótu, a podpowiedziane czynności zawsze się udają" (seed: u64) {
     let dice = Rng.new(seed.to_u32() + 100)
-    let (g, _) = Game.new(crypt(dice, seed % 2 == 0), Setup { seed: seed.to_u32() })
+    let (g, opening) = Game.new(crypt(dice, seed % 2 == 0), Setup { seed: seed.to_u32() })
+    let met: Vec<str> = []
+    assert_discreet(opening, mut met)
     let refused: u64 = 0
     let names: Vec<str> = ["bran", "ilsa", "mira", "wrog-0", "wrog-1", "nikt"]
     let keys: Vec<str> = ["longsword", "fire_bolt", "dagger", "shortbow", "nic"]
@@ -207,7 +225,7 @@ test "losowe komendy: odmowa nie zmienia skrótu, a podpowiedziane czynności za
                 _ => .Torch { unit: who, lit: dice.die(2) == 1 }
             }
             let before = g.checksum()
-            try { let _ = g.apply(.Act(move wild))? } catch { Refusal { why } => {
+            try { assert_discreet(g.apply(.Act(move wild))?, mut met) } catch { Refusal { why } => {
                 refused += 1
                 assert !why.is_empty() && g.checksum() == before
             } }
@@ -215,7 +233,7 @@ test "losowe komendy: odmowa nie zmienia skrótu, a podpowiedziane czynności za
         }
         if g.view(.Party).mode == .Over { break }
         let action = offered(g, mut dice)
-        let _ = act_now(mut g, action)
+        assert_discreet(act_now(mut g, action), mut met)
         assert_sane(g)
     }
     assert refused > 20
@@ -225,12 +243,14 @@ test "losowe komendy: odmowa nie zmienia skrótu, a podpowiedziane czynności za
 priv fn brawl(seed: u32) -> i32 {
     let dice = Rng.new(seed)
     let (g, _) = Game.new(crypt(dice, seed % 2 == 0), Setup { seed, challenge: match seed % 3 { 0 => .Story, 1 => .Journey, _ => .Trial } })
+    let met = [u.id.clone() for u in g.view(.Party).units]
     let rounds: i32 = 0
     for _ in 0..600 {
         let v = g.view(.Party)
         if v.mode == .Over || (v.mode == .Explore && rounds > 0) { break }
         rounds = std.num.max(rounds, v.round)
-        let _ = act_now(mut g, sensible(g, v, mut dice))
+        let action = sensible(g, v, mut dice)
+        assert_discreet(act_now(mut g, action), mut met)
     }
     assert_sane(g)
     assert rounds < 60
@@ -258,4 +278,47 @@ test "dwieście losowych walk kończy się bez pułapki" {
     let fought: i32 = 0
     for seed in 0..200u32 { if brawl(seed) > 0 { fought += 1 } }
     assert fought > 150
+}
+
+test "kolejność rzutów: inicjatywa w kolejności listy, potem k20, a obrażenia dopiero po trafieniu" {
+    for seed in 0..40u32 {
+        let foes: Vec<Spawn> = [foe("wrog", .SkeletonCaptain, 5, 2, .Alert)]
+        let (g, _) = Game.new(hall(OPEN, at(5, 3), [hero("bran", .Fighter), hero("ilsa", .Wizard)], move foes), Setup { seed })
+        let dice = Rng.new(seed)
+        let first = [dice.die(20) + 1, dice.die(20) + 2, dice.die(20) + 2]
+        assert [u.initiative for u in g.state.units] == first
+        if g.view(.Party).current != "bran" || first[2] >= first[0] || first[1] >= first[0] { continue }
+        let log = act_now(mut g, .Attack { unit: "bran", attack: "longsword", target: "wrog", spark: true })
+        let one = dice.die(20)
+        let two = dice.die(20)
+        for r in log {
+            if !(r.event is .Attacked { unit, .. } && unit == "bran") { continue }
+            let .Attacked { roll, damage, crit, .. } = r.event else { continue }
+            assert roll.dice == [one, two] && roll.kept == std.num.max(one, two)
+            if roll.grade is .Failure { assert damage == 0 } else { assert damage == dice.dice(if crit { 2 } else { 1 }, 8) + 3 }
+        }
+    }
+}
+
+test "krok po kroku: najpierw okazyjny atak, potem przesunięcie, na końcu wzrok" {
+    let foes: Vec<Spawn> = [foe("blisko", .SkeletonCaptain, 2, 6, .Alert), foe("daleko", .SkeletonCaptain, 9, 1, .Asleep)]
+    let g = duel(hall("############\n#...#......#\n#...#......#\n#...#......#\n#...#......#\n#...#......#\n#..........#\n############", at(3, 6), [hero("bran", .Fighter)], move foes), "bran")
+    let log = act_now(mut g, .Move { unit: "bran", to: at(8, 6) })
+    let kinds: Vec<str> = []
+    for r in log { kinds.push(match r.event { .Attacked { .. } => "cios", .Step { .. } => "krok", .Spotted { .. } => "widać", _ => "inne" }) }
+    assert kinds[0] == "cios" && kinds[1] == "krok" && kinds[kinds.len() - 1] == "widać" && kinds[kinds.len() - 2] == "krok"
+}
+
+test "postronny i poddany nie walczą: nie mają tur, przepuszczają i nie są celem" {
+    let others: Vec<Spawn> = [foe("maciej", .Villager, 3, 1, .Watching), foe("wrog", .SkeletonCaptain, 6, 1, .Alert)]
+    let g = duel(hall("########\n#......#\n########", at(1, 1), [hero("bran", .Fighter)], move others), "bran")
+    assert g.view(.Party).order.len() == 2 && someone(g, "maciej").side == .Others
+    assert g.path("bran", at(4, 1)).len() == 4 && g.path("bran", at(3, 1)).is_empty()
+    let _ = act_now(mut g, .Move { unit: "bran", to: at(2, 1) })
+    assert refusal(mut g, .Attack { unit: "bran", attack: "longsword", target: "maciej" }) == "maciej z wami nie walczy."
+    // Poddanie to skutek sceny, którego jeszcze nie ma, więc ustawia je test.
+    g.state.units[2].stance = .Yielded
+    let log = act_now(mut g, .EndTurn("bran"))
+    assert log.any { r => r.event is .BattleWon } && g.view(.Party).mode == .Explore && g.state.battle is .None
+    assert refusal(mut g, .Attack { unit: "bran", attack: "javelin", target: "wrog" }) == "wrog z wami nie walczy."
 }
