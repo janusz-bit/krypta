@@ -233,7 +233,7 @@ Schemat danych: `core/content.blood`.
 
 **Bot drużyny** gra cały scenariusz w symulacji. Wie tyle, co drużyna: widziane istoty, poznane pola i rzeczy oraz czynności z podpowiedzi. Losuje własnym generatorem z ziarna gry, więc nie zmienia jej rzutów, a pamięta, czego próbował i którędy szedł.
 
-- **W walce:** podnosi leżącego (chyba że ma on już 4 rany), rzuca Roztrzaskanie na co najmniej dwóch wrogów i żadnego towarzysza, skupia ciosy na rannych, schodzi z ognia i zapowiedzianych pól. Gdy zostało mu mniej niż jedna trzecia PW, a wrogom więcej, wychodzi znanymi schodami. Gdy nikogo nie widać, idzie w mgłę, a potem przez kolejne odległe pola.
+- **W walce:** podnosi leżącego (chyba że ma on już 4 rany), rzuca Roztrzaskanie na co najmniej dwóch wrogów i żadnego towarzysza, skupia ciosy na rannych, schodzi z ognia i zapowiedzianych pól. Gdy zostało mu mniej niż jedna trzecia PW, a wrogom więcej, wychodzi znanymi schodami, ale tylko na pole, z którego naprawdę może wyjść (rozdz. 6, „Odwrót”); gdy takiego nie ma, zostaje i walczy. Gdy nikogo nie widać, idzie w mgłę, a potem przez kolejne odległe pola.
 - **Talenty w walce.** Bierze czynność z talentu tylko wtedy, gdy jest lepsza od zwykłego ciosu:
   - Zimny płomień (z miejsca, bez podchodzenia): gasi ogień pod kimś z drużyny, podpala rzecz pod wrogiem, gdy nikt z drużyny nie stoi obok, zapala znicz do 5 pól od wroga ukrytego w ciemności.
   - Czytanie kości: najsilniejszy nierozpoznany wróg, który ma co najmniej 16 PW, o ile stoi co najmniej dwoje bohaterów. Najwyżej dwie próby na wroga, a iskra tylko przy szansie poniżej 80%, tak jak przy ciosie.
