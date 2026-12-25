@@ -23,6 +23,7 @@ Każdy katalog to osobny pakiet Blood z własnym `package.blood` i osobny zakres
 | `core/` | `krypta.core` | zasady, stan, opowieść, boty, kontrola scenariuszy, opis dla agentów | – | brak |
 | `models/` | `krypta.models` | binarny format figurek i planszy (`bind.Pack`) | – | brak |
 | `stage/` | `krypta.stage` | scena 3D: plansza, światło, figurki, efekty, kamera; nie zna zasad | `models` | brak |
+| `stage/soft/` | `krypta.stage.soft` | usługa `Gpu` w samym programie: ta sama scena jako PNG, bez przeglądarki *(w budowie)* | `stage`, `image` | brak |
 | `stage/web/` | `krypta.stage.web` | usługa `Gpu` na WebGL2 z `web/host.js` | `stage` | `ffi` |
 | `stage/preview/` | `krypta.stage.preview` | strona próbna sceny i wzór eksportów `app_*`, których oczekuje `host.js` | `stage`, `stage/web` | `ffi` |
 | `desk/` | `krypta.desk` | co gracz wybrał i co z tego wynika; wejście → komenda, wskazówki, ustawienia | `core` | brak |
