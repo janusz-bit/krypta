@@ -1,0 +1,149 @@
+/// Losowe ciągi zdarzeń na losowych grach, razem 5000. Każda wysłana komenda jest dozwolona (serwer z
+/// przeglądarki w pamięci tego pilnuje), żadna prośba nie zostaje w drodze bez końca, a `Esc` zawsze
+/// w kilku krokach dochodzi do menu.
+namespace krypta.hud
+
+priv fn world(pick: i32) -> krypta.core.Scenario {
+    match pick { 1 => porch(), 2 => skirmish(), 3 => corridor(), _ => alcove_hall() }
+}
+
+priv fn roll(mut r: krypta.core.Rng, n: u64) -> u64 { (r.die(n.to_i32()) - 1).to_u64() }
+
+priv fn tile(mut r: krypta.core.Rng, b: Browser) -> krypta.core.Pos {
+    let size = scene(b).size
+    // Trafiać w istoty i rzeczy częściej niż w puste pola.
+    let v = view(b)
+    let spots = [u.at for u in v.units]
+    for t in v.things { spots.push(t.at) }
+    if !spots.is_empty() && roll(mut r, 3) == 0 { return spots[roll(mut r, spots.len())] }
+    at(roll(mut r, std.num.max(size.x, 8).to_u64()).to_i32(), roll(mut r, std.num.max(size.y, 8).to_u64()).to_i32())
+}
+
+priv fn keys(mut r: krypta.core.Rng) -> krypta.desk.Key {
+    match roll(mut r, 10) {
+        0 => .Left, 1 => .Right, 2 => .Up, 3 => .Down, 4 => .Enter, 5 => .Escape, 6 => .Spark
+        _ => .Digit(roll(mut r, 9).to_u32() + 1)
+    }
+}
+
+/// Cudza komenda, czasem odrzucona: to nie jest sprawa stołu.
+priv fn try_others(mut b: Browser, command: krypta.core.Command) {
+    let done = try { let _ = b.game.apply(command)?; true } catch { krypta.core.Refusal { .. } => false }
+    if !done { return }
+    b.version += 1
+    let table = krypta.desk.Event.Table { version: b.version }
+    b.post.push(move table)
+}
+
+/// Agent i druga karta: przejmują bohaterów, ruszają nimi, a mistrz gry dokłada zamieszania.
+priv fn meddle(mut r: krypta.core.Rng, mut b: Browser) {
+    let v = view(b)
+    let hero = ["bran", "ilsa", "mira"][roll(mut r, 3)].clone()
+    match roll(mut r, 6) {
+        0 => try_others(mut b, .Control { who: hero, by: if roll(mut r, 2) == 0 { .Agent } else { .Player } })
+        1 => {
+            let legal = b.game.legal(if v.current.is_empty() { hero.clone() } else { v.current.clone() })
+            let ready = [d.action.clone() for d in legal.deeds if d.reason.is_empty()]
+            if !ready.is_empty() { try_others(mut b, .Act(ready[roll(mut r, ready.len())].clone())) }
+        }
+        2 => try_others(mut b, .Act(.Move { unit: hero, to: tile(mut r, b) }))
+        3 => try_others(mut b, .Direct([.StandDown { unit: "straznik-1" }]))
+        4 => try_others(mut b, .Direct([.Noise { at: tile(mut r, b), loud: 4 }]))
+        _ => if v.mode == .Battle && !v.current.is_empty() { try_others(mut b, .Act(.EndTurn { unit: v.current.clone() })) }
+    }
+}
+
+priv fn press_random(mut r: krypta.core.Rng, mut b: Browser) {
+    let ids = [attribute(x, "id") for x in buttons(page(frame(b)))]
+    if ids.is_empty() { return }
+    // Poza stołem i w arkuszach gra stoi w miejscu, więc najczęściej wraca się do stołu.
+    if roll(mut r, 4) != 0 {
+        for back in ["start-continue", "missions-back", "sheet-close"] {
+            if button(b, back) is .Some(_) { return click(mut b, back, .Some(.Mouse)) }
+        }
+    }
+    let pointer: Option<krypta.desk.Pointer> = match roll(mut r, 3) { 0 => .None, 1 => .Some(.Mouse), _ => .Some(.Touch) }
+    let id = ids[roll(mut r, ids.len())].clone()
+    click(mut b, id, pointer)
+}
+
+/// Z każdego stanu `Esc` dochodzi do otwartego menu albo na początek.
+priv fn escapes(mut b: Browser) {
+    for _ in 0..8 {
+        if b.desk.sheet.is_none() {
+            if b.desk.screen is .Start { .. } { return }
+            if b.desk.screen is .Table { play } && play.panel is .Some(.Menu) { return }
+        }
+        keyboard(mut b, .Escape)
+    }
+    assert "Esc nie doszedł do menu: ${b.desk.screen}" == ""
+}
+
+priv fn play_random(seed: u32, events: u32) -> u64 {
+    let r = krypta.core.Rng.new(seed)
+    let pick = r.die(4)
+    let b = browse(world(pick), seed)
+    b.auto = false
+    for step in 0..events {
+        // Serwer zwykle odpowiada szybko, więc poczta zwykle już czeka mniej niż gracz.
+        if !b.post.is_empty() && roll(mut r, 3) == 0 {
+            let next = b.post[0].clone()
+            b.post.drop_front(1)
+            feed(mut b, next)
+        }
+        match roll(mut r, 20) {
+            0 | 1 | 2 => {
+                let p: krypta.desk.Pointer = if roll(mut r, 2) == 0 { .Mouse } else { .Touch }
+                let spot = tile(mut r, b)
+                feed(mut b, .Press { at: .Some(spot), pointer: p })
+                // Drugie dotknięcie w to samo, żeby losowość docierała do komend.
+                if roll(mut r, 2) == 0 { feed(mut b, .Press { at: .Some(spot), pointer: p }) }
+            }
+            3 => hover(mut b, tile(mut r, b))
+            4 | 5 | 6 => keyboard(mut b, keys(mut r))
+            7 | 8 | 9 | 10 => press_random(mut r, mut b)
+            11 => feed(mut b, .Tick { ms: roll(mut r, 9000).to_u32() })
+            12 => meddle(mut r, mut b)
+            13 => if roll(mut r, 8) == 0 {
+                feed(mut b, .Lost)
+                // Część odpowiedzi ginie razem z połączeniem; po powrocie przychodzi cały stół.
+                b.post = []
+                feed(mut b, .Restored)
+                feed(mut b, .Table { version: b.version, full: true })
+            }
+            14 => feed(mut b, .Press { pointer: .Touch })
+            _ => {
+                if !b.post.is_empty() {
+                    let next = b.post[0].clone()
+                    b.post.drop_front(1)
+                    feed(mut b, next)
+                }
+            }
+        }
+        assert b.desk.sent.is_none() || !b.post.is_empty()
+        if step % 120 == 119 {
+            escapes(mut b)
+            keyboard(mut b, .Escape)
+        }
+    }
+    deliver(mut b)
+    assert b.desk.sent.is_none()
+    escapes(mut b)
+    b.applied.len()
+}
+
+test "losowe zdarzenia w kruchcie z drzwiami (625)" { assert play_random(11, 625) > 10 }
+
+test "losowe zdarzenia w potyczce (625)" { assert play_random(12, 625) > 10 }
+
+test "losowe zdarzenia w długiej sali (625)" { assert play_random(13, 625) > 10 }
+
+test "losowe zdarzenia w kruchcie (625)" { assert play_random(14, 625) > 10 }
+
+test "losowe zdarzenia z ziarna 15 (625)" { assert play_random(15, 625) > 10 }
+
+test "losowe zdarzenia z ziarna 16 (625)" { assert play_random(16, 625) > 10 }
+
+test "losowe zdarzenia z ziarna 17 (625)" { assert play_random(17, 625) > 10 }
+
+test "losowe zdarzenia z ziarna 18 (625)" { assert play_random(18, 625) > 10 }
