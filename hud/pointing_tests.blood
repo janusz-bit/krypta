@@ -1,0 +1,169 @@
+/// Celowanie myszą, dotykiem i klawiaturą: ciąg zdarzeń, polecenia i to, co widać w pasku.
+namespace krypta.hud
+
+priv fn gate() -> krypta.core.Pos { at(6, 5) }
+
+test "mysz: najechanie pokazuje kartę z szansą, klik podchodzi i otwiera zamek" {
+    let b = browse(porch(), 5)
+    hover(mut b, gate())
+    assert sends(mut b).is_empty()
+    let card = shown(b, "card")
+    assert card.contains("otwiera zamek") && card.contains("Krata") && card.contains("na k20") && card.contains("Rzuć")
+    assert card.contains(">Wyważ<")
+    feed(mut b, .Press { at: .Some(gate()), pointer: .Mouse })
+    // Zamek jest daleko: najpierw marsz, potem rzut sam z pola obok.
+    let got = sends(mut b)
+    assert got.len() == 2 && got[0] is .March { .. } && got[1] is .Use { verb: .Unlock, .. }
+    assert shown(b, "card").contains("na próg 12") && play_of(b).aim is .Resolved { .. }
+}
+
+test "dotyk: pierwsze dotknięcie pokazuje, drugie w to samo zatwierdza, obok anuluje" {
+    let b = browse(porch(), 5)
+    tap(mut b, gate())
+    let orders = take(mut b)
+    assert orders.contains(.Camera { at: gate() }) && !orders.any({ o => o is .Send { .. } })
+    assert !shown(b, "card").is_empty()
+    // Poza planszą: karta znika, a kolejne dotknięcie kraty znowu tylko pokazuje.
+    feed(mut b, .Press { pointer: .Touch })
+    assert shown(b, "card").is_empty()
+    tap(mut b, gate())
+    assert sends(mut b).is_empty() && !shown(b, "card").is_empty()
+    tap(mut b, gate())
+    assert sends(mut b).len() == 2
+}
+
+test "dotyk: posadzka poza walką prowadzi od razu, razem albo osobno" {
+    let b = browse(porch(), 5)
+    tap(mut b, at(8, 2))
+    let got = sends(mut b)
+    assert got == [.March { unit: "bran", to: at(8, 2) }]
+    click(mut b, "form-apart", .Some(.Touch))
+    tap(mut b, at(2, 3))
+    assert sends(mut b) == [.Move { unit: "bran", to: at(2, 3) }]
+}
+
+test "klawiatura: strzałki pokazują, Enter zatwierdza, I przełącza iskrę, Esc cofa po jednym do menu" {
+    let b = browse(porch(), 5)
+    assert unit_pos(b, "bran") == at(2, 2)
+    arrows_to(mut b, gate())
+    assert !shown(b, "card").is_empty() && play_of(b).cursor == .Some(gate())
+    assert !shown(b, "card").contains("Dwa rzuty")
+    keyboard(mut b, .Spark)
+    assert shown(b, "card").contains("Dwa rzuty, liczy się lepszy")
+    take(mut b)
+    keyboard(mut b, .Escape)
+    assert shown(b, "card").is_empty() && play_of(b).cursor == .Some(gate())
+    keyboard(mut b, .Escape)
+    assert play_of(b).cursor.is_none() && shown(b, "sheet").is_empty()
+    keyboard(mut b, .Escape)
+    assert shown(b, "sheet").contains("Wyjdź do początku") && take(mut b).contains(.Focus { id: "sheet-close" })
+    keyboard(mut b, .Escape)
+    assert shown(b, "sheet").is_empty() && take(mut b).contains(.Focus { id: "tool-menu" })
+    // Pierwsze pole od prowadzącego, a Enter to klik: tu droga, czyli marsz od razu.
+    keyboard(mut b, .Down)
+    take(mut b)
+    keyboard(mut b, .Enter)
+    assert sends(mut b) == [.March { unit: "bran", to: at(2, 3) }]
+}
+
+test "Spacja nic nie znaczy, a klawisze w polu tekstowym i Enter na przycisku należą do nich" {
+    assert krypta.desk.Key.from_code("Space").is_none() && krypta.desk.Key.from_code("KeyW").is_none()
+    assert krypta.desk.Key.from_code("KeyI") == .Some(.Spark) && krypta.desk.Key.from_code("Numpad9") == .Some(.Digit(9))
+    assert krypta.desk.Key.from_code("Digit1") == .Some(.Digit(1)) && krypta.desk.Key.from_code("ArrowUp") == .Some(.Up)
+    assert krypta.desk.Key.from_code("NumpadEnter") == .Some(.Enter) && krypta.desk.Key.from_code("Escape") == .Some(.Escape)
+    let b = browse(porch(), 5)
+    feed(mut b, .Key { key: .Right, focus: .Field })
+    feed(mut b, .Key { key: .Escape, focus: .Field })
+    assert play_of(b).cursor.is_none() && play_of(b).panel.is_none()
+    arrows_to(mut b, gate())
+    take(mut b)
+    feed(mut b, .Key { key: .Enter, focus: .Button })
+    assert sends(mut b).is_empty()
+}
+
+test "cyfry to kolejne przyciski paska, a niedostępny mówi dlaczego" {
+    let b = browse(porch(), 5)
+    let bar = shown(b, "bar")
+    // Kolejność cyfr i kolejność przycisków na ekranie to ta sama lista.
+    let ids = [attribute(x, "id") for x in buttons(bar) if x.contains("class=\"btn act") || x.contains("class=\"btn main act")]
+    assert ids == ["form-together", "form-apart", "act-torch", "act-throw", "act-rest"]
+    keyboard(mut b, .Digit(3))
+    assert sends(mut b) == [.Torch { unit: "bran", lit: true }]
+    keyboard(mut b, .Digit(4))
+    assert play_of(b).tool == .Some(.Throw) && shown(b, "bar").contains("aria-pressed=\"true\"")
+    keyboard(mut b, .Digit(2))
+    assert play_of(b).formation == .Apart
+    keyboard(mut b, .Digit(9))
+    assert sends(mut b).is_empty()
+}
+
+test "narzędzie z paska: kamyk po pierwszym dotknięciu pokazuje, po drugim leci" {
+    let b = browse(porch(), 5)
+    click(mut b, "act-throw", .Some(.Touch))
+    tap(mut b, at(4, 2))
+    assert sends(mut b).is_empty() && play_of(b).aim == .Glance { action: .Throw { unit: "bran", at: at(4, 2) } }
+    tap(mut b, at(4, 2))
+    assert sends(mut b) == [.Throw { unit: "bran", at: at(4, 2) }]
+}
+
+test "figurka bohatera poza walką to nowy prowadzący, a kamera idzie za nim" {
+    let b = browse(porch(), 5)
+    let spot = unit_pos(b, "mira")
+    mouse(mut b, spot)
+    let orders = take(mut b)
+    assert play_of(b).leader == "mira" && orders.contains(.Camera { at: spot }) && !orders.any({ o => o is .Send { .. } })
+    assert shown(b, "bar").contains("class=\"hero\"")
+}
+
+test "rzecz bez próby ma kartę z czasownikiem i nie rzuca kośćmi" {
+    let b = browse(porch(), 5)
+    let brazier = view(b).things.find_index({ t => t.kind == .Brazier }) ?? 0
+    let spot = view(b).things[brazier].at
+    tap(mut b, spot)
+    let card = shown(b, "card")
+    assert card.contains(">Zgaś<") && !card.contains("na k20") && !card.contains("card-spark")
+    tap(mut b, spot)
+    let got = sends(mut b)
+    assert got.len() > 0 && got[got.len() - 1] is .Use { verb: .Snuff, .. }
+    assert shown(b, "card").is_empty()
+}
+
+test "klik na obcym z tematem to podejście i rozmowa" {
+    let b = browse(porch(), 5)
+    let spot = unit_pos(b, "wit")
+    tap(mut b, spot)
+    assert sends(mut b).is_empty() && play_of(b).aim is .Glance { action: .Talk { .. } }
+    tap(mut b, spot)
+    let got = sends(mut b)
+    assert got.len() == 2 && got[0] is .March { .. } && got[1] is .Talk { .. }
+    assert view(b).mode == .Talk && shown(b, "talk").contains("Brama stoi.")
+}
+
+test "wybór chętnego na karcie przenosi próbę na drugiego, a mysz go nie podmienia" {
+    let b = browse(porch(), 5)
+    hover(mut b, gate())
+    click(mut b, "card-who-mira", .Some(.Mouse))
+    assert shown(b, "card").contains("Mira otwiera zamek")
+    // Przejazd po posadzce i po innej rzeczy nie gasi karty, na której gracz coś wybrał.
+    hover(mut b, at(5, 2))
+    hover(mut b, at(2, 4))
+    assert shown(b, "card").contains("Mira otwiera zamek")
+    take(mut b)
+    click(mut b, "card-roll", .Some(.Mouse))
+    let got = sends(mut b)
+    assert got.len() == 2 && got[0] is .March { unit: "mira", .. } && got[1] is .Use { unit: "mira", verb: .Unlock, .. }
+}
+
+test "przycisk niedostępny mówi powód w wierszu wskazówki" {
+    let b = duel("bran")
+    click(mut b, "act-dash", .Some(.Mouse))
+    take(mut b)
+    let why = "Bran nie ma już akcji w tej turze."
+    assert attribute(button(b, "act-attack-longsword") ?? "", "data-why") == why
+    click(mut b, "act-attack-longsword", .Some(.Mouse))
+    assert sends(mut b).is_empty() && shown(b, "tip").contains(why)
+    feed(mut b, .Tick { ms: 3999 })
+    assert shown(b, "tip").contains(why)
+    feed(mut b, .Tick { ms: 1 })
+    assert !shown(b, "tip").contains(why)
+}

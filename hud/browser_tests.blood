@@ -1,0 +1,307 @@
+/// Przeglądarka w pamięci dla testów stołu: prawdziwa gra, stół, pasek i poczta od serwera. Przyciski
+/// naciska się tak jak gracz: po `id` w HTML z `regions`, z decyzją odczytaną z `data-do`.
+namespace krypta.hud
+
+priv fn at(x: i32, y: i32) -> krypta.core.Pos { krypta.core.Pos { x, y } }
+
+priv struct Browser {
+    game: krypta.core.Game
+    desk: krypta.desk.Desk
+    scenario: krypta.core.Scenario
+    seed: u32
+    /// Klient ma grę; przed nią scena jest pusta.
+    live: bool = false
+    version: u64 = 1
+    /// Od serwera, jeszcze nie dostarczone.
+    post: Vec<krypta.desk.Event> = []
+    /// Wszystkie polecenia od ostatniego `take`.
+    orders: Vec<krypta.desk.Order> = []
+    /// Komendy przyjęte przez grę.
+    applied: Vec<krypta.core.Command> = []
+    /// Czy poczta dochodzi od razu po każdym zdarzeniu.
+    auto: bool = true
+}
+
+priv fn new_game(scenario: krypta.core.Scenario, seed: u32) -> krypta.core.Game {
+    try {
+        let (game, _) = krypta.core.Game.new(scenario.clone(), krypta.core.Setup { seed })?
+        move game
+    } catch { krypta.core.Refusal { why } => { assert why == ""; new_game(porch(), 1) } }
+}
+
+/// Przeglądarka na ekranie początkowym.
+priv fn visit(scenario: krypta.core.Scenario, seed: u32) -> Browser {
+    let prefs = krypta.desk.Prefs { settings: krypta.desk.Settings {}, learned: [] }
+    Browser { game: new_game(scenario, seed), desk: krypta.desk.Desk.new(prefs, false), scenario: scenario.clone(), seed }
+}
+
+/// Nowa gra rozpoczęta z ekranu początkowego, z pustą listą poleceń.
+priv fn browse(scenario: krypta.core.Scenario, seed: u32) -> Browser {
+    let b = visit(scenario, seed)
+    activate(mut b, "start-new")
+    b.orders = []
+    b
+}
+
+priv fn scene(b: Browser) -> krypta.desk.Scene { if b.live { b.desk.scene(b.game) } else { krypta.desk.Scene {} } }
+
+/// Zdarzenie bez dostarczania poczty.
+priv fn handle(mut b: Browser, e: krypta.desk.Event) {
+    let now = scene(b)
+    let orders = b.desk.handle(now, e)
+    for o in orders {
+        match o {
+            .Send { ask } => if ask is .Play { command } { serve(mut b, command.clone()) }
+            .Start { .. } => {
+                b.game = new_game(b.scenario, b.seed)
+                b.live = true
+                b.version += 1
+                b.post.push(.Reply { reply: .Done { version: b.version } })
+                b.post.push(.Table { version: b.version, full: true })
+            }
+            .Resume => {
+                b.live = true
+                b.post.push(.Table { version: b.version, full: true })
+            }
+            _ => {}
+        }
+        b.orders.push(o.clone())
+    }
+}
+
+/// Serwer: gra przyjmuje komendę albo test pada, bo stół nie ma prawa wysłać niedozwolonej.
+priv fn serve(mut b: Browser, command: krypta.core.Command) {
+    let records: Vec<krypta.core.Record> = []
+    try { records = b.game.apply(command)? } catch { krypta.core.Refusal { why } => assert "$command: $why" == "" }
+    b.applied.push(command.clone())
+    b.version += 1
+    b.post.push(.Reply { reply: .Done { version: b.version } })
+    if command is .Act { action } {
+        if rolled(records, action) is .Some(event) { b.post.push(event.clone()) }
+    }
+    b.post.push(.Table { version: b.version })
+}
+
+/// Kość, którą klient odtworzyłby dla tej czynności.
+priv fn rolled(records: Vec<krypta.core.Record>, action: krypta.core.Action) -> Option<krypta.desk.Event> {
+    let who = krypta.desk.actor(action)
+    for r in records {
+        let roll: Option<krypta.core.Roll> = match r.event {
+            .Checked { unit, roll, .. } if unit == who => .Some(roll.clone())
+            .Attacked { unit, roll, reaction: false, .. } if unit == who => .Some(roll.clone())
+            .Shoved { unit, roll, .. } if unit == who => .Some(roll.clone())
+            _ => .None
+        }
+        if roll is .Some(x) { return .Some(.Rolled { action: action.clone(), roll: x.clone(), line: r.line.clone() }) }
+    }
+    .None
+}
+
+priv fn deliver(mut b: Browser) {
+    while !b.post.is_empty() {
+        let next = b.post[0].clone()
+        b.post.drop_front(1)
+        handle(mut b, next)
+    }
+}
+
+priv fn feed(mut b: Browser, e: krypta.desk.Event) {
+    handle(mut b, e)
+    if b.auto { deliver(mut b) }
+}
+
+/// Polecenia od ostatniego wywołania.
+priv fn take(mut b: Browser) -> Vec<krypta.desk.Order> { std.mem.take(mut b.orders) }
+
+/// Czynności wysłane od ostatniego wywołania.
+priv fn sends(mut b: Browser) -> Vec<krypta.core.Action> {
+    let out: Vec<krypta.core.Action> = []
+    for o in take(mut b) {
+        if o is .Send { ask } && ask is .Play { command } && command is .Act { action } { out.push(action.clone()) }
+    }
+    out
+}
+
+priv fn view(b: Browser) -> krypta.core.View { b.game.view(.Party) }
+
+priv fn frame(b: Browser) -> Frame {
+    let now = scene(b)
+    Frame { desk: b.desk.clone(), view: now.view.clone(), legal: now.legal.clone(), heroes: b.scenario.heroes.clone() }
+}
+
+priv fn shown(b: Browser, id: str) -> str { part(frame(b), id) }
+
+priv fn attribute(markup: str, name: str) -> str {
+    let found = cuts(markup, " $name=\"", "\"")
+    if found.is_empty() { return "" }
+    let value = found[0].clone()
+    let skip = name.len() + 3
+    let out: str = value[skip..value.len() - 1].clone()
+    out.replace("&quot;", "\"").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+}
+
+/// Przycisk o tym `id` na ekranie, jeśli jest.
+priv fn button(b: Browser, id: str) -> Option<str> {
+    for markup in buttons(page(frame(b))) { if markup.contains(" id=\"$id\"") { return .Some(markup.clone()) } }
+    .None
+}
+
+/// Naciśnięcie przycisku: niedostępny nie ma decyzji, więc trafia do wiersza wskazówki jego powód.
+priv fn click(mut b: Browser, id: str, pointer: Option<krypta.desk.Pointer>) {
+    let found = button(b, id)
+    assert "$id ${found is .Some(_)}" == "$id true"
+    let .Some(markup) = found else { return }
+    let why = attribute(markup, "data-why")
+    if !why.is_empty() {
+        feed(mut b, .Why { text: why })
+        return
+    }
+    let encoded = attribute(markup, "data-do")
+    let decision: krypta.desk.Decision = try { std.json.decode(encoded)? } catch { _ => { assert "$id: $encoded" == ""; .Close } }
+    feed(mut b, .Button { id: id.clone(), decision: move decision, pointer })
+}
+
+/// Enter na przycisku z fokusem.
+priv fn activate(mut b: Browser, id: str) { click(mut b, id, .None) }
+
+priv fn hover(mut b: Browser, p: krypta.core.Pos) { feed(mut b, .Hover { at: .Some(p) }) }
+
+/// Mysz: najpierw najechanie, potem klik.
+priv fn mouse(mut b: Browser, p: krypta.core.Pos) {
+    hover(mut b, p)
+    feed(mut b, .Press { at: .Some(p), pointer: .Mouse })
+}
+
+priv fn tap(mut b: Browser, p: krypta.core.Pos) { feed(mut b, .Press { at: .Some(p), pointer: .Touch }) }
+
+priv fn keyboard(mut b: Browser, k: krypta.desk.Key) { feed(mut b, .Key { key: k }) }
+
+priv fn play_of(b: Browser) -> krypta.desk.Play {
+    if b.desk.screen is .Table { play } { return play.clone() }
+    assert false
+    krypta.desk.Play { leader: "" }
+}
+
+priv fn unit_pos(b: Browser, id: str) -> krypta.core.Pos {
+    for u in view(b).units { if u.id == id { return u.at } }
+    assert "nie ma $id" == ""
+    at(0, 0)
+}
+
+priv fn thing_pos(b: Browser, id: str) -> krypta.core.Pos {
+    for t in view(b).things { if t.id == id { return t.at } }
+    assert "nie ma $id" == ""
+    at(0, 0)
+}
+
+/// Strzałkami od kursora albo od prowadzącego do pola.
+priv fn arrows_to(mut b: Browser, target: krypta.core.Pos) {
+    let v = view(b)
+    let who = b.desk.hand(v)
+    let start = play_of(b).cursor ?? unit_pos(b, who)
+    let dx = target.x - start.x
+    let dy = target.y - start.y
+    for _ in 0..dx.abs() { keyboard(mut b, if dx > 0 { .Right } else { .Left }) }
+    for _ in 0..dy.abs() { keyboard(mut b, if dy > 0 { .Down } else { .Up }) }
+    // Kursor od razu na miejscu startu trzeba jeszcze raz wskazać.
+    if dx == 0 && dy == 0 {
+        keyboard(mut b, .Right)
+        keyboard(mut b, .Left)
+    }
+}
+
+/// Komenda kogoś innego: agenta albo drugiej karty.
+priv fn others(mut b: Browser, command: krypta.core.Command) {
+    try { let _ = b.game.apply(command)? } catch { krypta.core.Refusal { why } => assert "$command: $why" == "" }
+    b.version += 1
+    feed(mut b, .Table { version: b.version })
+}
+
+/// Numer od 1 przycisku paska o tym kluczu.
+priv fn digit_of(b: Browser, slot: str) -> u32 {
+    let now = scene(b)
+    let .Some(v) = now.view else { return 0 }
+    let items = krypta.desk.bar(v, now.legal, play_of(b).leader)
+    for i in 0..items.len() { if items[i].key == slot && !items[i].main { return i.to_u32() + 1 } }
+    assert "brak $slot" == ""
+    0
+}
+
+// --- Sceny ----------------------------------------------------------------------------
+
+priv fn heroes() -> Vec<krypta.core.HeroSpec> {
+    [
+        krypta.core.HeroSpec { id: "bran", kind: .Fighter, name: "Bran", value: "oath" },
+        krypta.core.HeroSpec { id: "ilsa", kind: .Wizard, name: "Ilsa", value: "truth" },
+        krypta.core.HeroSpec { id: "mira", kind: .Rogue, name: "Mira", value: "freedom" },
+    ]
+}
+
+priv fn values() -> Vec<krypta.core.Value> {
+    [
+        krypta.core.Value { id: "oath", name: "przysięga" },
+        krypta.core.Value { id: "truth", name: "prawda" },
+        krypta.core.Value { id: "freedom", name: "wolność" },
+    ]
+}
+
+priv fn answer(text: str, then: krypta.core.Outcome) -> krypta.core.Choice { krypta.core.Choice { text: text.clone(), then: then.clone() } }
+
+priv fn said(who: str, text: str) -> krypta.core.Line { krypta.core.Line { who: who.clone(), text: text.clone() } }
+
+/// Rozmowa z wartownikiem: odpowiedź z próbą i sprawą Brana oraz odpowiedź bez próby.
+priv fn chat(topic: str) -> krypta.core.Scene {
+    let ask = krypta.core.Choice {
+        text: "Otwórz nam."
+        stakes: [krypta.core.Stake { hero: "bran", honoured: true, text: "Prosiliście po ludzku." }]
+        check: .Some(krypta.core.CheckSpec { skill: .Voice, dc: 12 })
+        then: krypta.core.Outcome { say: [said("wit", "Klucz zgubiłem.")] }
+        failed: .Some(krypta.core.Outcome { say: [said("wit", "Nie.")] })
+    }
+    krypta.core.Scene {
+        id: "o-bramie", on: .Talk("wit"), again: true, topic: topic.clone()
+        nodes: [krypta.core.Node { id: "start", say: [said("wit", "Brama stoi.")], choices: [ask, answer("Idziemy.", krypta.core.Outcome {})] }]
+    }
+}
+
+/// Kruchta: krata z zamkiem w murze, oliwa, skrzynie, znicz, wartownik i śpiący strażnik za kratą.
+priv fn porch() -> krypta.core.Scenario {
+    let place = krypta.core.Place {
+        id: "kruchta", name: "Kruchta", entries: [krypta.core.Entry { id: "wejscie", at: at(2, 2) }]
+        map: [
+            "############", "#..........#", "#....%.....#", "#...o......#", "#.*........#", "######.#####", "#..........#", "#..........#",
+            "############",
+        ]
+        props: [krypta.core.PropSpec { id: "krata", kind: .Door, name: "Krata", at: at(6, 5), lock: 12 }]
+        units: [
+            krypta.core.Spawn { id: "wit", kind: .Villager, name: "Wit", at: at(9, 2), side: .Some(.Others) },
+            krypta.core.Spawn { id: "straznik", kind: .Skeleton, name: "Strażnik", at: at(9, 7), stance: .Asleep },
+        ]
+    }
+    krypta.core.Scenario {
+        id: "kruchta", title: "Kruchta", intro: "Próba.", values: values(), heroes: heroes(), places: [move place], scenes: [chat("o bramie")], sparks: 2
+    }
+}
+
+/// Potyczka: troje bohaterów i dwa szkielety, walka od pierwszej chwili.
+priv fn skirmish() -> krypta.core.Scenario {
+    let place = krypta.core.Place {
+        id: "sala", name: "Sala", entries: [krypta.core.Entry { id: "wejscie", at: at(2, 2) }]
+        map: ["##########", "#........#", "#........#", "#........#", "#........#", "#........#", "#........#", "##########"]
+        units: [
+            krypta.core.Spawn { id: "straznik-1", kind: .Skeleton, name: "Strażnik", at: at(7, 4), stance: .Alert },
+            krypta.core.Spawn { id: "straznik-2", kind: .Skeleton, name: "Strażnik drugi", at: at(7, 6), stance: .Alert },
+        ]
+    }
+    krypta.core.Scenario { id: "potyczka", title: "Potyczka", intro: "Próba.", heroes: heroes(), places: [move place], sparks: 2 }
+}
+
+/// Potyczka, w której pierwszą turę ma dany bohater.
+priv fn duel(who: str) -> Browser {
+    for seed in 0..200u32 {
+        let b = browse(skirmish(), seed)
+        if view(b).current == who { return b }
+    }
+    assert false
+    browse(skirmish(), 0)
+}
