@@ -571,20 +571,21 @@ priv fn losing(w: World, s: State, prey: Vec<u64>) -> bool {
     ours * 3 < full && theirs > ours
 }
 
-/// Krok w stronę najbliższych znanych schodów, a obok nich wyjście.
+/// Krok w stronę najbliższych znanych schodów, a obok nich wyjście. Liczą się tylko pola, z których da się wyjść:
+/// ostatni przytomny, który nikogo by nie zabrał, biegałby do schodów i z powrotem bez końca.
 priv fn escape(w: World, s: State, unit: u64, ways: Reach) -> Option<Action> {
     let g = w.grids[s.place]
     let me = s.units[unit]
     let spots: Vec<Pos> = []
     for t in s.boards[s.place].things {
         if t.kind != .Stairs || !familiar(w, s, t) || landing(w, t) is .None { continue }
-        if me.at.dist(t.at) <= 1 {
-            if obstacle(w, s, unit, me.at, t, .Go).is_empty() { return .Some(.Use { unit: me.id.clone(), thing: t.id.clone(), verb: .Go }) }
-            continue
+        if me.at.dist(t.at) <= 1 && obstacle(w, s, unit, me.at, t, .Go).is_empty() {
+            return .Some(.Use { unit: me.id.clone(), thing: t.id.clone(), verb: .Go })
         }
         for by in AROUND { spots.push(t.at.step(by)) }
         spots.push(t.at)
     }
+    spots.retain { p => left_behind(w, s, unit, p) is .None }
     if spots.is_empty() { return .None }
     let way = goal_path(g, reach(w, s, unit, ANY_DISTANCE), spots)
     for k in 0..way.len() {
