@@ -1,0 +1,91 @@
+/// Kto zginął, ten już nic nie mówi, a nikt nie mówi o nim jak o żywym.
+namespace krypta.scenarios
+
+/// Zdania, które mają sens tylko wtedy, gdy ta osoba żyje. Dopisz tu każde nowe.
+priv fn as_if_alive(id: str) -> Vec<str> {
+    match id {
+        "wiezien" => ["w celi dalej tam siedzi", "dalej ktoś siedzi i liczy", "Ten pod drzwiami", "Imię za darmo"]
+        "sobek" => ["Na górze otwiera wójt", "Wójt na mnie patrzy", "leży u wójta", "Wójt powiedział wsi", "Wójt ćwiczy", "Pytają wójta"]
+        // O Odźwiernym po bramie mówi się tylko w czasie przeszłym, więc pilnuje go samo milczenie.
+        _ => []
+    }
+}
+
+/// Gra do końca tak jak próbne boty i zwraca, kto co powiedział, razem z epilogiem (bez mówiącego).
+priv fn plays_out(mut g: krypta.core.Game, seed: u32) -> Vec<(str, str)> needs { std.test.Asserts } {
+    let mind = krypta.core.Mind.new(g.world, seed)
+    let out: Vec<(str, str)> = []
+    for _ in 0..3000 {
+        if !g.state.ending.is_empty() { break }
+        let command = krypta.core.party_command(g.world, g.state, mut mind)
+        let log = try { g.apply(command)? } catch { krypta.core.Refusal { .. } => [] }
+        for r in log { if r.event is .Said { who, text, .. } { out.push((who.clone(), text.clone())) } }
+    }
+    out.push(("", epilogue(g)))
+    out
+}
+
+/// Zabija istotę zaraz po tym, jak drużyna ją pozna, i dogrywa kilka gier do końca.
+priv fn assert_gone(id: str, place: str) needs { std.sys.Fs, std.test.Asserts } {
+    for seed in 0..8u32 {
+        let g = started(WARTA, seed)
+        let _ = listen(mut g)
+        if place != "kruchta" {
+            conjure(mut g, .Travel { place: place.clone() })
+            let _ = listen(mut g)
+            if talking(g) { let _ = answer(mut g, "Nie. Wieś") }
+        }
+        conjure(mut g, .Hurt { unit: id.clone(), amount: 100 })
+        assert !up(g, id)
+        for line in plays_out(mut g, seed) {
+            if line.0 == id { std.test.fail_msg("Martwy mówi: ${line.1}") }
+            for part in as_if_alive(id) { if line.1.contains(part) { std.test.fail_msg("O martwym jak o żywym: ${line.1}") } }
+        }
+        assert id != "wiezien" || !along(g, "mira")
+    }
+}
+
+test "zabita więźniarka milczy, a Mira nie dołącza" { provide { std.sys.Host } { assert_gone("wiezien", "kruchta") } }
+test "po śmierci wójta nikt nie mówi o nim jak o żywym, także po klęsce" { provide { std.sys.Host } { assert_gone("sobek", "kaplica") } }
+test "zabity Odźwierny nie wraca do rozmowy" { provide { std.sys.Host } { assert_gone("odzwierny", "sala-strozow") } }
+
+test "więźniarka zabita, zanim ktoś do niej podszedł, nie odzywa się pod celą ani w rozmowach z Branem" {
+    provide { std.sys.Host } {
+        for left in [true, false] {
+            let g = started(WARTA, 1)
+            let _ = listen(mut g)
+            let _ = visit(mut g, "kruchta", "z-gory")
+            if left {
+                let _ = walks(mut g, "bran", at(23, 7))
+                let _ = listen(mut g)
+                let _ = answer(mut g, "Zostań tu.")
+            }
+            conjure(mut g, .Hurt { unit: "wiezien", amount: 100 })
+            assert remembers(g, "bran", false, "Więźniarka zginęła") && walks(mut g, "ilsa", at(22, 6)).is_empty() && !talking(g)
+            // Drzwi dają się otworzyć, ale nikt zza nich nie wychodzi.
+            assert tries(mut g, "ilsa", "Otwórz zamek: Drzwi celi", .Success).is_empty() && !talking(g) && !along(g, "mira")
+            chapel(mut g)
+            assert !heard(does(mut g, "bran", "Porozmawiaj: o jego bramie"), "w celi")
+        }
+    }
+}
+
+test "po śmierci wójta drużyna budzi się po klęsce sama, a Mira ma gotowe inne zdania" {
+    provide { std.sys.Host } {
+        let g = started(WARTA, 1)
+        let _ = listen(mut g)
+        chapel(mut g)
+        conjure(mut g, .Hurt { unit: "sobek", amount: 100 })
+        conjure(mut g, .Travel { place: "kruchta" })
+        conjure(mut g, .Open { prop: "krata" })
+        loses(mut g)
+        assert place_of(g) == "kaplica" && !talking(g) && fact(g, "przytrzymali") == 0
+        let _ = visit(mut g, "kruchta", "z-gory")
+        let _ = walks(mut g, "bran", at(23, 7))
+        let _ = listen(mut g)
+        assert heard(attempts(mut g, "Otwieramy.", .Success), "Drogę na górę znam")
+        conjure(mut g, .Set { fact: "wskazal" })
+        let _ = visit(mut g, "kaplica", "")
+        assert heard(does(mut g, "bran", "Porozmawiaj: o tym, co ma w torbie"), "Wójt już nikomu nie powie")
+    }
+}

@@ -107,22 +107,26 @@ Epilog składa się z faktów: los Miry, Macieja, wójta, kroniki i tego, co kto
 | krata | zamek (zwinność 12), wyważenie (hałas 8 budzi śpiących), ukryta dźwignia (czujność) |
 | strażnicy w kruchcie | kamyk zwabia ich na oliwę, oliwa płonie, a dołem przez gruz da się ich ominąć osobno i bez pochodni |
 | łucznik w sali | spalić skrzynie, zgasić znicz (z bliska albo Zimnym płomieniem), obejść sypialnią |
-| brama | przysięga szczera albo kłamliwa (słowo 13), odmowa i noc, prawda po znalezieniu tropu, słowo z dylematu 4, siła albo ogień, luźna płyta, o której wie Mira |
+| brama | przysięga szczera albo kłamliwa (słowo 13), odmowa i noc, prawda po znalezieniu tropu (słowo 14), słowo z dylematu 4, siła (próg 28) albo ogień, luźna płyta, o której wie Mira |
 
 **Co zmienia każda odpowiedź dylematu**
 
 | Dylemat | Odpowiedź | Później słychać | Później można |
 |---|---|---|---|
 | 1. Mira w celi | otworzyć od razu | „Będzie rabat”, Bran o swojej bramie | usłyszeć wyznanie już przy pierwszej wizycie w kaplicy |
-| | najpierw wypytać | „A wy pytaliście przez drzwi” | po udanej próbie samemu zacząć rozmowę o torbie |
+| | najpierw wypytać | „A wy pytaliście przez drzwi” | po udanej próbie zacząć rozmowę o torbie i mieć +2, gdy pytacie wójta o gromnicę |
 | | zostawić | „Pierwsze pamiętam lepiej” | mieć +2 w rozmowie o pukaniu, bo Mira zna jego rytm |
 | 2. Przysięga | przysiąc szczerze | Bran staje przed murem: „Dałem słowo” | przejść od razu |
 | | skłamać | „Uwierzył nam. To było najgorsze” | przejść od razu; z kosztem zostaje zastaw, a przyłapani wracają po nocy z −2 |
 | | odmówić | Odźwierny o odmowie | przejść po nocy bez żadnego słowa |
-| | powiedzieć prawdę | „Zapytał kogoś z dołu, a nie z góry” | przejść od razu; trzeba mieć trop |
-| 4. Wyznanie Miry | wydać | „Układam cennik”; niedopałek ma wójt | powiedzieć Odźwiernemu, że gromnicę zabrał wójt |
-| | wybaczyć | „Teraz nikt nie kazał”; niedopałek ma Mira | znaleźć luźną płytę, a Mira może przyznać się Odźwiernemu |
-| | zabrać niedopałek | „Leży w notesie, między wtorkiem a środą”; ma go Ilsa | poświecić Odźwiernemu i uspokoić całą salę |
+| | powiedzieć prawdę | „Nie pytał kapitana, tylko siebie” | z tropem przejść od razu; gdy nie uwierzy, po nocy liczenia |
+| 4. Wyznanie Miry | wydać | „Układam cennik”; niedopałek ma wójt | powiedzieć Odźwiernemu, że gromnicę zabrał wójt (słowo 14); może wezwać wójta na dół |
+| | wybaczyć | „Teraz nikt nie kazał”; niedopałek ma Mira | znaleźć luźną płytę, a Mira może przyznać się Odźwiernemu; płaci obietnicą, że wróci do celi pierwsza |
+| | zabrać niedopałek | „Leży w notesie, między wtorkiem a środą”; ma go Ilsa | poświecić Odźwiernemu i uspokoić całą salę; niedopałek robi się krótszy |
+
+Żadna droga przez bramę nie jest darmowa: każda kosztuje noc, próbę, rzecz albo czyjąś wartość, a cena pada w rozmowie, zanim gracz wybierze. Trzy słowa z dylematu 4 i prawda stoją za odpowiedzią „Zanim przysięgniemy, posłuchajcie.”, bo na ekranie mieszczą się cztery odpowiedzi.
+
+**Kto może zginąć.** Więźniarka, wójt i Odźwierny giną od czaru drużyny. Każda scena i kwestia, która zakłada, że żyją, ma `down` w `unless`, a `gone_tests` dogrywa takie gry do końca i sprawdza, że nikt martwy się nie odzywa.
 
 **Fakty.** Fakt bez wpisu w ostatniej kolumnie czeka na drugą połowę. Test pilnuje, że żadnego tu nie brakuje.
 
@@ -137,7 +141,8 @@ Epilog składa się z faktów: los Miry, Macieja, wójta, kroniki i tego, co kto
 | `mira` | jak dołączyła: 1 od razu, 2 po pytaniach, 3 zostawiona i zabrana później | rozmowy przy celi | Bran, Mira, epilog |
 | `zostawiona` | kazali jej czekać | `cela` | powrót do celi, Bran |
 | `zaciety` | próba otwarcia zamka się nie udała | `cela` | kwestia po otwarciu |
-| `torba` | zauważyli, że Mira coś ukrywa | `cela` | wstęp do wyznania |
+| `pytali` | zapytali Mirę, za co siedzi, zanim otworzyli | `cela` | `mira-po-pytaniach` |
+| `torba` | zauważyli, że Mira coś ukrywa | `cela` | wstęp do wyznania, rozmowa o gromnicy: +2 |
 | `rytm` | Mira zna rytm pukania | `mira-zapamieta` | zeznanie: +2 |
 | `zwierzenie` | Mira jest gotowa mówić | otwarcie od razu, `torba`, noc albo wskazanie przez wójta | `wyznanie` |
 | `wyznanie` | odpowiedź na dylemat 4: 1 wydana, 2 wybaczona, 3 niedopałek zabrany | `wyznanie` | Odźwierny, Mira, wójt, epilog |
@@ -149,14 +154,17 @@ Epilog składa się z faktów: los Miry, Macieja, wójta, kroniki i tego, co kto
 | `ucieta` | widzieli ucięty knot | `swiecznik` | rozmowa o gromnicy: +2 |
 | `podejrzenie` | wiadomo, że gromnicę ktoś zgasił | świecznik, wójt, wyznanie | `wojt-o-gromnicy` |
 | `wojt-przyznal` | wójt przyznał, że kazał ją zgasić | `wojt-o-gromnicy` | wyznanie |
-| `wskazal` | przyparty wójt wskazał na Mirę | `wojt-o-gromnicy` | wstęp do wyznania |
+| `wskazal` | przyparty wójt wskazał na Mirę (tylko gdy ona tu jest) | `wojt-o-gromnicy` | wstęp do wyznania |
 | `wojt-powie` | 1 sam powie wsi, 2 zostaje między nimi | `wojt-o-gromnicy` | epilog |
 | `wojt-wie` | wójt widział list pradziada | `wojt-o-liscie` | |
 | `prycze` | policzyli prycze | `sypialnia` | wójt |
 | `tropy` | ile tropów prawdy mają, na razie 0-2 | kufer, zeznanie | brama, Ilsa, Bran, epilog, cel `pukanie` |
 | `trop-list` | mają list wójta | `kufer` | wójt, Ilsa, zeznanie: +4 |
 | `trop-zeznanie` | Odźwierny opowiedział o pukaniu | `odzwierny` | Ilsa, scena za bramą |
-| `piosenka` | słyszeli, jak śpiewa, żeby nie słyszeć | `odzwierny` | zeznanie: +2 |
+| `piosenka` | słyszeli, jak śpiewa, żeby nie słyszeć | `odzwierny` | zeznanie: śpiew do końca zamiast próby |
+| `uslyszal` | powiedzieli mu prawdę, a on musi to policzyć | `odzwierny` | `odzwierny-mysli`, `po-nocy-prawdy` |
+| `wojt-wezwany` | Odźwierny chce rozmawiać z wójtem | `odzwierny` | `odzwierny`: to samo słowo nie działa drugi raz |
+| `zakladniczka` | Mira obiecała wrócić do celi pierwsza | `odzwierny` | epilog |
 | `raport` | Odźwierny zameldował się już raz | `odzwierny` | jego powitanie |
 | `przysiega` | przysięgli, że nie podejdą do muru | `odzwierny` | Bran, Odźwierny, epilog |
 | `szczera` | mówili to poważnie; bez niej przysięga była kłamstwem | `odzwierny` | Bran, epilog |
@@ -177,7 +185,7 @@ Epilog składa się z faktów: los Miry, Macieja, wójta, kroniki i tego, co kto
 - Scena `za-brama` kończy grę, gdy cała drużyna stanie za bramą. Zostają rozmowa i `odpukali`, a zamiast `finish` drużyna idzie do muru.
 - Scena `mur-puscil` kończy grę, gdy zegar dojdzie do 3 z 3. Ma ustawić fakt i zacząć finał bez rozmowy.
 - Cel `brama` dostaje następny, a w sali stróżów dochodzą schody do skryptorium i ossuarium.
-- `przysiega` i `szczera` rozlicza mur, a `niedopalek` mówi, kogo trzeba o niego prosić.
+- `przysiega` i `szczera` rozlicza mur, a `niedopalek` mówi, kogo trzeba o niego prosić. `zakladniczka`, `nadpalony` i `wojt-wezwany` to długi zaciągnięte przy bramie.
 
 **Osobne misje.** „Krypta stróżów” i „Relikwia pod ołtarzem” zostają jako krótkie scenariusze w nowym formacie, z tymi samymi mapami, imionami i tekstami.
 

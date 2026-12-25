@@ -22,7 +22,9 @@ priv fn at_the_cell() -> krypta.core.Game needs { std.sys.Fs, std.test.Asserts }
 test "krata puszcza na trzy sposoby, a tylko wyważenie budzi śpiących" {
     provide { std.sys.Host } {
         let quiet = fresh(1)
-        assert !offers(quiet, "ilsa", "Pociągnij: Dźwignia")
+        // Mapę widać całą, a dźwigni dalej nie: znajduje ją dopiero ktoś, kto podejdzie do wnęki.
+        learn_map(mut quiet)
+        assert !quiet.view(.Party).things.any({ t => t.id == "dzwignia" }) && !offers(quiet, "ilsa", "Pociągnij: Dźwignia")
         let _ = act(mut quiet, .Move { unit: "ilsa", to: at(5, 9) })
         assert heard(does(mut quiet, "ilsa", "Pociągnij: Dźwignia"), "Trzymali kogoś w środku")
         let picked = fresh(1)
@@ -159,6 +161,51 @@ test "po pytaniu też można ją zostawić, a zamek bywa uparty" {
     }
 }
 
+test "wypytana, a potem otwarta z mapy, zostaje wypytana" {
+    provide { std.sys.Host } {
+        for noticed in [true, false] {
+            let g = at_the_cell()
+            let _ = attempts(mut g, "Najpierw powiedz", if noticed { .Success } else { .Failure })
+            let _ = attempts(mut g, "Dobrze.", .Failure)
+            let _ = tries(mut g, "bran", "Wyważ: Drzwi celi", .Success)
+            let _ = listen(mut g)
+            assert along(g, "mira") && fact(g, "mira") == 2
+            chapel(mut g)
+            // Bez zauważonej torby nie ma jeszcze o czym mówić.
+            assert offers(g, "bran", "Porozmawiaj: o tym, co ma w torbie") == noticed
+            if noticed {
+                let _ = does(mut g, "bran", "Porozmawiaj: o tym, co ma w torbie")
+                let _ = listen(mut g)
+                let _ = answer(mut g, "Zostaje między nami.")
+                let _ = does(mut g, "bran", "Porozmawiaj: o tym, co teraz")
+                let _ = listen(mut g)
+            }
+            assert heard(does(mut g, "bran", "Porozmawiaj: o celi"), "A wy pytaliście przez drzwi")
+        }
+    }
+}
+
+test "pod celą nikt nie zaczyna rozmowy, dopóki ktoś drużyny szuka" {
+    provide { std.sys.Host } {
+        let g = fresh(1)
+        let _ = visit(mut g, "kruchta", "z-gory")
+        let i = g.state.find("celnik") ?? 0
+        g.state.units[i].stance = .Wary
+        g.state.units[i].lure = .Some(at(18, 9))
+        assert walks(mut g, "bran", at(22, 9)).is_empty()
+        let _ = act(mut g, .Move { unit: "bran", to: at(23, 8) })
+        assert !talking(g) && fact(g, "cela") == 0
+    }
+}
+
+test "kto wraca z góry i nie był jeszcze pod celą, słyszy głos zza drzwi" {
+    provide { std.sys.Host } {
+        let g = fresh(1)
+        chapel(mut g)
+        assert heard(does(mut g, "bran", "Przejdź: Schody do kruchty"), "To nie są buty warty")
+    }
+}
+
 test "Mira zostawiona czeka, pamięta to, a w samotności uczy się rytmu pukania" {
     provide { std.sys.Host } {
         let g = at_the_cell()
@@ -200,7 +247,7 @@ test "więźniarka może zginąć od waszego czaru; cel znika, a Bran to pamięt
         g.state.units[g.state.find("wiezien") ?? 0].hp = 1
         let _ = act(mut g, .Move { unit: "ilsa", to: at(22, 8) })
         let lines = said(act(mut g, .Cast { unit: "ilsa", at: at(22, 4) }))
-        assert heard(lines, "Mówiła do nas") && remembers(g, "bran", false, "za zamkniętymi drzwiami")
+        assert heard(lines, "Mówiła do nas") && remembers(g, "bran", false, "w celi, z waszej ręki")
         assert !g.state.quests.any { q => q.goal.id == "wiezniarka" }
     }
 }

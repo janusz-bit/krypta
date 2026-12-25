@@ -78,6 +78,15 @@ priv fn replies(g: krypta.core.Game) -> Vec<krypta.core.ChoiceView> {
     match v.talk { .Some(t) => t.choices.clone(), .None => [] }
 }
 
+/// Okoliczności próby, która zaczyna się od `text`, tak jak widzi je najlepszy bohater.
+priv fn odds(g: krypta.core.Game, text: str) -> Vec<krypta.core.Modifier> needs { std.test.Asserts } {
+    let index = numbered(g, text)
+    for c in replies(g) { if c.index == index && !c.previews.is_empty() { return c.previews[0].modifiers.clone() } }
+    []
+}
+
+priv fn asked_about(g: krypta.core.Game, text: str) -> bool { replies(g).any { c => c.text.starts_with(text) } }
+
 /// Kwestie, które widać teraz na ekranie rozmowy.
 priv fn on_screen(g: krypta.core.Game) -> Vec<str> {
     match g.state.talk { .Some(t) => [l.text.clone() for l in t.said], .None => [] }
@@ -246,6 +255,6 @@ priv fn chapel(mut g: krypta.core.Game) needs { std.test.Asserts } {
 priv fn night(mut g: krypta.core.Game) -> Vec<str> needs { std.test.Asserts } {
     let out = said(act(mut g, .Rest(true)))
     out.append_move(listen(mut g))
-    if talking(g) { out.append_move(answer(mut g, "Nie wtrącajcie się.")) }
+    if talking(g) { out.append_move(answer(mut g, "(Nie wtrącajcie się.)")) }
     out
 }

@@ -10,6 +10,8 @@ test "Relikwia pod ołtarzem: kto podejdzie do ołtarza, budzi strażnika relikw
         let _ = act(mut g, .Torch { unit: "tarn", lit: true })
         let lines = said(act(mut g, .March { unit: "tarn", to: at(17, 4) }))
         assert heard(lines, "Z ołtarza bije chłód") && up(g, "mag") && !(g.state.battle is .None)
+        // Trzej pokonani to za mało: cel czeka na czwartego.
+        assert !g.state.quests[0].done
         let _ = wins(mut g)
         assert g.state.quests[0].done && g.state.ending.is_empty()
         let _ = does(mut g, "tarn", "Przeszukaj: Ołtarz")
