@@ -104,7 +104,7 @@ struct Placed {
     turn: f32 = 0.0
     /// Własne świecenie barwy; ujemne oznacza ciecz z odbiciem.
     glow: f32 = 0.0
-    /// Odcień kamienia albo żaru.
+    /// Odcień kamienia albo żaru. Od 10 wzwyż to część muru.
     seed: f32 = 0.0
     /// Barwa mnożona przez teksturę; `paint` 0 pomija teksturę.
     tint: krypta.models.Vec3 = krypta.models.Vec3 { x: 1.0, y: 1.0, z: 1.0 }
@@ -260,11 +260,11 @@ priv fn wall(b: Board, c: Cell, mut copies: Vec<Placed>) {
     if !seen { return }
     let at = ground(c.x.to_f32(), c.y.to_f32())
     let shade: f32 = 0.92 + noise(c.x, c.y, 3) * 0.16
-    copies.push(Placed { part: PART_CORE, at, tint: linear(STONE).scale(shade), paint: 0.0, seed: noise(c.x, c.y, 4) })
-    if b.open(c.x, c.y + 1) { copies.push(Placed { part: PART_WALL, at }) }
-    if b.open(c.x + 1, c.y) { copies.push(Placed { part: PART_WALL, at, turn: QUARTER }) }
-    if b.open(c.x, c.y - 1) { copies.push(Placed { part: PART_WALL, at, turn: std.f32.PI }) }
-    if b.open(c.x - 1, c.y) { copies.push(Placed { part: PART_WALL, at, turn: -QUARTER }) }
+    copies.push(Placed { part: PART_CORE, at, tint: linear(STONE).scale(shade), paint: 0.0, seed: 10.0 + noise(c.x, c.y, 4) })
+    if b.open(c.x, c.y + 1) { copies.push(Placed { part: PART_WALL, at, seed: 10.0 }) }
+    if b.open(c.x + 1, c.y) { copies.push(Placed { part: PART_WALL, at, seed: 10.0, turn: QUARTER }) }
+    if b.open(c.x, c.y - 1) { copies.push(Placed { part: PART_WALL, at, seed: 10.0, turn: std.f32.PI }) }
+    if b.open(c.x - 1, c.y) { copies.push(Placed { part: PART_WALL, at, seed: 10.0, turn: -QUARTER }) }
 }
 
 /// Obrót rzeczy, która stoi w przejściu: 0, gdy ściany są po bokach, a ćwierć obrotu, gdy z przodu i z tyłu.

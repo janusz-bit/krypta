@@ -50,7 +50,8 @@ const MOVING_ROOM: u64 = 48
 /// Kursor, pierścień tury i fale czaru.
 const LIVE_ROOM: u64 = 12
 
-const NIGHT: u32 = 0x11181a
+/// Barwa tła `#11181a` tak, żeby przybliżona krzywa sRGB z shadera oddała ją dokładnie.
+const NIGHT_IN_SHADER: krypta.models.Vec3 = krypta.models.Vec3 { x: 0.00352, y: 0.00706, z: 0.00830 }
 
 /// Co z tego, co scena wie, jest już na karcie, oraz bufory robocze klatki.
 struct Card {
@@ -102,13 +103,13 @@ priv fn copy_attributes(mut out: Vec<i32>, fours: i32, first: u32, buffer: u32) 
 
 /// Programy, siatki planszy i bufory, które nie zależą od miejsca.
 priv fn prepare(mut c: Card, parts: krypta.models.Model) needs { Gpu } {
-    Gpu.program(SHADER_BOARD, join_shader([FRAME_BLOCK, PLACE, BOARD_VERTEX]), join_shader([FRAME_BLOCK, LIGHT, BOARD_FRAGMENT]))
+    Gpu.program(SHADER_BOARD, join_shader([FRAME_BLOCK, PLACE, BOARD_VERTEX]), join_shader([FRAME_BLOCK, GRAIN, LIGHT, BOARD_FRAGMENT]))
     Gpu.program(SHADER_BOARD_SHADOW, join_shader([FRAME_BLOCK, PLACE, BOARD_SHADOW_VERTEX]), join_shader([SHADOW_FRAGMENT]))
     Gpu.program(SHADER_ACTOR, join_shader([FRAME_BLOCK, SKIN, ACTOR_VERTEX]), join_shader([FRAME_BLOCK, LIGHT, ACTOR_FRAGMENT]))
     Gpu.program(SHADER_ACTOR_SHADOW, join_shader([FRAME_BLOCK, SKIN, ACTOR_SHADOW_VERTEX]), join_shader([SHADOW_FRAGMENT]))
     Gpu.program(SHADER_INK, join_shader([FRAME_BLOCK, INK_VERTEX]), join_shader([FRAME_BLOCK, INK_FRAGMENT]))
-    Gpu.program(SHADER_SPRITE, join_shader([FRAME_BLOCK, SPRITE_VERTEX]), join_shader([FRAME_BLOCK, SPRITE_FRAGMENT]))
-    Gpu.program(SHADER_SHADE, join_shader([COVER_VERTEX]), join_shader([FRAME_BLOCK, SHADE_FRAGMENT]))
+    Gpu.program(SHADER_SPRITE, join_shader([FRAME_BLOCK, SPRITE_VERTEX]), join_shader([FRAME_BLOCK, GRAIN, SPRITE_FRAGMENT]))
+    Gpu.program(SHADER_SHADE, join_shader([COVER_VERTEX]), join_shader([FRAME_BLOCK, GRAIN, SHADE_FRAGMENT]))
 
     let corners: Vec<f32> = [-1.0, -1.0, 1.0, -1.0, 1.0, 1.0, -1.0, 1.0]
     Gpu.room(BUFFER_QUAD, VERTICES, 32)
@@ -163,7 +164,7 @@ priv fn grow(room: u64, need: u64, buffer: u32, mesh: u32, fours: i32) -> u64 ne
 /// Wysyła to, co zmieniło się od ostatniej klatki.
 priv fn upload(mut s: Stage) needs { Gpu } {
     if !s.card.size {
-        Gpu.target(TARGET_SHADE, TEXTURE_SHADE, s.board.w.to_u32() * SHADE_SCALE, s.board.h.to_u32() * SHADE_SCALE, 2)
+        Gpu.target(TARGET_SHADE, TEXTURE_SHADE, s.board.w.to_u32() * SHADE_SCALE, s.board.h.to_u32() * SHADE_SCALE, 3)
         s.card.size = true
         s.veil.stale = true
         s.marks.stale = true
@@ -306,8 +307,8 @@ priv fn fill_frame(mut s: Stage) {
     push4(mut s.card.frame, linear(0xaab4b2).scale(0.56), 0.0)
     push4(mut s.card.frame, linear(0x7a7f86).scale(0.34), 0.0)
     push4(mut s.card.frame, vec3(s.board.w.to_f32(), s.board.h.to_f32(), if s.board.dark { 1.0 } else { 0.0 }), s.dim)
-    push4(mut s.card.frame, vec3(s.width * s.ratio, s.height * s.ratio, 0.0), 0.0)
-    push4(mut s.card.frame, linear(NIGHT), 0.0)
+    push4(mut s.card.frame, vec3(s.width * s.ratio, s.height * s.ratio, 1.0 / (s.width * s.ratio)), 1.0 / (s.height * s.ratio))
+    push4(mut s.card.frame, NIGHT_IN_SHADER, 0.0)
     for i in 0u64..LAMPS { push4(mut s.card.frame, s.lamps.slots[i].at, s.lamps.slots[i].range) }
     for i in 0u64..LAMPS {
         let l = s.lamps.slots[i]
@@ -383,6 +384,7 @@ fn Stage.draw(mut s: Stage) needs { Gpu } {
     Gpu.texture(2, TEXTURE_SHADE)
     Gpu.texture(3, TEXTURE_SHADE + 1)
     Gpu.texture(4, TEXTURE_SHADOW)
+    Gpu.texture(5, TEXTURE_SHADE + 2)
     Gpu.texture(0, TEXTURE_BOARD)
     Gpu.shader(SHADER_BOARD)
     draw_parts(s, false)
