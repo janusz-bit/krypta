@@ -152,7 +152,12 @@ test "przybysz nie zajmie cudzego imienia, strony drużyny ani złego pola" {
         assert why.contains("poza wzrokiem drużyny") && why.contains("Najbliższe takie: [")
     }
     assert denied(mut g, [.Spawn(foe("nowy", .Skeleton, 99, 1, .Alert))]).contains("poza mapą")
-    // Za zamkniętą kratą nie ma drogi do drużyny.
+    // Za kratą zamkniętą na zamek nie ma drogi do drużyny, a za samymi drzwiami jest, choć nie w progu.
+    let shut = directed()
+    shut.state.boards[0].things[1].open = false
+    shut.state.boards[0].things[1].lock = 0
+    assert denied(mut shut, [.Spawn(foe("nowy", .Skeleton, 6, 3, .Alert))]).contains("Najbliższe takie: [")
+    let _ = grant(mut shut, [.Spawn(foe("nowy", .Skeleton, 9, 5, .Alert))])
     let _ = grant(mut g, [.Open { prop: "krata", open: false }])
     assert denied(mut g, [.Spawn(foe("nowy", .Skeleton, 9, 5, .Alert))]).contains("Teraz nie ma takiego.")
 }

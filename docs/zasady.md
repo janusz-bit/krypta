@@ -180,7 +180,7 @@ Schemat danych: `core/content.blood`.
 - Granice: kwestia do 400 znaków, cel do 120 i 10 warunków, imię i nazwa istoty do 60, identyfikator 1-60 znaków a-z, 0-9 i `-`, wartość i zmiana faktu od -999 do 999, świece i iskry od -1 do 2, siła hałasu od 1 do 12.
 - Nieznana rzecz, strefa, scena, istota, zegar albo cel to odmowa, która wymienia, co można podać. To samo dotyczy warunków w `add_goal`. Cel, który już jest, i scena, która teraz nie ruszy, też są odmową: mistrz gry ma wiedzieć, że nic się nie stało.
 - Nie wolno: `finish`, `travel`, `hurt`, `ignite`, `remove`, `remember`, `milestone`, `join`, `leave`. Mistrz gry nie rozstrzyga za gracza.
-- `spawn` kosztuje `threat` z katalogu, wymaga wolnego pola poza wzrokiem drużyny, z którego da się do niej dojść, i identyfikatora, którego nie używa żadna istota w żadnym miejscu ani scenariusz. Odmowa podaje najbliższe dobre pole. Wrogiem może być tylko istota, która ma `threat`; postronny nic nie kosztuje.
+- `spawn` kosztuje `threat` z katalogu, wymaga wolnego pola poza wzrokiem drużyny, z którego da się do niej dojść (drzwi bez zamka nie przeszkadzają), i identyfikatora, którego nie używa żadna istota w żadnym miejscu ani scenariusz. Odmowa podaje najbliższe dobre pole. Wrogiem może być tylko istota, która ma `threat`; postronny nic nie kosztuje.
 - Ostatniego niespełnionego celu nie można usunąć.
 
 ## 11. Boty

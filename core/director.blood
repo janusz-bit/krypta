@@ -182,8 +182,10 @@ priv fn guest(w: World, s: State, spawn: Spawn) -> i32 fails { Refusal } {
 /// JSON, więc nie przeoczy żadnego pola, także dodanego później; najwyżej odmówi raz za dużo.
 priv fn mentions(scenario: Scenario, id: str) -> bool { std.json.encode(scenario).contains("\"$id\"") }
 
-/// Pola, z których da się dojść do kogoś z drużyny.
-priv fn approaches(w: World, s: State) -> Vec<bool> {
+/// Pola, z których da się dojść do kogoś z drużyny. Zamknięte drzwi bez zamka nie są przeszkodą.
+priv fn approaches(w: World, now: State) -> Vec<bool> {
+    let s = now.clone()
+    for t in mut s.boards[s.place].things { if t.shut() && t.lock == 0 { t.open = true } }
     let g = w.grids[s.place]
     let near = Vec.filled(g.len(), false)
     let queue = [u.at for u in s.units if u.side == .Party && u.present]
@@ -204,5 +206,5 @@ priv fn approaches(w: World, s: State) -> Vec<bool> {
 
 /// Wolne pole poza wzrokiem drużyny, z którego da się do niej dojść.
 priv fn ambush_spot(w: World, s: State, near: Vec<bool>, at: Pos) -> bool {
-    near[w.grids[s.place].index(at)] && !party_sees(w, s, at) && !s.units.any({ u => u.stands() && u.at == at })
+    near[w.grids[s.place].index(at)] && walkable(w, s, at) && !party_sees(w, s, at) && !s.units.any({ u => u.stands() && u.at == at })
 }
