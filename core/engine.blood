@@ -1,0 +1,27 @@
+/// Rozgrywka: scenariusz, stan i jedna droga zmiany, `Game.apply`.
+namespace krypta.core
+
+/// Niezmienna część gry: scenariusz i mapy policzone z niego raz.
+pub struct World { pub scenario: Scenario, pub grids: Vec<Grid> }
+
+/// Komenda w toku: zmieniany stan i zdarzenia, które z niej wynikły.
+pub struct Play { pub state: State, pub log: Vec<Record> = [] }
+
+pub struct Game { pub world: World, pub state: State }
+
+/// Dopisuje zdarzenie. `seen` mówi, czy drużyna je widziała.
+pub fn Play.emit(mut p: Play, move event: Event, seen: bool, move line: str) {
+    p.log.push(Record { event: move event, seen, line: move line })
+}
+
+/// Skrót stanu. Równy skrót u klienta i serwera oznacza zgodny stan.
+@overflow(wrap)
+pub fn Game.checksum(g: Game) -> str {
+    let bytes = std.buf.new<u8>()
+    g.state.pack(mut bytes)
+    let hash: u64 = 0xcbf2_9ce4_8422_2325
+    for b in bytes.view_of() { hash = (hash ^ b.to_u64()) * 0x100_0000_01b3 }
+    let out = std.bytes.Bytes.new()
+    out.push_hex(hash, 16, .Lower)
+    out.to_str() ?? ""
+}

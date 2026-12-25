@@ -1,0 +1,148 @@
+/// Komendy to jedyny sposób zmiany stanu z zewnątrz, a zdarzenia mówią, co z nich wynikło.
+/// Rozgrywka to scenariusz, ziarno i lista komend.
+namespace krypta.core
+
+/// Kto gra istotą albo stroną.
+@derive(std.Json, Copy, Eq, Show, bind.Pack)
+@std.Json(rename_all: "snake_case")
+pub enum Controller {
+    /// Człowiek w przeglądarce.
+    Player
+    /// Agent AI przez MCP.
+    Agent
+    /// Wbudowany bot.
+    Bot
+}
+
+/// Poziom wyzwania. Nie zmienia czytelności ani dostępności.
+@derive(std.Json, Copy, Eq, Show, bind.Pack)
+@std.Json(rename_all: "snake_case")
+pub enum Challenge {
+    /// Opowieść: wrogowie popełniają błędy, a drużyna zaczyna z dwiema iskrami więcej.
+    Story
+    /// Wyprawa: zasady opisane w projekcie.
+    Journey
+    /// Próba: wrogowie współpracują, a nocleg leczy tylko jedną ranę.
+    Trial
+}
+
+/// Od czego zaczyna się rozgrywka. To samo ziarno daje te same rzuty.
+@derive(std.Json, Copy, Eq, Show, bind.Pack)
+@std.Json(deny_unknown_fields)
+pub struct Setup { pub seed: u32, pub challenge: Challenge = .Journey }
+
+/// Co można zrobić z rzeczą.
+@derive(std.Json, Copy, Eq, Show)
+@std.Json(rename_all: "snake_case")
+pub enum Verb { Open, Close, Unlock, Bash, Light, Snuff, Push, Search, Read, Pull, Go }
+
+/// Czynność istoty. W walce działa ta, której trwa tura; poza walką dowolny bohater.
+/// `spark` wydaje iskrę: dwa rzuty, liczy się lepszy.
+@derive(std.Json, Eq, Show)
+@std.Json(tag: "type", rename_all: "snake_case", deny_unknown_fields)
+pub enum Action {
+    /// Idzie najkrótszą drogą. Przerywa ją zauważenie wroga.
+    Move { unit: str, to: Pos }
+    /// Poza walką: bohater prowadzi, reszta drużyny idzie za nim.
+    March { unit: str, to: Pos }
+    /// Zużywa akcję. Poza walką to zasadzka, od której zaczyna się walka.
+    Attack { unit: str, attack: str, target: str, spark: bool = false }
+    /// Roztrzaskanie wycentrowane na polu. Zużywa akcję i komórkę, rani też towarzyszy.
+    Cast { unit: str, at: Pos }
+    /// Zużywa akcję, dodaje ruch równy szybkości.
+    Dash { unit: str }
+    /// Odpycha sąsiada o pole: krzepa przeciw krzepie. Zużywa akcję.
+    Shove { unit: str, target: str, spark: bool = false }
+    /// Stawia na nogi powalonego sąsiada albo daje sąsiadowi +4 do następnego rzutu. Zużywa akcję.
+    Help { unit: str, target: str }
+    /// Używa rzeczy na swoim lub sąsiednim polu. W walce zużywa akcję, oprócz drzwi bez zamka i schodów.
+    Use { unit: str, thing: str, verb: Verb, spark: bool = false }
+    /// Rzuca kamyk: hałas w podanym polu, do 8 pól. W walce zużywa akcję.
+    Throw { unit: str, at: Pos }
+    /// Zapala albo gasi własną pochodnię.
+    Torch { unit: str, lit: bool }
+    /// Czynność z talentu, która wymaga celu: `command`, `bone_reader` albo `tripwire`.
+    Trick { unit: str, talent: Talent, target: str = "", at: Option<Pos> = .None }
+    /// Zaczyna rozmowę z istotą obok albo, w bezpiecznym miejscu, z towarzyszem.
+    Talk { unit: str, to: str }
+    /// Odpowiedź w trwającej rozmowie: numer od 0 na liście i bohater, który ją daje.
+    Choose { choice: i32, hero: str = "", spark: bool = false }
+    /// Krótki postój przy świecy albo, w bezpiecznym miejscu, nocleg.
+    Rest { long: bool }
+    /// Wybór albo zmiana talentu w bezpiecznym miejscu.
+    Learn { hero: str, talent: Talent }
+    EndTurn { unit: str }
+}
+
+@derive(std.Json, Eq, Show)
+@std.Json(tag: "type", rename_all: "snake_case", deny_unknown_fields)
+pub enum Command {
+    Act { action: Action }
+    /// Ingerencja mistrza gry. Błąd w jednym skutku cofa wszystkie.
+    Direct { effects: Vec<Effect> }
+    /// `who` to `enemies` albo identyfikator bohatera.
+    Control { who: str, by: Controller }
+}
+
+@derive(Eq, Show)
+pub struct Hit { pub unit: str, pub save: i32, pub saved: bool, pub damage: i32, pub hp: i32 }
+
+/// Co się stało. Klient odtwarza z tego animacje, dziennik i dźwięk.
+@derive(Eq, Show)
+pub enum Event {
+    BattleStarted
+    BattleWon
+    RoundStarted { round: i32 }
+    TurnStarted { unit: str }
+    Step { unit: str, from: Pos, to: Pos }
+    Dashed { unit: str }
+    /// Drużyna zobaczyła istotę.
+    Spotted { unit: str, kind: Kind, side: Side, name: str, at: Pos, hp: i32 }
+    /// Drużyna straciła istotę z oczu albo istota opuściła mapę.
+    Vanished { unit: str }
+    /// Istota wyszła spod ziemi, a nie zza rogu.
+    Risen { unit: str }
+    Attacked { unit: str, target: str, attack: AttackId, reaction: bool, roll: Roll, crit: bool, damage: i32, hp: i32 }
+    Cast { unit: str, at: Pos, hits: Vec<Hit> }
+    /// Zapowiedź: na te pola spadnie cios w następnej turze istoty.
+    Threatened { unit: str, name: str, tiles: Vec<Pos> }
+    Shoved { unit: str, target: str, roll: Roll, to: Pos }
+    Helped { unit: str, target: str }
+    Checked { unit: str, what: str, roll: Roll }
+    Burned { unit: str, damage: i32, hp: i32 }
+    Healed { unit: str, hp: i32 }
+    /// Bohater leży i czeka na pomoc; inna istota ginie.
+    Downed { unit: str }
+    Raised { unit: str, by: str }
+    Sensed { unit: str, stance: Stance }
+    Noise { at: Pos, loud: i32 }
+    ThingChanged { thing: str }
+    FireSpread { at: Pos }
+    FireDied { at: Pos }
+    Said { who: str, name: str, text: str }
+    TalkStarted { scene: str }
+    TalkEnded
+    Remembered { hero: str, honoured: bool, text: str }
+    GoalAdded { goal: str }
+    GoalDone { goal: str }
+    GoalDropped { goal: str }
+    ClockTicked { clock: str, value: i32 }
+    Supplied { candles: i32, sparks: i32 }
+    Joined { hero: str }
+    Left { hero: str }
+    Rested { long: bool }
+    LevelReached { level: i32 }
+    Learned { hero: str, talent: Talent }
+    Travelled { place: str }
+    Controlled { who: str, by: Controller }
+    Finished { ending: str }
+}
+
+/// Zdarzenie z opisem dla dziennika. `seen` mówi, czy drużyna je widziała: klient i gracz
+/// dostają tylko takie, a mistrz gry wszystkie. Pusty `line` nie trafia do dziennika.
+@derive(Eq, Show)
+pub struct Record { pub event: Event, pub seen: bool, pub line: str = "" }
+
+/// Komenda niezgodna z zasadami. `why` jest dla gracza i agenta: mówi, co zrobić inaczej.
+@derive(Eq, Show)
+pub struct Refusal { pub why: str }

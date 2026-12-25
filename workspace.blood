@@ -1,0 +1,6 @@
+/// Krypta: rdzeń gry i wszystko, co z niego korzysta. Wersja kompilatora jest przypięta,
+/// bo Blood przed 1.0 zmienia się bez zgodności wstecz.
+Workspace {
+    toolchain: "0.0.22"
+    members: ["core"]
+}

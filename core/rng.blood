@@ -1,0 +1,28 @@
+namespace krypta.core
+
+/// SplitMix64: mały, szybki i identyczny natywnie i w przeglądarce.
+@derive(Copy, Eq, Show, bind.Pack)
+pub struct Rng { priv state: u64 }
+
+pub fn Rng.new(seed: u32) -> Rng { Rng { state: seed.to_u64() ^ 0x9e37_79b9_7f4a_7c15 } }
+
+@overflow(wrap)
+priv fn next(mut r: Rng) -> u64 {
+    r.state += 0x9e37_79b9_7f4a_7c15
+    let z = r.state
+    z = (z ^ (z >> 30)) * 0xbf58_476d_1ce4_e5b9
+    z = (z ^ (z >> 27)) * 0x94d0_49bb_1331_11eb
+    z ^ (z >> 31)
+}
+
+/// Rzut kością `1..=sides`.
+pub fn Rng.die(mut r: Rng, sides: i32) -> i32 requires sides > 0 {
+    let high = next(mut r) >> 32
+    ((high * sides.to_u64()) >> 32).to_i32() + 1
+}
+
+pub fn Rng.dice(mut r: Rng, count: i32, sides: i32) -> i32 {
+    let sum: i32 = 0
+    for _ in 0..count { sum += r.die(sides) }
+    sum
+}

@@ -1,0 +1,7 @@
+/// Zasady, stan i opowieść. Bez wejścia-wyjścia, zegara i losowości z zewnątrz:
+/// ten sam scenariusz, ziarno i lista komend dają zawsze ten sam stan.
+Package {
+    name: "krypta.core"
+    caps: []
+    test_caps: [.Fs]
+}

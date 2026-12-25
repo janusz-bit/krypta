@@ -1,0 +1,47 @@
+namespace krypta.core
+
+const SCENE: str = """
+    {"id":"brama","on":{"type":"talk","unit":"odzwierny"},
+     "if":[{"type":"fact","id":"klucz"},{"type":"honoured","hero":"bran"}],
+     "do":[{"type":"set","fact":"brama"},{"type":"travel","place":"komora"}],
+     "nodes":[{"id":"start","say":[{"who":"odzwierny","text":"Kto idzie?"}],
+       "choices":[{"text":"Swoi.","stakes":[{"hero":"bran","honoured":false,"text":"Skłamaliście przed bramą."}],
+         "check":{"skill":"voice","dc":13,"factors":[{"text":"znacie hasło","by":4,"if":[{"type":"fact","id":"haslo"}]}]},
+         "then":{"next":"dalej"},"fail":{"do":[{"type":"rouse"}]}}]}]}
+    """
+
+priv fn decode_error<T: std.Json>(text: str) -> str {
+    try { let _: T = std.json.decode(text)?; "" } catch { e => e.format() }
+}
+
+test "scena przechodzi przez JSON w obie strony bez straty" {
+    let scene: Scene = std.json.decode(SCENE)?
+    assert scene.on == .Talk("odzwierny")
+    assert scene.needs == [Cond.Fact { id: "klucz" }, Cond.Honoured { hero: "bran" }]
+    assert scene.effects[1] == Effect.Travel { place: "komora" }
+    let choice = scene.nodes[0].choices[0]
+    assert choice.then.next == "dalej" && choice.failed is .Some(_) && choice.cost is .None
+    let again: Scene = std.json.decode(std.json.encode(scene))?
+    assert again == scene
+}
+
+test "komendy mają zapis znany agentom" {
+    let walk: Command = std.json.decode(r#"{"type":"act","action":{"type":"move","unit":"bran","to":[3,4]}}"#)?
+    assert walk == .Act(.Move { unit: "bran", to: Pos { x: 3, y: 4 } })
+    let attack = Command.Act(.Attack { unit: "bran", attack: "longsword", target: "kosc" })
+    assert std.json.encode(attack) == r#"{"type":"act","action":{"type":"attack","unit":"bran","attack":"longsword","target":"kosc","spark":false}}"#
+}
+
+test "błąd mówi, które pole poprawić" {
+    assert decode_error<Scene>(r#"{"id":"a","on":{"type":"start"},"nodse":[]}"#).contains("nodse")
+    assert decode_error<Effect>(r#"{"type":"set","fact":"x","valeu":3}"#).contains("valeu")
+    assert decode_error<Cond>(r#"{"type":"down"}"#).contains("unit")
+    assert decode_error<Spawn>(r#"{"id":"a","kind":"skeleton","at":[1,2,3]}"#).contains("[x, y]")
+    assert decode_error<Spawn>(r#"{"id":"a","kind":"skeleton"}"#).contains("at")
+}
+
+test "strefa obejmuje dokładnie swoje pola" {
+    let zone = Zone { id: "z", at: Pos { x: 2, y: 1 }, size: Pos { x: 3, y: 2 } }
+    assert zone.contains(Pos { x: 2, y: 1 }) && zone.contains(Pos { x: 4, y: 2 })
+    assert !zone.contains(Pos { x: 5, y: 1 }) && !zone.contains(Pos { x: 2, y: 3 })
+}

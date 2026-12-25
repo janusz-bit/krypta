@@ -1,0 +1,181 @@
+/// Statystyki istot, ataki i czary. Odległości są w polach (1 pole = 5 stóp).
+///
+/// Szkielet i szkielet łucznik mają statystyki Skeleton z SRD 5.2.1, a Roztrzaskanie to Shatter.
+/// Mag i kapitan szkieletów, bohaterowie oraz premie z okoliczności są własne.
+namespace krypta.core
+
+@derive(Copy, Eq, Show)
+pub enum Damage { Slashing, Piercing, Bludgeoning, Fire, Necrotic }
+
+@derive(Copy, Eq, Show, bind.Pack)
+pub struct Dice { pub count: i32, pub sides: i32, pub bonus: i32 = 0 }
+
+pub fn Dice.average(d: Dice) -> i32 { d.count * (d.sides + 1) / 2 + d.bonus }
+
+@derive(Copy, Eq, Show)
+pub enum AttackId {
+    Longsword, Javelin, FireBolt, Quarterstaff, Dagger, ThrownKnife, Fists, Stone
+    Shortsword, Shortbow, BoneChill, BoneStaff, BoneAxe, ShieldBash
+}
+
+/// Identyfikator w komendach i nazwa ikony.
+pub fn AttackId.key(id: AttackId) -> str {
+    match id {
+        .Longsword => "longsword", .Javelin => "javelin", .FireBolt => "fire_bolt", .Quarterstaff => "quarterstaff"
+        .Dagger => "dagger", .ThrownKnife => "thrown_knife", .Fists => "fists", .Stone => "stone"
+        .Shortsword => "shortsword", .Shortbow => "shortbow", .BoneChill => "bone_chill", .BoneStaff => "bone_staff"
+        .BoneAxe => "bone_axe", .ShieldBash => "shield_bash"
+    }
+}
+
+pub fn AttackId.name(id: AttackId) -> str {
+    match id {
+        .Longsword => "długi miecz", .Javelin => "oszczep", .FireBolt => "ognisty pocisk", .Quarterstaff => "kostur"
+        .Dagger => "sztylet", .ThrownKnife => "nóż do rzucania", .Fists => "pięści", .Stone => "kamień"
+        .Shortsword => "krótki miecz", .Shortbow => "krótki łuk", .BoneChill => "kościany chłód", .BoneStaff => "kościany kostur"
+        .BoneAxe => "kościany topór", .ShieldBash => "uderzenie tarczą"
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub struct Attack {
+    pub id: AttackId
+    pub bonus: i32
+    pub dice: Dice
+    pub damage: Damage
+    pub ranged: bool = false
+    /// Zasięg bez kary; dalej, aż do `long`, strzela się trudniej.
+    pub range: i32 = 1
+    pub long: i32 = 1
+}
+
+/// Czar obszarowy: obrona na krzepę, udana zmniejsza obrażenia o połowę.
+@derive(Copy, Eq, Show)
+pub struct Spell { pub range: i32, pub radius: i32, pub dc: i32, pub dice: Dice, pub slots: i32, pub loud: i32 }
+
+/// Roztrzaskanie. Dwa pola promienia to 10 stóp z SRD.
+pub const SHATTER: Spell = Spell { range: 12, radius: 2, dc: 13, dice: Dice { count: 3, sides: 8 }, slots: 2, loud: 12 }
+
+/// Premie do pięciu cech.
+@derive(Copy, Eq, Show)
+pub struct Skills { pub might: i32, pub agility: i32, pub lore: i32, pub voice: i32, pub wits: i32 }
+
+pub fn Skills.of(s: Skills, skill: Skill) -> i32 {
+    match skill { .Might => s.might, .Agility => s.agility, .Lore => s.lore, .Voice => s.voice, .Wits => s.wits }
+}
+
+pub fn Skill.name(s: Skill) -> str {
+    match s { .Might => "krzepa", .Agility => "zwinność", .Lore => "wiedza", .Voice => "słowo", .Wits => "czujność" }
+}
+
+@derive(Eq, Show)
+pub struct Stats {
+    pub side: Side
+    pub ac: i32
+    pub hp: i32
+    pub speed: i32
+    pub skills: Skills
+    /// W kolejności, która rozstrzyga remisy.
+    pub attacks: [Attack; 2]
+    /// Koszt w budżecie mistrza gry.
+    pub threat: i32 = 0
+    pub vulnerable: Option<Damage> = .None
+    /// Bot trzyma się z dala od przeciwników.
+    pub distant: bool = false
+    pub spell: Option<Spell> = .None
+}
+
+const SHORTSWORD: Attack = Attack { id: .Shortsword, bonus: 5, dice: Dice { count: 1, sides: 6, bonus: 3 }, damage: .Piercing }
+const SHORTBOW: Attack = Attack { id: .Shortbow, bonus: 5, dice: Dice { count: 1, sides: 6, bonus: 3 }, damage: .Piercing, ranged: true, range: 16, long: 64 }
+
+const FIGHTER: Stats = Stats {
+    side: .Party, ac: 18, hp: 28, speed: 6
+    skills: Skills { might: 5, agility: 0, lore: 0, voice: 2, wits: 1 }
+    attacks: [
+        Attack { id: .Longsword, bonus: 5, dice: Dice { count: 1, sides: 8, bonus: 3 }, damage: .Slashing },
+        Attack { id: .Javelin, bonus: 5, dice: Dice { count: 1, sides: 6, bonus: 3 }, damage: .Piercing, ranged: true, range: 6, long: 24 },
+    ]
+}
+
+const WIZARD: Stats = Stats {
+    side: .Party, ac: 15, hp: 20, speed: 6
+    skills: Skills { might: -1, agility: 1, lore: 5, voice: 1, wits: 2 }
+    attacks: [
+        Attack { id: .FireBolt, bonus: 5, dice: Dice { count: 1, sides: 10 }, damage: .Fire, ranged: true, range: 24, long: 24 },
+        Attack { id: .Quarterstaff, bonus: 2, dice: Dice { count: 1, sides: 6 }, damage: .Bludgeoning },
+    ]
+    distant: true
+    spell: .Some(SHATTER)
+}
+
+const ROGUE: Stats = Stats {
+    side: .Party, ac: 15, hp: 22, speed: 7
+    skills: Skills { might: 0, agility: 5, lore: 0, voice: 3, wits: 3 }
+    attacks: [
+        Attack { id: .Dagger, bonus: 5, dice: Dice { count: 1, sides: 4, bonus: 3 }, damage: .Piercing },
+        Attack { id: .ThrownKnife, bonus: 5, dice: Dice { count: 1, sides: 4, bonus: 3 }, damage: .Piercing, ranged: true, range: 4, long: 12 },
+    ]
+}
+
+const VILLAGER: Stats = Stats {
+    side: .Others, ac: 10, hp: 8, speed: 5
+    skills: Skills { might: 1, agility: 0, lore: 0, voice: 0, wits: 0 }
+    attacks: [
+        Attack { id: .Fists, bonus: 1, dice: Dice { count: 1, sides: 2 }, damage: .Bludgeoning },
+        Attack { id: .Stone, bonus: 1, dice: Dice { count: 1, sides: 3 }, damage: .Bludgeoning, ranged: true, range: 4, long: 8 },
+    ]
+}
+
+const SKELETON: Stats = Stats {
+    side: .Foes, ac: 14, hp: 13, speed: 6
+    skills: Skills { might: 0, agility: 2, lore: 0, voice: -2, wits: 1 }
+    attacks: [SHORTSWORD, SHORTBOW]
+    threat: 1
+    vulnerable: .Some(.Bludgeoning)
+}
+
+const SKELETON_MAGE: Stats = Stats {
+    side: .Foes, ac: 12, hp: 18, speed: 6
+    skills: Skills { might: 0, agility: 2, lore: 4, voice: 0, wits: 2 }
+    attacks: [
+        Attack { id: .BoneChill, bonus: 5, dice: Dice { count: 2, sides: 6 }, damage: .Necrotic, ranged: true, range: 12, long: 12 },
+        Attack { id: .BoneStaff, bonus: 3, dice: Dice { count: 1, sides: 6, bonus: 1 }, damage: .Bludgeoning },
+    ]
+    threat: 2
+    vulnerable: .Some(.Bludgeoning)
+    distant: true
+}
+
+const SKELETON_CAPTAIN: Stats = Stats {
+    side: .Foes, ac: 16, hp: 34, speed: 6
+    skills: Skills { might: 4, agility: 1, lore: 1, voice: 3, wits: 2 }
+    attacks: [
+        Attack { id: .BoneAxe, bonus: 5, dice: Dice { count: 1, sides: 12, bonus: 3 }, damage: .Slashing },
+        Attack { id: .ShieldBash, bonus: 5, dice: Dice { count: 1, sides: 4, bonus: 3 }, damage: .Bludgeoning },
+    ]
+    threat: 3
+    vulnerable: .Some(.Bludgeoning)
+}
+
+pub const ALL_KINDS: [Kind; 8] = [.Fighter, .Wizard, .Rogue, .Villager, .Skeleton, .SkeletonArcher, .SkeletonMage, .SkeletonCaptain]
+
+pub fn Kind.stats(k: Kind) -> Stats {
+    match k {
+        .Fighter => FIGHTER
+        .Wizard => WIZARD
+        .Rogue => ROGUE
+        .Villager => VILLAGER
+        .Skeleton => SKELETON
+        .SkeletonArcher => Stats { attacks: [SHORTBOW, SHORTSWORD], distant: true, ..SKELETON }
+        .SkeletonMage => SKELETON_MAGE
+        .SkeletonCaptain => SKELETON_CAPTAIN
+    }
+}
+
+/// Nazwa domyślna, gdy istota nie ma imienia.
+pub fn Kind.name(k: Kind) -> str {
+    match k {
+        .Fighter => "Wojownik", .Wizard => "Mag", .Rogue => "Łotrzyk", .Villager => "Wieśniak", .Skeleton => "Szkielet"
+        .SkeletonArcher => "Szkielet łucznik", .SkeletonMage => "Szkielet mag", .SkeletonCaptain => "Kapitan szkieletów"
+    }
+}

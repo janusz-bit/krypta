@@ -1,0 +1,55 @@
+namespace krypta.core
+
+priv fn odds(bonus: i32, dc: i32, by: i32) -> Odds {
+    Odds { bonus, dc, modifiers: [Modifier { text: "test", by }], cost: true }
+}
+
+test "kość jest powtarzalna, mieści się w zakresie i ma wszystkie ścianki" {
+    let a = Rng.new(7)
+    let b = Rng.new(7)
+    let seen = Vec.filled(21, false)
+    for _ in 0..2000 {
+        let roll = a.die(20)
+        assert roll == b.die(20) && roll >= 1 && roll <= 20
+        seen[roll.to_u64()] = true
+    }
+    for face in 1..21u64 { assert seen[face] }
+}
+
+test "szansa uwzględnia okoliczności, a skrajne wyniki zawsze zostają" {
+    assert odds(5, 14, 0).need() == 9 && odds(5, 14, 0).chance(false) == 60
+    assert odds(5, 14, -4).chance(false) == 40
+    assert odds(5, 14, 0).chance(true) == 84
+    assert odds(50, 10, 0).chance(false) == 95 && odds(-50, 10, 0).chance(false) == 5
+    assert odds(5, 14, 0).cost_chance(false) == 25
+}
+
+test "podpowiedź zgadza się z rzutami" {
+    let o = odds(3, 14, 1)
+    for spark in [false, true] {
+        let rng = Rng.new(99)
+        let wins: i32 = 0
+        let costs: i32 = 0
+        for _ in 0..20_000 {
+            match o.roll(mut rng, spark).grade {
+                .Success | .Triumph => wins += 1
+                .Cost => costs += 1
+                .Failure => {}
+            }
+        }
+        assert (wins / 200 - o.chance(spark)).abs() <= 1
+        assert (costs / 200 - o.cost_chance(spark)).abs() <= 1
+    }
+}
+
+test "naturalna jedynka przegrywa mimo premii, a dwudziestka wygrywa mimo kary" {
+    let rng = Rng.new(3)
+    let sure = odds(50, 10, 0)
+    let hopeless = odds(-50, 10, 0)
+    for _ in 0..400 {
+        let good = sure.roll(mut rng, false)
+        assert (good.grade == .Failure) == (good.kept == 1)
+        let bad = hopeless.roll(mut rng, false)
+        assert (bad.grade == .Triumph) == (bad.kept == 20)
+    }
+}

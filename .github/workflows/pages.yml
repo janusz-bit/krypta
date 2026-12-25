@@ -1,8 +1,10 @@
 name: Testy i GitHub Pages
 
+# Do końca przenosin na Blood publikowana jest stara gra, więc nowe pakiety nie uruchamiają publikacji.
 on:
   push:
     branches: [main]
+    paths: ["crates/**", "Cargo.*", "missions/**", "build-web.sh"]
   workflow_dispatch:
 
 permissions:

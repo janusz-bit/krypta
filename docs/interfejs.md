@@ -1,0 +1,131 @@
+# Interfejs
+
+Scena 3D wypełnia ekran, a nad nią leży zwykły HTML i CSS, który składa Blood (`hud/`). Teksty dla gracza są po polsku i takie jak tutaj.
+Wygląd zostaje z pierwszej wersji: krypta przy świecach, paleta i kroje Alegreya Sans, portrety we wnękach z łukiem, płomień nad tym, kto ma turę, ruch jako świeca, która się skraca.
+
+## 1. Podstawy
+
+- Barwy: `night #11181a`, `stone #1c2628`, `stone-high #273336`, `stone-lit #344346`, `seam #3b494b`, `bone #eadfc8`, `dust #a9a392`, `candle #e2a24c`, `candle-lit #efb364`, `verdigris #6fa796` (drużyna), `oxblood #b9523f` (wrogowie), `wound #f0b7a4`, `ink #241a0c`.
+- Tekst 1,125rem, nigdy poniżej 1rem. Jeden promień 6 px. Marginesy 16 px. Ramki najwyżej dwie w głąb.
+- Przyciski mają co najmniej 48 px wysokości. Na ekranie jest najwyżej jeden przycisk główny.
+- Zmieniany HTML jest łatany, a nie wstawiany od nowa, żeby nie ginął fokus ani hover.
+
+| Stan przycisku | Wygląd |
+|---|---|
+| spoczynek | tło `stone-high`, obwódka `seam` |
+| hover (tylko mysz) | tło `stone-lit` |
+| fokus | obwódka `candle` 2 px, odstęp 2 px |
+| wciśnięty | przesunięty o 1 px w dół |
+| wybrany | tło `bone`, tekst `night`, `aria-pressed` |
+| niedostępny | obwódka przerywana, tekst `dust`, `aria-disabled`, nadal przyjmuje fokus; powód trafia do wiersza wskazówki |
+| czeka na agenta | zamiast czynności jeden wiersz z wnęką i płomieniem; po 8 s przycisk `Przejmij` |
+
+Powody: `Za daleko.` `Bran już atakował.` `Brak komórek czaru.` `Teraz tura: Mira.` `Bran leży. Nie zostawicie go.`
+Czekanie: `Mira wybiera…` (gra nią agent), `Strażnicy wybierają…`. Pod imieniem bohatera agenta stoi słowo `agent`.
+
+## 2. Stałe obszary
+
+| Obszar | Od 860 px | Telefon |
+|---|---|---|
+| miejsce (lewy górny róg) | jeden wiersz do 420 px: `Kruchta · Znajdź przejście`, pod nim zegar `Mur pęka 1/3` | to samo, do 62% szerokości, wielokropek |
+| narzędzia (prawy górny róg) | `Dziennik`, `Menu` | same ikony 48×48 z `aria-label` |
+| wskazówka | jeden wiersz, wyśrodkowany nad paskiem | do dwóch wierszy |
+| pasek (dół) | wyśrodkowany, do 1040 px | cała szerokość, w trzech rzędach |
+
+- **Pasek:** wnęki drużyny (56×68 px, imię i `18/28`), iskry (płomień i liczba), świece (świeca i liczba), czynności (112×72 px, ikona nad napisem), na końcu przycisk główny.
+- **Pasek na 390 px:** wnęki i zapasy (72 px), czynności po trzy w rzędzie (56 px), przycisk główny na całą szerokość.
+- **Dziennik:** arkusz na całą wysokość (420 px z prawej, na telefonie cały ekran) z zakładkami `Zdarzenia`, `Fakty`, `Zasady`. Nic nie przewija się w ramce wewnątrz strony.
+
+## 3. Tryby
+
+**Eksploracja.** W pierwszej sekundzie: gdzie jestem, idziemy razem, czego można dotknąć.
+Czynności: `Razem` / `Osobno`, `Pochodnia`, `Rzuć kamyk`, `Postój` (z ceną: `spala świecę`). Bez przycisku głównego i bez paska inicjatywy. Klik w posadzkę to marsz, klik we wnękę wybiera prowadzącego, klik w rzecz otwiera kartę próby z najwyżej trzema czasownikami.
+
+**Walka.** W pierwszej sekundzie: czyja tura, co jeszcze może zrobić, kto następny.
+Na górze pasek inicjatywy z wnękami 44 px. Wnęka drużyny ma łuk i pełny pasek PW, wnęka wroga płaski, wyszczerbiony szczyt i pasek w ukośne kreski. Wnęka działającego bohatera rośnie do 72 px i pokazuje `PW 18/28`, `KP 18` i świecę ruchu. Czynności: ataki, czar z komórkami (`2/3`), `Sprint`, `Odepchnij`, `Pomóż` albo `Podnieś`, `Kamyk`, czynność z talentu; główny przycisk `Zakończ turę`.
+Spacja nie kończy tury. Gdy coś zostało, wskazówka mówi `Bran ma jeszcze atak.` Powalony bohater: wnęka przechylona o 8° i słowo `powalony`. Zapowiedziany cios ma na posadzce kreskowane pola i podpis, np. `Zimny krąg`.
+
+**Rozmowa.** W pierwszej sekundzie: kto mówi, czego chce, co mogę odpowiedzieć.
+Scena ciemnieje do 60%, kamera zwraca się na rozmówcę. Od 860 px kolumna 480 px z prawej, na telefonie arkusz na dolnych 60%. Kolejno: wnęka 72 px i imię, kwestia (1,375rem), wtrącenia drużyny (wnęka 48 px i zdanie), do czterech numerowanych odpowiedzi po co najmniej 56 px. Odpowiedź z próbą ma po prawej `Ilsa · 55%`. Niedostępna jest widoczna z powodem. Odnośnik `Wcześniej` otwiera dziennik.
+
+**Kaplica.** W pierwszej sekundzie: tu jest bezpiecznie, są trzy osoby i jedna droga w dół.
+Trzy wysokie wnęki (280×420 px): portret, imię, wartość (`Przysięga`, `Prawda`, `Wolność`), PW, lista `Pamięta` i do dwóch przycisków, `Porozmawiaj: o …` i `Wybierz talent`. Pod nimi `Nocleg` z ceną `Rany znikną. Mur pęka: 1 z 3.` i główny `Zejdź niżej`. Na telefonie wnęki to wiersze po 96 px, które się rozwijają. Talent to arkusz z dwiema regułami po jednym zdaniu i `Wybierz`; `Zmień talent` jest tu darmowe.
+
+**Mapa zejścia.** Pionowy przekrój krypty: kaplica na górze, niżej wnęki miejsc połączone schodami. Przy każdym słowami to, co wiadomo: `ciemno · dwóch strażników śpi`; reszta `nieznane`. Miejsce bez powrotu mówi o tym nad przyciskiem.
+
+**Początek.** Napis `Krypta` w lewym dolnym rogu, pod nim `Kontynuuj` (główny, gdy jest zapis), `Nowa gra`, `Misje`, `Ustawienia`, `Źródła`. Bez hasła.
+
+**Koniec.** Tytuł i 3-5 zdań z faktów, każde przy wnęce osoby, której dotyczy. `Zagraj inaczej` i `Źródła`. Bez punktów.
+
+## 4. Karta próby
+
+Jeden wzór dla ciosu, zamka i perswazji.
+
+1. **Kto i co:** `Mira otwiera zamek`. Pod spodem wnęki 44 px z szansami (`Mira 65% · Ilsa 40%`); wybór zmienia osobę. W walce tylko działający bohater.
+2. **Szansa:** `65%` (2rem), obok `potrzeba 8 na k20`.
+3. **Pasek wyniku** 12 px: kreskowany `nie uda się`, kropkowany `uda się z kosztem`, pełny `uda się`. Przy ciosie `pudło`, `trafienie`, `trafienie krytyczne`.
+4. **Okoliczności**, najwyżej cztery: `▲ osaczony +2`, `▼ ciemno −4`, `Bran nie pomaga: złamane słowo`.
+5. **Stawka:** rodzaj skutku, nie treść: `Z kosztem: zamek zgrzytnie.` `Hałas obudzi strażnika przy bramie.` Przy ciosie `ok. 7 obrażeń`.
+6. **Iskra:** przełącznik `Użyj iskry (masz 2)`; po włączeniu `Dwa rzuty, liczy się lepszy: 88%`.
+7. **`Rzuć`**, przy ciosie `Uderz`.
+
+Od 860 px karta ma 340 px i stoi z prawej nad paskiem, nigdy na celu. Na telefonie to arkusz do 280 px w miejscu paska, a kamera odsuwa cel nad niego.
+
+**Najpierw spojrzenie, potem decyzja.** Mysz: hover pokazuje kartę i `65%` nad celem, klik rzuca. Dotyk: pierwsze dotknięcie otwiera kartę, drugie w ten sam cel albo `Rzuć` zatwierdza, dotknięcie obok anuluje. Klawiatura: Tab po celach od najbliższego, Enter rzuca, `I` przełącza iskrę, Esc anuluje.
+
+**Wynik:** ścianka k20 przez 600 ms, suma i próg, słowo wyniku, jedno zdanie skutku. Ten sam wiersz z okolicznościami trafia do dziennika.
+
+## 5. Zasady świata na ekranie
+
+| Zasada | Co widać |
+|---|---|
+| światło | przy bohaterze płomień i `w świetle` albo kaptur i `w cieniu`; pochodnia rysuje krąg na posadzce |
+| hałas | krąg, dokąd słychać drużynę: szeroki razem, wąski osobno; wróg w kręgu ma podpis `usłyszy` |
+| wrogowie | znak i słowo: zamknięte oko `śpi`, otwarte `czuwa`, ucho `nasłuchuje` |
+| ogień | gdy ktoś trzyma albo celuje ogniem, palne rzeczy mają obrys i `zapali się`; płonące pola są kreskowane |
+
+Nie ma osobnych liczników. Te same słowa są w karcie próby.
+
+## 6. Spór wartości
+
+- **Przed wyborem:** pod odpowiedzią wnęka 32 px i słowo, np. `Bran · przysięga`. Mówi, czyja to sprawa, nie co ta osoba pomyśli. Bez plusów, minusów i barw. Każda taka osoba mówi nad odpowiedziami jedno zdanie: `Dałem mu słowo.`
+- **Po wyborze:** jedno zdanie reakcji i przez 4 s `Bran to zapamięta.`
+- **W kaplicy:** `Pamięta` z najwyżej trzema zdaniami. Nigdzie nie ma liczby ani paska.
+
+## 7. Pierwsze dziesięć minut
+
+Jedna wskazówka naraz. Znika, gdy gracz to zrobi. Wszystkie można przeczytać w `Dziennik → Zasady`. Na dotyku `Kliknij` zmienia się w `Dotknij`.
+
+| Chwila | Wskazówka |
+|---|---|
+| początek w kruchcie, tylko marsz | `Kliknij posadzkę, żeby iść.` |
+| zamknięta krata, pierwsza karta próby | `Kliknij kratę. Najpierw szansa, potem rzut.` |
+| po próbie | `Kliknij wnękę, żeby spróbował ktoś inny.` |
+| ciemny korytarz, pojawia się `Pochodnia` | `W ciemności trudniej trafić i łatwiej się ukryć.` |
+| śpiący strażnik, krąg hałasu, `Osobno` | `Krąg pokazuje, dokąd was słychać.` |
+| pierwsza walka | `Płomień wskazuje, czyja tura.` |
+| po pierwszym ruchu | `Świeca to ruch. Każde pole ją skraca.` |
+| oliwa i skrzynie | `Drewno i oliwa zajmą się od ognia.` |
+| Mira w celi, pierwszy wybór | `Wnęka pod odpowiedzią: ta osoba ma w tym swoją sprawę.` |
+| pierwsza iskra | `Iskra: dwa rzuty, liczy się lepszy.` |
+| Mira dołącza | `Dwoje przy jednym wrogu trafia łatwiej.` |
+| schody w górę, kaplica, pierwszy talent | `W kaplicy nic wam nie grozi.` |
+
+## 8. Sterowanie
+
+Klik albo dotyk: patrz karta próby. Przeciąganie obraca kamerę, prawy przycisk albo dwa palce przesuwają, kółko i szczypanie przybliżają. `WASD` przesuwa, `Q`/`E` obraca, strzałki przesuwają kursor po polach, `1`-`9` czynności, `Tab` cele, `Enter` zatwierdza, `Esc` cofa o krok, a na końcu otwiera menu. Próg 8 px odróżnia klik od przeciągnięcia.
+
+## 9. Dostępność
+
+- Kolejność fokusu: miejsce, narzędzia, inicjatywa, lista celów, karta próby, pasek. Lista celów to ukryte wizualnie prawdziwe przyciski, np. `Szkielet łucznik, 6 pól, 65%`. Arkusze trzymają fokus i oddają go temu, co je otworzyło. Płótno ma `aria-hidden`.
+- Dziennik to `role="log"`, wskazówka i zmiana tury `role="status"`. Pilny jest tylko komunikat `Utracono połączenie. Łączę ponownie…`.
+- `prefers-reduced-motion` i `Mniej ruchu`: kamera przeskakuje, płomienie stoją, kość nie wiruje.
+- Skala tekstu 100, 125 i 150%. Strona pozwala na przybliżanie. Przy 150% nic nie jest ucięte.
+- Strona, wynik, stan wroga i światło mają zawsze kształt albo słowo oprócz barwy.
+- `Dostępność`: rozmiar tekstu, mniej ruchu, wysoki kontrast, `Dymki czekają na kliknięcie`, tempo animacji 1× lub 2×, głośność.
+- `Wyzwanie` stoi osobno: `Opowieść` (wrogowie popełniają błędy, dwie iskry więcej), `Wyprawa`, `Próba` (wrogowie współpracują, nocleg leczy jedną ranę).
+- `Stół`: każdy bohater i wrogowie mają przełącznik `Ty` / `Agent`, a wrogowie także `Bot`.
+
+## 10. Kontrola przed oddaniem
+
+Zrzuty przy szerokości 1440, 1024, 768 i 390 px oraz przy tekście 150%. Nic się nie nakłada, nie ucina i nie przewija w bok. Cała pierwsza walka i jedna rozmowa samą klawiaturą.

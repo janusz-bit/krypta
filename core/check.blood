@@ -1,0 +1,70 @@
+/// Jedyny silnik rozstrzygania: k20 + premia + okoliczności kontra próg.
+/// Ten sam rachunek liczy rzut i podpowiedź, więc gracz widzi dokładnie to, co się stanie.
+namespace krypta.core
+
+/// Jedna okoliczność rachunku, np. „ciemno” -4.
+@derive(Eq, Show)
+pub struct Modifier { pub text: str, pub by: i32 }
+
+@derive(Copy, Eq, Show)
+pub enum Grade {
+    /// Naturalna 1 albo zabrakło więcej niż 5.
+    Failure
+    /// Zabrakło najwyżej 5 i sytuacja przewiduje cenę.
+    Cost
+    Success
+    /// Naturalna 20.
+    Triumph
+}
+
+/// Rachunek przed rzutem. Premia zawiera już cechę; okoliczności stoją osobno.
+@derive(Eq, Show)
+pub struct Odds {
+    pub bonus: i32
+    pub dc: i32
+    pub modifiers: Vec<Modifier>
+    /// Czy zabraknięcie najwyżej 5 daje sukces z kosztem.
+    pub cost: bool
+}
+
+pub const COST_MARGIN: i32 = 5
+
+pub fn Odds.total(o: Odds) -> i32 {
+    let sum = o.bonus
+    for m in o.modifiers { sum += m.by }
+    sum
+}
+
+/// Najmniejszy wynik kości, który wystarcza, od 2 do 20: 1 zawsze przegrywa, a 20 zawsze wygrywa.
+pub fn Odds.need(o: Odds) -> i32 { std.num.clamp(o.dc - o.total(), 2, 20) }
+
+/// Szansa w procentach. Iskra to dwa rzuty, z których liczy się lepszy.
+priv fn percent(need: i32, spark: bool) -> i32 {
+    let miss = need - 1
+    if spark { (400 - miss * miss) / 4 } else { (20 - miss) * 5 }
+}
+
+pub fn Odds.chance(o: Odds, spark: bool) -> i32 { percent(o.need(), spark) }
+
+/// Szansa na sukces z kosztem, bez pełnych sukcesów.
+pub fn Odds.cost_chance(o: Odds, spark: bool) -> i32 {
+    if !o.cost { return 0 }
+    percent(std.num.clamp(o.dc - o.total() - COST_MARGIN, 2, 20), spark) - o.chance(spark)
+}
+
+@derive(Eq, Show)
+pub struct Roll { pub dice: Vec<i32>, pub kept: i32, pub total: i32, pub dc: i32, pub grade: Grade }
+
+pub fn Odds.roll(o: Odds, mut rng: Rng, spark: bool) -> Roll {
+    let first = rng.die(20)
+    let dice: Vec<i32> = [first]
+    if spark { dice.push(rng.die(20)) }
+    let kept = if spark { std.num.max(first, dice[1]) } else { first }
+    let total = kept + o.total()
+    let grade: Grade = if kept == 20 { .Triumph }
+        else if kept == 1 { .Failure }
+        else if total >= o.dc { .Success }
+        else if o.cost && total >= o.dc - COST_MARGIN { .Cost }
+        else { .Failure }
+    Roll { dice: move dice, kept, total, dc: o.dc, grade }
+}
