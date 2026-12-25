@@ -1,14 +1,6 @@
 /// Wejście i wyjście paska: jedna klatka danych daje HTML stałych obszarów strony.
 namespace krypta.hud
 
-/// Punkt na ekranie nad głową figurki, w promilach szerokości i wysokości. Podaje go scena.
-@derive(Copy, Eq, Show)
-pub struct Point { pub x: i32, pub y: i32 }
-
-/// Gdzie na ekranie stoi istota albo rzecz. Brak punktu znaczy, że jest za kamerą.
-@derive(Eq, Show)
-pub struct Spot { pub id: str, pub at: Option<Point> }
-
 pub struct Frame {
     pub desk: krypta.desk.Desk
     /// Brak widoku przed rozpoczęciem gry.
@@ -24,9 +16,6 @@ pub struct Frame {
     pub heroes: Vec<krypta.core.HeroSpec> = []
     /// Wrogowie w kręgu hałasu drużyny.
     pub heard: Vec<str> = []
-    pub spots: Vec<Spot> = []
-    /// Położenie rzeczy, nad którymi może stanąć podpis.
-    pub thing_spots: Vec<Spot> = []
 }
 
 /// Zawartość elementu o stałym `id`. Pusty `html` znaczy, że obszar jest teraz pusty.
@@ -34,9 +23,18 @@ pub struct Frame {
 pub struct Region { pub id: str, pub html: str }
 
 /// Kolejność obszarów na stronie, a więc i kolejność fokusu.
-pub const REGIONS: [str; 15] = [
-    "alert", "place", "tools", "order", "turn", "labels", "targets", "talk", "camp", "card", "bubble", "tip", "bar", "cover", "sheet",
+pub const REGIONS: [str; 16] = [
+    "alert", "place", "tools", "order", "turn", "spot", "labels", "targets", "talk", "camp", "card", "bubble", "tip", "bar", "cover", "sheet",
 ]
+
+/// Czy widać planszę z figurkami, którym należą się napisy: nie w rozmowie, nie w kaplicy i nie na końcu.
+priv fn field(v: krypta.core.View) -> bool { v.mode != .Talk && v.mode != .Over && !krypta.desk.camping(v) }
+
+/// Czy plansza jest na wierzchu i słucha klawiatury: przy stole, bez arkusza, rozmowy i ekranu końca.
+pub fn uncovered(f: Frame) -> bool {
+    let .Some(v) = f.view else { return false }
+    f.desk.screen is .Table { .. } && open_key(f).is_none() && v.mode is .Explore | .Battle
+}
 
 /// Obszar przy stole; poza stołem i bez widoku wszystkie są puste.
 priv fn table(f: Frame, id: str) -> str {
@@ -44,14 +42,14 @@ priv fn table(f: Frame, id: str) -> str {
     let .Some(v) = f.view else { return "" }
     if v.mode == .Over { return "" }
     let play = krypta.desk.in_turn(v, held)
-    let field = v.mode != .Talk && !krypta.desk.camping(v)
     match id {
         "place" => place(v)
         "tools" => tools()
         "order" => order(v)
         "turn" => turn(v)
-        "labels" => if field { labels(f, v, play) } else { "" }
-        "targets" => if field || krypta.desk.camping(v) { targets(f, v, play) } else { "" }
+        "spot" => if v.mode == .Talk { "" } else { spot(f, v, play) }
+        "labels" => if field(v) { labels(f, v, play) } else { "" }
+        "targets" => if field(v) || krypta.desk.camping(v) { targets(f, v, play) } else { "" }
         "talk" => talk(v)
         "camp" => camp(f, v, play)
         "card" => card(f, v, play)
@@ -87,11 +85,12 @@ priv fn flag(name: str, on: bool) -> Mark { Mark { name: name.clone(), value: if
 pub fn marks(f: Frame) -> Vec<Mark> {
     let screen = match f.desk.screen { .Start => "start", .Missions => "missions", .Table { .. } => "table" }
     let mode: Option<str> = .None
-    let card = false
+    let card: Option<str> = .None
     if f.desk.screen is .Table { play } {
         if f.view is .Some(v) {
             mode = .Some(match v.mode { .Explore => if v.safe { "camp" } else { "explore" }, .Battle => "battle", .Talk => "talk", .Over => "over" })
-            card = krypta.desk.in_turn(v, play).carded().is_some() && v.mode != .Over
+            let now = krypta.desk.in_turn(v, play)
+            if now.carded().is_some() && v.mode != .Over { card = .Some(if now.aim is .Resolved { .. } { "result" } else { "" }) }
         }
     }
     let sheet = open_key(f)
@@ -99,7 +98,8 @@ pub fn marks(f: Frame) -> Vec<Mark> {
         Mark { name: "data-screen", value: .Some(screen) },
         Mark { name: "data-mode", value: move mode },
         Mark { name: "data-sheet", value: move sheet },
-        flag("data-card", card),
+        // Karta z wynikiem niczego już nie pyta, więc rozmowa może stać obok niej także na wąskim ekranie.
+        Mark { name: "data-card", value: move card },
         Mark { name: "data-text", value: .Some("${f.desk.settings.text.percent()}") },
         flag("data-calm", f.desk.settings.calm),
         flag("data-contrast", f.desk.settings.contrast),

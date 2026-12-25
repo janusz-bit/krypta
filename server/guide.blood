@@ -402,7 +402,7 @@ pub fn catalog() -> mcp.Catalog fails { mcp.Error } {
         tool("direct", "Ingerencja mistrza gry: kwestie, posiłki w ramach budżetu, cele i zmiany w świecie. Błąd w jednym skutku cofa wszystkie.",
             Input { fields: "\"effects\":{\"type\":\"array\",${effects}\"items\":{\"type\":\"object\",\"properties\":{\"type\":{\"type\":\"string\"}},\"required\":[\"type\"]},\"description\":\"Skutki wykonywane po kolei; rodzaje opisuje mission_guide.\"}", required: "\"effects\"" })?,
         tool("control", "Wybiera, kto gra wrogami albo bohaterem.",
-            Input { fields: "\"who\":{\"type\":\"string\",\"description\":\"`enemies` albo identyfikator bohatera.\"},\"by\":{\"type\":\"string\",${enum_of(tags(book, "Controller"))},\"description\":\"Człowiek, ty albo wbudowany bot.\"}", required: "\"who\",\"by\"" })?,
+            Input { fields: "\"who\":{\"type\":\"string\",\"description\":\"`enemies` albo identyfikator bohatera.\"},\"by\":{\"type\":\"string\",${enum_of(tags(book, "Controller"))},\"description\":\"Bohaterem gra człowiek (`player`) albo ty (`agent`), wrogami wbudowany bot albo ty.\"}", required: "\"who\",\"by\"" })?,
         tool("wait_for_change", "Czeka, aż stół się zmieni, i opisuje, co się stało. Używaj zamiast odpytywania get_state.",
             Input { fields: "\"since\":{\"type\":\"integer\",\"description\":\"Numer wersji z poprzedniej odpowiedzi; bez niego liczy się bieżący.\"},\"timeout_seconds\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":50,\"description\":\"Domyślnie 30.\"},${PERSPECTIVE}" })?,
         tool("list_missions", "Zapisane scenariusze: identyfikator, tytuł i wstęp.", Input {})?,

@@ -163,6 +163,16 @@ test "czynności bez reguł odmawiają zrozumiale" {
     assert !direct.is_empty() && bot.contains("agent") && g.checksum() == before
 }
 
+test "człowiek nie gra wrogami: odmowa mówi, kto może, i niczego nie zmienia, także w walce" {
+    let g = duel(skeleton_hall(), "bran")
+    for by in [Controller.Bot, .Agent] {
+        let _ = run(mut g, .Control { who: "enemies", by })
+        let before = g.checksum()
+        let why = try { let _ = g.apply(.Control { who: "enemies", by: .Player })?; "" } catch { Refusal { why } => why }
+        assert why == "Wrogami gra bot albo agent." && g.checksum() == before && g.view(.Director).enemies == by
+    }
+}
+
 test "agent przejmuje wrogów i oddaje ich botowi" {
     let g = duel(skeleton_hall(), "bran")
     let _ = act_now(mut g, .EndTurn("bran"))

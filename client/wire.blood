@@ -1,0 +1,112 @@
+/// Połączenie z serwerem jako maszyna stanów: strona mówi, co się stało z kanałem, a w odpowiedzi dostaje,
+/// co z nim zrobić. Bez sieci i zegara, więc testy przechodzą wszystkie kolejności zerwania i powrotu.
+namespace krypta.client
+
+/// Tyle czeka się przed kolejną próbą.
+const RETRY_MS: u32 = 1500
+/// Tyle ma kanał na otwarcie, a potem na całe powitanie. Dłużej nie czeka nikt: ani ekran wczytywania, ani gra.
+const OPEN_MS: u32 = 8000
+const GREETING_MS: u32 = 15000
+
+@derive(Copy, Eq, Show)
+pub enum Phase {
+    /// Kanał się otwiera.
+    Opening
+    /// Otwarty, ale serwer nie powiedział jeszcze wszystkiego: powitanie kończy pierwsze `library`.
+    Greeting
+    Live
+    /// Zerwany, przerwa przed następną próbą.
+    Waiting
+    /// Karta jest ukryta i nie zajmuje serwerowi miejsca.
+    Hidden
+    /// Serwera nie ma: gra jest lokalna do końca wizyty.
+    Alone
+}
+
+/// Co zrobić po zdarzeniu.
+@derive(Copy, Eq, Show)
+pub enum Step { Open, Close, Alone, Lost, Greeted }
+
+@derive(Copy, Eq, Show)
+pub struct Wire {
+    pub phase: Phase = .Hidden
+    /// Milisekundy od wejścia w `phase`.
+    clock: u32 = 0
+    /// Kanał otworzył się choć raz, więc serwer jest. Po tym gra już nie przechodzi w lokalną.
+    met: bool = false
+    /// Gracz widzi komunikat o utraconym połączeniu.
+    pub lost: bool = false
+}
+
+priv fn Wire.enter(mut w: Wire, phase: Phase) {
+    w.phase = phase
+    w.clock = 0
+}
+
+/// Karta jest na ekranie: na początku i po powrocie z ukrycia.
+pub fn Wire.wake(mut w: Wire) -> Vec<Step> {
+    if w.phase != .Hidden { return [] }
+    w.enter(.Opening)
+    [.Open]
+}
+
+/// Karta zniknęła z ekranu. Gracz tego nie widzi, więc to jeszcze nie zerwanie.
+pub fn Wire.hide(mut w: Wire) -> Vec<Step> {
+    if w.phase is .Hidden | .Alone { return [] }
+    w.enter(.Hidden)
+    [.Close]
+}
+
+pub fn Wire.opened(mut w: Wire) -> Vec<Step> {
+    if w.phase != .Opening { return [] }
+    w.met = true
+    w.enter(.Greeting)
+    []
+}
+
+/// Kanał padł albo w ogóle się nie otworzył.
+pub fn Wire.broke(mut w: Wire) -> Vec<Step> {
+    if w.phase is .Hidden | .Alone | .Waiting { return [] }
+    if !w.met {
+        w.enter(.Alone)
+        return [.Close, .Alone]
+    }
+    w.enter(.Waiting)
+    let out: Vec<Step> = [.Close]
+    if !w.lost { out.push(.Lost) }
+    w.lost = true
+    out
+}
+
+/// Przyszło menu. Pierwsze po otwarciu kończy powitanie, każde następne to tylko nowa lista.
+pub fn Wire.library(mut w: Wire) -> Vec<Step> {
+    if w.phase != .Greeting { return [] }
+    w.enter(.Live)
+    w.lost = false
+    [.Greeted]
+}
+
+/// Stan karty rozjechał się ze stołem: połączenie od nowa przyniesie całość.
+pub fn Wire.resync(mut w: Wire) -> Vec<Step> {
+    if !(w.phase is .Greeting | .Live) { return [] }
+    w.enter(.Opening)
+    let out: Vec<Step> = [.Close]
+    if !w.lost { out.push(.Lost) }
+    w.lost = true
+    out.push(.Open)
+    out
+}
+
+/// Mija czas, gdy karta jest na ekranie.
+pub fn Wire.tick(mut w: Wire, ms: u32) -> Vec<Step> {
+    w.clock = std.num.min(w.clock.saturating_add(ms), 1_000_000)
+    match w.phase {
+        .Waiting if w.clock >= RETRY_MS => {
+            w.enter(.Opening)
+            [.Open]
+        }
+        .Opening if w.clock >= OPEN_MS => w.broke()
+        .Greeting if w.clock >= GREETING_MS => w.broke()
+        _ => []
+    }
+}

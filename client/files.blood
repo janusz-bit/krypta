@@ -1,0 +1,81 @@
+/// Modele i obrazki: najpierw to, co widać w pierwszym miejscu, reszta w tle.
+namespace krypta.client
+
+const CASTS: [krypta.stage.Cast; 8] = [.Fighter, .Wizard, .Rogue, .Villager, .Skeleton, .SkeletonArcher, .SkeletonMage, .SkeletonCaptain]
+
+struct Files {
+    /// Wiadomo już, czy jest serwer i czy jest gra: bez tego przycisk „Kontynuuj” doskakiwałby po chwili.
+    met: bool = false
+    asked: Vec<str> = []
+    /// Czego nie dało się pobrać.
+    late: Vec<Late> = []
+    here: Vec<str> = []
+}
+
+/// Nieudane pobranie: ile ich było i za ile milisekund następne.
+struct Late { model: str, tries: u32, left: u32 }
+
+/// Po tylu próbach gra zostaje bez tego modelu, a przerwa przed kolejną jest dwa razy dłuższa: 2, 4, 8 i 16 s.
+const FILE_TRIES: u32 = 5
+const FILE_RETRY_MS: u32 = 2000
+
+/// Wszystkie szkielety mają wspólny obrazek.
+priv fn picture(cast: krypta.stage.Cast) -> str {
+    match cast { .SkeletonArcher | .SkeletonMage | .SkeletonCaptain => "skeleton", _ => cast.file() }
+}
+
+priv fn Files.ask(mut f: Files, model: str, picture: str) -> Option<Act> {
+    if f.asked.contains(model) { return .None }
+    f.asked.push(model.clone())
+    .Some(.Load { names: "assets/models/$picture.png assets/models/$model.kmod" })
+}
+
+fn Files.arrived(mut f: Files, name: str) { f.here.push(name.replace(".kmod", "")) }
+
+/// Pliku nie ma. Gra idzie bez tej figurki i pyta o nią jeszcze parę razy, coraz rzadziej.
+fn Files.lost(mut f: Files, name: str) {
+    for cast in CASTS {
+        let model = cast.file()
+        if !name.ends_with("/$model.kmod") && !name.ends_with("/${picture(cast)}.png") { continue }
+        let i = f.late.find_index({ l => l.model == model }) ?? f.late.len()
+        if i == f.late.len() { f.late.push(Late { model: model.clone(), tries: 0, left: 0 }) }
+        f.late[i].left = FILE_RETRY_MS << f.late[i].tries
+        f.late[i].tries += 1
+    }
+}
+
+/// Upływ czasu: po przerwie o model wolno zapytać znowu.
+fn Files.wait(mut f: Files, ms: u32) {
+    for i in 0..f.late.len() {
+        if f.late[i].left == 0 { continue }
+        f.late[i].left = if f.late[i].left > ms { f.late[i].left - ms } else { 0 }
+        if f.late[i].left > 0 || f.late[i].tries >= FILE_TRIES { continue }
+        let model = f.late[i].model.clone()
+        f.asked.retain { x => x != model }
+    }
+}
+
+/// Wygląd istoty.
+fn cast_of(kind: krypta.core.Kind) -> krypta.stage.Cast {
+    match kind {
+        .Fighter => .Fighter, .Wizard => .Wizard, .Rogue => .Rogue, .Villager => .Villager, .Skeleton => .Skeleton
+        .SkeletonArcher => .SkeletonArcher, .SkeletonMage => .SkeletonMage, .SkeletonCaptain => .SkeletonCaptain
+    }
+}
+
+/// Prosi o brakujące pliki i chowa ekran wczytywania, gdy są już te, bez których nie ma czego pokazać.
+fn App.fetch(mut app: App) {
+    // Drużyna jest na ekranie w każdej misji, więc jej modele idą od razu.
+    let wanted: Vec<krypta.stage.Cast> = [.Fighter, .Wizard, .Rogue]
+    for f in app.figures { if !wanted.contains(f.cast) { wanted.push(f.cast) } }
+    if app.files.ask("board", "board") is .Some(act) { app.acts.push(act) }
+    for cast in wanted { if app.files.ask(cast.file(), picture(cast)) is .Some(act) { app.acts.push(act) } }
+    if !app.ready {
+        if !app.files.met || !app.files.here.contains("board") || wanted.any({ c => !app.files.here.contains(c.file()) }) { return }
+        app.ready = true
+        app.dirty = true
+        app.acts.push(.Ready)
+        return
+    }
+    for cast in CASTS { if app.files.ask(cast.file(), picture(cast)) is .Some(act) { app.acts.push(act) } }
+}

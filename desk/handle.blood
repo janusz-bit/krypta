@@ -16,6 +16,7 @@ pub fn Desk.handle(mut d: Desk, s: Scene, e: Event) -> Vec<Order> {
             d.pointer = .Mouse
             if table_of(d) is .Some(found) {
                 let p = found.clone()
+                p.steered = .None
                 hover(d, mut p, s, at)
                 d.screen = .Table { play: move p }
             }
@@ -27,7 +28,7 @@ pub fn Desk.handle(mut d: Desk, s: Scene, e: Event) -> Vec<Order> {
                 close_sheet(mut d, mut out)
             } else if table_of(d) is .Some(found) {
                 let p = found.clone()
-                if p.panel.is_some() { close_panel(d, mut p, mut out) } else { press(mut d, mut p, s, at, .Some(pointer), mut out) }
+                if p.panel.is_some() { close_panel(d, mut p, mut out) } else { p.steered = .None; press(mut d, mut p, s, at, .Some(pointer), mut out) }
                 d.screen = .Table { play: move p }
             }
         }
@@ -382,7 +383,9 @@ priv fn arrow(mut p: Play, s: Scene, v: krypta.core.View, dx: i32, dy: i32, mut 
     let at = krypta.core.Pos { x: std.num.clamp(start.x + dx, 0, s.size.x - 1), y: std.num.clamp(start.y + dy, 0, s.size.y - 1) }
     p.cursor = .Some(at)
     out.push(.Reveal { at })
-    match pick(v, s, p, at) {
+    let found = pick(v, s, p, at)
+    p.steered = .Some(match found { .Say { text } => text.clone(), .Lead { hero } => "Enter: prowadzi ${name_of(v, hero)}.", _ => "" })
+    match found {
         .Card { trial } => if !points_at(p.aim, trial.action()) { p.aim = .Pointed { trial: trial.clone() } }
         .Show { action } => p.aim = .Glance { action: action.clone() }
         .Nothing | .Lead { .. } | .Say { .. } => p.aim = .Idle

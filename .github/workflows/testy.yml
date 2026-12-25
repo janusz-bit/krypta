@@ -32,3 +32,14 @@ jobs:
         run: nix-shell --run 'blood test'
       - name: Serwer na prawdziwym gnieździe
         run: nix-shell --run 'node testy/mcp.mjs'
+      # Zwykły program z wiersza poleceń, bez npm: przeglądarkę daje obraz maszyny.
+      - name: Budowanie gry
+        run: nix-shell --run './build-gry.sh testy/misja'
+      - name: Nieudane budowanie nie psuje poprzedniego
+        run: nix-shell --run 'node testy/budowanie.mjs'
+      - name: Ten sam skrót natywnie i w WASM
+        run: nix-shell --run 'node testy/zgodnosc.mjs dist'
+      - name: Gra w Chromium
+        run: nix-shell --run 'node testy/gra.mjs --gotowe dist'
+      - name: Każdy ekran w pięciu rozmiarach
+        run: nix-shell --run 'node testy/ekrany.mjs --gotowe dist'

@@ -35,7 +35,8 @@ priv fn plain(html: str) -> str {
     for c in html.chars() {
         if c == '<' { inside = true } else if c == '>' { inside = false } else if !inside { out.push_scalar(c) }
     }
-    out.trim()
+    // Miękki łącznik widać dopiero na końcu wiersza.
+    out.replace("\u{ad}", "").trim()
 }
 
 priv fn doing(decision: krypta.desk.Decision) -> str { escape(std.json.encode(decision)) }
@@ -179,11 +180,23 @@ test "wybrana czynność i włączona pochodnia mają aria-pressed" {
     assert bar.contains("spala świecę")
 }
 
+test "każde długie słowo na pasku ma miejsce podziału, a samo słowo się nie zmienia" {
+    let labels: Vec<str> = ["Roztrzaskanie", "Odepchnij", "Podnieś", "Pochodnia", "Zakończ turę"]
+    let hands: Vec<krypta.core.AttackId> = [.Longsword, .Javelin, .FireBolt, .Quarterstaff, .Dagger, .ThrownKnife, .Fists, .Stone, .Shortsword, .Shortbow]
+    for a in hands { labels.push(capital(a.name())) }
+    let talents: Vec<krypta.core.Talent> = [.Guard, .Charge, .Hold, .Command, .Sculpt, .Snuffer, .Echo, .BoneReader, .Ambush, .LightFeet, .Vanish, .Tripwire]
+    for t in talents { labels.push(t.text().name.clone()) }
+    for label in labels {
+        assert soft(label).replace("\u{ad}", "") == label
+        for word in soft(label).split(" ") { assert word.contains("\u{ad}") || [c for c in word.chars()].len() < 9 }
+    }
+}
+
 test "pasek walki ma ataki, czar z komórkami i jeden przycisk na czynność" {
     let f = krypta.hud.sample.battle()
     let bar = part(f, "bar")
     for word in ["Długi miecz", "Oszczep", "Sprint", "Odepchnij", "Podnieś", "Kamyk", "Rozkaz", "Zakończ turę", "leży", "18/28", "KP 18"] {
-        assert bar.contains(word)
+        assert plain(bar).contains(word)
     }
     assert bar.count(" id=\"act-attack-longsword\"") == 1
     assert bar.contains(doing(.Play { action: .EndTurn { unit: "bran" } }))
@@ -263,7 +276,7 @@ test "karta próby pokazuje rachunek, stawkę i iskrę" {
     assert !card.contains("Dwa rzuty") && !card.contains("Uderz")
     assert card.contains(doing(.Point { trial: .Use { unit: "ilsa", thing: "krata", verb: .Unlock } }))
     assert card.contains(doing(.Confirm { trial: card_of(f) })) && card.contains(doing(.Spark)) && card.contains(doing(.Cancel))
-    assert root(f).contains("data-card")
+    assert root(f).contains(" data-card data-text")
 
     let lit = part(with_play(krypta.hud.sample.trial(), krypta.desk.Play {
         leader: "bran", aim: .Pointed { trial: .Use { unit: "mira", thing: "krata", verb: .Unlock, spark: true } }
@@ -289,6 +302,12 @@ test "bez iskier karta nie ma przełącznika" {
     }
     let card = part(f, "card")
     assert !card.contains("card-spark") && !card.contains("Użyj iskry") && card.contains(doing(.Confirm { trial: card_of(f) }))
+}
+
+test "strona odróżnia kartę z wynikiem od karty z pytaniem o rzut" {
+    assert root(answering()).contains(" data-card data-text")
+    assert root(resolved()).contains(" data-card=\"result\" data-text")
+    assert !root(krypta.hud.sample.talk()).contains("data-card")
 }
 
 test "wynik na karcie ma kość, sumę z progiem i słowo" {
@@ -417,7 +436,6 @@ test "etykiety nad figurkami mówią stan słowem" {
     assert labels.count("usłyszy") == 1 && !labels.contains("%<")
     let battle = part(krypta.hud.sample.strike(), "labels")
     assert battle.contains("65%") && battle.contains("Zimny krąg") && battle.contains("leży")
-    assert battle.contains("--x:58.0%")
 }
 
 test "lista celów to prawdziwe przyciski z odległością i szansą" {
@@ -464,7 +482,9 @@ test "ustawienia mają dostępność, wyzwanie i stół" {
     }
     assert sheet.contains(doing(.Set { change: .Text { scale: .Largest } }))
     assert sheet.contains(doing(.Seat { who: "enemies", by: .Bot })) && sheet.contains(doing(.Seat { who: "ilsa", by: .Player }))
-    assert !sheet.contains(doing(.Seat { who: "bran", by: .Bot }))
+    // Bohaterem nie gra bot, a wrogami człowiek.
+    assert !sheet.contains(doing(.Seat { who: "bran", by: .Bot })) && !sheet.contains(doing(.Seat { who: "enemies", by: .Player }))
+    assert sheet.contains(doing(.Seat { who: "enemies", by: .Agent })) && sheet.count(">Ty</span>") == 3
     let before = part(with_sheet(krypta.hud.sample.start(false), .Settings), "sheet")
     assert before.contains("Wyzwanie") && !before.contains("Stół")
 }
@@ -530,7 +550,7 @@ priv fn poisoned() -> Vec<Frame> {
     for f in every_frame() {
         let bad = Frame {
             desk: f.desk.clone(), view: f.view.clone(), legal: f.legal.clone(), log: [EVIL], said: f.said.clone(),
-            library: f.library.clone(), heroes: f.heroes.clone(), heard: f.heard.clone(), spots: f.spots.clone(),
+            library: f.library.clone(), heroes: f.heroes.clone(), heard: f.heard.clone(),
         }
         if f.said is .Some(_) { bad.said = .Some(krypta.core.Spoken { who: "bran", name: EVIL, text: EVIL }) }
         if bad.view is .Some(v) {
@@ -620,7 +640,6 @@ test "identyfikator ze scenariusza nie wychodzi poza atrybut" {
         w.order[1] = "x\" onclick=\"y"
         f.view = .Some(move w)
     }
-    f.spots = [Spot { id: "x\" onclick=\"y", at: .Some(Point { x: 1, y: 2 }) }]
     let html = page(f)
     assert !html.contains("onclick=\"y") && html.contains("label-x--onclick--y")
 }
@@ -664,7 +683,7 @@ test "tura z czarem ma komórki, pomoc stojącemu, kamyk i powód z rdzenia" {
     assert cast.contains(doing(.Arm { tool: .Cast }))
     assert plain(help).contains("Pomóż") && !plain(help).contains("Podnieś") && help.contains(doing(.Arm { tool: .Help }))
     assert help.contains(" aria-pressed=\"false\"") && help.contains("i-help")
-    assert bar.contains(doing(.Arm { tool: .Throw })) && bar.contains("Kamyk") && bar.contains("Ognisty pocisk")
+    assert bar.contains(doing(.Arm { tool: .Throw })) && bar.contains("Kamyk") && plain(bar).contains("Ognisty pocisk")
     assert dash.contains(" data-why=\"Ilsa nie ma już akcji w tej turze.\"") && !dash.contains(" data-do=")
     assert bar.contains(doing(.Play { action: .EndTurn { unit: "ilsa" } }))
     // Wybrany czar zawęża listę celów do czaru, a czar celuje w pole, nie w istotę.
@@ -719,6 +738,48 @@ test "talenty pokazują wszystkie progi, więc pierwszy da się zmienić po drug
     assert plain(part(krypta.hud.sample.chapel(), "camp")).contains("Zmień talent: Mira")
 }
 
+/// Ta sama klatka bez istot z listy.
+priv fn without(move f: Frame, gone: Vec<str>) -> Frame {
+    if f.view is .Some(v) {
+        let next = v.clone()
+        next.units.retain { u => !gone.contains(u.id) }
+        f.view = .Some(move next)
+    }
+    f
+}
+
+/// Rozmowa z kimś zza zamkniętych drzwi: nie ma go w widoku, więc zna go tylko jego kwestia.
+priv fn unseen(move said: Vec<krypta.core.Spoken>) -> Frame {
+    let f = krypta.hud.sample.talk()
+    if f.view is .Some(v) {
+        let next = v.clone()
+        next.talk = .Some(krypta.core.TalkView { with: "wiezien", said: move said, choices: [] })
+        f.view = .Some(move next)
+    }
+    f
+}
+
+test "rozmówca, którego nie widać, ma imię ze swojej kwestii, a nie identyfikator" {
+    let bran = krypta.core.Spoken { who: "bran", name: "Bran", text: "Kto cię zamknął?" }
+    let html = part(unseen([bran.clone(), krypta.core.Spoken { who: "wiezien", name: "Więźniarka", text: "Panowie z warty." }]), "talk")
+    assert html.contains("id=\"talk-name\">Więźniarka</h2>") && !html.contains("wiezien")
+    assert html.contains("<p class=\"line\">Panowie z warty.</p>") && html.contains(">Bran</b>")
+
+    // Gdy na ekranie mówi sama drużyna, nagłówek ma pierwszego z mówiących, a jego kwestia jest główna.
+    let ours = part(unseen([bran.clone()]), "talk")
+    assert ours.contains("id=\"talk-name\">Bran</h2>") && !ours.contains("wiezien")
+    assert ours.contains("<p class=\"line\">Kto cię zamknął?</p>")
+}
+
+test "pod odpowiedzią nie ma sprawy bohatera, którego nie ma w drużynie" {
+    let f = krypta.hud.sample.talk()
+    assert part(f, "talk").contains("Mira · wolność")
+    let html = part(without(f.clone(), ["mira"]), "talk")
+    assert !html.contains("wolność") && !html.contains("mira") && html.contains("Bran · przysięga")
+    let stranger = without(f.clone(), ["bran", "ilsa", "mira"])
+    assert !part(stranger, "talk").contains("class=\"stakes\"")
+}
+
 test "w rozmowie z towarzyszem jego kwestie są główne, a wtrąca się reszta" {
     let talk = part(krypta.hud.sample.companion(), "talk")
     assert talk.count("class=\"aside\"") == 1 && talk.count("class=\"line\"") == 2
@@ -739,19 +800,64 @@ test "nad palną rzeczą stoi zapali się, a nad celem próby szansa" {
     assert gate.contains("Krata") && gate.contains("65%<") && gate.contains("zapali się")
 }
 
-test "etykieta poza ekranem albo za kamerą znika, a ujemne położenie nie psuje stylu" {
-    let f = krypta.hud.sample.explore()
-    f.spots = [
-        Spot { id: "bran", at: .Some(Point { x: -5, y: 400 }) },
-        Spot { id: "ilsa", at: .Some(Point { x: 500, y: 1001 }) },
-        Spot { id: "mira", at: .None },
-        Spot { id: "straznik-1", at: .Some(Point { x: 0, y: 1000 }) },
-        Spot { id: "straznik-2", at: .Some(Point { x: 5, y: 42 }) },
+/// Kolejne `id` bezpośrednich elementów obszaru etykiet.
+priv fn label_ids(html: str) -> Vec<str> { [cut[9..cut.len() - 1].clone() for cut in cuts(html, "<div id=\"", "\"")] }
+
+test "położenia nie ma w HTML-u, a spis napisów zgadza się z elementami co do kolejności" {
+    let checked: u64 = 0
+    for f in every_frame() {
+        let html = part(f, "labels")
+        assert !html.contains("style=") && !html.contains("--x")
+        assert label_ids(html) == [t.id.clone() for t in tags(f)]
+        checked += tags(f).len()
+    }
+    assert checked > 100
+}
+
+test "gdy brakuje miejsca, najpierw ustępują rzeczy, potem postronni, a cel i działający na końcu" {
+    // Bran działa i celuje w strażnika.
+    let f = krypta.hud.sample.strike()
+    if f.view is .Some(v) {
+        let w = v.clone()
+        w.units[2].side = .Others
+        f.view = .Some(move w)
+    }
+    let list = tags(f)
+    assert weight(list, "label-bran") == weight(list, "label-straznik-1")
+    assert weight(list, "label-straznik-1") > weight(list, "label-lucznik")
+    assert weight(list, "label-lucznik") > weight(list, "label-mira")
+    // Rzecz, na której otwarta jest karta, jest celem, a palna obok zwykłą rzeczą.
+    let gate = tags(krypta.hud.sample.trial())
+    assert weight(gate, "label-thing-krata") > weight(gate, "label-straznik-1")
+    assert weight(gate, "label-thing-oliwa") < weight(list, "label-mira")
+}
+
+priv fn weight(list: Vec<Tag>, id: str) -> i32 {
+    for t in list { if t.id == id { return t.weight } }
+    assert "nie ma $id" == ""
+    -1
+}
+
+test "zapowiedź niewidzianego sprawcy ma podpis nad środkiem swoich pól" {
+    let f = krypta.hud.sample.battle()
+    if f.view is .Some(v) {
+        let w = v.clone()
+        let tiles: Vec<krypta.core.Pos> = [krypta.core.Pos { x: 5, y: 4 }, krypta.core.Pos { x: 5, y: 5 }]
+        w.threats = [krypta.core.Threat { name: "Zimny krąg", tiles, dice: krypta.core.Dice { count: 3, sides: 6 } }]
+        f.view = .Some(move w)
+    }
+    let last = tags(f)[tags(f).len() - 1].clone()
+    assert last.anchor == .Tile(krypta.core.Pos { x: 5, y: 4 }) && last.id == "label-threat-0"
+    assert part(f, "labels").contains("<div id=\"label-threat-0\" class=\"over foe threat\"><span class=\"over-threat\">Zimny krąg</span></div>")
+}
+
+test "liczby nad głowami: obrażenia, trafienie krytyczne, pudło, leczenie i słowo" {
+    let list = [
+        Float { serial: 7, pop: .Harm { amount: 5, crit: false } }, Float { serial: 8, pop: .Harm { amount: 12, crit: true } }
+        Float { serial: 9, pop: .Miss }, Float { serial: 10, pop: .Heal(3) }, Float { serial: 11, pop: .Word("<Echo>") }
     ]
-    f.thing_spots = [Spot { id: "oliwa", at: .Some(Point { x: 1200, y: 10 }) }]
-    let labels = part(f, "labels")
-    for gone in ["label-bran", "label-ilsa", "label-mira", "label-thing-oliwa", "-."] { assert !labels.contains(gone) }
-    assert labels.contains("--x:0.0%;--y:100.0%") && labels.contains("--x:0.5%;--y:4.2%")
+    let html = floats(list)
+    for want in [">5<", ">12!<", ">pudło<", ">+3<", ">&lt;Echo&gt;<", "id=\"float-7\"", "id=\"float-11\""] { assert "$want ${html.contains(want)}" == "$want true" }
 }
 
 test "identyfikator ze scenariusza jest bezpieczny także w decyzji przycisku" {
@@ -764,7 +870,6 @@ test "identyfikator ze scenariusza jest bezpieczny także w decyzji przycisku" {
         f.view = .Some(move w)
     }
     f.legal[0].deeds[0].action = .Attack { unit: "bran", attack: "longsword", target: evil.clone() }
-    f.spots = [Spot { id: evil.clone(), at: .Some(Point { x: 10, y: 20 }) }]
     let html = page(with_play(move f, krypta.desk.Play {
         leader: "bran", tool: .Some(.Attack { attack: "longsword" })
         aim: .Pointed { trial: .Attack { unit: "bran", attack: "longsword", target: evil.clone() } }

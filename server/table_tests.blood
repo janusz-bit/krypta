@@ -21,7 +21,7 @@ test "po restarcie stół wraca z tą samą rozgrywką, a stary numer wersji nie
             defer lab.close()
             let watcher = card(mut lab)?
             let frames = frames_of(lab, watcher)
-            let .Table { version, session } = frames[1] else { assert false; return }
+            let .Table { version, session } = frames[0] else { assert false; return }
             assert version == 3
             assert std.json.encode(session.clone()) == before
             // Przed restartem stół miał wersję 5: z takim numerem odpowiedź przychodzi od razu.

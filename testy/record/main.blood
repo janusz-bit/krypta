@@ -1,0 +1,70 @@
+/// `blood run --release krypta.testy.record.main -- KATALOG SCENARIUSZ...`
+///
+/// Zapisuje w katalogu 50 rozgrywek jako `krypta.core.Session`: na zmianę bot drużyny i losowe dozwolone
+/// czynności, po kolei na każdym scenariuszu. Skrót w zapisie liczy program natywny.
+namespace krypta.testy.record
+
+const GAMES: u32 = 50
+const COMMANDS: u32 = 80
+
+/// Losowa dozwolona czynność; nic, gdy nikt z graczy nie ma teraz głosu.
+priv fn any_deed(g: krypta.core.Game, mut dice: krypta.core.Rng) -> Option<krypta.core.Command> {
+    let v = g.view(.Party)
+    if v.talk is .Some(t) {
+        let open = [c.clone() for c in t.choices if c.locked.is_empty()]
+        if open.is_empty() { return .None }
+        let c = open[pick(mut dice, open.len())]
+        return .Some(.Act { action: .Choose { choice: c.index, hero: if c.previews.is_empty() { "" } else { c.previews[0].who.clone() }, spark: v.sparks > 0 && !c.previews.is_empty() && dice.die(2) == 1 } })
+    }
+    let out: Vec<krypta.core.Command> = []
+    for u in v.units {
+        if u.side != .Party || (v.mode == .Battle && u.id != v.current) { continue }
+        let l = g.legal(u.id)
+        for d in l.deeds {
+            if d.reason.is_empty() && d.from == u.at && !(d.action is .March { .. } | .Cast { .. } | .Throw { .. }) { out.push(.Act { action: d.action.clone() }) }
+        }
+        for m in l.moves { if dice.die(8) == 1 { out.push(.Act { action: if v.mode == .Battle { .Move { unit: u.id.clone(), to: m.to } } else { .March { unit: u.id.clone(), to: m.to } } }) } }
+        for at in l.aims { if dice.die(10) == 1 { out.push(.Act { action: .Cast { unit: u.id.clone(), at } }) } }
+        for at in g.throws(u.id) { if dice.die(30) == 1 { out.push(.Act { action: .Throw { unit: u.id.clone(), at } }) } }
+    }
+    if out.is_empty() { .None } else { .Some(out[pick(mut dice, out.len())].clone()) }
+}
+
+priv fn pick(mut dice: krypta.core.Rng, n: u64) -> u64 { (dice.die(n.to_i32()) - 1).to_u64() }
+
+priv fn record(scenario: krypta.core.Scenario, seed: u32, bot: bool) -> krypta.core.Session fails { krypta.core.Refusal } {
+    let setup = krypta.core.Setup { seed, challenge: if seed % 3 == 0 { .Story } else if seed % 3 == 1 { .Journey } else { .Trial } }
+    let (g, _) = krypta.core.Game.new(scenario.clone(), setup)?
+    let commands: Vec<krypta.core.Command> = []
+    let mind = krypta.core.Mind.new(g.world, seed)
+    let dice = krypta.core.Rng.new(seed ^ 0x5eed)
+    for _ in 0..COMMANDS {
+        if !g.state.ending.is_empty() { break }
+        let command = if !bot && any_deed(g, mut dice) is .Some(c) { c } else { krypta.core.party_command(g.world, g.state, mut mind) }
+        let outcome = try g.apply(command)
+        if move outcome is .Ok(_) { commands.push(command) }
+    }
+    krypta.core.Session { scenario: scenario.clone(), setup, commands, checksum: g.checksum() }
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
+    let args = std.os.args()
+    if args.len() < 2 {
+        std.sys.Stdio.eprintln("Użycie: blood run krypta.testy.record.main -- KATALOG SCENARIUSZ...")
+        return 2
+    }
+    try {
+        let scenarios: Vec<krypta.core.Scenario> = []
+        for i in 1..args.len() { scenarios.push(std.json.decode(std.sys.Fs.read_text(args[i])?)?) }
+        std.sys.Fs.make_dir_all(args[0])?
+        for n in 0..GAMES {
+            let session = record(scenarios[n.to_u64() % scenarios.len()], n + 1, n % 4 < 2)?
+            std.sys.write_text(std.path.join(args[0], "$n.json"), std.json.encode(session))?
+        }
+        0
+    } catch {
+        std.sys.IoError { path, .. } => { std.sys.Stdio.eprintln("Nie da się odczytać albo zapisać: $path"); 1 }
+        std.Malformed { .. } | std.json.Bad { .. } => { std.sys.Stdio.eprintln("Scenariusza nie da się odczytać."); 1 }
+        krypta.core.Refusal { why } => { std.sys.Stdio.eprintln(why); 1 }
+    }
+}

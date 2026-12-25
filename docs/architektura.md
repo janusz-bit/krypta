@@ -31,7 +31,10 @@ Każdy katalog to osobny pakiet Blood z własnym `package.blood` i osobny zakres
 | `hud/preview/` | `krypta.hud.preview` | zapisuje wszystkie ekrany jako strony do obejrzenia | `hud` | pliki |
 | `sound/` | `krypta.sound` | synteza efektów i tła w 48 kHz (bez plików i bez zdarzeń gry); klient liczy je w Web Workerze z drugą instancją modułu | `audio` | `Fs` (wymóg `audio`) |
 | `sound/preview/` | `krypta.sound.preview` | zapisuje wszystkie efekty i pętle jako WAV i stronę do odsłuchu | `sound`, `audio` | pliki |
-| `client/` | `krypta.client` | moduł WASM: łączy powyższe, odtwarza zdarzenia, łączy się z serwerem albo gra lokalnie | wszystkie | brak, `ffi` |
+| `client/` | `krypta.client` | klient bez przeglądarki: rozgrywka, odtwarzanie zdarzeń, połączenie, gra lokalna, napisy, dźwięki; to, co ma zrobić strona, oddaje listą `Act` | `core`, `desk`, `hud`, `stage`, `sound` | `Fs` (wymóg `audio`) |
+| `client/web/` | `krypta.client.web` | moduł WASM: eksporty `app_*` i usługa strony `page_*` | `client`, `stage/web` | `ffi` |
+| `client/shelf/` | `krypta.client.shelf` | sprawdza scenariusze i układa je ze spisem obok strony, dla gry bez serwera | `core` | pliki |
+| `testy/record/` | `krypta.testy.record` | nagrywa gry natywnie do porównania z WASM | `core` | pliki |
 | `editor/` | `krypta.editor` | szkic, adresy, zmiany i historia ([edytor.md](edytor.md)); bez plików, sieci i zegara *(w budowie)* | `core` | brak |
 | `server/` | `krypta.server` | wspólny stół na `127.0.0.1`: strona, wypychanie zmian, MCP | `core`, `http`, `mcp` | sieć, pliki, zegar |
 | `tools/` | `krypta.tools` | przygotowanie modeli z KayKit, kontrola i wyważanie scenariuszy z wiersza poleceń | `core`, `models`, `image` | pliki |
@@ -101,9 +104,35 @@ Nowy wariant bez komentarza wywraca test. Do przewodnika i schematów trafia bez
 
 - `stage` nie zna `core`. Dostaje pola, wysokości, jasność 0-255, figurki (`id`, model, animacja, położenie, obrót, barwa podstawki, pochodnia) i obszary do podświetlenia. Oddaje pole pod kursorem i położenie punktu na ekranie; punktu za kamerą nie ma. Grafikę woła przez usługę `Gpu`; testy podstawiają warstwę, która zapisuje wywołania. `open` czyści figurki, obszary i mgłę, więc po nim trzeba podać wszystko od nowa.
 - `desk` jest maszyną stanów bez grafiki, sieci i zegara. Całe wejście to `Desk.handle(scene, event) -> Vec<Order>` (`desk/event.blood`), więc test to ciąg zdarzeń, oczekiwane polecenia i to, co widać w `hud.regions`. Typy stanu (`desk/state.blood`) nie pozwalają zapisać karty bez rzutu ani arkusza stołu poza grą.
-  - Klient podaje scenę z `d.scene(game)`, zawsze tę, którą gracz widzi, także na ekranie początkowym, gdy ma już grę. Liczy ją po zmianie stanu, prowadzącego albo tury, a nie przy każdym zdarzeniu. Drogę, obszar czaru i krąg hałasu do narysowania bierze z `Game` według `aim`, a palne rzeczy z `krypta.desk.kindling`.
+  - Klient podaje scenę z `d.scene(game)`, zawsze tę, którą gracz widzi, także na ekranie początkowym, gdy ma już grę. Liczy ją po zmianie stanu, a po zmianie prowadzącego woła tylko `Desk.regrip` (pola rzutu i linki). Dokąd prowadzi droga, mówi `Desk.heading`; ją, obszar czaru i krąg hałasu bierze z `Game`, a palne rzeczy z `krypta.desk.kindling`.
 - `hud.regions(Frame)` zwraca HTML 15 stałych obszarów zawsze w tej samej kolejności, a `hud.marks(Frame)` znaczniki elementu `<html>`, po których styl rozpoznaje ekran, tryb i ustawienia. Elementy mają stałe `id`, a przyciski `data-do` z gotową `krypta.desk.Decision`. Obszar `turn` jest tylko dla czytnika: ogłasza zmianę tury.
-- `client` odtwarza zdarzenia po kolei. Dopóki trwa odtwarzanie, `hud` pokazuje stan sprzed zdarzenia, a po nim wyrównuje się ze stanem rdzenia.
+- `hud.regions` nie zna położenia napisów nad figurkami. `hud.tags(Frame)` mówi, nad czym stoi każdy z nich i który ustępuje, gdy brakuje miejsca, a `hud.floats` daje HTML liczb obrażeń. Miejsca liczy klient (`client/stickers.blood`), strona tylko mierzy elementy i je przesuwa.
+
+## Klient
+
+**Trzy stany** (`client/story.blood`). `truth` to stan po wszystkich przyjętych komendach, `game` to ten, który gracz widzi i z którego stół liczy, co wolno, a `mid` to `game` z naniesionymi zdarzeniami, które właśnie się odtwarzają. Z `mid` są figurki, PW, obecność, tura i runda, światło, mgła i rzeczy; cele, zegary, zapasy, rozmowa i czynności zostają sprzed komendy. Gdy tura na ekranie należy już do kogoś innego, pasek nie ma czynności.
+
+**Komenda** idzie zawsze tą samą drogą, własna, agenta i mistrza gry: `Story.apply` na `truth`, porównanie skrótu, zdarzenia na kolejkę (`client/replay.blood`). Po ostatnim wszystkie trzy stany się schodzą, a stół dostaje `Table`. Zdarzenia z `seen: false` odpadają od razu.
+
+**Odtwarzanie.**
+
+- Jedno po drugim, a nadwyżka czasu przechodzi na następne. Kroki różnych istot, które następują po sobie, dzieją się naraz; tak samo pojawienia się i zniknięcia.
+- Każdy rodzaj zdarzenia ma wiersz w `client/events.blood`; nowy nie skompiluje się bez obsługi.
+- Gdy za odtwarzaną komendą czeka już następna, a do pokazania zostało ponad 80 zdarzeń, gra przeskakuje do końca bez dymków, dźwięków i ciał. Jedna długa komenda nie jest zaległością.
+- Kwestia czeka na przeczytanie tylko wtedy, gdy po niej w tej samej komendzie coś się jeszcze dzieje na planszy. Dymek z końca komendy nie wstrzymuje gracza. Kwestie trwającej rozmowy stoją na jej ekranie, a po ostatniej odpowiedzi w dymku.
+- Kość własnej próby toczy się na karcie 0,7 s, zanim widać skutek; cudza nie czeka.
+
+**Kamera** idzie za tym, kto działa, a po wczytaniu całego stołu staje na drużynie w każdym trybie. Przesunięcie przez gracza wyłącza to do następnej tury albo zmiany prowadzącego lub miejsca. Zasłony odsuwają środek obrazu, ale karta spod myszy nie: cel uciekłby spod kursora.
+
+**Połączenie** (`client/wire.blood`). Kanał nieotwarty przy starcie (odmowa albo 8 s ciszy) to gra lokalna do końca wizyty; później to zerwanie i próba co 1,5 s. Powitanie, które nie skończy się w 15 s, i prośba bez odpowiedzi przez 15 s to też zerwanie; spóźniona wiadomość o prośbie, na którą nikt nie czeka, nic nie znaczy. Zły skrót, przeskok wersji i nieczytelna wiadomość łączą od nowa. Po powrocie z tą samą wersją i skrótem odtwarzanie idzie dalej, a stół dostaje `Table { full: true }` i `Restored`, gdy się skończy.
+
+**Bez serwera** pod adresem `events` leży zwykły plik, więc strona poznaje to bez błędu w konsoli. Zapis (`krypta.core.Session`) idzie do `localStorage` po każdej komendzie. Na czas jego wczytywania staje tam znacznik próby: gdyby zapis przerwał program, następnym razem jest odkładany, tak samo jak zapis nieczytelny albo z innym skrótem.
+
+**Strona.** Moduł zmienia ją raz na klatkę: najpierw znaczniki, potem obszary o nowej treści, na końcu fokus. `data-busy` znaczy prośbę w drodze, a `data-moving`, że coś się jeszcze odtwarza albo jedzie kamera; po nich testy poznają spokój. Gdy moduł w swojej klatce przenosi fokus, strona nie woła go z powrotem (`memory.running`). Kliknięcie liczy się, gdy wskaźnik zaczął się i skończył na tym samym przycisku. Eksporty `app_*` są takie jak w `stage/preview/app.blood`; doszły `app_tell` (wszystko, co strona mówi tekstem) i `app_render` (dźwięk w Web Workerze).
+
+**Błędy, które nie zatrzymują gry.** Dźwięk, którego nie da się uruchomić, to cisza i jedno ostrzeżenie w konsoli. O model, którego nie da się pobrać, gra pyta 5 razy, po 2, 4, 8 i 16 s, i idzie bez tej figurki. Po błędzie, który ją zatrzymuje, strona zamyka kanał, worker i dźwięk, a komunikat mówi, czy zawiodło wczytywanie, czy gra.
+
+**Budowanie.** `./build-gry.sh [SCENARIUSZE] [KATALOG]` składa `dist/` w powłoce Nix. Bez potrzebnych narzędzi mówi, czego brakuje, a poprzednie `dist/` podmienia dopiero po udanym budowaniu. Moduł, skrypt i styl mają w nazwie skrót treści. Scenariusz z błędem zatrzymuje budowanie, bo karta bez serwera sama ich nie sprawdza.
 
 ## Stół i klient
 
@@ -131,7 +160,7 @@ Nowy wariant bez komentarza wywraca test. Do przewodnika i schematów trafia bez
 
 Typy wiadomości: `core/protocol.blood`. Wzorce do przeniesienia, sprawdzone na 0.0.22: `~/.cache/krypta-blood-wzorce/{srv,mcpsrv,e2e}`.
 
-**Przeglądarka.** Zmiany płyną przez SSE (`GET /events`, `ToBrowser`), a prośby przez `POST /ask` (`Ask` → `Reply`). Po każdym połączeniu serwer wysyła `library` i pełne `table`, dalej tylko `played`. Klient, któremu nie zgadza się skrót albo numer wersji, łączy się od nowa i dostaje całość. Wszystko dzieje się w jednym reaktorze `pkg/http`: `SseHub.Memory` rozsyła, pilnuje kolejek i odcina kartę, która nie czyta.
+**Przeglądarka.** Zmiany płyną przez SSE (`GET /events`, `ToBrowser`), a prośby przez `POST /ask` (`Ask` → `Reply`). Po każdym połączeniu serwer wysyła pełne `table`, gdy gra trwa, a na końcu `library`, dalej tylko `played`. Pierwsze `library` kończy więc powitanie: karta wie wtedy, czy serwer ma grę. Klient, któremu nie zgadza się skrót albo numer wersji, łączy się od nowa i dostaje całość. Wszystko dzieje się w jednym reaktorze `pkg/http`: `SseHub.Memory` rozsyła, pilnuje kolejek i odcina kartę, która nie czyta.
 
 - WebSocket odpada: w `pkg/http` trzeba by samemu napisać zbiór klientów, ping i kontrolę przepływu.
 - Przeglądarka trzyma najwyżej 6 połączeń do jednego adresu, dlatego ukryta karta zamyka `/events`, a po powrocie łączy się od nowa.
@@ -144,7 +173,7 @@ Typy wiadomości: `core/protocol.blood`. Wzorce do przeniesienia, sprawdzone na 
 
 **Granice.** 403 dla obcego `Host` albo `Origin`, 415 dla `POST` bez `application/json`, 413 powyżej 256 KB, 408, gdy żądanie nie dochodzi w całości (5 s ciszy w środku albo 15 s razem), 429 przy 33. karcie i 33. czekającym wywołaniu agenta. Karta, która zalega z odbiorem ponad powitanie i 1 MiB, jest odcinana. Po 20 000 komend `Ask` z komendą i `act` dostają odmowę `Ta rozgrywka jest za długa. Zacznijcie nową.`; nową grę da się zacząć.
 
-**Stół.** Jeden na program. `version` na starcie to 1 i rośnie o 1 z każdą zmianą; po restarcie z zapisu to 2 plus liczba komend. Karta dostaje `library`, a gdy gra trwa, także `table`; `id` zdarzenia SSE to wersja. `save_mission` wysyła wszystkim nowe `library`.
+**Stół.** Jeden na program. `version` na starcie to 1 i rośnie o 1 z każdą zmianą; po restarcie z zapisu to 2 plus liczba komend. Karta dostaje `table`, gdy gra trwa, i zawsze `library`; `id` zdarzenia SSE to wersja. `save_mission` wysyła wszystkim nowe `library`.
 
 **Narzędzia.** `get_state {perspective?}`, `act {action, perspective?}`, `direct {effects}`, `control {who, by}`, `wait_for_change {since?, timeout_seconds?, perspective?}`, `list_missions`, `mission_guide {topic?}`, `check_mission {mission}`, `save_mission {mission, overwrite?}`, `start_mission {id, seed?, challenge?, start?}`. Odpowiedź po czynności to jej wiersze dziennika, `Wersja N, widok: party.` (albo `director`) i `Game.describe`. `perspective` to domyślnie `party`; `act` bez niej patrzy jak `director`, gdy trwa tura wroga, którym gra agent, a `direct` zawsze. `since` bez wartości to wersja bieżąca, a numer większy od niej (sprzed restartu) kończy czekanie od razu. `timeout_seconds` mieści się w 1-50, domyślnie 30. `check_mission` i `save_mission` błędy z samej kontroli oddają od razu, a gdy ich nie ma, rozgrywają `GAMES` gier i dołączają uwagi do raportu. `mission_guide` bez `topic` daje format scenariusza, przykład i listę tematów (do 16 000 znaków), a z nim `scenario`, `catalog`, `rules` albo `example` (katalog i zasady do 8 000). `save_mission` bez `overwrite` odmawia zajętego id przed próbnymi grami, a po nich, gdy żadna gra nie skończyła się inaczej niż klęską albo utknięciem. `start` w `start_mission` to `Setup.start`: skutki, od których zaczyna się gra ([zasady.md](zasady.md), rozdz. 9).
 
@@ -168,6 +197,8 @@ Zasady, poziomy i to, co musi być sprawdzone w każdym pakiecie, są w [testy.m
 - **Rdzeń:** zachowanie przez `Game.apply`, własności na losowych wejściach (`seed`, `std.Tape`), symulacje.
 - **Zgodność:** ta sama lista komend w natywnym programie i w WASM daje ten sam skrót.
 - **Obraz i pasek:** zapis wywołań GPU, HTML z widoku, zrzuty w Chromium.
+- **Klient:** losowe gry na `testy/wszystko.json` (opowieść z każdym skutkiem) sprawdzają, że same zdarzenia prowadzą obraz do stanu po komendzie; kanał przechodzi wszystkie kolejności pięciu zdarzeń.
+- **Gra w Chromium:** `node testy/gra.mjs` (z serwerem, bez niego, zerwania, agent, dwie karty), `node testy/zgodnosc.mjs dist` (50 nagranych gier w WASM), `node testy/ekrany.mjs [KATALOG]` (każdy ekran w pięciu rozmiarach: każdy widoczny przycisk dostaje dotknięcie w swoim środku, obszary na siebie nie nachodzą, karta próby mieści się bez przewijania, a słowa nie łamią się bez łącznika; do katalogu trafiają zrzuty). `node testy/budowanie.mjs` pilnuje, że nieudane budowanie mówi dlaczego i nie rusza poprzedniego `dist/`. Czekają na stan strony, nigdy na upływ czasu.
 - **Serwer:** prawdziwy reaktor `pkg/http` z siecią, dyskiem i zegarem w pamięci, a na prawdziwym gnieździe `node testy/mcp.mjs`.
 - **Scenariusz:** `blood run --release krypta.tools.scenario.main -- PLIK [--gry N] [--ziarno N] [--wyzwanie story|journey|trial]` drukuje uwagi, wynik przejść z `tests/<id>.json` obok pliku i raport, a z `--zagraj ZIARNO` przebieg jednej gry. `--napraw` szuka zepsutym przejściom innych ziaren. Kod wyjścia 1 to błędy i zepsute przejście, 2 gry, które utknęły albo się zapętliły.
 - **Całość:** Chromium bez okna przechodzi pierwszą scenę na zbudowanym `dist/`, z serwerem i bez.

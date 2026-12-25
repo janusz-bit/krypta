@@ -1,0 +1,554 @@
+/// Cały klient: przyjmuje to, co mówi strona, i prowadzi z tego grę. Co strona ma zrobić, odkłada na listę
+/// `acts`, którą ta wykonuje raz na klatkę.
+namespace krypta.client
+
+/// Polecenie dla strony.
+@derive(Eq, Show)
+pub enum Act {
+    /// Otwiera kanał zdarzeń serwera albo go zamyka. Poprzedni zawsze milknie.
+    Channel { open: bool }
+    /// Prośba do serwera: `krypta.core.Ask` jako JSON.
+    Ask { id: u64, body: str }
+    /// Pliki do pobrania, ścieżki od strony gry rozdzielone spacją. Obrazek stoi przed modelem, który go używa.
+    Load { names: str }
+    /// Zapamiętaj między wizytami; pusty tekst kasuje.
+    Keep { key: str, text: str }
+    Html { id: str, html: str }
+    Mark { name: str, value: Option<str> }
+    Focus { id: str, other: str }
+    Sound { cue: krypta.sound.Cue, variant: u32, gain: f32, pan: f32 }
+    /// Głośność pętli tła; strona dochodzi do niej płynnie.
+    Bed { bed: krypta.sound.Bed, gain: f32 }
+    /// Policz dźwięk w tle, w tej kolejności.
+    Render { sound: Tone }
+    /// Można schować ekran wczytywania.
+    Ready
+}
+
+/// Coś do policzenia przez syntezę.
+@derive(Copy, Eq, Show)
+pub enum Tone { Cue { cue: krypta.sound.Cue, variant: u32 }, Bed { bed: krypta.sound.Bed } }
+
+/// Klucze pamięci przeglądarki.
+pub const KEY_PREFS: str = "krypta.ustawienia"
+pub const KEY_GAME: str = "krypta.gra"
+/// Stoi na czas odtwarzania zapisu. Kto znajdzie go na starcie, wie, że poprzednia próba przerwała program.
+pub const KEY_TRIAL: str = "krypta.proba"
+/// Zapis, którego nie da się wczytać.
+pub const KEY_SPOILED: str = "krypta.odlozona"
+
+/// Odpowiedź na prośbę, która nie przychodzi tak długo, uznaje się za zgubioną.
+const ANSWER_MS: u32 = 15_000
+/// Co tyle stół dowiaduje się, ile czasu minęło.
+const TICK_MS: u32 = 250
+
+/// Nowa gra bez serwera, która czeka na plik scenariusza.
+struct Opening { id: u64, scenario: str, setup: krypta.core.Setup }
+
+/// Prośba wysłana do serwera.
+@derive(Copy)
+struct Pending {
+    id: u64
+    waited: u32 = 0
+    /// Wersja, w której serwer ją wykonał: karta czeka już tylko na zdarzenie.
+    done: Option<u64> = .None
+}
+
+pub struct App {
+    pub stage: krypta.stage.Stage
+    /// To, z czego powstaje HTML. Trzyma też stan stołu.
+    pub frame: krypta.hud.Frame
+    /// Scena stołu, zawsze ze stanu, który gracz widzi.
+    scene: krypta.desk.Scene
+    /// Ręka, dla której policzone są `scene.throws` i `scene.snares`.
+    hand: str = ""
+    /// Najwyżej jedna gra. Lista, bo wartości w `Option` nie da się zmieniać w miejscu.
+    story: Vec<Story> = []
+    pub wire: Wire = Wire {}
+    pending: Option<Pending> = .None
+    opening: Option<Opening> = .None
+    /// Karta policzyła komendę inaczej niż serwer: jej stan jest do wyrzucenia.
+    strayed: bool = false
+    /// Powitanie po połączeniu: czy serwer przysłał już grę.
+    greeted_game: bool = false
+    /// Serwer powiedział już wszystko, a stół dowie się o tym, gdy skończy się odtwarzanie.
+    restoring: bool = false
+    /// Wczytany z przeglądarki zapis gry bez serwera.
+    saved: str = ""
+    /// Poprzednie wczytanie zapisu nie dobiegło końca.
+    tried: bool = false
+    unpacking: bool = false
+    reel: Reel
+    speech: Speech
+    floats: Vec<Floater> = []
+    figures: Vec<Figure> = []
+    /// Pokonani, których figurki jeszcze leżą.
+    corpses: Vec<Corpse> = []
+    /// Miejsce i rozgrywka, dla których otwarta jest plansza.
+    placed: Option<u64> = .None
+    /// Dziennik komend, które się już odtworzyły.
+    log: Vec<str> = []
+    dice: krypta.core.Rng
+    calm: bool = false
+    /// Gracz przesunął kamerę: do zmiany tury nie idzie ona za działającym.
+    pub loose: bool = false
+    keys: bool = false
+    files: Files = Files {}
+    ears: Ears = Ears {}
+    screen: krypta.stage.Spot = krypta.stage.Spot { x: 1.0, y: 1.0 }
+    /// Prostokąty interfejsu i rozmiary napisów z ostatniego pomiaru.
+    walls: Vec<Rect> = []
+    /// Tryb, w którym kamera ostatnio odsunęła obraz od zasłon.
+    covered: Option<krypta.core.Mode> = .None
+    sizes: Vec<krypta.stage.Spot> = []
+    tags: Vec<krypta.hud.Tag> = []
+    pub acts: Vec<Act> = []
+    /// Dokąd przenieść fokus, gdy nowa treść będzie już na stronie.
+    focus: Option<(str, str)> = .None
+    html: Vec<str> = []
+    marks: Vec<krypta.hud.Mark> = []
+    /// HTML trzeba złożyć od nowa.
+    dirty: bool = true
+    /// Widok trzeba policzyć od nowa: zmieniło się `mid`.
+    moved: bool = false
+    /// Mgła i światło są sprzed ostatniej zmiany.
+    dim: bool = false
+    /// Strona ma znacznik `data-moving`.
+    stirring: bool = false
+    tick: f32 = 0.0
+    clock: f32 = 0.0
+    pub ready: bool = false
+}
+
+pub fn App.new() -> App {
+    let desk = krypta.desk.Desk.new(krypta.desk.Prefs { settings: krypta.desk.Settings {}, learned: [] }, false)
+    let app = App {
+        stage: krypta.stage.Stage.new(), frame: krypta.hud.Frame { desk: move desk }, scene: krypta.desk.Scene {}
+        reel: Reel {}, speech: Speech {}, dice: krypta.core.Rng.new(1)
+    }
+    app.porch()
+    app
+}
+
+// --- Co mówi strona -------------------------------------------------------------------
+
+/// Naciśnięty przycisk: `decision` to treść jego `data-do`, `pointer` to `mouse`, `touch` albo nic, gdy klawisz.
+@derive(std.Json)
+priv struct Pressed { id: str, decision: krypta.desk.Decision, pointer: str = "" }
+
+@derive(std.Json)
+priv struct Answered { id: u64, reply: krypta.core.Reply }
+
+/// Wiadomość od strony. `what` to jej rodzaj; nieznanych i nieczytelnych gra nie zauważa.
+pub fn App.tell(mut app: App, what: str, text: str) {
+    match what {
+        "prefs" => if (try std.json.decode<krypta.desk.Prefs>(text)).ok() is .Some(prefs) {
+            app.frame.desk = krypta.desk.Desk.new(prefs, false)
+        }
+        "save" => app.saved = text.clone()
+        "trial" => app.tried = true
+        "calm" => app.calm = text == "1"
+        "seed" => app.dice = krypta.core.Rng.new(((try std.num.parse_u64(text)).ok() ?? 1).to_u32())
+        "shown" => { let steps = app.wire.wake(); app.obey_wire(steps) }
+        "hidden" => { let steps = app.wire.hide(); app.obey_wire(steps) }
+        "open" => { let steps = app.wire.opened(); app.greeted_game = false; app.obey_wire(steps) }
+        "broken" => { let steps = app.wire.broke(); app.obey_wire(steps) }
+        "frame" => if (try std.json.decode<krypta.core.ToBrowser>(text)).ok() is .Some(message) { app.receive(message) } else { app.resync() }
+        "reply" => if (try std.json.decode<Answered>(text)).ok() is .Some(answer) { app.answered(answer.id, answer.reply) } else { app.resync() }
+        // Nie wiadomo, czy serwer wykonał prośbę. Powie to cały stan po ponownym połączeniu.
+        // Spóźniona wiadomość o prośbie, na którą nikt już nie czeka, nie zrywa zdrowego połączenia.
+        "unanswered" => if app.pending is .Some(p) && "${p.id}" == text { app.resync() }
+        "button" => if (try std.json.decode<Pressed>(text)).ok() is .Some(b) {
+            let pointer: Option<krypta.desk.Pointer> = match b.pointer { "mouse" => .Some(.Mouse), "touch" => .Some(.Touch), _ => .None }
+            app.feed(.Button { id: b.id.clone(), decision: b.decision.clone(), pointer })
+        }
+        "why" => app.feed(.Why { text: text.clone() })
+        "missing" => app.missing(text)
+        "gesture" => app.unmute()
+        "measure" => app.sizes.clear()
+        _ => {}
+    }
+}
+
+/// Pobrany plik. Zwraca `false`, gdy gra nie umie go użyć.
+pub fn App.file(mut app: App, name: str, bytes: [u8]) -> bool {
+    if name.ends_with(".json") {
+        let text = std.text.from_utf8_lossy(bytes)
+        if name == "index.json" { app.shelf(text) } else { app.scenario(name.replace(".json", ""), text) }
+        return true
+    }
+    try {
+        let known = app.stage.load(name.replace(".kmod", ""), bytes)?
+        if known { app.files.arrived(name) }
+        known
+    } catch { std.Malformed { .. } | bind.TooLarge { .. } => false }
+}
+
+// --- Serwer ---------------------------------------------------------------------------
+
+fn App.obey_wire(mut app: App, steps: Vec<Step>) {
+    for step in steps {
+        match step {
+            .Open => app.acts.push(.Channel { open: true })
+            .Close => app.acts.push(.Channel { open: false })
+            .Lost => {
+                app.pending = .None
+                app.restoring = false
+                app.feed(.Lost)
+                // Serwer jest, ale nie skończył powitania: gracz ma zobaczyć początek z komunikatem, a nie wczytywanie.
+                app.files.met = true
+            }
+            .Greeted => {
+                if !app.greeted_game { app.close_story() }
+                app.pending = .None
+                app.restoring = true
+                app.files.met = true
+            }
+            .Alone => {
+                app.frame.desk.alone = true
+                app.acts.push(.Load { names: "scenarios/index.json" })
+                app.dirty = true
+            }
+        }
+    }
+}
+
+fn App.resync(mut app: App) {
+    let steps = app.wire.resync()
+    app.obey_wire(steps)
+}
+
+priv fn App.receive(mut app: App, message: krypta.core.ToBrowser) {
+    match message {
+        .Table { version, session } => app.seated(version, session)
+        .Library { scenarios } => {
+            app.frame.library = scenarios.clone()
+            app.dirty = true
+            let steps = app.wire.library()
+            app.obey_wire(steps)
+        }
+        .Played { version, command, checksum } => {
+            if app.wire.phase != .Live { return }
+            if app.story.is_empty() || version != app.story[0].version + 1 { return app.resync() }
+            let outcome = try app.story[0].apply(command)
+            match move outcome {
+                .Ok(records) => {
+                    if app.story[0].checksum() != checksum {
+                        // Zdarzeń tej komendy już nikt nie odtworzy, więc zgodny skrót po powrocie nie wystarczy.
+                        app.strayed = true
+                        return app.resync()
+                    }
+                    app.enqueue(command, move records)
+                }
+                .Err(_) => app.resync()
+            }
+        }
+    }
+}
+
+/// Cała rozgrywka: przy powitaniu albo dlatego, że ktoś zaczął nową.
+priv fn App.seated(mut app: App, version: u64, session: krypta.core.Session) {
+    let greeting = app.wire.phase == .Greeting
+    // Po krótkim zerwaniu nic się nie zmieniło, więc odtwarzanie idzie dalej.
+    if greeting && !app.strayed && !app.story.is_empty() && app.story[0].matches(version, session) {
+        app.greeted_game = true
+        return
+    }
+    let fresh = session.commands.is_empty()
+    let loaded = try Story.load(session.clone(), version)
+    match move loaded {
+        .Ok(it) => {
+            let (story, log, opening) = move it
+            app.greeted_game = true
+            app.replace(move story, move log)
+            if !greeting {
+                if fresh { app.recite(opening) }
+                app.present()
+            }
+        }
+        // Ta karta liczy inaczej niż serwer. Próbuje dalej, ale nie częściej niż po zwykłym zerwaniu.
+        .Err(_) => { let steps = app.wire.broke(); app.obey_wire(steps) }
+    }
+}
+
+/// Stół dowiaduje się o całym stanie, który gracz ma na ekranie.
+priv fn App.present(mut app: App) { app.feed(.Table { version: app.story[0].version, full: true }) }
+
+/// Podmienia rozgrywkę. Z tego, co się odtwarzało, nic nie zostaje.
+fn App.replace(mut app: App, move story: Story, move log: Vec<str>) {
+    app.story.clear()
+    app.story.push(move story)
+    app.strayed = false
+    app.log = move log
+    app.placed = .None
+    app.frame.heroes = app.story[0].game.world.scenario.heroes.clone()
+    app.halt()
+    app.settle()
+    app.gather()
+}
+
+/// Kamera staje na drużynie: na tym, czyja jest tura, a poza tym na pierwszym przytomnym. Stół prowadzi ją tylko
+/// za zmianą, a całego stanu nie ma z czym porównać.
+fn App.gather(mut app: App) {
+    let v = app.story[0].view()
+    let best: i32 = 0
+    let spot = krypta.core.Pos { x: 0, y: 0 }
+    for u in v.units {
+        if u.side != .Party { continue }
+        let rank = if u.id == v.current { 3 } else if u.hp > 0 { 2 } else { 1 }
+        if rank > best { best = rank; spot = u.at }
+    }
+    if best == 0 { return }
+    app.loose = false
+    app.stage.camera.jump(spot.x.to_f32(), spot.y.to_f32())
+}
+
+/// Serwer nie ma gry.
+priv fn App.close_story(mut app: App) {
+    app.story.clear()
+    app.log.clear()
+    app.halt()
+    app.scene = krypta.desk.Scene {}
+    app.frame.view = .None
+    app.frame.legal = []
+    app.figures.clear()
+    app.placed = .None
+    app.porch()
+    app.dirty = true
+}
+
+priv fn App.answered(mut app: App, id: u64, reply: krypta.core.Reply) {
+    if app.pending is .Some(p) && p.id == id {
+        match reply {
+            .Refused { .. } => app.pending = .None
+            .Done { version } => app.pending = if !app.story.is_empty() && app.story[0].version >= version { .None } else { .Some(Pending { id, done: .Some(version) }) }
+        }
+    }
+    app.feed(.Reply { id, reply: reply.clone() })
+}
+
+/// Pilnuje, żeby zgubiona odpowiedź niczego nie blokowała.
+priv fn App.watch(mut app: App, ms: u32) {
+    let .Some(p) = app.pending else { return }
+    if p.done is .Some(version) && !app.story.is_empty() && app.story[0].version >= version {
+        app.pending = .None
+        return
+    }
+    // Ukryta albo zerwana karta i tak dostanie cały stan.
+    if app.wire.phase != .Live { return }
+    if p.waited + ms >= ANSWER_MS {
+        app.pending = .None
+        return app.resync()
+    }
+    app.pending = .Some(Pending { id: p.id, waited: p.waited + ms, done: p.done })
+}
+
+// --- Gra bez serwera --------------------------------------------------------------------
+
+/// Lista scenariuszy obok strony.
+priv fn App.shelf(mut app: App, text: str) {
+    if !app.frame.desk.alone { return }
+    if (try std.json.decode<Vec<krypta.core.ScenarioInfo>>(text)).ok() is .Some(list) { app.frame.library = list.clone() }
+    app.dirty = true
+    app.recall()
+}
+
+/// Zapis odtwarza się dopiero w następnej klatce, gdy przeglądarka zapamięta już, że próba trwa.
+priv fn App.recall(mut app: App) {
+    if app.saved.is_empty() {
+        app.files.met = true
+        return
+    }
+    if app.tried { return app.set_aside() }
+    app.acts.push(.Keep { key: KEY_TRIAL, text: "1" })
+    app.unpacking = true
+}
+
+priv fn App.unpack(mut app: App) {
+    app.unpacking = false
+    let text = std.mem.take(mut app.saved)
+    let session = (try std.json.decode<krypta.core.Session>(text)).ok()
+    let done = false
+    if session is .Some(s) && s.commands.len() <= HISTORY_LIMIT {
+        let loaded = try Story.load(s.clone(), 2 + s.commands.len())
+        if move loaded is .Ok(it) {
+            let (story, log, _) = move it
+            app.replace(move story, move log)
+            app.present()
+            done = true
+        }
+    }
+    if done { app.acts.push(.Keep { key: KEY_TRIAL, text: "" }) } else {
+        app.saved = move text
+        app.set_aside()
+    }
+    app.files.met = true
+}
+
+/// Zepsuty zapis nie przepada, ale gra już do niego nie zagląda.
+priv fn App.set_aside(mut app: App) {
+    app.acts.push(.Keep { key: KEY_SPOILED, text: app.saved.clone() })
+    app.acts.push(.Keep { key: KEY_GAME, text: "" })
+    app.acts.push(.Keep { key: KEY_TRIAL, text: "" })
+    app.saved = ""
+    app.files.met = true
+}
+
+priv fn App.save(mut app: App) {
+    let text = app.story[0].session()
+    app.acts.push(.Keep { key: KEY_GAME, text: move text })
+}
+
+/// Odpowiada na prośbę tak, jak zrobiłby to serwer.
+fn App.serve(mut app: App, id: u64, ask: krypta.core.Ask) {
+    match ask {
+        .Play { command } => {
+            if app.story.is_empty() { return app.feed(.Reply { id, reply: .Refused { why: "Nie ma rozpoczętej gry." } }) }
+            let outcome = try app.story[0].apply(command)
+            match move outcome {
+                .Ok(records) => {
+                    app.save()
+                    app.feed(.Reply { id, reply: .Done { version: app.story[0].version } })
+                    app.enqueue(command, move records)
+                }
+                .Err(refusal) => app.feed(.Reply { id, reply: .Refused { why: refusal.why.clone() } })
+            }
+        }
+        .Start { scenario, setup } => {
+            app.opening = .Some(Opening { id, scenario: scenario.clone(), setup: setup.clone() })
+            app.acts.push(.Load { names: "scenarios/$scenario.json" })
+        }
+    }
+}
+
+priv const UNREACHED: str = "Nie udało się wczytać misji."
+
+/// Scenariusz, na który czekała nowa gra. Kontrolę przeszedł przy budowaniu strony, a jej kod waży tyle, co cała scena.
+priv fn App.scenario(mut app: App, id: str, text: str) {
+    let .Some(wanted) = std.mem.take(mut app.opening) else { return }
+    let request = wanted.id
+    if wanted.scenario != id { app.opening = .Some(move wanted); return }
+    let version = if app.story.is_empty() { 2u64 } else { app.story[0].version + 1 }
+    let why = ""
+    if (try std.json.decode<krypta.core.Scenario>(text)).ok() is .Some(scenario) {
+        let started = try Story.new(scenario.clone(), wanted.setup, version)
+        match move started {
+            .Ok(it) => {
+                let (story, opening) = move it
+                let shown = seen(opening)
+                app.replace(move story, krypta.core.summarize(shown))
+                app.save()
+                app.feed(.Reply { id: request, reply: .Done { version } })
+                app.recite(shown)
+                return app.present()
+            }
+            .Err(refusal) => why = refusal.why.clone()
+        }
+    } else { why = UNREACHED.clone() }
+    app.feed(.Reply { id: request, reply: .Refused { why } })
+}
+
+/// Pliku nie da się pobrać.
+priv fn App.missing(mut app: App, name: str) {
+    if name.ends_with("index.json") { return app.recall() }
+    if name.ends_with(".json") {
+        let .Some(wanted) = std.mem.take(mut app.opening) else { return }
+        return app.feed(.Reply { id: wanted.id, reply: .Refused { why: UNREACHED.clone() } })
+    }
+    app.files.lost(name)
+}
+
+// --- Stół -------------------------------------------------------------------------------
+
+/// Zdarzenie dla stołu i jego polecenia.
+fn App.feed(mut app: App, e: krypta.desk.Event) {
+    let orders = app.frame.desk.handle(app.scene, e)
+    app.dirty = true
+    let hand = if app.scene.view is .Some(v) { app.frame.desk.hand(v) } else { "" }
+    if hand != app.hand && !app.story.is_empty() {
+        app.frame.desk.regrip(app.story[0].game, mut app.scene)
+        app.hand = move hand
+    }
+    for o in orders { app.obey(o) }
+}
+
+priv fn App.obey(mut app: App, order: krypta.desk.Order) {
+    match order {
+        .Send { id, ask } => app.request(id, ask)
+        .Start { id, scenario, challenge } => {
+            let seed = (app.dice.die(0x4000_0000) - 1).to_u32()
+            app.request(id, .Start { scenario: scenario.clone(), setup: krypta.core.Setup { seed, challenge } })
+        }
+        .Resume => if app.story.is_empty() { app.feed(.Restored) } else {
+            // Kto wraca do gry, zaczyna od stanu, w którym ona jest, a nie od zaległych animacji.
+            if app.reel.busy() { app.skip() }
+            app.present()
+        }
+        .Camera { at } => {
+            app.loose = false
+            app.stage.camera.glide(at.x.to_f32(), at.y.to_f32())
+        }
+        .Reveal { at } => {
+            let spot = app.stage.project(at.x.to_f32(), at.y.to_f32(), 0.0)
+            if !in_sight(spot, app.walls, app.screen.x, app.screen.y) { app.stage.camera.glide(at.x.to_f32(), at.y.to_f32()) }
+        }
+        .Focus { id, other } => app.focus = .Some((id.clone(), other.clone()))
+        .Save { prefs } => app.acts.push(.Keep { key: KEY_PREFS, text: std.json.encode(prefs) })
+        .Click => app.sound(.Click, 0.5, .None)
+        .Dismiss => app.speech.dismiss()
+    }
+}
+
+priv fn App.request(mut app: App, id: u64, ask: krypta.core.Ask) {
+    if app.frame.desk.alone { return app.serve(id, ask) }
+    app.pending = .Some(Pending { id })
+    app.acts.push(.Ask { id, body: std.json.encode(ask) })
+}
+
+/// Czy ktoś w ogóle widzi stół: na początku i w misjach gra leci w tle, ale bez dźwięku.
+fn App.at_table(app: App) -> bool { app.frame.desk.screen is .Table { .. } }
+
+fn App.is_calm(app: App) -> bool { app.calm || app.frame.desk.settings.calm }
+
+// --- Czas ---------------------------------------------------------------------------------
+
+/// Posuwa grę o `dt` sekund, bez rysowania.
+pub fn App.advance(mut app: App, dt: f32) {
+    let real = if std.f32.is_finite(dt) { std.f32.clamp(dt, 0.0, 2.0) } else { 0.0 }
+    app.clock += real * 1000.0
+    let ms = std.f32.floor(app.clock).to_u32()
+    app.clock -= ms.to_f32()
+    let steps = app.wire.tick(ms)
+    app.obey_wire(steps)
+    app.watch(ms)
+    app.files.wait(ms)
+    if app.unpacking && !app.acts.any({ a => a is .Keep { .. } }) { app.unpack() }
+    app.tick += real * 1000.0
+    if app.tick >= TICK_MS.to_f32() {
+        let passed = std.f32.floor(app.tick).to_u32()
+        app.tick = 0.0
+        // Bez zegara, na który coś czeka, stół nie ma po co przeliczać ekranu.
+        let waited = if app.scene.view is .Some(v) { !krypta.desk.awaited(v).is_empty() } else { false }
+        if app.frame.desk.note.is_some() || waited { app.feed(.Tick { ms: passed }) }
+        app.listen()
+    }
+    app.stage.set_calm(app.is_calm())
+    let pace: f32 = if app.frame.desk.settings.pace == .Double { 2.0 } else { 1.0 }
+    let step = krypta.stage.step(dt) * pace
+    app.talk_on(step)
+    app.play_on(step)
+    app.age(step)
+    if app.restoring && !app.reel.busy() {
+        app.restoring = false
+        if !app.story.is_empty() { app.present() }
+        app.feed(.Restored)
+    }
+    app.fetch()
+    app.refresh()
+}
+
+/// Klatka gry: upływ czasu i obraz.
+pub fn App.render(mut app: App, dt: f32) needs { krypta.stage.Gpu } {
+    app.advance(dt)
+    app.stage.frame(dt)
+}

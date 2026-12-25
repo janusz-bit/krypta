@@ -292,7 +292,7 @@ test "czynności z talentów stoją w opisie z rachunkiem, polami i komendą" {
 
 test "linkę widzi drużyna i mistrz gry, a wróg, którym gra agent, nie" {
     let g = trained("mira", [.Tripwire])
-    let _ = run(mut g, .Control { who: "enemies", by: .Player })
+    let _ = run(mut g, .Control { who: "enemies", by: .Bot })
     let _ = act_now(mut g, .Trick { unit: "mira", talent: .Tripwire, at: .Some(at(3, 4)) })
     let party = g.describe(.Party)
     assert row_with(party, " 4 #").starts_with(" 4 #../") && party.contains("/ linka") && party.contains("Linka: [3, 4]. Pierwszy wróg")
@@ -419,7 +419,7 @@ test "typowa walka mieści się w 6000 znaków, a największa w 20 000 i mówi, 
     assert small.describe(.Party).len() < 6000 && small.describe(.Director).len() < 6000
     let big = duel(packed("dlugie-imie-ktore-nie-chce-sie-skonczyc-i-ciagnie-sie-dalej-xx"), "bran")
     know_all(mut big)
-    let _ = run(mut big, .Control { who: "enemies", by: .Player })
+    let _ = run(mut big, .Control { who: "enemies", by: .Bot })
     for eyes in [Perspective.Party, .Director] {
         let text = big.describe(eyes)
         assert text.len() > 12_000 && text.len() <= 20_000 && text.contains("(Pominięte wiersze: ")

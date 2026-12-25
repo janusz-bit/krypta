@@ -61,6 +61,12 @@ pub fn name_of(v: krypta.core.View, id: str) -> str {
     id.clone()
 }
 
+/// Czyje sprawy widać pod odpowiedzią: tylko drużyny. Bohater, który jeszcze nie dołączył, nie zdradza,
+/// kim jest ani że mu zależy, a widok nie zna nawet jego imienia.
+pub fn stakes_of(v: krypta.core.View, c: krypta.core.ChoiceView) -> Vec<krypta.core.StakeView> {
+    [s.clone() for s in c.stakes if v.units.any({ u => u.id == s.hero && u.side == .Party })]
+}
+
 /// Nazwa ataku tak, jak ją pisze katalog: małą literą.
 pub fn attack_word(v: krypta.core.View, unit: str, attack: str) -> str {
     for u in v.units {
@@ -152,6 +158,8 @@ pub struct Play {
     pub tool: Option<Tool> = .None
     /// Pole pod myszą, po pierwszym dotknięciu albo pod kursorem ze strzałek.
     pub cursor: Option<krypta.core.Pos> = .None
+    /// Kursor prowadzą strzałki, więc czytnik mówi, co na nim jest. W środku powód albo skutek, którego nie mówi `aim`.
+    pub steered: Option<str> = .None
     pub aim: Aim = .Idle
     pub plan: Option<Plan> = .None
     pub panel: Option<Panel> = .None
@@ -302,6 +310,8 @@ pub struct Desk {
     pub tip: Tip = .Quiet
     pub settings: Settings = Settings {}
     pub link: Link = .Up
+    /// Gra bez serwera: nikt poza tym graczem nie gra, więc arkusz nie ma sekcji „Stół”.
+    pub alone: bool = false
     pub pointer: Pointer = .Mouse
     /// Wskazówki, których gracz już nie potrzebuje; zostają między grami.
     pub learned: Vec<Hint> = []

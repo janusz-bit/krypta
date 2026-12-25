@@ -1,0 +1,30 @@
+/// Półka dla gry bez serwera.
+namespace krypta.client.shelf
+
+priv const SMALL: str = r#"{"id": "mala", "title": "Mała", "intro": "Próba.", "heroes": [{"id": "bran", "kind": "fighter", "name": "Bran"}],
+  "places": [{"id": "sala", "name": "Sala", "map": ["........", "........", "........", "........", "........", "........", "........", "........"],
+  "entries": [{"id": "a", "at": [2, 2]}], "zones": [{"id": "kat", "at": [5, 5], "size": [2, 2]}]}],
+  "goals": [{"id": "kat", "text": "Do kąta.", "done": [{"type": "party_in", "zone": "kat"}]}]}"#
+
+test "półka ma spis według tytułu i pliki, które gra odczyta" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("s")?
+        std.sys.write_text("s/mala.json", SMALL)?
+        std.sys.write_text("s/druga.json", SMALL.replace("mala", "druga").replace("Mała", "Druga"))?
+        std.sys.write_text("s/notatki.txt", "nic")?
+        assert stock("s", "dist/scenarios")? == 2
+        let list: Vec<krypta.core.ScenarioInfo> = std.json.decode(std.sys.Fs.read_text("dist/scenarios/index.json")?)?
+        assert [x.id.clone() for x in list] == ["druga", "mala"]
+        let back: krypta.core.Scenario = std.json.decode(std.sys.Fs.read_text("dist/scenarios/mala.json")?)?
+        assert back.title == "Mała" && !std.sys.Fs.exists("dist/scenarios/notatki.txt")?
+        assert stock("nie-ma", "pusto")? == 0
+    }
+}
+
+test "scenariusz z błędem, złą nazwą albo ucięty zatrzymuje budowanie i mówi który" {
+    let cut: str = SMALL[0..200].clone()
+    for (name, text) in [("mala.json", cut), ("inna.json", SMALL.clone()), ("mala.json", SMALL.replace("[2, 2]}", "[9, 9]}"))] {
+        let why = try { read(name, text)?; "" } catch { Spoiled { why } => why.clone() }
+        assert why.starts_with(name)
+    }
+}

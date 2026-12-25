@@ -71,6 +71,7 @@ nix-shell                                   # Blood, clang, wasm-ld, wasm-opt
 blood pkg fetch                             # raz, gdy w repozytorium jest package.lock
 blood test                                  # pętla robocza; -k TEKST zawęża
 blood check && blood lint && blood test     # bramka przed PR-em, to samo robi CI
+./build-gry.sh testy/misja && node testy/gra.mjs --gotowe dist   # gra w Chromium, po zmianie w client/, hud/, desk/, stage/, web/
 node testy/mcp.mjs                          # serwer na prawdziwym gnieździe, po zmianie w server/
 node testy/dokumenty.mjs                    # odnośniki, umiejętności i TODO, po zmianie dokumentów
 ```

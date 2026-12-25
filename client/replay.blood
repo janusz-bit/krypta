@@ -1,0 +1,332 @@
+/// Odtwarzanie: zdarzenia każdej komendy po kolei, z nadwyżką czasu przechodzącą na następne.
+///
+/// Komenda jest już w `Story.truth`. Zdarzenia zmieniają `Story.mid` i scenę, a gdy się skończą, gracz widzi
+/// stan po niej, a stół dostaje `Table`. Nic nie wraca do stanu sprzed zdarzenia, które już było widać.
+namespace krypta.client
+
+/// Tyle zdarzeń może czekać, gdy za odtwarzaną komendą stoi już następna. Dalej gra przeskakuje do końca.
+const BACKLOG: u64 = 80
+
+struct Batch {
+    version: u64
+    /// Czynność własnej próby, której wynik pokaże karta.
+    trial: Option<krypta.core.Action>
+    records: Vec<krypta.core.Record>
+    after: krypta.core.State
+}
+
+struct Reel {
+    /// Pierwsza komenda jest w trakcie.
+    queue: Vec<Batch> = []
+    next: u64 = 0
+    beat: Option<Beat> = .None
+    /// Kość własnej próby już stanęła.
+    rolled: bool = false
+    /// Trwa rozmowa, która zostanie na ekranie: jej kwestie nie są dymkami.
+    talking: bool = false
+    /// PW istoty tuż przed `Healed`: samo zdarzenie mówi tylko, ile jest po nim.
+    healed: i32 = 0
+}
+
+fn Reel.busy(r: Reel) -> bool { !r.queue.is_empty() }
+
+struct Stride { unit: str, from: krypta.core.Pos, to: krypta.core.Pos, last: bool }
+
+enum Doing {
+    Wait
+    Dice
+    /// Dymki mają przebrzmieć do tego numeru.
+    Hear { until: u64 }
+    Walk { steps: Vec<Stride> }
+    Appear { units: Vec<str> }
+    Fade { units: Vec<str> }
+    Slide { unit: str, from: krypta.core.Pos, to: krypta.core.Pos }
+    Blow { unit: str, target: str, attack: krypta.core.AttackId, hit: bool, crit: bool, damage: i32, hp: i32 }
+    Spell { at: krypta.core.Pos, hits: Vec<krypta.core.Hit>, cold: bool }
+    Toss { unit: str, at: krypta.core.Pos, shot: krypta.stage.Shot }
+}
+
+/// Coś, co trwa: ile już minęło, ile ma trwać i kiedy w środku pada strzał i trafienie.
+struct Beat { doing: Doing, length: f32, age: f32 = 0.0, release: f32 = NEVER, impact: f32 = NEVER }
+
+const NEVER: f32 = 1.0e9
+/// Krok na sąsiednie pole; na ukos trwa dłużej, bo droga jest dłuższa.
+const STEP: f32 = 0.21
+
+// --- Kolejka --------------------------------------------------------------------------
+
+/// Komenda przyjęta przez grę czeka na odtworzenie.
+fn App.enqueue(mut app: App, command: krypta.core.Command, move records: Vec<krypta.core.Record>) {
+    let trial: Option<krypta.core.Action> = .None
+    if command is .Act(action) && app.frame.desk.rolling(action) { trial = .Some(action.clone()) }
+    let waiting = app.reel.busy()
+    app.reel.queue.push(Batch { version: app.story[0].version, trial: move trial, records: move records, after: app.story[0].truth.clone() })
+    if waiting {
+        let left: u64 = 0
+        for b in app.reel.queue { left += b.records.len() }
+        if left - app.reel.next > BACKLOG { app.skip() }
+    } else {
+        app.start_batch()
+    }
+}
+
+fn App.start_batch(mut app: App) {
+    app.reel.next = 0
+    app.reel.beat = .None
+    app.reel.rolled = false
+    app.reel.talking = app.story[0].mid.state.talk.is_some()
+    app.dirty = true
+}
+
+/// Przestaje odtwarzać i sprząta to, co zostałoby z połowy: dymki, liczby, ciała i obszary.
+fn App.halt(mut app: App) {
+    app.reel = Reel {}
+    app.speech.clear()
+    app.floats.clear()
+    app.frame.said = .None
+    app.clear_corpses()
+    app.dirty = true
+}
+
+/// Przeskakuje do stanu po ostatniej komendzie. Kości własnej próby karta i tak pokaże.
+fn App.skip(mut app: App) {
+    let queue = std.mem.take(mut app.reel.queue)
+    let rolled = app.reel.rolled
+    for b in queue { app.log.append_move(krypta.core.summarize(b.records)) }
+    app.halt()
+    app.story[0].settle(app.story[0].truth.clone())
+    app.settle()
+    let version = app.story[0].version
+    for i in 0..queue.len() { if i > 0 || !rolled { app.show_roll(queue[i]) } }
+    app.feed(.Table { version })
+}
+
+/// Komenda się odtworzyła.
+priv fn App.finish_batch(mut app: App) {
+    let queue = std.mem.take(mut app.reel.queue)
+    let done = queue[0].after.clone()
+    let version = queue[0].version
+    app.log.append_move(krypta.core.summarize(queue[0].records))
+    queue.drop_front(1)
+    app.reel.queue = move queue
+    app.story[0].settle(move done)
+    app.settle()
+    app.start_batch()
+    app.feed(.Table { version })
+}
+
+/// Gracz widzi już stan `Story.game`: wyrównuje się scena, figurki i to, co wie stół.
+fn App.settle(mut app: App) {
+    app.scene = app.frame.desk.scene(app.story[0].game)
+    app.hand = if app.scene.view is .Some(v) { app.frame.desk.hand(v) } else { "" }
+    app.look()
+    if app.frame.view is .Some(v) { let units = v.units.clone(); app.muster(units) }
+}
+
+// --- Upływ czasu ------------------------------------------------------------------------
+
+fn App.play_on(mut app: App, step: f32) {
+    let spare = step
+    while app.reel.busy() {
+        let .Some(beat) = std.mem.take(mut app.reel.beat) else {
+            app.begin()
+            continue
+        }
+        let before = beat.age
+        beat.age += spare
+        app.progress(mut beat, before)
+        let over = if beat.doing is .Hear { until } { app.speech.past >= until } else { beat.age >= beat.length }
+        if !over {
+            app.reel.beat = .Some(move beat)
+            return
+        }
+        spare = if beat.doing is .Hear { .. } { 0.0 } else { beat.age - beat.length }
+        app.conclude(beat)
+    }
+}
+
+/// Zdarzenie, które coś zmienia na planszy albo zabiera uwagę: kwestia przed nim musi najpierw przebrzmieć.
+priv fn stirs(e: krypta.core.Event) -> bool {
+    match e {
+        .Step { .. } | .Attacked { .. } | .Cast { .. } | .Launched { .. } | .Spotted { .. } | .Vanished { .. } | .Travelled { .. } | .Downed { .. }
+        | .Raised { .. } | .Shoved { .. } | .Charged { .. } | .ThingChanged { .. } | .FireSpread { .. } | .Joined { .. } | .Left { .. }
+        | .Threatened { .. } | .Hurt { .. } | .Burned { .. } | .TalkStarted { .. } | .Rested { .. } | .Finished { .. } | .Checked { .. } => true
+        _ => false
+    }
+}
+
+/// Bierze następne zdarzenie.
+fn App.begin(mut app: App) {
+    let i = app.reel.next
+    if i >= app.reel.queue[0].records.len() { return app.finish_batch() }
+    // Kość własnej próby toczy się na karcie, zanim widać, co z niej wyszło.
+    if !app.reel.rolled && roll_of(app.reel.queue[0]) == .Some(i) {
+        app.sound(.DiceRoll, 0.8, .None)
+        app.reel.beat = .Some(Beat { doing: .Dice, length: if app.is_calm() { 0.25 } else { 0.7 } })
+        return
+    }
+    app.reel.next = i + 1
+    app.moved = true
+    let event = app.reel.queue[0].records[i].event.clone()
+    app.dirty = true
+    app.reel.beat = app.act_out(i, event)
+}
+
+/// Dziennik razem z tym, co z odtwarzanej komendy już było widać.
+fn App.journal(app: App) -> Vec<str> {
+    let out = app.log.clone()
+    if app.reel.busy() {
+        let told = [app.reel.queue[0].records[k].clone() for k in 0..std.num.min(app.reel.next, app.reel.queue[0].records.len())]
+        out.append_move(krypta.core.summarize(told))
+    }
+    out
+}
+
+/// Który rekord niesie rzut własnej czynności. Przy rozkazie rzuca towarzysz.
+priv fn roll_of(b: Batch) -> Option<u64> {
+    let .Some(action) = b.trial else { return .None }
+    let who = match action { .Trick { talent: .Command, target, .. } => target.clone(), _ => krypta.desk.actor(action) }
+    b.records.find_index { r =>
+        match r.event {
+            .Checked { unit, .. } => unit == who
+            .Attacked { unit, reaction, .. } => unit == who && !reaction
+            .Shoved { unit, .. } => unit == who
+            _ => false
+        }
+    }
+}
+
+/// Karta pokazuje wynik: kość i jedno zdanie skutku. Skutkiem jest to, co stało się zaraz po rzucie, a gdy nic
+/// się nie stało, sam wiersz rzutu.
+priv fn App.show_roll(mut app: App, b: Batch) {
+    let .Some(i) = roll_of(b) else { return }
+    let .Some(action) = b.trial else { return }
+    let roll: krypta.core.Roll = match b.records[i].event {
+        .Checked { roll, .. } => roll.clone()
+        .Attacked { roll, .. } => roll.clone()
+        .Shoved { roll, .. } => roll.clone()
+        _ => return
+    }
+    let line = b.records[i].line.clone()
+    for k in i + 1..b.records.len() {
+        match b.records[k].event {
+            .Downed { .. } | .ThingChanged { .. } | .Read { .. } | .Hurt { .. } => {
+                if !b.records[k].line.is_empty() { line = b.records[k].line.clone() }
+                break
+            }
+            .Noise { .. } | .Supplied { .. } => {}
+            _ => break
+        }
+    }
+    app.feed(.Rolled { action: action.clone(), roll: move roll, line: move line })
+}
+
+/// Koniec tego, co trwało: istoty stoją tam, gdzie doszły.
+fn App.conclude(mut app: App, beat: Beat) {
+    app.moved = true
+    match beat.doing {
+        .Dice => {
+            app.reel.rolled = true
+            app.sound(.DiceLand, 0.8, .None)
+            let queue = std.mem.take(mut app.reel.queue)
+            app.show_roll(queue[0])
+            app.reel.queue = move queue
+        }
+        .Walk { steps } => {
+            for s in steps {
+                app.place(s.unit, s.to.x.to_f32(), s.to.y.to_f32())
+                app.story[0].set_at(s.unit, s.to)
+                if s.last { app.stage.play(s.unit, .Idle, 1.0) }
+            }
+            app.dim = true
+        }
+        .Slide { unit, to, .. } => {
+            app.place(unit, to.x.to_f32(), to.y.to_f32())
+            app.story[0].set_at(unit, to)
+            app.dim = true
+        }
+        .Appear { units } => for id in units { app.stage.set_scale(id, 1.0) }
+        .Fade { units } => for id in units { app.remove(id) }
+        .Wait | .Hear { .. } | .Blow { .. } | .Spell { .. } | .Toss { .. } => {}
+    }
+}
+
+/// To, co dzieje się w trakcie, między `before` a teraz.
+fn App.progress(mut app: App, mut beat: Beat, before: f32) {
+    let part = std.f32.clamp(beat.age / std.f32.max(beat.length, 0.001), 0.0, 1.0)
+    if before < beat.release && beat.age >= beat.release {
+        let flight = match beat.doing {
+            .Blow { unit, target, attack, .. } => app.shoot(unit, app.stands_at(target), shot_of(attack))
+            .Toss { unit, at, shot } => app.shoot(unit, .Some(at), shot)
+            _ => 0.0
+        }
+        // Trafienie pada, gdy pocisk doleci, choćby ostatnia klatka była długa.
+        beat.impact = beat.release + flight
+        beat.length = std.f32.max(beat.length, beat.impact + 0.15)
+    }
+    let struck = before < beat.impact && beat.age >= beat.impact
+    match beat.doing {
+        .Walk { steps } => for s in steps { app.between(s.unit, s.from, s.to, part) }
+        .Slide { unit, from, to } => app.between(unit, from, to, part)
+        .Appear { units } => for id in units { app.stage.set_scale(id, std.f32.min(0.5 + part * 1.2, 1.0)) }
+        .Fade { units } => for id in units { app.stage.set_scale(id, 1.0 - 0.7 * part) }
+        .Blow { target, attack, hit, crit, damage, hp, .. } => if struck { app.wound(target, attack, hit, crit, damage, hp) }
+        .Spell { at, hits, cold } => if struck {
+            app.stage.burst(cell(at), if cold { 1.6 } else { 2.5 }, .Spell)
+            app.stage.shake(0.7)
+            app.sound(if cold { .CircleDrop } else { .Shatter }, 1.0, .Some(at))
+            for h in hits { app.hurt(h.unit, h.damage, false, h.hp) }
+        }
+        .Toss { .. } | .Wait | .Dice | .Hear { .. } => {}
+    }
+}
+
+priv fn App.between(mut app: App, unit: str, from: krypta.core.Pos, to: krypta.core.Pos, part: f32) {
+    app.place(unit, from.x.to_f32() + (to.x - from.x).to_f32() * part, from.y.to_f32() + (to.y - from.y).to_f32() * part)
+}
+
+/// Pole, na którym stoi figurka; w połowie kroku najbliższe.
+priv fn App.stands_at(app: App, unit: str) -> Option<krypta.core.Pos> {
+    let .Some(i) = app.figure(unit) else { return .None }
+    .Some(krypta.core.Pos { x: std.f32.round(app.figures[i].x).to_i32(), y: std.f32.round(app.figures[i].y).to_i32() })
+}
+
+/// Wystrzeliwuje pocisk i zwraca czas lotu.
+priv fn App.shoot(mut app: App, unit: str, to: Option<krypta.core.Pos>, shot: krypta.stage.Shot) -> f32 {
+    let .Some(from) = app.stands_at(unit) else { return 0.0 }
+    let .Some(at) = to else { return 0.0 }
+    app.stage.shoot(cell(from), cell(at), shot)
+}
+
+/// Trafienie albo pudło.
+priv fn App.wound(mut app: App, target: str, attack: krypta.core.AttackId, hit: bool, crit: bool, damage: i32, hp: i32) {
+    let at = app.stands_at(target)
+    if !hit {
+        app.pop(target, .Miss)
+        return app.sound(.Miss, 0.8, at)
+    }
+    app.sound(if crit { .Crit } else if shot_of(attack) == .Arrow && flies(attack) { .ArrowHit } else { .Hit }, 1.0, at)
+    if crit { app.stage.shake(0.6) }
+    app.hurt(target, damage, crit, hp)
+}
+
+/// Rana: liczba, błysk i nowe PW nad głową.
+priv fn App.hurt(mut app: App, unit: str, damage: i32, crit: bool, hp: i32) {
+    app.pop(unit, .Harm { amount: damage, crit })
+    app.stage.flash(unit)
+    if hp > 0 { app.stage.play(unit, .Hit, 1.5) }
+    app.story[0].set_hp(unit, hp)
+    app.moved = true
+}
+
+/// Czy atak leci, czy sięga ręką.
+fn flies(attack: krypta.core.AttackId) -> bool { attack is .Javelin | .FireBolt | .ThrownKnife | .Stone | .Shortbow | .BoneChill }
+
+fn shot_of(attack: krypta.core.AttackId) -> krypta.stage.Shot {
+    match attack { .FireBolt => .Fire, .BoneChill => .Cold, .Stone => .Pebble, _ => .Arrow }
+}
+
+/// Kamera idzie za tym, co się dzieje, dopóki gracz sam jej w tej turze nie przesunął.
+fn App.follow(mut app: App, at: krypta.core.Pos) {
+    if !app.loose { app.stage.camera.glide(at.x.to_f32(), at.y.to_f32()) }
+}

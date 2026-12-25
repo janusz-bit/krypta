@@ -1,0 +1,172 @@
+/// Napisy nad sceną: imiona i stan nad figurkami, podpisy rzeczy i zapowiedzi, liczby obrażeń. HTML mówi,
+/// co jest napisane, a gdzie to stoi, liczy klient co klatkę: ruch kamery nie buduje HTML-a od nowa.
+namespace krypta.hud
+
+/// Nad czym stoi napis.
+@derive(Eq, Show)
+pub enum Anchor {
+    Unit { id: str }
+    Thing { id: str }
+    /// Środek zapowiedzi, której sprawcy drużyna nie widzi.
+    Tile { at: krypta.core.Pos }
+}
+
+/// Napis z obszaru `labels`: `id` elementu, miejsce i waga. Gdy brakuje miejsca, ustępuje lżejszy.
+@derive(Eq, Show)
+pub struct Tag { pub id: str, pub anchor: Anchor, pub weight: i32 }
+
+const THING: i32 = 0
+const BYSTANDER: i32 = 1
+const FIGHTER: i32 = 2
+/// Cel karty próby i ten, kto teraz działa.
+const CENTRAL: i32 = 3
+
+/// Na kogo albo na co celuje otwarta karta albo spojrzenie; pusty, gdy na nic.
+priv fn aimed(play: krypta.desk.Play) -> str {
+    let a = match play.aim {
+        .Pointed { trial, .. } | .Resolved { trial, .. } => trial.action()
+        .Glance { action } => action.clone()
+        .Idle => { return "" }
+    }
+    if a is .Use { thing, .. } { thing.clone() } else { krypta.desk.aimed_unit(a) }
+}
+
+/// Napisy obszaru `labels` w tej samej kolejności co jego elementy.
+pub fn tags(f: Frame) -> Vec<Tag> {
+    let out: Vec<Tag> = []
+    let .Table { play: held } = f.desk.screen else { return out }
+    let .Some(v) = f.view else { return out }
+    if !field(v) { return out }
+    let play = krypta.desk.in_turn(v, held)
+    let target = aimed(play)
+    let acting = if v.mode == .Battle { v.current.clone() } else { play.leader.clone() }
+    for u in v.units {
+        let weight = if u.id == target || u.id == acting { CENTRAL } else if u.side == .Others { BYSTANDER } else { FIGHTER }
+        out.push(Tag { id: "label-${slug(u.id)}", anchor: .Unit(u.id.clone()), weight })
+    }
+    // Rzecz dostaje podpis tylko wtedy, gdy jest o czym mówić: zajmie się od ognia albo jest celem próby.
+    let kindling = krypta.desk.kindling(v, f.legal, play)
+    for t in v.things {
+        if !kindling.contains(t.id) && thing_odds(f, v, play, t.id).is_none() { continue }
+        out.push(Tag { id: "label-thing-${slug(t.id)}", anchor: .Thing(t.id.clone()), weight: if t.id == target { CENTRAL } else { THING } })
+    }
+    for i in 0..v.threats.len() {
+        if v.threats[i].tiles.is_empty() { continue }
+        out.push(Tag { id: "label-threat-$i", anchor: .Tile(v.threats[i].tiles[0]), weight: FIGHTER })
+    }
+    out
+}
+
+/// Czynność, której szansę pokazuje etykieta nad celem: wskazana na karcie albo pasująca do narzędzia.
+priv fn odds_over(f: Frame, v: krypta.core.View, play: krypta.desk.Play, target: str) -> Option<i32> {
+    if play.carded() is .Some(trial) {
+        let a = trial.action()
+        if krypta.desk.aimed_unit(a) != target { return .None }
+        if krypta.desk.preview(v, f.legal, a) is .Some(p) { return .Some(chance(p, krypta.desk.sparked(a))) }
+        return .None
+    }
+    if play.tool is .Some(tool) {
+        if krypta.desk.hand(v, f.legal, play.leader) is .Some(li) {
+            for d in f.legal[li].deeds {
+                if !krypta.desk.fits(tool, d.action) || krypta.desk.aimed_unit(d.action) != target || !d.reason.is_empty() { continue }
+                if d.preview is .Some(p) { return .Some(p.chance) }
+            }
+        }
+    }
+    .None
+}
+
+/// Etykiety nad figurkami: imię, PW i stan słowem; do tego podpisy rzeczy i zapowiedzi.
+priv fn labels(f: Frame, v: krypta.core.View, play: krypta.desk.Play) -> str {
+    let h = Html {}
+    let kindling = krypta.desk.kindling(v, f.legal, play)
+    for tag in tags(f) {
+        match tag.anchor {
+            .Unit { id } => {
+                let .Some(i) = unit_at(v, id) else { continue }
+                unit_label(mut h, f, v, play, v.units[i], tag.id)
+            }
+            .Thing { id } => {
+                let .Some(i) = thing_at(v, id) else { continue }
+                h.open_id("div", tag.id, "over thing")
+                h.el("b", "over-name", v.things[i].name)
+                if kindling.contains(id) { h.el("span", "over-hear", "zapali się") }
+                if thing_odds(f, v, play, id) is .Some(n) { h.el("b", "over-odds", "$n%") }
+                h.close("div")
+            }
+            .Tile { at } => {
+                h.open_id("div", tag.id, "over foe threat")
+                for t in v.threats { if !t.tiles.is_empty() && t.tiles[0] == at { h.el("span", "over-threat", t.name); break } }
+                h.close("div")
+            }
+        }
+    }
+    h.finish()
+}
+
+priv fn unit_label(mut h: Html, f: Frame, v: krypta.core.View, play: krypta.desk.Play, u: krypta.core.UnitView, id: str) {
+    h.open_id("div", id, "over ${side_key(u.side)}")
+    h.el("b", "over-name", u.name)
+    h.el("span", "over-hp", "${std.num.max(u.hp, 0)}/${u.max_hp}")
+    if fallen(u) {
+        h.el("span", "over-tag", "leży")
+    } else if u.side == .Party && v.dark {
+        h.open("span", "over-state")
+        h.icon(if u.lit { "flame" } else { "hood" })
+        h.text(if u.lit { "w świetle" } else { "w cieniu" })
+        h.close("span")
+    } else if u.side == .Foes && !stance_word(u.stance).is_empty() {
+        h.open("span", "over-state")
+        h.icon(stance_icon(u.stance))
+        h.text(stance_word(u.stance))
+        h.close("span")
+    }
+    if f.heard.contains(u.id) { h.el("span", "over-hear", "usłyszy") }
+    if u.threat is .Some(t) { h.el("span", "over-threat", t.name) }
+    if !u.intent.is_empty() { h.el("span", "over-intent", u.intent) }
+    if odds_over(f, v, play, u.id) is .Some(n) { h.el("b", "over-odds", "$n%") }
+    h.close("div")
+}
+
+/// Szansa nad rzeczą, na której otwarta jest karta próby.
+priv fn thing_odds(f: Frame, v: krypta.core.View, play: krypta.desk.Play, thing: str) -> Option<i32> {
+    let .Some(trial) = play.carded() else { return .None }
+    let a = trial.action()
+    if a is .Use { thing: aimed, .. } && aimed == thing {
+        if krypta.desk.preview(v, f.legal, a) is .Some(p) && p.chance < 100 { return .Some(chance(p, krypta.desk.sparked(a))) }
+    }
+    .None
+}
+
+// --- Liczby nad głowami -----------------------------------------------------------------
+
+/// Co wyskakuje nad figurką po zdarzeniu.
+@derive(Eq, Show)
+pub enum Pop {
+    Harm { amount: i32, crit: bool }
+    Miss
+    Heal { amount: i32 }
+    /// Krótkie słowo, np. nazwa talentu.
+    Word { text: str }
+}
+
+/// `serial` odróżnia dwie takie same liczby, które widać naraz.
+@derive(Eq, Show)
+pub struct Float { pub serial: u64, pub pop: Pop }
+
+/// HTML obszaru `floats`. Nie należy do `REGIONS`: czytnik ma to samo w dzienniku.
+pub fn floats(list: [Float]) -> str {
+    let h = Html {}
+    for f in list {
+        let (class, text): (str, str) = match f.pop {
+            .Harm { amount, crit } => (if crit { "float harm crit" } else { "float harm" }, if crit { "$amount!" } else { "$amount" })
+            .Miss => ("float", "pudło")
+            .Heal { amount } => ("float heal", "+$amount")
+            .Word { text } => ("float", text.clone())
+        }
+        h.open_id("b", "float-${f.serial}", class)
+        h.text(text)
+        h.close("b")
+    }
+    h.finish()
+}

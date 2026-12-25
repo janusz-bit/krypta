@@ -1,0 +1,7 @@
+/// Nagrywa rozgrywki natywnie, żeby `testy/zgodnosc.mjs` mógł odtworzyć je w module WASM.
+Package {
+    name: "krypta.testy.record"
+    entry: "krypta.testy.record.main"
+    caps: [.Fs, .Env, .Stdio]
+    deps: [Dep { name: "krypta.core", source: .Path { path: "../../core" } }]
+}

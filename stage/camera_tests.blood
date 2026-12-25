@@ -120,3 +120,19 @@ test "przesunięcie idzie za ekranem po obrocie kamery" {
     // Kamera patrzy z prawej strony mapy, więc „w prawo” to w głąb mapy.
     assert close(c.target.x, 14.0, 0.001) && close(c.target.z, 9.0, 0.001)
 }
+
+test "kamera mówi, kiedy obraz stoi" {
+    let c = wide()
+    c.update(1.0)
+    assert c.settled()
+    c.glide(3.0, 3.0)
+    assert !c.settled()
+    for _ in 0..200 { c.update(0.05) }
+    assert c.settled()
+    c.set_cover(300.0, 0.0)
+    assert !c.settled()
+    for _ in 0..200 { c.update(0.05) }
+    assert c.settled()
+    c.zoom(0.5)
+    assert !c.settled()
+}

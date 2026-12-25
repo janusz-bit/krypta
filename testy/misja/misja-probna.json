@@ -1,0 +1,129 @@
+{
+  "id": "misja-probna",
+  "title": "Klucz do kaplicy",
+  "intro": "Za kratą ktoś chrapie kośćmi. Po drugiej stronie są schody do kaplicy.",
+  "values": [
+    { "id": "przysiega", "name": "przysięga" },
+    { "id": "prawda", "name": "prawda" },
+    { "id": "wolnosc", "name": "wolność" }
+  ],
+  "heroes": [
+    { "id": "bran", "kind": "fighter", "name": "Bran", "value": "przysiega", "about": "Dawny strażnik tej krypty." },
+    { "id": "ilsa", "kind": "wizard", "name": "Ilsa", "value": "prawda", "about": "Spisuje imiona zmarłych." },
+    { "id": "mira", "kind": "rogue", "name": "Mira", "value": "wolnosc", "about": "Otwiera to, co zamknięte." }
+  ],
+  "places": [
+    {
+      "id": "sala",
+      "name": "Sala stróżów",
+      "dark": true,
+      "map": [
+        "##############",
+        "#......#.....#",
+        "#......#.....#",
+        "#.....*#.....#",
+        "#............#",
+        "#......#.....#",
+        "#..o...#...o.#",
+        "#..%...#.....#",
+        "#......#.....#",
+        "##############"
+      ],
+      "entries": [{ "id": "wejscie", "at": [2, 2] }, { "id": "z-kaplicy", "at": [11, 2] }],
+      "props": [
+        { "id": "krata", "kind": "door", "name": "Krata", "at": [7, 4], "lock": 10 },
+        { "id": "schody", "kind": "stairs", "name": "Schody do kaplicy", "at": [12, 1], "to": "kaplica" }
+      ],
+      "units": [
+        { "id": "wit", "kind": "villager", "name": "Wit", "at": [4, 1], "side": "others" },
+        { "id": "stroz", "kind": "skeleton", "name": "Stróż", "at": [10, 4], "stance": "asleep" }
+      ]
+    },
+    {
+      "id": "kaplica",
+      "name": "Kaplica",
+      "safe": true,
+      "map": [
+        "##########",
+        "#........#",
+        "#.*....*.#",
+        "#........#",
+        "#........#",
+        "#........#",
+        "#........#",
+        "##########"
+      ],
+      "entries": [{ "id": "od-sali", "at": [4, 5] }],
+      "props": [
+        { "id": "oltarz", "kind": "altar", "name": "Ołtarz", "at": [4, 1] },
+        { "id": "napis", "kind": "inscription", "name": "Tablica", "at": [6, 1] },
+        { "id": "powrot", "kind": "stairs", "name": "Schody do sali", "at": [1, 6], "to": "sala", "entry": "z-kaplicy" }
+      ]
+    }
+  ],
+  "scenes": [
+    {
+      "id": "wejscie",
+      "on": { "type": "start" },
+      "do": [{ "type": "say", "who": "mira", "text": "Krata. Zamek stary, ale ktoś go oliwi." }]
+    },
+    {
+      "id": "o-kracie",
+      "on": { "type": "talk", "unit": "wit" },
+      "topic": "o kracie",
+      "nodes": [
+        {
+          "id": "pytanie",
+          "say": [
+            { "who": "wit", "text": "Dalej nie idźcie. Stróż śpi, ale klucz słyszy z daleka." },
+            { "who": "bran", "text": "Dałem słowo, że tam dojdziemy." }
+          ],
+          "choices": [
+            {
+              "text": "Pomóż nam otworzyć po cichu.",
+              "stakes": [{ "hero": "bran", "honoured": true, "text": "Poprosiliście, zamiast grozić." }],
+              "check": { "skill": "voice", "dc": 10 },
+              "then": {
+                "say": [{ "who": "wit", "text": "Zamek pchnijcie w górę. Wtedy nie zgrzyta." }],
+                "do": [{ "type": "set", "fact": "rada" }, { "type": "supply", "sparks": 1 }]
+              },
+              "fail": { "say": [{ "who": "wit", "text": "Nie mieszajcie mnie w to." }] }
+            },
+            { "text": "Damy sobie radę.", "then": { "say": [{ "who": "wit", "text": "Tak mówili i tamci." }] } }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "po-walce",
+      "on": { "type": "battle_won", "place": "sala" },
+      "do": [
+        { "type": "say", "who": "bran", "text": "Leży. Schody są za nim." },
+        { "type": "milestone" },
+        { "type": "finish_goal", "goal": "stroz" }
+      ]
+    },
+    {
+      "id": "koniec",
+      "on": { "type": "use", "prop": "oltarz" },
+      "do": [{ "type": "finish_goal", "goal": "oltarz" }, { "type": "finish", "ending": "swiatlo" }]
+    }
+  ],
+  "goals": [
+    { "id": "stroz", "text": "Przejdźcie obok stróża" },
+    { "id": "oltarz", "text": "Zapalcie świecę na ołtarzu" }
+  ],
+  "endings": [
+    {
+      "id": "swiatlo",
+      "title": "Świeca na ołtarzu",
+      "lines": [
+        { "text": "W kaplicy znowu się pali." },
+        { "hero": "bran", "text": "Bran postawił klucz tam, skąd go kiedyś zabrał." },
+        { "hero": "mira", "text": "Mira zostawiła kratę otwartą." }
+      ]
+    }
+  ],
+  "candles": 2,
+  "sparks": 2
+}

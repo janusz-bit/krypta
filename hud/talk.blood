@@ -8,9 +8,10 @@ priv fn choice(mut h: Html, v: krypta.core.View, c: krypta.core.ChoiceView, numb
     h.raw("<span class=\"num\">$number</span>")
     h.el("span", "say", c.text)
     if !c.previews.is_empty() { h.el("span", "try", "${krypta.desk.name_of(v, c.previews[0].who)} · ${c.previews[0].chance}%") }
-    if !c.stakes.is_empty() {
+    let stakes = krypta.desk.stakes_of(v, c)
+    if !stakes.is_empty() {
         h.raw("<span class=\"stakes\">")
-        for s in c.stakes {
+        for s in stakes {
             h.raw("<span class=\"stake-of\">")
             h.niche_of(v, s.hero, s.hero, "")
             h.text("${krypta.desk.name_of(v, s.hero)} · ${s.value}")
@@ -22,17 +23,26 @@ priv fn choice(mut h: Html, v: krypta.core.View, c: krypta.core.ChoiceView, numb
     h.raw("</button></li>")
 }
 
+/// Z kim toczy się rozmowa: identyfikator i imię. Kogoś za zamkniętymi drzwiami nie ma w widoku, więc imię
+/// niesie jego kwestia, a gdy na ekranie go nie słychać, nagłówek bierze pierwszego, kto mówi.
+priv fn partner(v: krypta.core.View, t: krypta.core.TalkView) -> (str, str) {
+    if unit_at(v, t.with) is .Some(i) { return (t.with.clone(), v.units[i].name.clone()) }
+    for s in t.said { if s.who == t.with { return (s.who.clone(), s.name.clone()) } }
+    if t.said.is_empty() { (t.with.clone(), t.with.clone()) } else { (t.said[0].who.clone(), t.said[0].name.clone()) }
+}
+
 priv fn talk(v: krypta.core.View) -> str {
     let .Some(t) = v.talk else { return "" }
+    let (with, name) = partner(v, t)
     let h = Html {}
     h.raw("<header class=\"talk-head\">")
-    h.niche_of(v, t.with, t.with, "")
+    h.niche_of(v, with, name, "")
     h.open_id("h2", "talk-name", "")
-    h.text(krypta.desk.name_of(v, t.with))
+    h.text(name)
     h.raw("</h2></header><div id=\"talk-said\" class=\"said\">")
     for s in t.said {
         // Wtrąca się drużyna, ale nie ten, z kim toczy się rozmowa: jego kwestie są główne.
-        let aside = if unit_at(v, s.who) is .Some(i) { v.units[i].side == .Party && s.who != t.with } else { false }
+        let aside = if unit_at(v, s.who) is .Some(i) { v.units[i].side == .Party && s.who != with } else { false }
         if aside {
             h.raw("<p class=\"aside\">")
             h.niche_of(v, s.who, s.name, "")

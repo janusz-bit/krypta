@@ -106,12 +106,15 @@ priv fn toggle(mut h: Html, id: str, name: str, on: bool, change: krypta.desk.Ch
 }
 
 /// Wrogowie mają własny przedrostek `id`, żeby bohater o identyfikatorze `enemies` z nimi nie kolidował.
-priv fn seat(mut h: Html, who: str, name: str, by: krypta.core.Controller, bot: bool) {
-    let id = if bot { "foes" } else { "hero-${slug(who)}" }
+/// Bohaterem gra człowiek albo agent, wrogami bot albo agent.
+priv fn seat(mut h: Html, who: str, name: str, by: krypta.core.Controller, foes: bool) {
+    let id = if foes { "foes" } else { "hero-${slug(who)}" }
     row_open(mut h, "seat-$id", name)
-    h.button(Button { id: "seat-$id-player", label: "Ty", decision: .Seat { who: who.clone(), by: .Player }, class: "btn opt", state: .Some(by == .Player) })
+    if !foes {
+        h.button(Button { id: "seat-$id-player", label: "Ty", decision: .Seat { who: who.clone(), by: .Player }, class: "btn opt", state: .Some(by == .Player) })
+    }
     h.button(Button { id: "seat-$id-agent", label: "Agent", decision: .Seat { who: who.clone(), by: .Agent }, class: "btn opt", state: .Some(by == .Agent) })
-    if bot {
+    if foes {
         h.button(Button { id: "seat-$id-bot", label: "Bot", decision: .Seat { who: who.clone(), by: .Bot }, class: "btn opt", state: .Some(by == .Bot) })
     }
     h.raw("</span></div>")
@@ -154,8 +157,8 @@ priv fn settings_sheet(mut h: Html, f: Frame) {
         })
     }
     h.raw("</div>")
-    // Kto kim gra, ma sens tylko przy stole w trwającej grze.
-    if f.desk.screen is .Table { .. } && f.view is .Some(v) && v.mode != .Over {
+    // Kto kim gra, ma sens tylko przy stole w trwającej grze i tylko z serwerem: bez niego nie ma agenta.
+    if !f.desk.alone && f.desk.screen is .Table { .. } && f.view is .Some(v) && v.mode != .Over {
         h.el("h3", "", "Stół")
         for u in v.units { if u.side == .Party { seat(mut h, u.id, u.name, u.by, false) } }
         seat(mut h, "enemies", "Wrogowie", v.enemies, true)

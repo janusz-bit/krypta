@@ -319,10 +319,10 @@ test "agent widzi wszystko tylko wtedy, gdy sam gra wrogiem, którego jest tura"
     assert turn_of(mine) == "bran" && actor_eyes(mine) is .Party
     pass(mut mine, "bran")
     assert turn_of(mine) == "kosc" && actor_eyes(mine) is .Director
-    // Gdy wrogami gra człowiek, ich tura niczego agentowi nie odsłania.
-    let theirs = brawl(.Player)
+    // Gdy wrogami gra bot, agent nie dostaje ich oczu.
+    let theirs = brawl(.Bot)
     pass(mut theirs, "bran")
-    assert turn_of(theirs) == "kosc" && actor_eyes(theirs) is .Party
+    assert actor_eyes(theirs) is .Party
 }
 
 test "drużyna nie dostaje w dzienniku tego, czego nie widziała" {
@@ -392,7 +392,9 @@ test "perspective w act i control decyduje, czyimi oczami jest odpowiedź" {
         let began = use_tool(mut lab, "start_mission", r#"{"id":"bitka","seed":0}"#)?
         assert began.text.contains("widok: party.")
         assert use_tool(mut lab, "control", r#"{"who":"bran","by":"agent"}"#)?.text.contains("widok: party.")
-        assert use_tool(mut lab, "control", r#"{"who":"enemies","by":"player"}"#)?.text.contains("widok: party.")
+        assert use_tool(mut lab, "control", r#"{"who":"enemies","by":"bot"}"#)?.text.contains("widok: party.")
+        let human = use_tool(mut lab, "control", r#"{"who":"enemies","by":"player"}"#)?
+        assert human.failed && human.text.contains("Wrogami gra bot albo agent.")
         assert use_tool(mut lab, "control", r#"{"who":"enemies","by":"agent"}"#)?.text.contains("widok: director.")
         let asked_for = use_tool(mut lab, "act", r#"{"action":{"type":"torch","unit":"bran","lit":true},"perspective":"director"}"#)?
         assert !asked_for.failed && asked_for.text.contains("widok: director.")
@@ -439,7 +441,7 @@ test "start z start_mission: gra rusza w środku opowieści i tak samo wygląda 
             assert !began.failed && began.text.contains("Drzwi stoją otworem.") && !began.text.contains("Znicz kopci")
             let late = card(mut lab)?
             let .Table { session, .. } = frames_of(lab, watcher)[1] else { assert false; return }
-            let .Table { session: other, .. } = frames_of(lab, late)[1] else { assert false; return }
+            let .Table { session: other, .. } = frames_of(lab, late)[0] else { assert false; return }
             assert session == other && session.setup.start.len() == 3
             first = std.json.encode(session.clone())
             assert slurp("saves/stol.json") == first
@@ -448,7 +450,7 @@ test "start z start_mission: gra rusza w środku opowieści i tak samo wygląda 
             let lab = Lab.open()?
             defer lab.close()
             let back = card(mut lab)?
-            let .Table { session, .. } = frames_of(lab, back)[1] else { assert false; return }
+            let .Table { session, .. } = frames_of(lab, back)[0] else { assert false; return }
             assert std.json.encode(session.clone()) == first
             assert use_tool(mut lab, "get_state", "{}")?.text.contains("Strażnik spiżarni")
         }

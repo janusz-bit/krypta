@@ -1,0 +1,422 @@
+/// Cała karta z serwerem w pamięci: start, gra, zerwania, dwie karty, ukrycie i gra bez serwera.
+namespace krypta.client
+
+priv fn online(seed: u32) -> Rig {
+    let r = Rig.new([zoo()], true)
+    r.boot()
+    r.start("zoo", krypta.core.Setup { seed })
+    r.settle()
+    r
+}
+
+/// Gra rozpoczęta przyciskiem na ekranie początkowym.
+fn begun(server: bool) -> Rig {
+    let r = Rig.new([zoo()], server)
+    r.boot()
+    r.click("start-new")
+    r.settle()
+    r
+}
+
+priv const LOST: str = "Utracono połączenie. Łączę ponownie…"
+
+test "ekran wczytywania stoi do końca powitania, a Kontynuuj jest od razu, jeśli serwer ma grę" {
+    for playing in [false, true] {
+        let r = Rig.new([zoo()], true)
+        if playing { r.start("zoo", krypta.core.Setup { seed: 1 }) }
+        r.auto = false
+        r.app.tell("shown", "")
+        for _ in 0..40 { r.tick(0.05) }
+        // Serwer już mówi, ale karta nie wie jeszcze wszystkiego.
+        assert r.open && !r.ready && r.page().is_empty()
+        r.deliver()
+        r.tick(0.05)
+        r.tick(0.05)
+        assert r.ready && r.part("cover").contains("Kontynuuj") == playing && r.part("alert").is_empty()
+    }
+}
+
+test "Nowa gra i Kontynuuj prowadzą do stołu, a odświeżenie strony wraca do tej samej gry" {
+    let r = begun(true)
+    assert r.marks.lookup("data-screen") == .Some("table") && r.agrees() == ""
+    r.click("act-torch")
+    r.settle()
+    assert r.shown() == r.served() && r.server.version == 3 && r.agrees() == ""
+    let before = r.shown()
+    r.reload()
+    assert r.marks.lookup("data-screen") == .Some("start") && r.part("cover").contains("Kontynuuj")
+    r.click("start-continue")
+    r.settle()
+    assert r.marks.lookup("data-screen") == .Some("table") && r.shown() == before && r.agrees() == ""
+    r.click("tool-journal")
+    r.tick(0.05)
+    assert r.part("sheet").contains("zapala pochodnię.")
+}
+
+/// Duża sala z wejściem w dalekim rogu; każda wersja od razu stoi w innym trybie.
+priv fn corner(mode: str) -> krypta.core.Scenario {
+    let rows: Vec<str> = ["#".repeat(30)]
+    for _ in 0..18 { rows.push("#${".".repeat(28)}#") }
+    rows.push("#".repeat(30))
+    let place = krypta.core.Place { id: "sala", name: "Sala", safe: mode == "camp", map: move rows, entries: [krypta.core.Entry { id: "rog", at: at(26, 16) }] }
+    if mode == "battle" { place.units = [krypta.core.Spawn { id: "kosc", kind: .Skeleton, at: at(24, 14), stance: .Alert }] }
+    let scenes: Vec<krypta.core.Scene> = []
+    if mode == "talk" { scenes.push(krypta.core.Scene { id: "mowa", on: .Enter { place: "sala" }, nodes: [krypta.core.Node { id: "n", say: [krypta.core.Line { who: "bran", text: "Stać." }] }] }) }
+    if mode == "over" { scenes.push(krypta.core.Scene { id: "koniec", on: .Start, effects: [.Finish { ending: "victory" }] }) }
+    krypta.core.Scenario {
+        id: "rog", title: "Róg", intro: "", heroes: [krypta.core.HeroSpec { id: "bran", kind: .Fighter, name: "Bran" }, krypta.core.HeroSpec { id: "ilsa", kind: .Wizard, name: "Ilsa" }]
+        places: [move place], scenes: move scenes, goals: [krypta.core.Goal { id: "c", text: "Cel" }]
+    }
+}
+
+/// Pusty tekst, gdy kamera stoi na kimś z drużyny.
+priv fn astray(r: Rig) -> str {
+    for u in r.app.story[0].game.view(.Party).units {
+        let there = krypta.stage.Camera.new()
+        there.jump(u.at.x.to_f32(), u.at.y.to_f32())
+        let (x, z) = (r.app.stage.camera.target.x - there.target.x, r.app.stage.camera.target.z - there.target.z)
+        if u.side == .Party && x * x + z * z < 0.1 { return "" }
+    }
+    "kamera na ${r.app.stage.camera.target}"
+}
+
+test "po wczytaniu całego stołu kamera stoi na drużynie: w eksploracji, walce, rozmowie, kaplicy i na zakończeniu" {
+    for mode in ["explore", "battle", "talk", "camp", "over"] {
+        let r = Rig.new([corner(mode)], true)
+        r.boot()
+        r.start("rog", krypta.core.Setup { seed: 3 })
+        r.settle()
+        assert "$mode ${astray(r)}" == "$mode "
+        r.reload()
+        // Już za ekranem początkowym, a potem przy stole.
+        assert "$mode po odświeżeniu ${astray(r)}" == "$mode po odświeżeniu "
+        if mode == "over" { continue }
+        r.click("start-continue")
+        r.settle()
+        assert r.marks.lookup("data-mode") == .Some(mode.clone()) && "$mode po powrocie ${astray(r)}" == "$mode po powrocie "
+    }
+}
+
+test "w trakcie odtwarzania nic nie pokazuje stanu z przyszłości ani nie wraca do przeszłości" {
+    let r = online(3)
+    r.click("start-continue")
+    r.settle()
+    r.play(.Direct { effects: [.Play { scene: "rana" }] })
+    let hp: Vec<i32> = []
+    for _ in 0..60 {
+        r.tick(0.03)
+        let v = r.app.frame.view ?? r.app.story[0].game.view(.Party)
+        for u in v.units { if u.id == "ilsa" { hp.push(u.hp) } }
+    }
+    assert hp[0] == 20 && hp[hp.len() - 1] == 17
+    for i in 1..hp.len() { assert hp[i] <= hp[i - 1] }
+}
+
+test "zerwanie z niezmienionym stołem nie przerywa odtwarzania, a stół czeka na jego koniec" {
+    let r = online(3)
+    r.click("start-continue")
+    r.settle()
+    r.play(.Act(.March { unit: "bran", to: at(5, 7) }))
+    r.run(0.3)
+    assert r.app.reel.busy()
+    r.server.up = false
+    r.app.tell("broken", "")
+    r.open = false
+    r.tick(0.05)
+    assert r.part("alert").contains(LOST)
+    let walked = r.app.figures[0].x
+    r.server.up = true
+    r.app.wire.tick(1500)
+    r.app.acts.push(.Channel { open: true })
+    r.tick(0.01)
+    r.tick(0.01)
+    // Ta sama wersja i skrót: marsz trwa dalej z miejsca, w którym był.
+    assert r.app.reel.busy() && r.app.figures[0].x >= walked
+    r.settle()
+    assert r.part("alert").is_empty() && r.shown() == r.served() && r.agrees() == "" && r.app.wire.phase == .Live
+}
+
+test "co 1,5 s nowa próba, a po restarcie serwera w trakcie tury gra idzie dalej" {
+    let r = begun(true)
+    r.server.up = false
+    r.app.tell("broken", "")
+    let tries = r.opened
+    r.run(4.6)
+    assert r.opened == tries + 3 && r.part("alert").contains(LOST)
+    // Pod nieobecność karty ktoś zdążył zagrać, a serwer wstał od nowa.
+    r.server.up = true
+    r.play(.Act(.Torch { unit: "mira", lit: true }))
+    r.run(2.0)
+    r.settle()
+    assert r.part("alert").is_empty() && r.shown() == r.served() && r.agrees() == ""
+    r.click("act-torch")
+    r.settle()
+    assert r.shown() == r.served() && r.server.version == 4
+}
+
+test "serwer, który wrócił bez gry, odsyła na początek bez Kontynuuj" {
+    let r = begun(true)
+    r.server.up = false
+    r.app.tell("broken", "")
+    r.server = Server { shelf: [zoo()] }
+    r.run(2.0)
+    r.settle()
+    assert r.marks.lookup("data-screen") == .Some("start") && !r.part("cover").contains("Kontynuuj") && r.app.figures.is_empty()
+    r.click("start-new")
+    r.settle()
+    assert r.marks.lookup("data-screen") == .Some("table") && r.agrees() == ""
+}
+
+test "zgubiona odpowiedź ani prośba bez odpowiedzi niczego nie blokują" {
+    for lost in [true, false] {
+        let r = begun(true)
+        if lost { r.server.mute = true }
+        r.click("act-torch")
+        if !lost {
+            // Prośba nie doszła wcale, choć kanał działa.
+            r.app.advance(0.01)
+            r.app.acts.clear()
+            r.app.tell("unanswered", "1")
+        }
+        r.run(17.0)
+        r.server.mute = false
+        r.settle()
+        assert r.app.frame.desk.sent.is_none() && r.shown() == r.served() && r.part("alert").is_empty()
+        r.click("act-torch")
+        r.settle()
+        assert r.shown() == r.served() && r.agrees() == ""
+    }
+}
+
+test "spóźniona wiadomość o dawnej prośbie nie zrywa odzyskanego połączenia" {
+    let r = begun(true)
+    r.server.mute = true
+    r.click("act-torch")
+    r.run(20.0)
+    r.server.mute = false
+    r.settle()
+    assert r.app.wire.phase == .Live && r.app.pending.is_none()
+    let opened = r.opened
+    for id in ["1", "2", "3", "nie liczba"] { r.app.tell("unanswered", id) }
+    r.settle()
+    assert r.opened == opened && r.app.wire.phase == .Live
+    // Prośba, która jeszcze czeka, łączy od nowa, bo nie wiadomo, czy serwer ją wykonał.
+    r.auto = false
+    r.click("act-throw")
+    r.click("act-torch")
+    r.tick(0.02)
+    let .Some(waiting) = r.app.pending else { assert false; return }
+    let mine = waiting.id
+    r.app.tell("unanswered", "${mine - 1}")
+    assert r.app.wire.phase == .Live
+    r.app.tell("unanswered", "$mine")
+    assert r.app.wire.phase != .Live
+    r.auto = true
+    r.settle()
+    assert r.opened == opened + 1 && r.shown() == r.served()
+}
+
+test "brakujący model: kilka coraz rzadszych prób liczonych zegarem gry, a gra idzie dalej" {
+    let r = begun(true)
+    let asks: Vec<f32> = []
+    let time: f32 = 0.0
+    r.app.files = Files { met: true, here: r.app.files.here.clone(), asked: [x.clone() for x in r.app.files.asked if x != "skeleton"] }
+    // Klatek jest dużo, a prób tyle samo co przy wolnym rysowaniu.
+    while time < 90.0 {
+        r.app.advance(0.016)
+        time += 0.016
+        for act in std.mem.take(mut r.app.acts) {
+            if act is .Load { names } && names.contains("/skeleton.kmod") {
+                asks.push(time)
+                r.app.tell("missing", "assets/models/skeleton.kmod")
+            }
+        }
+    }
+    assert asks.len() == 5
+    for i in 1u64..5 { let gap = asks[i] - asks[i - 1]; let want = 2.0 * (1u32 << (i - 1).to_u32()).to_f32(); assert gap >= want - 0.05 && gap < want + 0.2 }
+    assert r.app.ready && r.agrees() == ""
+}
+
+test "zły skrót, przeskok wersji i śmieci w kanale kończą się pełnym stanem" {
+    for kind in 0..4u32 {
+        let r = begun(true)
+        let tries = r.opened
+        r.play(.Act(.Torch { unit: "mira", lit: true }))
+        let real = r.wires[0].clone()
+        r.wires = [match kind {
+            0 => real.replace("\"checksum\":\"", "\"checksum\":\"0")
+            1 => real.replace("\"version\":3", "\"version\":4")
+            2 => "{\"type\":\"played\""
+            _ => real.replace("mira", "bran").replace("true", "false")
+        }]
+        r.settle()
+        assert "$kind ${r.opened - tries}" == "$kind 1" && r.shown() == r.served() && r.agrees() == "" && r.part("alert").is_empty()
+    }
+}
+
+test "dwie karty przy jednym stole widzą to samo, a nowa gra z jednej pojawia się w drugiej" {
+    let a = begun(true)
+    let b = Rig.new([zoo()], true)
+    b.server = Server { shelf: [zoo()] }
+    b.server.version = a.server.version
+    let (twin, _) = Story.new(zoo(), a.server.story[0].setup, a.server.version)?
+    b.server.story = [move twin]
+    b.boot()
+    b.click("start-continue")
+    b.settle()
+    assert a.shown() == b.shown()
+    a.click("act-torch")
+    a.settle()
+    b.play(.Act(.Torch { unit: "bran", lit: true }))
+    b.settle()
+    assert a.shown() == b.shown() && b.agrees() == ""
+    // Ktoś zaczyna od nowa: ta karta dostaje całą rozgrywkę bez pytania.
+    b.start("zoo", krypta.core.Setup { seed: 77 })
+    b.settle()
+    assert b.shown() == b.served() && b.agrees() == "" && b.part("alert").is_empty()
+}
+
+test "ukryta karta zamyka kanał, a po powrocie dogania stół bez dymków i bez komunikatu" {
+    let r = begun(true)
+    r.app.tell("hidden", "")
+    r.obey()
+    assert !r.open
+    for i in 0..30u32 { r.play(.Direct { effects: [.Say { who: "Narrator", text: "Wiersz $i." }] }) }
+    r.app.tell("shown", "")
+    r.tick(0.05)
+    r.tick(0.05)
+    r.tick(0.05)
+    assert r.open && r.shown() == r.served() && r.app.frame.said.is_none() && r.part("alert").is_empty() && r.agrees() == ""
+}
+
+test "karta ukryta w połowie „podejdź i zrób”: po powrocie nic nie rusza samo" {
+    let r = begun(true)
+    r.click("aim-use-pull-dzwignia")
+    r.tick(0.02)
+    r.click("card-roll")
+    r.app.advance(0.02)
+    r.obey()
+    // Prośba o marsz doszła do serwera, a odpowiedzi karta już nie przeczytała.
+    assert r.asks[r.asks.len() - 1] is .Play { command: .Act(.March { .. }) } && !r.replies.is_empty()
+    r.replies.clear()
+    r.wires.clear()
+    r.app.tell("hidden", "")
+    r.obey()
+    r.app.tell("shown", "")
+    r.settle()
+    let .Table { play } = r.app.frame.desk.screen else { assert false; return }
+    assert play.plan.is_none() && r.app.frame.desk.sent.is_none()
+    assert r.shown() == r.served() && r.server.version == 3 && r.agrees() == ""
+}
+
+test "ruch agenta przy otwartej karcie: dźwięk, figurka i pasek, a karta zostaje" {
+    let r = begun(true)
+    r.app.sizes = [krypta.stage.Spot { x: 0.0, y: 0.0 }]
+    r.sounds.clear()
+    assert r.play(.Act(.Torch { unit: "ilsa", lit: true })) is .Done(_)
+    r.settle()
+    assert r.sounds.contains(.Ignite) && r.agrees() == ""
+}
+
+test "losowe zerwania, zguby i cudze ruchy: po uspokojeniu karta zawsze zgadza się ze stołem i niczego nie blokuje" (seed: u64) {
+    let r = begun(true)
+    let dice = krypta.core.Rng.new(seed.to_u32() + 40)
+    let mind = krypta.core.Mind.new(r.server.story[0].game.world, seed.to_u32())
+    for _ in 0..40 {
+        match dice.die(9) {
+            1 => { r.server.up = false; r.open = false; r.app.tell("broken", "") }
+            2 => r.server.up = true
+            3 => { r.app.tell("hidden", ""); r.obey() }
+            4 => r.app.tell("shown", "")
+            5 => r.server.mute = !r.server.mute
+            6 => if r.server.up { r.start("zoo", krypta.core.Setup { seed: dice.die(1000).to_u32() }) }
+            7 => if r.page().contains("id=\"act-torch\"") && r.page().contains("data-do") { r.app.tell("button", "{\"id\":\"act-torch\",\"decision\":{\"type\":\"play\",\"action\":{\"type\":\"torch\",\"unit\":\"bran\",\"lit\":true}}}") }
+            _ => if r.server.up {
+                let command = any_command(r.server.story[0].game, mut mind, mut dice)
+                r.play(command)
+            }
+        }
+        r.auto = dice.die(3) != 1
+        r.run(dice.die(8).to_f32() * 0.1)
+    }
+    r.auto = true
+    r.server.up = true
+    r.server.mute = false
+    r.app.tell("shown", "")
+    r.run(24.0)
+    r.settle()
+    assert r.shown() == r.served() && r.app.wire.phase == .Live && r.app.frame.desk.sent.is_none() && r.part("alert").is_empty()
+    assert r.agrees() == ""
+}
+
+// --- Bez serwera --------------------------------------------------------------------------------
+
+test "bez serwera gra się tak samo, zapisuje po każdej komendzie i wraca po odświeżeniu" {
+    let r = begun(false)
+    assert r.app.frame.desk.alone && r.part("alert").is_empty() && r.marks.lookup("data-screen") == .Some("table") && r.agrees() == ""
+    r.click("act-torch")
+    r.settle()
+    let session: krypta.core.Session = std.json.decode(r.kept.lookup(KEY_GAME) ?? "")?
+    assert session.commands.len() == 1 && session.checksum == r.shown()
+    r.click("tool-menu")
+    r.tick(0.05)
+    r.click("menu-settings")
+    r.tick(0.05)
+    assert !r.part("sheet").contains("Agent")
+    let before = r.shown()
+    r.reload()
+    assert r.part("cover").contains("Kontynuuj") && !r.kept.contains(KEY_TRIAL)
+    r.click("start-continue")
+    r.settle()
+    assert r.shown() == before && r.agrees() == "" && r.marks.lookup("data-screen") == .Some("table")
+}
+
+test "bez serwera odmowa wraca ze zdaniem, a brak pliku misji nie blokuje" {
+    let r = begun(false)
+    r.app.serve(99, .Play { command: .Act(.Torch { unit: "bran", lit: false }) })
+    r.settle()
+    assert r.app.story[0].count == 0
+    r.app.opening = .None
+    r.click("tool-menu")
+    r.tick(0.05)
+    r.click("menu-home")
+    r.server.shelf = []
+    r.tick(0.05)
+    r.app.feed(.Button { id: "start-new", decision: .Begin { scenario: "" }, pointer: .None })
+    r.obey()
+    r.tick(0.05)
+    // Rig oddaje kampanię pod każdym numerem, a pusta półka nie ma nic.
+    assert r.app.frame.desk.sent.is_none() && r.part("tip").contains("Nie udało się wczytać misji.")
+}
+
+test "zepsuty zapis jest odkładany, a gracz widzi zwykły ekran początkowy" {
+    let good = begun(false)
+    good.click("act-torch")
+    good.settle()
+    let text = good.kept.lookup(KEY_GAME) ?? ""
+    let forged = text.replace("\"checksum\":\"", "\"checksum\":\"f")
+    let cut: str = text[0..text.len() / 2].clone()
+    for bad in [forged, cut, "", "{}"] {
+        let r = Rig.new([zoo()], false)
+        if !bad.is_empty() { r.kept.insert(KEY_GAME.clone(), bad.clone()) }
+        r.boot()
+        assert r.ready && !r.part("cover").contains("Kontynuuj") && r.part("cover").contains("Nowa gra")
+        assert !r.kept.contains(KEY_GAME) && !r.kept.contains(KEY_TRIAL) && r.kept.lookup(KEY_SPOILED) == (if bad.is_empty() { .None } else { .Some(bad.clone()) })
+        r.click("start-new")
+        r.settle()
+        assert r.agrees() == ""
+    }
+}
+
+test "zapis, przy którym poprzednim razem program padł, nie jest próbowany drugi raz" {
+    let good = begun(false)
+    let r = Rig.new([zoo()], false)
+    r.kept.insert(KEY_GAME.clone(), good.kept.lookup(KEY_GAME) ?? "")
+    r.app.tell("save", r.kept.lookup(KEY_GAME) ?? "")
+    r.app.tell("shown", "")
+    r.obey()
+    // Znak próby jest w pamięci przeglądarki, zanim zapis zacznie się odtwarzać. Tu program pada.
+    assert r.app.unpacking && r.app.story.is_empty() && r.kept.contains(KEY_TRIAL)
+    r.reload()
+    assert !r.part("cover").contains("Kontynuuj") && !r.kept.contains(KEY_GAME) && r.kept.contains(KEY_SPOILED) && !r.kept.contains(KEY_TRIAL)
+}

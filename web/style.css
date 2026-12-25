@@ -193,7 +193,15 @@ body[data-ready] #loading { opacity: 0; visibility: hidden; pointer-events: none
   grid-template-areas: 'alert alert' 'place tools' 'order order' 'mid mid' 'foot foot'; }
 #hud > *, #foot > * { pointer-events: auto; }
 #hud > :empty, #foot > :empty { display: none; }
-#hud > #labels, #hud > #foot { pointer-events: none; }
+#hud > #labels, #hud > #floats, #hud > #foot, #hud > #camp { pointer-events: none; }
+/* Między wnękami kaplicy widać planszę i da się na niej coś wskazać. */
+#camp .alcove, .camp-foot .btn { pointer-events: auto; }
+/* Plansza przyjmuje fokus, ale nie wskaźnik: ten należy do płótna pod spodem. */
+#hud > #board { position: absolute; inset: 0; display: none; pointer-events: none; }
+html:is([data-mode='explore'], [data-mode='battle'], [data-mode='camp']) #hud > #board { display: block; }
+#board:focus-visible { outline-offset: -4px; }
+/* Obwódka na zewnątrz ginęłaby pod krawędzią przewijanego dołu. */
+#bar:focus-visible { outline-offset: -2px; }
 #alert, #place, #tools, #order, #camp, #foot { position: relative; z-index: 1; }
 /* Pilny komunikat stoi ponad wszystkim, a okładka i arkusz zaczynają się pod nim, więc niczego im nie zasłania. */
 #hud > #alert { z-index: 7; }
@@ -228,11 +236,12 @@ html:is([data-screen='start'], [data-screen='missions'], [data-mode='over']) #hu
 .turn .flame { position: absolute; top: -1.25rem; left: 50%; margin-left: -0.375rem; }
 .turn.down .niche { transform: rotate(8deg); filter: saturate(0.4); }
 
-#labels { position: absolute; inset: 0; overflow: hidden; }
+#labels, #floats { position: absolute; inset: 0; overflow: hidden; }
 /* Lista celów jest niewidoczna; przycisk z fokusem pokazuje się pod nazwą miejsca. */
 #targets { position: absolute; left: var(--left); top: calc(var(--top) + 4rem); z-index: 4; display: grid; justify-items: start; }
 #targets button:focus-visible { background: var(--stone); border: var(--line) solid var(--seam); border-radius: var(--r); color: var(--bone); }
-.over { position: absolute; left: var(--x); top: var(--y); transform: translate(-50%, -100%); display: grid; grid-template-columns: auto auto; justify-content: center; justify-items: center;
+/* Miejsce napisu i liczby ustawia co klatkę klient; dopóki tego nie zrobi, nic nie widać. */
+.over { position: absolute; left: 0; top: 0; visibility: hidden; display: grid; grid-template-columns: auto auto; justify-content: center; justify-items: center;
   gap: 0 0.375rem; width: max-content; max-width: 12rem; padding: 0.125rem 0.5rem; background: var(--plate); border-radius: var(--r); border-bottom: 2px solid var(--verdigris);
   font-size: 1rem; line-height: 1.25; text-align: center; }
 .over > :not(.over-name):not(.over-hp) { grid-column: 1 / -1; }
@@ -245,6 +254,11 @@ html:is([data-screen='start'], [data-screen='missions'], [data-mode='over']) #hu
 .over-tag, .over-hear, .over-threat, .over-intent { color: var(--wound); font-weight: 700; white-space: nowrap; }
 .over-hear { color: var(--candle); }
 .over-odds { color: var(--candle-lit); font-size: 1.375rem; line-height: 1.1; }
+
+.float { position: absolute; left: 0; top: 0; visibility: hidden; white-space: nowrap; font: 800 1.5rem/1 var(--caps); text-shadow: 0 1px 2px var(--night), 0 0 6px var(--night), 0 0 12px var(--night); }
+.float.harm { color: var(--wound); font-size: 2rem; }
+.float.crit { color: var(--candle-lit); font-size: 2.5rem; }
+.float.heal { color: #a9d8ca; font-size: 2rem; }
 
 /* Kaplica: wnęki przewijają się same, a nocleg i zejście stoją pod nimi zawsze na ekranie i niczego nie zasłaniają. */
 #camp { grid-area: mid; min-height: 0; display: flex; flex-direction: column; gap: 0.25rem; padding: 0.5rem var(--right) 0 var(--left); }
@@ -383,7 +397,7 @@ html:is([data-screen='start'], [data-screen='missions'], [data-mode='over']) #hu
 
 /* Na wąskim ekranie karta staje w miejscu paska, a w rozmowie w miejscu jej arkusza. */
 html[data-card] #bar { display: none; }
-html[data-card][data-mode='talk'] #talk { display: none; }
+html[data-card=''][data-mode='talk'] #talk { display: none; }
 
 /* ---------- rozmowa ---------- */
 
@@ -538,6 +552,12 @@ html[data-sheet='talent'] :is(#place, #tools, #order, #labels, #camp, #foot), ht
   html[data-card] #foot { grid-template-columns: minmax(0, 1fr) 21.25rem; column-gap: 1rem; }
   /* Karta trzyma się dołu marginesem: gdy jest wyższa niż ekran, margines znika i da się ją przewinąć od góry. */
   #foot > #card { grid-area: 1 / 2 / 4 / 3; align-self: start; margin-top: auto; }
+  /* Cel stoi po prawej, więc karta ustępuje mu na lewą stronę. */
+  html[data-card][data-card-side='left'] #foot { grid-template-columns: 21.25rem minmax(0, 1fr); }
+  html[data-card-side='left'] #foot > #card { grid-area: 1 / 1 / 4 / 2; }
+  html[data-card-side='left'] #foot > #bubble { grid-area: 1 / 2; }
+  html[data-card-side='left'] #foot > #tip { grid-area: 2 / 2; }
+  html[data-card-side='left'] #foot > #bar { grid-area: 3 / 2; }
   html[data-card] #bar:not(:empty) { display: flex; }
 
   #bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; width: auto; gap: 0.625rem 0.875rem; }
@@ -551,11 +571,14 @@ html[data-sheet='talent'] :is(#place, #tools, #order, #labels, #camp, #foot), ht
   .move { grid-area: 1 / 3 / 6 / 4; }
   .wax { height: 3.5rem; }
   .stocks { display: flex; gap: 1rem; }
-  .acts { display: flex; flex-wrap: wrap; justify-content: center; }
+  .acts { flex: 1 1 100%; display: flex; flex-wrap: wrap; justify-content: center; }
   .pair { display: flex; }
   .pair .btn:first-child { border-radius: var(--r) 0 0 var(--r); }
   .pair .btn:last-child { border-radius: 0 var(--r) var(--r) 0; margin-left: calc(var(--line) * -1); }
-  .act { width: 7rem; min-height: 4.5rem; }
+  /* Dziewięć czynności walki mieści się w jednym rzędzie, a gdy jest ich mniej, każda ma pełne 112 px. */
+  .act { flex: 1 1 6.125rem; max-width: 7rem; min-height: 4.5rem; }
+  .pair { flex: none; }
+  .pair .act { flex: none; width: 7rem; }
   .act .icon { width: 1.75rem; height: 1.75rem; }
   .wait { flex: 1 1 18rem; padding-top: 1.125rem; }
 
@@ -606,10 +629,38 @@ html[data-sheet='talent'] :is(#place, #tools, #order, #labels, #camp, #foot), ht
   html[data-mode='talk'] #foot { padding-right: calc(30rem + 1rem); }
 }
 
+/* Tylko pytanie o rzut zastępuje rozmowę. Wynik i wskazówka stoją nad nią, każde w swoim miejscu, więc niczego nie zakrywa. */
+@container (max-width: 53.74rem) {
+  html[data-mode='talk']:not([data-card='']) #hud { grid-template-rows: auto auto auto minmax(min-content, 1fr) minmax(0, auto); }
+  html[data-mode='talk']:not([data-card='']) #foot { grid-area: mid; justify-content: flex-end; margin-bottom: 0.5rem; }
+  html[data-mode='talk']:not([data-card='']) #talk { grid-area: foot; position: relative; min-height: 55cqh; max-height: none; }
+  html[data-mode='talk'][data-card='result'] #talk { min-height: 0; }
+}
+/* Telefon poziomo: kwestie z lewej, odpowiedzi z prawej, żeby długa kwestia nie zepchnęła ich pod ekran. */
+@container (min-width: 36rem) and (max-width: 53.74rem) and (max-height: 30rem) {
+  html[data-mode='talk']:not([data-card='']) #hud { grid-template-rows: auto auto minmax(min-content, 1fr) minmax(0, auto); }
+  html[data-mode='talk']:not([data-card]) #talk { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto auto 1fr; gap: 0.75rem 1.25rem; min-height: 0; }
+  html[data-mode='talk']:not([data-card]) .choices { grid-area: 1 / 2 / 4 / 3; align-content: start; }
+  /* Na wynik nad rozmową brakuje wysokości, więc dzielą się szerokością. */
+  html[data-mode='talk'][data-card='result'] #foot { grid-area: foot; margin-bottom: var(--bottom); padding-right: calc(50% + 0.5rem); }
+  html[data-mode='talk'][data-card='result'] #talk { grid-area: 3 / 1 / -1 / -1; position: absolute; left: 50%; border-left: var(--line) solid var(--seam); border-radius: var(--r) 0 0 0; max-height: calc(100% - 0.5rem); min-height: 60%; }
+}
+@container (min-width: 53.75rem) and (max-width: 63.99rem) {
+  html[data-card='result'][data-mode='talk'] #foot { grid-template-columns: minmax(0, 1fr); padding-right: calc(30rem + 1rem); }
+  html[data-card='result'][data-mode='talk'] #foot > #card { grid-area: 1 / 1 / 4 / 2; }
+}
+
 /* ---------- tablet i telefon poziomo: karta próby nie musi zajmować całej szerokości ---------- */
 
 @container (min-width: 36rem) and (max-width: 53.74rem) {
   #card { align-self: flex-end; max-width: 26rem; }
+}
+
+/* Telefon poziomo: karta jest szersza i układa się w dwie kolumny, żeby decyzja mieściła się bez przewijania. */
+@container (min-width: 36rem) and (max-width: 53.74rem) and (max-height: 30rem) {
+  #card { max-width: none; }
+  .card { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 0.25rem 0.75rem; padding: 0.5rem 0.75rem; }
+  .card > :is(.card-head, .scale, .card-go, .result) { grid-column: 1 / -1; }
 }
 
 /* ---------- telefon poziomo: pasek w jednym rzędzie, bo wysokości jest mało ---------- */
@@ -623,6 +674,10 @@ html[data-sheet='talent'] :is(#place, #tools, #order, #labels, #camp, #foot), ht
   .pair { display: flex; gap: 0.25rem; }
   .act { flex: 1 1 auto; min-width: min-content; max-width: 6.5rem; padding: 0.25rem 0.3125rem; overflow-wrap: normal; hyphens: manual; }
   .act .label { min-width: 2.375rem; }
+  /* W walce czynności bywa dziewięć, a obok stoi jeszcze świeca ruchu: wtedy idą w dwóch rzędach. */
+  .acts:has(> .act:nth-child(7)) { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .acts:has(> .act:nth-child(7)) .act { max-width: none; min-width: 0; min-height: 3rem; padding: 0.125rem; gap: 0; }
+  .acts:has(> .act:nth-child(7)) .act .icon { width: 1.25rem; height: 1.25rem; }
   .camp-foot { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 }
 
@@ -684,6 +739,27 @@ html[data-sheet='talent'] :is(#place, #tools, #order, #labels, #camp, #foot), ht
   .card-go { grid-template-columns: minmax(0, 1fr); }
   .seg-group { flex-wrap: wrap; gap: 0.25rem; }
   .seg-group .btn, .seg-group .btn:first-child, .seg-group .btn:last-child { margin-left: 0; border-radius: var(--r); }
+}
+
+/* ---------- koniec tury bierze resztę ostatniego rzędu, więc nie stoi sam przy krawędzi ---------- */
+
+@container (min-width: 21.01rem) and (max-width: 53.74rem) and (min-height: 30.01rem) {
+  #act-end:nth-child(4n + 1) { grid-column: span 4; }
+  #act-end:nth-child(4n + 2) { grid-column: span 3; }
+  #act-end:nth-child(4n + 3) { grid-column: span 2; }
+  /* Postój kończy pasek poza walką. Przed nim stoi para `Razem` i `Osobno`: jeden element, a dwie kolumny. */
+  .pair ~ #act-rest:nth-child(4n) { grid-column: span 4; }
+  .pair ~ #act-rest:nth-child(4n + 1) { grid-column: span 3; }
+  .pair ~ #act-rest:nth-child(4n + 2) { grid-column: span 2; }
+}
+@container (min-width: 17.51rem) and (max-width: 21rem) {
+  #act-end:nth-child(3n + 1) { grid-column: span 3; }
+  #act-end:nth-child(3n + 2) { grid-column: span 2; }
+}
+@container (max-width: 17.5rem) { #act-end:nth-child(2n + 1) { grid-column: span 2; } }
+@container (min-width: 36rem) and (max-width: 53.74rem) and (max-height: 30rem) {
+  .acts:has(> .act:nth-child(7)) #act-end:nth-child(5n + 4) { grid-column: span 2; }
+  .acts:has(> .act:nth-child(7)) #act-end:nth-child(5n + 3) { grid-column: span 3; }
 }
 
 /* ---------- mniej ruchu ---------- */

@@ -1,0 +1,15 @@
+/// Klient bez przeglądarki: rozgrywka, odtwarzanie zdarzeń, połączenie, napisy i dźwięki jako zwykłe stany
+/// i funkcje. To, co ma zrobić strona, wychodzi listą `Act`, więc wszystko testuje się bez GPU i sieci.
+Package {
+    name: "krypta.client"
+    // Plików nie dotyka: tego uprawnienia wymaga `audio` pod syntezą dźwięku.
+    caps: [.Fs]
+    test_caps: [.Fs]
+    deps: [
+        Dep { name: "krypta.core", source: .Path { path: "../core" } }
+        Dep { name: "krypta.desk", source: .Path { path: "../desk" } }
+        Dep { name: "krypta.hud", source: .Path { path: "../hud" } }
+        Dep { name: "krypta.stage", source: .Path { path: "../stage" } }
+        Dep { name: "krypta.sound", source: .Path { path: "../sound" }, caps: [.Fs] }
+    ]
+}

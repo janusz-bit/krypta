@@ -1,0 +1,49 @@
+/// To, o co stół pyta klient poza `handle`: dokąd pójdzie bohater, pola ręki po zmianie prowadzącego i gra bez serwera.
+namespace krypta.hud
+
+test "droga na karcie prowadzi na pole, z którego da się zrobić czynność, i nie ma jej, gdy bohater już tam stoi" {
+    let b = browse(porch(), 5)
+    assert b.desk.heading(scene(b)).is_none()
+    // Podgląd marszu to jego cel.
+    hover(mut b, at(3, 3))
+    assert b.desk.heading(scene(b)) == .Some(("bran", at(3, 3)))
+    hover(mut b, at(6, 5))
+    let .Some(walk) = b.desk.heading(scene(b)) else { assert false; return }
+    let gate_deed = scene(b).legal[scene(b).legal.find_index({ l => l.unit == walk.0 }) ?? 0].clone()
+    let from = gate_deed.deeds[gate_deed.deeds.find_index({ d => d.action is .Use { thing, verb: .Unlock, .. } && thing == "krata" }) ?? 0].from
+    assert walk.1 == from && from != unit_pos(b, walk.0) && from.dist(at(6, 5)) == 1
+    // Kto już tam stoi, nie ma drogi.
+    let near = browse(porch(), 5)
+    for u in mut near.game.state.units { if u.id == walk.0 { u.at = from } }
+    hover(mut near, at(6, 5))
+    assert play_of(near).carded().is_some() && near.desk.heading(scene(near)).is_none()
+    // To samo pole, na które naprawdę idzie „podejdź i zrób”.
+    feed(mut b, .Press { at: .Some(at(6, 5)), pointer: .Mouse })
+    assert sends(mut b)[0] == .March { unit: walk.0.clone(), to: from }
+}
+
+test "po zmianie prowadzącego wystarczą nowe pola rzutu: reszta sceny jest ta sama" {
+    let b = browse(porch(), 5)
+    let old = scene(b)
+    click(mut b, "hero-mira", .Some(.Mouse))
+    b.desk.regrip(b.game, mut old)
+    let fresh = scene(b)
+    assert old.throws == fresh.throws && old.snares == fresh.snares && old.legal == fresh.legal && old.view == fresh.view
+    assert old.throws == b.game.throws("mira") && !old.throws.is_empty()
+    b.desk.screen = .Start
+    b.desk.regrip(b.game, mut old)
+    assert old.throws.is_empty() && old.snares.is_empty()
+}
+
+test "bez serwera ustawienia nie mają przełącznika Agent, a jego decyzja nic nie robi" {
+    for alone in [false, true] {
+        let b = browse(porch(), 5)
+        b.desk.alone = alone
+        click(mut b, "tool-menu", .Some(.Mouse))
+        click(mut b, "menu-settings", .Some(.Mouse))
+        assert shown(b, "sheet").contains(">Agent<") != alone && shown(b, "sheet").contains("Rozmiar tekstu")
+        take(mut b)
+        feed(mut b, .Button { id: "seat-hero-ilsa-agent", decision: .Seat { who: "ilsa", by: .Agent }, pointer: .Some(.Mouse) })
+        assert take(mut b).any({ o => o is .Send { .. } }) != alone
+    }
+}

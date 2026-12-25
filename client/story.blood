@@ -1,0 +1,133 @@
+/// Rozgrywka, którą ma karta: jeden świat i trzy stany.
+///
+/// `truth` to stan po wszystkich przyjętych komendach, `game` to ten, który gracz widzi i z którego stół
+/// liczy, co wolno, a `mid` to `game` z naniesionymi zdarzeniami, które właśnie się odtwarzają: z niego
+/// są figurki, napisy, światło i mgła. Po odtworzeniu komendy wszystkie trzy znowu się schodzą.
+namespace krypta.client
+
+pub const TOO_LONG: str = "Ta rozgrywka jest za długa. Zacznijcie nową."
+/// Tyle samo komend mieści stół serwera.
+const HISTORY_LIMIT: u64 = 20_000
+
+pub struct Story {
+    pub game: krypta.core.Game
+    truth: krypta.core.State
+    mid: krypta.core.Play
+    /// Wersja stołu, której odpowiada `truth`. Liczy się od 1, a nowa gra to 2, tak jak na serwerze.
+    pub version: u64
+    pub setup: krypta.core.Setup
+    /// Zapis bez skrótu: scenariusz z ustawieniami i komendy, dopisywane po jednej.
+    head: str
+    tail: str = ""
+    count: u64 = 0
+}
+
+/// Czego nie da się wczytać. `why` jest dla dziennika programisty, a nie dla gracza.
+@derive(Eq, Show)
+pub struct Unreadable { pub why: str }
+
+/// Nowa gra. Zwraca też zdarzenia otwarcia.
+pub fn Story.new(move scenario: krypta.core.Scenario, setup: krypta.core.Setup, version: u64) -> (Story, Vec<krypta.core.Record>) fails { krypta.core.Refusal } {
+    let head = "{\"scenario\":${std.json.encode(scenario)},\"setup\":${std.json.encode(setup)},\"commands\":["
+    let (game, records) = krypta.core.Game.new(move scenario, setup)?
+    let state = game.state.clone()
+    (Story { game: move game, truth: state.clone(), mid: krypta.core.Play { state }, version, setup: setup.clone(), head: move head }, move records)
+}
+
+/// Odtwarza rozgrywkę z serwera albo z zapisu i porównuje skrót. Zwraca też dziennik i zdarzenia otwarcia.
+pub fn Story.load(move session: krypta.core.Session, version: u64) -> (Story, Vec<str>, Vec<krypta.core.Record>) fails { Unreadable } {
+    let krypta.core.Session { scenario, setup, commands, checksum } = move session
+    try {
+        let (s, opening) = Story.new(move scenario, setup, version)?
+        let log = krypta.core.summarize(seen(opening))
+        for command in commands { log.append_move(krypta.core.summarize(s.apply(command)?)) }
+        s.version = version
+        if s.checksum() != checksum { fail Unreadable { why: "skrót ${s.checksum()} zamiast $checksum" } }
+        s.settle(s.truth.clone())
+        (move s, move log, move opening)
+    } catch {
+        krypta.core.Refusal { why } => fail Unreadable { why: why.clone() }
+        Unreadable { why } => fail Unreadable { why: why.clone() }
+    }
+}
+
+/// Zdarzenia, które widziała drużyna: tylko one zostawiają ślad na ekranie, w dźwięku i w dzienniku.
+pub fn seen(records: Vec<krypta.core.Record>) -> Vec<krypta.core.Record> { [r.clone() for r in records if r.seen] }
+
+/// Komenda zmienia tylko `truth`. Zwraca zdarzenia do odtworzenia.
+pub fn Story.apply(mut s: Story, command: krypta.core.Command) -> Vec<krypta.core.Record> fails { krypta.core.Refusal } {
+    if s.count >= HISTORY_LIMIT { fail krypta.core.Refusal { why: TOO_LONG.clone() } }
+    std.mem.swap(mut s.game.state, mut s.truth)
+    let outcome = try s.game.apply(command)
+    std.mem.swap(mut s.game.state, mut s.truth)
+    match move outcome {
+        .Ok(records) => {
+            if s.count > 0 { s.tail.push(",") }
+            s.tail.push(std.json.encode(command))
+            s.count += 1
+            s.version += 1
+            seen(records)
+        }
+        .Err(refusal) => fail refusal
+    }
+}
+
+/// Skrót stanu po wszystkich komendach.
+pub fn Story.checksum(mut s: Story) -> str {
+    std.mem.swap(mut s.game.state, mut s.truth)
+    let out = s.game.checksum()
+    std.mem.swap(mut s.game.state, mut s.truth)
+    out
+}
+
+/// `krypta.core.Session` jako JSON. Scenariusz to większość zapisu, więc nie koduje się go po każdej komendzie od nowa.
+pub fn Story.session(mut s: Story) -> str { "${s.head}${s.tail}],\"checksum\":\"${s.checksum()}\"}" }
+
+/// Czy to ta sama rozgrywka w tym samym miejscu, co na serwerze.
+pub fn Story.matches(mut s: Story, version: u64, session: krypta.core.Session) -> bool {
+    s.version == version && s.count == session.commands.len() && s.setup == session.setup
+        && s.game.world.scenario.id == session.scenario.id && s.checksum() == session.checksum
+}
+
+/// Komenda się odtworzyła: gracz widzi już stan `after`.
+fn Story.settle(mut s: Story, move after: krypta.core.State) {
+    s.game.state = after.clone()
+    s.mid = krypta.core.Play { state: move after }
+}
+
+/// Widok drużyny w trakcie odtwarzania: figurki, tura i plansza ze zdarzeń, a reszta sprzed komendy.
+pub fn Story.view(mut s: Story) -> krypta.core.View {
+    std.mem.swap(mut s.game.state, mut s.mid.state)
+    let out = s.game.view(.Party)
+    std.mem.swap(mut s.game.state, mut s.mid.state)
+    out
+}
+
+/// Wygląd pól bieżącego miejsca, wierszami od góry. Nieodkryta rzecz, która zajmuje pole, jest ścianą.
+fn Story.looks(mut s: Story) -> Vec<krypta.core.Tile> {
+    std.mem.swap(mut s.game.state, mut s.mid.state)
+    let grid = s.game.world.grids[s.game.state.place]
+    let out = [s.game.looks(grid.pos(i), .Party) for i in 0..grid.len()]
+    std.mem.swap(mut s.game.state, mut s.mid.state)
+    out
+}
+
+/// Przelicza światło i dopisuje do poznanych pola, które drużyna widzi z miejsc na ekranie. Zwraca mgłę.
+fn Story.glance(mut s: Story) -> Vec<krypta.core.Shade> {
+    krypta.core.relight(s.game.world, mut s.mid)
+    let here = s.mid.state.place
+    let known = s.mid.state.boards[here].explored.clone()
+    // Mgła mówi „widać” tylko o polach poznanych, więc na chwilę poznane są wszystkie.
+    s.mid.state.boards[here].explored = Vec.filled(known.len(), true)
+    std.mem.swap(mut s.game.state, mut s.mid.state)
+    let shades = s.game.fog()
+    std.mem.swap(mut s.game.state, mut s.mid.state)
+    for i in 0..known.len() {
+        if shades[i] == .Visible { known[i] = true } else if !known[i] { shades[i] = .Unknown }
+    }
+    s.mid.state.boards[here].explored = move known
+    shades
+}
+
+/// Które pola są oświetlone, według tego, co widać na ekranie.
+fn Story.lit(s: Story) -> Vec<bool> { s.mid.state.boards[s.mid.state.place].lit.clone() }

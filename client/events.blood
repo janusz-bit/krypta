@@ -1,0 +1,412 @@
+/// Jak wygląda i brzmi każde zdarzenie. Tabela z opisu PR-a powstała z tego pliku.
+namespace krypta.client
+
+/// Zaczyna zdarzenie numer `i` i mówi, co ma teraz trwać; nic, gdy następne może ruszyć od razu.
+fn App.act_out(mut app: App, i: u64, event: krypta.core.Event) -> Option<Beat> {
+    // Krok, pojawienie się i zniknięcie obejmują kilka zdarzeń naraz, więc same nanoszą zmiany.
+    match event {
+        .Step { .. } => return app.stride(i)
+        .Spotted { .. } => return app.appear(i)
+        .Vanished { .. } => return app.vanish(i)
+        .Said { who, name, text } => return app.say(i, krypta.core.Spoken { who: who.clone(), name: name.clone(), text: text.clone() })
+        .Travelled { .. } => return app.arrive(i)
+        _ => {}
+    }
+    app.shade(i)
+    match event {
+        .BattleStarted => {
+            app.sound(.BattleStart, 0.9, .None)
+            wait(0.35)
+        }
+        .BattleWon => {
+            app.sound(.Victory, 0.8, .None)
+            app.stage.set_acting("")
+            wait(0.4)
+        }
+        .TrailLost => { app.stage.set_acting(""); wait(0.3) }
+        .TurnStarted { unit } => {
+            app.stage.set_acting(unit)
+            // Nowa tura oddaje kamerę temu, kto działa.
+            app.loose = false
+            if app.where_is(unit) is .Some(at) { app.follow(at) }
+            // Po ostatnim zdarzeniu nie ma na co czekać: pasek przechodzi wprost do czynności następnego bohatera.
+            let more = false
+            for k in i + 1..app.reel.queue[0].records.len() { if stirs(app.reel.queue[0].records[k].event) { more = true } }
+            if more { wait(0.28) } else { .None }
+        }
+        .Attacked { unit, target, attack, roll, crit, damage, hp, .. } => app.blow(unit, target, attack, roll, crit, damage, hp)
+        .Cast { unit, at, hits } => app.spell(unit, at, hits)
+        .Launched { unit, attack, at } => app.toss(unit, attack, at)
+        .Threatened { unit, tiles, .. } => {
+            if tiles.is_empty() { return .None }
+            app.sound(.CircleTelegraph, 0.9, .Some(tiles[0]))
+            app.turn_to(unit, tiles[0])
+            app.stage.play(unit, .Cast, 1.3)
+            app.follow(tiles[0])
+            wait(0.7)
+        }
+        .Shoved { unit, target, roll, to } => {
+            app.lunge(unit, target)
+            if !(roll.grade is .Success | .Triumph) {
+                app.pop(target, .Miss)
+                app.sound(.Miss, 0.8, app.where_is(target))
+                return wait(0.45)
+            }
+            app.push(target, to)
+        }
+        .Charged { unit, target, to } => {
+            app.word(unit, .Charge)
+            app.push(target, to)
+        }
+        .Helped { unit, target } => {
+            if app.where_is(target) is .Some(at) { app.turn_to(unit, at) }
+            app.pop(target, .Word("+4"))
+            wait(0.35)
+        }
+        .Guarded { unit, target } => {
+            if app.where_is(target) is .Some(at) { app.turn_to(unit, at) }
+            app.word(unit, .Guard)
+            wait(0.3)
+        }
+        .Commanded { unit, target } => {
+            if app.where_is(target) is .Some(at) { app.turn_to(unit, at) }
+            app.word(unit, .Command)
+            wait(0.35)
+        }
+        .Held { unit } => { app.word(unit, .Hold); wait(0.3) }
+        .Read { target, .. } => { app.word(target, .BoneReader); app.sound(.Spark, 0.6, .None); wait(0.35) }
+        .Echoed { unit } => { app.word(unit, .Echo); wait(0.25) }
+        .Slipped { unit } => { app.word(unit, .Vanish); wait(0.2) }
+        .Rigged { at, .. } => { app.sound(.LockOpen, 0.5, .Some(at)); wait(0.25) }
+        .Tripped { unit, at } => {
+            app.word(unit, .Tripwire)
+            app.stage.play(unit, .Hit, 1.3)
+            app.sound(.Shove, 0.8, .Some(at))
+            wait(0.35)
+        }
+        .Snapped { at } => { app.sound(.Snuff, 0.4, .Some(at)); .None }
+        .Checked { unit, what, roll } => app.checked(unit, what, roll)
+        .Burned { unit, damage, hp } => { app.sound(.Ignite, 0.7, app.where_is(unit)); app.sting(unit, damage, hp) }
+        .Hurt { unit, damage, hp } => { app.sound(.Hit, 0.7, app.where_is(unit)); app.sting(unit, damage, hp) }
+        .Healed { unit, hp } => {
+            let gain = hp - app.reel.healed
+            if gain > 0 { app.pop(unit, .Heal(gain)) }
+            wait(0.2)
+        }
+        .Downed { unit } => app.fall(unit)
+        .Raised { unit, .. } => {
+            app.lay(unit, false)
+            app.sound(.StandUp, 0.8, app.where_is(unit))
+            wait(0.4)
+        }
+        .Noise { at, loud } => {
+            // Krokom krąg rysuje już podgląd, a w walce hałasuje każdy cios: fala jest tylko dla głośnych rzeczy poza nią.
+            let fight = app.story[0].mid.state.battle.is_some()
+            if loud < 5 || fight { return .None }
+            app.stage.burst(cell(at), loud.to_f32(), .Noise)
+            wait(0.2)
+        }
+        .ThingChanged { thing } => app.alter(thing)
+        .TorchChanged { unit, lit } => {
+            app.sound(if lit { .Ignite } else { .Snuff }, 0.6, app.where_is(unit))
+            app.dim = true
+            wait(0.15)
+        }
+        .FireSpread { at } => {
+            app.dim = true
+            app.sound(.Ignite, 0.7, .Some(at))
+            wait(0.1)
+        }
+        .FireDied { at } => { app.dim = true; app.sound(.Snuff, 0.4, .Some(at)); .None }
+        .TalkStarted { .. } => { app.reel.talking = true; .None }
+        .TalkEnded => { app.reel.talking = false; .None }
+        .Remembered { .. } => { app.sound(.Remembered, 0.7, .None); .None }
+        .ClockTicked { .. } => { app.sound(.WallCrack, 0.9, .None); app.stage.shake(0.3); wait(0.3) }
+        .Supplied { sparks, .. } => { if sparks > 0 { app.sound(.Spark, 0.7, .None) }; .None }
+        .Joined { hero } => { app.come(hero, .Idle); .Some(Beat { doing: .Appear { units: [hero.clone()] }, length: 0.3 }) }
+        .Left { hero } => .Some(Beat { doing: .Fade { units: [hero.clone()] }, length: 0.3 })
+        .Rested { long } => { app.sound(.Snuff, 0.6, .None); wait(if long { 0.9 } else { 0.5 }) }
+        .LevelReached { .. } => { app.sound(.Spark, 0.8, .None); .None }
+        .Learned { .. } => { app.sound(.Spark, 0.6, .None); .None }
+        .Finished { ending } => {
+            app.sound(if ending == krypta.core.DEFEAT { .Defeat } else { .Victory }, 0.9, .None)
+            wait(0.9)
+        }
+        // Rundę pokazuje pasek inicjatywy, stan wroga napis nad nim, a cele i zapasy pasek po komendzie.
+        // `Risen` to dopisek do `Spotted`: figurka już wyszła spod ziemi.
+        .RoundStarted { .. } | .Risen { .. } | .Dashed { .. } | .Sensed { .. } | .GoalAdded { .. } | .GoalDone { .. } | .GoalDropped { .. } | .Controlled { .. } => .None
+        // Obsłużone wyżej.
+        .Step { .. } | .Spotted { .. } | .Vanished { .. } | .Said { .. } | .Travelled { .. } => .None
+    }
+}
+
+priv fn wait(seconds: f32) -> Option<Beat> { .Some(Beat { doing: .Wait, length: seconds }) }
+
+/// Nanosi zdarzenie na stan, z którego jest obraz.
+priv fn App.shade(mut app: App, i: u64) {
+    if app.reel.queue[0].records[i].event is .Healed { unit, .. } && app.story[0].mid.state.find(unit) is .Some(k) {
+        app.reel.healed = app.story[0].mid.state.units[k].hp
+    }
+    app.story[0].shade(app.reel.queue[0].records, i, app.reel.queue[0].after)
+    app.moved = true
+}
+
+priv fn App.where_is(app: App, unit: str) -> Option<krypta.core.Pos> {
+    let .Some(k) = app.story[0].mid.state.find(unit) else { return .None }
+    .Some(app.story[0].mid.state.units[k].at)
+}
+
+priv fn App.turn_to(mut app: App, unit: str, at: krypta.core.Pos) { app.stage.face(unit, cell(at)) }
+
+/// Nazwa talentu nad figurką.
+priv fn App.word(mut app: App, unit: str, talent: krypta.core.Talent) { app.pop(unit, .Word(talent.text().name)) }
+
+// --- Kroki, pojawianie się i znikanie --------------------------------------------------------
+
+/// Kroki różnych istot, które następują po sobie, dzieją się naraz: towarzysze idą równo z prowadzącym.
+priv fn App.stride(mut app: App, i: u64) -> Option<Beat> {
+    let steps: Vec<Stride> = []
+    let length: f32 = 0.0
+    let k = i
+    let records = app.reel.queue[0].records.clone()
+    while k < records.len() {
+        match records[k].event {
+            .Step { unit, from, to } => {
+                if steps.any({ s => s.unit == unit }) { break }
+                let _ = app.story[0].unit(unit, app.reel.queue[0].after)
+                steps.push(Stride { unit: unit.clone(), from, to, last: !walks_on(records, k + 1, unit) })
+                length = std.f32.max(length, STEP * std.f32.hypot((to.x - from.x).to_f32(), (to.y - from.y).to_f32()))
+            }
+            // Hałas własnych kroków nie przerywa marszu.
+            .Noise { loud, .. } => if loud >= 5 { break }
+            _ => break
+        }
+        k += 1
+    }
+    app.reel.next = k
+    for s in steps {
+        app.turn_to(s.unit, s.to)
+        app.stage.play(s.unit, .Run, 1.15)
+    }
+    let lead = steps[0].to
+    let rubble = app.story[0].game.world.grids[app.story[0].mid.state.place].tile(lead) == .Rubble
+    app.sound(if rubble { .StepRubble } else { .StepStone }, if steps.len() > 1 { 0.75 } else { 0.55 }, .Some(lead))
+    app.follow(lead)
+    .Some(Beat { doing: .Walk { steps }, length })
+}
+
+/// Czy istota idzie dalej, zanim stanie się coś innego niż krok.
+priv fn walks_on(records: [krypta.core.Record], from: u64, id: str) -> bool {
+    for k in from..records.len() {
+        match records[k].event {
+            .Step { unit, .. } => if unit == id { return true }
+            .Noise { .. } => {}
+            _ => return false
+        }
+    }
+    false
+}
+
+/// Istoty, które widać od tej chwili, wchodzą razem. Ta, która zaraz okaże się wychodzić spod ziemi, robi to.
+priv fn App.appear(mut app: App, i: u64) -> Option<Beat> {
+    let units: Vec<str> = []
+    let length: f32 = 0.2
+    let k = i
+    let records = app.reel.queue[0].records.clone()
+    let first: Option<krypta.core.Pos> = .None
+    while k < records.len() && records[k].event is .Spotted { unit, side, at, .. } {
+        let rises = k + 1 < records.len() && records[k + 1].event is .Risen { unit: other } && other == unit
+        app.shade(k)
+        app.come(unit, if rises { .Spawn } else { .Idle })
+        units.push(unit.clone())
+        if rises { length = 1.1 } else if side == .Foes { length = std.f32.max(length, 0.5) }
+        if side == .Foes && first is .None { first = .Some(at) }
+        k += 1
+        if rises { k += 1 }
+    }
+    app.reel.next = k
+    app.dim = true
+    // Bez tego gracz nie wie, czemu ruch się urwał: nowy wróg bywa poza ekranem.
+    if first is .Some(at) && !app.on_screen(at) { app.follow(at) }
+    .Some(Beat { doing: .Appear { units }, length })
+}
+
+priv fn App.vanish(mut app: App, i: u64) -> Option<Beat> {
+    let units: Vec<str> = []
+    let k = i
+    let records = app.reel.queue[0].records.clone()
+    while k < records.len() && records[k].event is .Vanished { unit } {
+        app.shade(k)
+        units.push(unit.clone())
+        k += 1
+    }
+    app.reel.next = k
+    .Some(Beat { doing: .Fade { units }, length: 0.18 })
+}
+
+/// Stawia figurkę istoty, która jest już w `mid`.
+priv fn App.come(mut app: App, unit: str, motion: krypta.stage.Motion) {
+    let v = app.story[0].view()
+    let .Some(k) = v.units.find_index({ u => u.id == unit }) else { return }
+    app.enter(v.units[k], v.units, motion)
+    app.stage.set_scale(unit, 0.5)
+}
+
+/// Podróż: nowa plansza z drużyną, a jej mieszkańców pokażą dopiero następne zdarzenia. Gdy scena przenosi
+/// drużynę dalej w tej samej komendzie, liczy się tylko ostatnie miejsce.
+priv fn App.arrive(mut app: App, i: u64) -> Option<Beat> {
+    let records = app.reel.queue[0].records.clone()
+    let last = i
+    for k in i + 1..records.len() { if records[k].event is .Travelled(_) { last = k } }
+    app.reel.next = last + 1
+    // To, co stało się po drodze, np. leżący, którzy wstali, też się liczy.
+    for k in i..last + 1 { app.shade(k) }
+    app.reel.talking = false
+    app.clear_corpses()
+    app.floats.clear()
+    app.stage.set_acting("")
+    app.loose = false
+    app.look()
+    if app.frame.view is .Some(v) {
+        let units = v.units.clone()
+        app.muster(units)
+        for u in units { if u.side == .Party { app.stage.camera.jump(u.at.x.to_f32(), u.at.y.to_f32()); break } }
+    }
+    wait(0.3)
+}
+
+// --- Kwestie i próby --------------------------------------------------------------------------
+
+/// Kwestia: na ekranie rozmowy, jeśli ta się nie skończy, a inaczej w dymku. Czeka się na nią tylko wtedy,
+/// gdy po niej coś się jeszcze dzieje.
+priv fn App.say(mut app: App, i: u64, line: krypta.core.Spoken) -> Option<Beat> {
+    let ends = false
+    let more = false
+    for k in i + 1..app.reel.queue[0].records.len() {
+        let event = app.reel.queue[0].records[k].event.clone()
+        if event is .TalkEnded { ends = true }
+        if stirs(event) { more = true }
+    }
+    if app.reel.talking {
+        if !ends { return .None }
+        // To ostatnia odpowiedź: rozmowa znika z ekranu, żeby było widać dymek.
+        app.story[0].mid.state.talk = .None
+        app.reel.talking = false
+        app.moved = true
+    }
+    app.speech.lines.push(line.clone())
+    if more { .Some(Beat { doing: .Hear { until: app.speech.end() }, length: 0.0 }) } else { .None }
+}
+
+/// Próba poza kartą: kość słychać, a nad głową widać słowo wyniku. Własną pokazała już karta.
+priv fn App.checked(mut app: App, unit: str, what: str, roll: krypta.core.Roll) -> Option<Beat> {
+    let won = roll.grade is .Success | .Triumph
+    let at = app.where_is(unit)
+    if !app.reel.rolled {
+        app.sound(.DiceLand, 0.6, .None)
+        app.pop(unit, .Word(if won { "udało się" } else if roll.grade == .Cost { "z kosztem" } else { "nie udało się" }))
+    }
+    match what {
+        "otwiera zamek" => app.sound(if won { .LockOpen } else { .LockGrind }, 0.9, at)
+        "wyważa" => { app.stage.play(unit, .Melee, 1.2); app.sound(.Bash, 1.0, at) }
+        _ => {}
+    }
+    wait(0.35)
+}
+
+// --- Ciosy ------------------------------------------------------------------------------------
+
+/// Zwrot w stronę celu i zamach.
+priv fn App.lunge(mut app: App, unit: str, target: str) {
+    if app.where_is(target) is .Some(at) { app.turn_to(unit, at) }
+    app.stage.play(unit, .Melee, 1.35)
+}
+
+priv fn App.blow(mut app: App, unit: str, target: str, attack: krypta.core.AttackId, roll: krypta.core.Roll, crit: bool, damage: i32, hp: i32) -> Option<Beat> {
+    let hit = crit || roll.grade is .Success | .Triumph
+    let far = flies(attack)
+    let doing = Doing.Blow { unit: unit.clone(), target: target.clone(), attack, hit, crit, damage, hp }
+    let to = app.where_is(target)
+    // Kto strzela z ciemności, tego nie widać: cios po prostu dochodzi.
+    let .Some(i) = app.figure(unit) else { return .Some(Beat { doing, length: 0.45, impact: 0.15 }) }
+    if to is .Some(at) {
+        app.turn_to(unit, at)
+        app.follow(at)
+    }
+    let motion: krypta.stage.Motion = if attack is .FireBolt | .BoneChill { .Cast } else if far { .Shoot } else { .Melee }
+    app.stage.play(unit, motion, 1.35)
+    let length = app.stage.length(app.figures[i].cast, motion) / 1.35
+    if !far { return .Some(Beat { doing, length, impact: length * 0.45 }) }
+    app.sound(if shot_of(attack) == .Fire { .FireBolt } else { .ArrowLoose }, 0.8, app.where_is(unit))
+    // Kiedy pocisk doleci, mówi scena przy wystrzale.
+    .Some(Beat { doing, length, release: length * 0.45 })
+}
+
+/// Roztrzaskanie albo krąg, który spada w turze maga: ten był zapowiedziany, więc nie ma już zamachu.
+priv fn App.spell(mut app: App, unit: str, at: krypta.core.Pos, hits: Vec<krypta.core.Hit>) -> Option<Beat> {
+    let found = app.figure(unit)
+    let cold = if found is .Some(i) { app.figures[i].cast == .SkeletonMage } else { true }
+    app.follow(at)
+    let doing = Doing.Spell { at, hits: hits.clone(), cold }
+    if cold {
+        // Krąg spadł, więc nie jest już zapowiedzią.
+        app.story[0].land(unit, at, app.reel.queue[0].after)
+        app.moved = true
+        return .Some(Beat { doing, length: 0.8, impact: 0.3 })
+    }
+    app.turn_to(unit, at)
+    app.stage.play(unit, .Cast, 1.3)
+    let length = app.stage.length(.Wizard, .Cast) / 1.3 + 0.2
+    .Some(Beat { doing, length, impact: length * 0.5 })
+}
+
+/// Kamyk albo pocisk w rzecz.
+priv fn App.toss(mut app: App, unit: str, attack: Option<krypta.core.AttackId>, at: krypta.core.Pos) -> Option<Beat> {
+    let shot: krypta.stage.Shot = if attack is .Some(a) { shot_of(a) } else { .Pebble }
+    app.turn_to(unit, at)
+    app.stage.play(unit, if shot == .Pebble { .Melee } else { .Cast }, 1.35)
+    app.sound(if shot == .Pebble { .Miss } else { .FireBolt }, 0.7, app.where_is(unit))
+    .Some(Beat { doing: .Toss { unit: unit.clone(), at, shot }, length: 0.5, release: 0.25 })
+}
+
+/// Zepchnięcie na pole; to samo pole znaczy, że nie było dokąd.
+priv fn App.push(mut app: App, target: str, to: krypta.core.Pos) -> Option<Beat> {
+    let .Some(from) = app.where_is(target) else { return .None }
+    app.sound(.Shove, 0.9, .Some(to))
+    app.stage.play(target, .Hit, 1.3)
+    .Some(Beat { doing: .Slide { unit: target.clone(), from, to }, length: 0.3 })
+}
+
+/// Rana bez ciosu.
+priv fn App.sting(mut app: App, unit: str, damage: i32, hp: i32) -> Option<Beat> {
+    app.pop(unit, .Harm { amount: damage, crit: false })
+    app.stage.flash(unit)
+    if hp > 0 { app.stage.play(unit, .Hit, 1.5) }
+    wait(0.35)
+}
+
+priv fn App.fall(mut app: App, unit: str) -> Option<Beat> {
+    app.sound(.Fall, 0.9, app.where_is(unit))
+    let hero = app.story[0].mid.state.hero(unit).is_some()
+    if hero { app.lay(unit, true) } else { app.fell(unit) }
+    wait(0.65)
+}
+
+/// Zmiana rzeczy: plansza przebudowuje się, a dźwięk zależy od tego, co to jest.
+priv fn App.alter(mut app: App, id: str) -> Option<Beat> {
+    app.dim = true
+    let here = app.story[0].mid.state.place
+    let .Some(i) = app.story[0].mid.state.boards[here].things.find_index({ t => t.id == id }) else { return .None }
+    let t = app.story[0].mid.state.boards[here].things[i].clone()
+    let cue: krypta.sound.Cue = match t.kind {
+        _ if t.gone => .Bash
+        .Door | .Chest | .Stairs => .Door
+        .Tomb | .Altar | .Inscription => .TombStone
+        .Brazier => if t.lit { .Ignite } else { .Snuff }
+        .Lever => .LockOpen
+        .Crates | .Barrel => .Shove
+        .Oil | .Web => .Snuff
+    }
+    app.sound(cue, 0.8, .Some(t.at))
+    wait(0.25)
+}

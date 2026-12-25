@@ -464,7 +464,7 @@ step('start w środku opowieści: druga karta i pozostałe czynności widzą tę
   assert.deepEqual(watcher.frames.at(-1).session.setup, { seed: 1, challenge: 'journey', start });
   const second = await card();
   await until('gra ze start w drugiej karcie', () => second.frames.length === 2);
-  assert.deepEqual(second.frames[1].session, watcher.frames.at(-1).session);
+  assert.deepEqual(second.frames[0].session, watcher.frames.at(-1).session);
   second.close();
   assert.deepEqual(JSON.parse(readFileSync(join(root, 'saves/stol.json'), 'utf8')).setup.start, start);
 });
@@ -476,9 +476,9 @@ step('po ubiciu procesu gra wraca', async () => {
   assert.equal(await stop('SIGKILL'), 'SIGKILL');
   await start();
   const back = await card();
-  await until('cała rozgrywka', () => back.frames.length === 2);
-  assert.equal(back.frames[1].type, 'table');
-  assert.deepEqual(back.frames[1].session, saved);
+  await until('cała rozgrywka i menu', () => back.frames.length === 2);
+  assert.deepEqual(back.frames.map(f => f.type), ['table', 'library']);
+  assert.deepEqual(back.frames[0].session, saved);
   assert.equal(saved.setup.start.length, 2);
   const news = await tool('wait_for_change', { since: old });
   assert.match(news.text, /od nowa/);

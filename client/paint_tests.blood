@@ -1,0 +1,93 @@
+/// Obraz a mysz: karta, zasłony, obszary i znacznik ruchu.
+namespace krypta.client
+
+/// Mysz nad polem, a po niej klatka i pomiar strony z kartą po prawej, jak na szerokim ekranie.
+priv fn point_at(mut r: Rig, p: krypta.core.Pos) {
+    r.app.feed(.Hover { at: .Some(p) })
+    r.tick(0.02)
+    let count = (r.app.label_count() + r.app.float_count()) * 2
+    let numbers: Vec<f32> = Vec.filled(count, 40.0)
+    for _ in 0..16 { numbers.push(0.0) }
+    let card = r.marks.contains("data-card")
+    // Karta z prawej ścieśnia pasek, więc ten robi się wyższy.
+    let bar: f32 = if card { 700.0 } else { 780.0 }
+    for edge in [1068.0f32, 480.0, 1424.0, 884.0] { numbers.push(if card { edge } else { 0.0 }) }
+    for _ in 0..8 { numbers.push(0.0) }
+    for edge in [200.0f32, bar, 1050.0, 884.0] { numbers.push(edge) }
+    let talk = r.marks.lookup("data-mode") == .Some("talk")
+    for edge in [960.0f32, 12.0, 1440.0, 900.0] { numbers.push(if talk { edge } else { 0.0 }) }
+    if r.app.unmeasured() { r.app.measured(numbers) }
+}
+
+priv fn still(mut r: Rig) {
+    for _ in 0..400 { if r.app.stage.camera.settled() { return }; r.app.stage.camera.update(0.05) }
+    assert false
+}
+
+test "karta spod myszy nie rusza kamery, więc cel nie ucieka spod kursora" {
+    let r = begun(true)
+    still(mut r)
+    point_at(mut r, at(2, 6))
+    still(mut r)
+    let before = r.app.stage.project(4.0, 5.0, 0.0)
+    // Oliwa na polu [3, 3] leży w pokoju drużyny.
+    point_at(mut r, at(3, 2))
+    assert r.marks.contains("data-card") && r.app.stage.camera.settled()
+    assert "${r.app.stage.project(4.0, 5.0, 0.0)}" == "$before"
+}
+
+test "karta staje z lewej, gdy z prawej zasłoniłaby swój cel, a na wąskim ekranie strony nie wybiera" {
+    let r = begun(true)
+    still(mut r)
+    // Drużyna stoi pośrodku, a skrzynie pięć pól dalej: po ćwierci obrotu są przy prawym brzegu.
+    for (yaw, side) in [(0.0f32, false), (std.f32.HALF_PI, true)] {
+        r.app.stage.camera.yaw = yaw
+        r.app.stage.camera.radius = 18.0
+        r.app.stage.camera.update(5.0)
+        r.app.feed(.Hover {})
+        r.tick(0.0)
+        point_at(mut r, at(3, 2))
+        assert r.marks.contains("data-card") && r.marks.contains("data-card-side") == side
+    }
+    r.app.resize(800.0, 900.0, 1.0)
+    r.app.dirty = true
+    r.tick(0.0)
+    assert r.marks.contains("data-card") && !r.marks.contains("data-card-side")
+}
+
+test "data-moving stoi od przyjęcia komendy do końca ruchu na ekranie" {
+    let r = begun(true)
+    still(mut r)
+    r.tick(0.02)
+    assert !r.marks.contains("data-moving")
+    r.play(.Act(.March { unit: "bran", to: at(4, 7) }))
+    r.tick(0.02)
+    r.tick(0.02)
+    assert r.marks.contains("data-moving")
+    r.settle()
+    still(mut r)
+    r.tick(0.02)
+    assert !r.marks.contains("data-moving") && r.agrees() == ""
+}
+
+test "po rozmowie obraz wraca na środek, choć na ekranie stoi jeszcze karta z wynikiem" {
+    let r = seated(3)
+    r.play(.Direct { effects: [.Play { scene: "pytanie" }] })
+    r.settle()
+    r.app.sizes.clear()
+    point_at(mut r, at(2, 6))
+    let aside = r.app.stage.project(r.app.stage.camera.target.x / krypta.stage.TILE, r.app.stage.camera.target.z / krypta.stage.TILE, 0.0)
+    still(mut r)
+    let talking = r.app.stage.project(r.app.stage.camera.target.x / krypta.stage.TILE, r.app.stage.camera.target.z / krypta.stage.TILE, 0.0)
+    assert talking is .Some(a) && a.x < 600.0 && aside.is_some()
+    r.click("choice-1")
+    r.tick(0.02)
+    r.click("card-roll")
+    r.settle()
+    assert r.marks.contains("data-card") && r.marks.lookup("data-mode") != .Some("talk")
+    r.app.sizes.clear()
+    point_at(mut r, at(2, 6))
+    still(mut r)
+    let after = r.app.stage.project(r.app.stage.camera.target.x / krypta.stage.TILE, r.app.stage.camera.target.z / krypta.stage.TILE, 0.0)
+    assert after is .Some(b) && std.f32.abs(b.x - 720.0) < 2.0
+}

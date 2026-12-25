@@ -121,6 +121,17 @@ pub fn Stage.open(mut s: Stage, move board: Board, things: [Thing]) {
     s.set_things(things, [])
 }
 
+/// Zmienia wygląd pól otwartej planszy, np. gdy ściana okazuje się ukrytymi drzwiami. Figurki, obszary
+/// i mgła zostają; jasność ścian trzeba podać po niej od nowa.
+pub fn Stage.retile(mut s: Stage, tiles: [Tile]) {
+    if tiles.len() != s.board.tiles.len() { return }
+    for i in 0u64..tiles.len() {
+        if s.board.tiles[i] == tiles[i] { continue }
+        s.board.tiles[i] = tiles[i]
+        s.stale = true
+    }
+}
+
 /// Rzeczy i płonące pola.
 pub fn Stage.set_things(mut s: Stage, things: [Thing], fires: [Cell]) {
     s.things.clear()
@@ -211,6 +222,9 @@ pub fn Stage.set_base(mut s: Stage, id: str, base: Base) {
 pub fn Stage.set_scale(mut s: Stage, id: str, scale: f32) {
     if find(s.actors, id) is .Some(i) { s.actors[i].scale = scale }
 }
+
+/// Wielkość figurki; 0, gdy jej nie ma.
+pub fn Stage.scale_of(s: Stage, id: str) -> f32 { if find(s.actors, id) is .Some(i) { s.actors[i].scale } else { 0.0 } }
 
 /// Czyja jest tura; pusty napis gasi świecę na podstawce.
 pub fn Stage.set_acting(mut s: Stage, id: str) { s.acting = id.clone() }

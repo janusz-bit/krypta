@@ -68,7 +68,7 @@ pub fn app_wheel(app: u64, lines: f32) { std.hot.with_box_mut<Show, ()>(app) { m
 @export("app_key")
 pub fn app_key(app: u64, down: u32, code: [u8]) -> u32 {
     let name = std.text.from_utf8_lossy(code)
-    std.hot.with_box_mut<Show, u32>(app) { mut s => if s.stage.key(name, down == 1) { 1 } else { 0 } }
+    std.hot.with_box_mut<Show, u32>(app) { mut s => if s.stage.key(name, down & 1 != 0) { 1 } else { 0 } }
 }
 
 @export("app_blur")

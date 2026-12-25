@@ -1,0 +1,134 @@
+/// Każdy rodzaj zdarzenia: co widać i słychać, i że naprawdę zdarza się w grach, na których sprawdza się odtwarzanie.
+namespace krypta.client
+
+/// Nazwa rodzaju zdarzenia. Bez `_`, więc nowy rodzaj nie skompiluje się, dopóki ktoś go tu nie dopisze.
+priv fn kind_of(e: krypta.core.Event) -> str {
+    match e {
+        .BattleStarted => "BattleStarted", .BattleWon => "BattleWon", .TrailLost => "TrailLost", .RoundStarted { .. } => "RoundStarted"
+        .TurnStarted { .. } => "TurnStarted", .Step { .. } => "Step", .Dashed { .. } => "Dashed", .Spotted { .. } => "Spotted"
+        .Vanished { .. } => "Vanished", .Risen { .. } => "Risen", .Attacked { .. } => "Attacked", .Cast { .. } => "Cast"
+        .Launched { .. } => "Launched", .Threatened { .. } => "Threatened", .Shoved { .. } => "Shoved", .Helped { .. } => "Helped"
+        .Guarded { .. } => "Guarded", .Commanded { .. } => "Commanded", .Charged { .. } => "Charged", .Held { .. } => "Held"
+        .Read { .. } => "Read", .Echoed { .. } => "Echoed", .Slipped { .. } => "Slipped", .Rigged { .. } => "Rigged"
+        .Tripped { .. } => "Tripped", .Snapped { .. } => "Snapped", .Checked { .. } => "Checked", .Burned { .. } => "Burned"
+        .Healed { .. } => "Healed", .Hurt { .. } => "Hurt", .Downed { .. } => "Downed", .Raised { .. } => "Raised"
+        .Sensed { .. } => "Sensed", .Noise { .. } => "Noise", .ThingChanged { .. } => "ThingChanged", .TorchChanged { .. } => "TorchChanged"
+        .FireSpread { .. } => "FireSpread", .FireDied { .. } => "FireDied", .Said { .. } => "Said", .TalkStarted { .. } => "TalkStarted"
+        .TalkEnded => "TalkEnded", .Remembered { .. } => "Remembered", .GoalAdded { .. } => "GoalAdded", .GoalDone { .. } => "GoalDone"
+        .GoalDropped { .. } => "GoalDropped", .ClockTicked { .. } => "ClockTicked", .Supplied { .. } => "Supplied", .Joined { .. } => "Joined"
+        .Left { .. } => "Left", .Rested { .. } => "Rested", .LevelReached { .. } => "LevelReached", .Learned { .. } => "Learned"
+        .Travelled { .. } => "Travelled", .Controlled { .. } => "Controlled", .Finished { .. } => "Finished"
+    }
+}
+
+/// Przy stole, ze spokojną planszą i pustą listą dźwięków.
+fn seated(seed: u32) -> Rig {
+    let r = Rig.new([zoo()], true)
+    r.boot()
+    r.start("zoo", krypta.core.Setup { seed })
+    r.settle()
+    r.click("start-continue")
+    r.settle()
+    r.sounds.clear()
+    r
+}
+
+/// Podaje karcie zdarzenia tak, jakby wynikły z komendy, która nic więcej nie zmienia.
+fn Rig.show(mut r: Rig, events: Vec<krypta.core.Event>) {
+    let after = r.app.story[0].truth.clone()
+    let version = r.app.story[0].version
+    let records = [krypta.core.Record { event: e.clone(), seen: true, line: "" } for e in events]
+    r.app.reel.queue.push(Batch { version, trial: .None, records: move records, after: move after })
+    r.app.start_batch()
+}
+
+test "w losowych grach zdarza się każdy rodzaj zdarzenia, który zna rdzeń" {
+    let met: Set<str> = []
+    for seed in 0..80u32 {
+        let (s, opening) = Story.new(zoo(), krypta.core.Setup { seed }, 2)?
+        for r in opening { met.insert(kind_of(r.event)) }
+        let mind = krypta.core.Mind.new(s.game.world, seed)
+        let dice = krypta.core.Rng.new(seed)
+        for _ in 0..100 {
+            let command = any_command(s.game, mut mind, mut dice)
+            let outcome = try s.apply(command)
+            if move outcome is .Ok(records) { for r in records { met.insert(kind_of(r.event)) } }
+            s.settle(s.truth.clone())
+        }
+    }
+    // Zgubiony trop, zatrzymanie, echo i wpadnięcie na linkę są za rzadkie; mają własny wiersz w teście niżej.
+    let missing: Vec<str> = []
+    for name in [
+        "BattleStarted", "BattleWon", "RoundStarted", "TurnStarted", "Step", "Dashed", "Spotted", "Vanished", "Risen", "Attacked", "Cast"
+        "Launched", "Threatened", "Shoved", "Helped", "Guarded", "Commanded", "Charged", "Read", "Slipped", "Rigged"
+        "Snapped", "Checked", "Burned", "Healed", "Hurt", "Downed", "Raised", "Sensed", "Noise", "ThingChanged", "TorchChanged", "FireSpread", "FireDied"
+        "Said", "TalkStarted", "TalkEnded", "Remembered", "GoalAdded", "GoalDone", "ClockTicked", "Supplied", "Joined", "Left", "Rested"
+        "LevelReached", "Learned", "Travelled",
+    ] { if !met.contains(name) { missing.push(name.clone()) } }
+    assert "$missing" == "[]"
+}
+
+/// Co zostało po zdarzeniu: dźwięki i napisy nad głowami, które po drodze się pojawiły.
+priv fn trace(mut r: Rig, events: Vec<krypta.core.Event>) -> str {
+    r.sounds.clear()
+    r.app.floats.clear()
+    r.show(events)
+    let pops: Vec<str> = []
+    for _ in 0..200 {
+        r.tick(0.05)
+        for f in r.app.floats { let text = "${f.float.serial}:${krypta.hud.floats([f.float.clone()])}"; if !pops.contains(text) { pops.push(move text) } }
+        if !r.app.reel.busy() && r.app.speech.lines.is_empty() { break }
+    }
+    let words: Vec<str> = []
+    for p in pops { words.push(p.split(">")[1].replace("</b", "")) }
+    "${std.text.join([krypta.sound.cue_id(c) for c in r.sounds], " ")}|${std.text.join(words, " ")}"
+}
+
+priv fn rolled(grade: krypta.core.Grade) -> krypta.core.Roll { krypta.core.Roll { dice: [10], kept: 10, total: 15, dc: 12, grade } }
+
+priv fn hit(unit: str, target: str, attack: krypta.core.AttackId, grade: krypta.core.Grade, damage: i32) -> krypta.core.Event {
+    .Attacked { unit: unit.clone(), target: target.clone(), attack, reaction: false, roll: rolled(grade), crit: grade == .Triumph, damage, hp: 20 - damage }
+}
+
+test "każde zdarzenie ma swój dźwięk i napis" {
+    let here = at(4, 6)
+    let cases: Vec<(krypta.core.Event, str)> = [
+        (.BattleStarted, "battle_start|"), (.BattleWon, "victory|"), (.TrailLost, "|"), (.RoundStarted { round: 2 }, "|"), (.TurnStarted { unit: "bran" }, "|")
+        (.Step { unit: "bran", from: at(2, 7), to: at(3, 7) }, "step_stone|"), (.Step { unit: "bran", from: at(3, 7), to: at(3, 4) }, "step_rubble|")
+        (.Dashed { unit: "bran" }, "|"), (.Risen { unit: "bran" }, "|")
+        (hit("bran", "wit", .Longsword, .Success, 5), "hit|5"), (hit("bran", "wit", .Longsword, .Triumph, 9), "crit|9!"), (hit("bran", "wit", .Longsword, .Failure, 0), "miss|pudło")
+        (hit("mira", "wit", .ThrownKnife, .Success, 4), "arrow_loose arrow_hit|4"), (hit("ilsa", "wit", .FireBolt, .Success, 6), "fire_bolt hit|6")
+        // Kto strzela z ciemności, tego nie widać i nie słychać, skąd strzelił.
+        (hit("", "bran", .Shortbow, .Success, 3), "arrow_hit|3")
+        (.Cast { unit: "ilsa", at: here, hits: [krypta.core.Hit { unit: "wit", save: 3, saved: false, damage: 8, hp: 1 }] }, "shatter|8")
+        (.Cast { unit: "", at: here, hits: [krypta.core.Hit { unit: "bran", save: 3, saved: true, damage: 4, hp: 20 }] }, "circle_drop|4")
+        (.Launched { unit: "bran", attack: .None, at: here }, "miss|"), (.Launched { unit: "ilsa", attack: .Some(.FireBolt), at: here }, "fire_bolt|")
+        (.Threatened { unit: "", name: "Zimny krąg", tiles: [here] }, "circle_telegraph|"), (.Threatened { unit: "", name: "Zimny krąg", tiles: [] }, "|")
+        (.Shoved { unit: "bran", target: "wit", roll: rolled(.Success), to: at(3, 5) }, "shove|"), (.Shoved { unit: "bran", target: "wit", roll: rolled(.Failure), to: at(2, 5) }, "miss|pudło")
+        (.Helped { unit: "bran", target: "ilsa" }, "|+4"), (.Guarded { unit: "bran", target: "ilsa" }, "|Zasłona"), (.Commanded { unit: "bran", target: "ilsa" }, "|Rozkaz")
+        (.Charged { unit: "bran", target: "wit", to: at(3, 5) }, "shove|Szarża"), (.Held { unit: "wit" }, "|Nie przejdą"), (.Read { unit: "ilsa", target: "wit" }, "spark|Czytanie kości")
+        (.Echoed { unit: "wit" }, "|Echo"), (.Slipped { unit: "mira" }, "|Znikam"), (.Rigged { unit: "mira", at: here }, "lock_open|")
+        (.Tripped { unit: "wit", at: here }, "shove|Linka"), (.Tripped { unit: "", at: here }, "shove|"), (.Snapped { at: here }, "snuff|")
+        (.Checked { unit: "mira", what: "otwiera zamek", roll: rolled(.Success) }, "dice_land lock_open|udało się"), (.Checked { unit: "mira", what: "otwiera zamek", roll: rolled(.Cost) }, "dice_land lock_grind|z kosztem")
+        (.Checked { unit: "bran", what: "wyważa", roll: rolled(.Failure) }, "dice_land bash|nie udało się")
+        (.Burned { unit: "bran", damage: 2, hp: 26 }, "ignite|2"), (.Hurt { unit: "bran", damage: 3, hp: 23 }, "hit|3"), (.Healed { unit: "ilsa", hp: 20 }, "|"), (.Downed { unit: "mira" }, "fall|"), (.Raised { unit: "mira", by: "" }, "stand_up|")
+        (.Sensed { unit: "wit", stance: .Wary }, "|"), (.Noise { at: here, loud: 9 }, "|"), (.ThingChanged { thing: "drzwi-6-3" }, "door|"), (.ThingChanged { thing: "znicz-1-1" }, "ignite|"), (.ThingChanged { thing: "dzwignia" }, "lock_open|")
+        (.TorchChanged { unit: "bran", lit: true }, "ignite|"), (.TorchChanged { unit: "bran", lit: false }, "snuff|"), (.FireSpread { at: here }, "ignite|"), (.FireDied { at: here }, "snuff|")
+        (.Said { who: "Narrator", name: "Narrator", text: "Cisza." }, "|"), (.TalkStarted { scene: "pytanie" }, "|"), (.TalkEnded, "|"), (.Remembered { hero: "bran", honoured: true, text: "Tak." }, "remembered|")
+        (.GoalAdded { goal: "c" }, "|"), (.GoalDone { goal: "c" }, "|"), (.GoalDropped { goal: "c" }, "|"), (.ClockTicked { clock: "mur", value: 1 }, "wall_crack|")
+        (.Supplied { candles: 0, sparks: 1 }, "spark|"), (.Supplied { candles: 1, sparks: 0 }, "|"), (.Rested { long: false }, "snuff|"), (.LevelReached { level: 1 }, "spark|"), (.Learned { hero: "bran", talent: .Guard }, "spark|")
+        (.Controlled { who: "enemies", by: .Agent }, "|"), (.Joined { hero: "maciej" }, "|"), (.Left { hero: "mira" }, "|"), (.Vanished { unit: "wit" }, "|"), (.Travelled { place: "krypta" }, "|"), (.Finished { ending: "victory" }, "victory|"), (.Finished { ending: "defeat" }, "defeat|")
+    ]
+    let r = seated(1)
+    let wrong: Vec<str> = []
+    let seen: Set<str> = ["Spotted", "Travelled"]
+    for (event, want) in cases {
+        let got = trace(mut r, [event.clone()])
+        if got != want { wrong.push("${kind_of(event)}: $got zamiast $want") }
+        seen.insert(kind_of(event))
+        // Po każdej komendzie obraz wyrównuje się ze stanem, choćby zdarzenie mówiło co innego.
+        assert r.agrees() == ""
+    }
+    assert "$wrong" == "[]"
+    assert seen.len() == 55
+}

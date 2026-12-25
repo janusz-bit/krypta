@@ -1,0 +1,93 @@
+/// Napisy na losowych położeniach: nic się nie nakłada, a ważniejszy nie znika przez mniej ważny.
+namespace krypta.client
+
+priv fn roll(mut dice: krypta.core.Rng, from: i32, to: i32) -> f32 { (from + dice.die(to - from + 1) - 1).to_f32() }
+
+priv fn spot(x: f32, y: f32) -> Option<krypta.stage.Spot> { .Some(krypta.stage.Spot { x, y }) }
+
+/// Pasek na dole, karta z prawej, wskazówka i róg z nazwą miejsca, w przybliżeniu jak na stronie.
+priv fn walls(width: f32, height: f32) -> Vec<Rect> {
+    [
+        Rect { left: width * 0.1, top: height - 110.0, right: width * 0.9, bottom: height - 16.0 }
+        Rect { left: width - 356.0, top: height - 420.0, right: width - 16.0, bottom: height - 16.0 }
+        Rect { left: width * 0.35, top: height - 150.0, right: width * 0.65, bottom: height - 116.0 }
+        Rect { left: 16.0, top: 16.0, right: 300.0, bottom: 60.0 }
+    ]
+}
+
+priv fn box_of(s: Sticker, at: krypta.stage.Spot) -> Rect { Rect { left: at.x, top: at.y, right: at.x + s.width, bottom: at.y + s.height } }
+
+test "napisy nie nachodzą na siebie, na pasek, kartę ani wskazówkę i nie wychodzą za ekran" {
+    let dice = krypta.core.Rng.new(11)
+    let shown: u64 = 0
+    let hidden: u64 = 0
+    for _ in 0..400 {
+        let width = roll(mut dice, 360, 1600)
+        let height = roll(mut dice, 390, 1000)
+        let around = walls(width, height)
+        let list = [Sticker {
+            width: roll(mut dice, 50, 170), height: roll(mut dice, 24, 90), weight: dice.die(4) - 1
+            over: if dice.die(12) == 1 { .None } else { spot(roll(mut dice, -80, width.to_i32() + 80), roll(mut dice, -80, height.to_i32() + 80)) }
+        } for _ in 0..dice.die(20)]
+        let places = arrange(list, around, width, height)
+        assert places.len() == list.len()
+        for i in 0..list.len() {
+            let .Some(at) = places[i] else { hidden += 1; continue }
+            shown += 1
+            let me = box_of(list[i], at)
+            assert me.left >= 0.0 && me.top >= 0.0 && me.right <= width && me.bottom <= height
+            assert !around.any({ w => w.hits(me) })
+            for k in 0..i { if places[k] is .Some(other) { assert !box_of(list[k], other).hits(me) } }
+            // Napis zostaje blisko swojej głowy i nigdy nie stoi pod nią.
+            let .Some(head) = list[i].over else { assert false; return }
+            assert std.f32.abs((me.left + me.right) / 2.0 - head.x) <= list[i].width + 14.0
+            assert me.bottom <= head.y + 1.0 || me.top == MARGIN
+        }
+    }
+    assert shown > 1500 && hidden > 300
+}
+
+test "napis ustępuje tylko ważniejszym albo równym" {
+    let dice = krypta.core.Rng.new(5)
+    for _ in 0..200 {
+        let list = [Sticker { width: 120.0, height: 44.0, weight: dice.die(4) - 1, over: spot(roll(mut dice, 300, 700), roll(mut dice, 200, 420)) } for _ in 0..18]
+        let all = arrange(list, [], 1000.0, 700.0)
+        // Bez lżejszych nic się dla cięższych nie zmienia.
+        for weight in 0..4i32 {
+            let heavy = [s for s in list if s.weight >= weight]
+            let alone = arrange(heavy, [], 1000.0, 700.0)
+            let k: u64 = 0
+            for i in 0..list.len() {
+                if list[i].weight < weight { continue }
+                assert "${all[i]}" == "${alone[k]}"
+                k += 1
+            }
+        }
+    }
+}
+
+test "za kamerą, poza ekranem i przed zmierzeniem napisu nie ma" {
+    let base = Sticker { width: 80.0, height: 30.0, over: spot(100.0, 100.0), weight: 1 }
+    let list = [
+        base, Sticker { over: .None, ..base }, Sticker { over: spot(-1.0, 100.0), ..base }, Sticker { over: spot(100.0, 601.0), ..base }
+        Sticker { width: 0.0, height: 0.0, ..base }
+    ]
+    let places = arrange(list, [], 800.0, 600.0)
+    assert places[0].is_some()
+    for i in 1..list.len() { assert places[i].is_none() }
+}
+
+test "środek obrazu odsuwa się od kolumny z prawej i od arkusza na dole, a nie od przycisków w rogu" {
+    let desktop = cover(walls(1440.0, 900.0), 1440.0, 900.0)
+    assert desktop.x == 356.0 && desktop.y == 110.0
+    let phone = cover([Rect { left: 8.0, top: 500.0, right: 382.0, bottom: 828.0 }, Rect { left: 300.0, top: 16.0, right: 374.0, bottom: 64.0 }], 390.0, 844.0)
+    assert phone.x == 0.0 && phone.y == 344.0
+    let none = cover([], 390.0, 844.0)
+    assert none.x == 0.0 && none.y == 0.0
+}
+
+test "pole pod kartą albo za kamerą nie jest widoczne" {
+    let around = walls(1440.0, 900.0)
+    assert in_sight(spot(700.0, 400.0), around, 1440.0, 900.0)
+    for bad in [spot(1200.0, 700.0), spot(-3.0, 400.0), spot(700.0, 850.0), .None] { assert !in_sight(bad, around, 1440.0, 900.0) }
+}

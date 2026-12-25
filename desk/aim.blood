@@ -243,6 +243,26 @@ priv fn confirm(mut d: Desk, mut p: Play, s: Scene, mut out: Vec<Order>) {
     }
 }
 
+/// Dokąd pójdzie bohater, gdy gracz zatwierdzi to, na co patrzy: kto i na które pole. Dla ruchu to jego cel,
+/// a dla reszty `Deed.from`. Nic, gdy nie musi się ruszać.
+pub fn Desk.heading(d: Desk, s: Scene) -> Option<(str, krypta.core.Pos)> {
+    let .Some(p) = table_of(d) else { return .None }
+    let .Some(v) = s.view else { return .None }
+    let a = match p.aim {
+        .Pointed { trial, .. } => trial.action()
+        .Glance { action } => action.clone()
+        .Idle | .Resolved { .. } => { return .None }
+    }
+    match a {
+        .Move { unit, to } | .March { unit, to } => .Some((unit.clone(), to))
+        _ => {
+            let .Some(deed) = deed_of(s.legal, a) else { return .None }
+            let who = actor(a)
+            if pos_of(v, who) == .Some(deed.from) { .None } else { .Some((who, deed.from)) }
+        }
+    }
+}
+
 // --- Wysyłanie ------------------------------------------------------------------------
 
 priv struct Denied { why: str }

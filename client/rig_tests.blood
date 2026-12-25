@@ -1,0 +1,231 @@
+/// Przeglądarka i serwer w pamięci: kanał, prośby, pliki, `localStorage` i strona złożona z tego, co wysłał klient.
+namespace krypta.client
+
+priv fn at(x: i32, y: i32) -> krypta.core.Pos { krypta.core.Pos { x, y } }
+
+/// Serwer: ta sama umowa co `krypta.server`, bez sieci.
+struct Server {
+    up: bool = true
+    /// Odpowiedzi na prośby giną, choć serwer je wykonuje.
+    mute: bool = false
+    shelf: Vec<krypta.core.Scenario>
+    story: Vec<Story> = []
+    version: u64 = 1
+}
+
+struct Rig {
+    app: App
+    server: Server
+    /// Czy przeglądarka ma otwarty kanał.
+    open: bool = false
+    /// To, co serwer wysłał, a karta jeszcze nie przeczytała.
+    wires: Vec<str> = []
+    /// Odpowiedzi w drodze.
+    replies: Vec<(str, str)> = []
+    auto: bool = true
+    html: Map<str, str>
+    marks: Map<str, str>
+    kept: Map<str, str>
+    focus: Vec<str> = []
+    asks: Vec<krypta.core.Ask> = []
+    sounds: Vec<krypta.sound.Cue> = []
+    beds: Map<str, f32>
+    opened: u32 = 0
+    ready: bool = false
+}
+
+fn Rig.new(shelf: Vec<krypta.core.Scenario>, server: bool) -> Rig {
+    let r = Rig { app: App.new(), server: Server { up: server, shelf: shelf.clone() }, html: Map.new(), marks: Map.new(), kept: Map.new(), beds: Map.new() }
+    r.app.resize(1440.0, 900.0, 1.0)
+    r
+}
+
+/// Otwarta strona: ustawienia i zapis z poprzedniej wizyty, potem połączenie.
+fn Rig.boot(mut r: Rig) {
+    r.app.tell("seed", "12345")
+    for (key, what) in [(KEY_PREFS, "prefs"), (KEY_GAME, "save"), (KEY_TRIAL, "trial")] {
+        if r.kept.lookup(key) is .Some(text) { r.app.tell(what, text) }
+    }
+    r.app.tell("shown", "")
+    r.app.tell("gesture", "")
+    r.settle()
+}
+
+/// Odświeżenie: nowa strona z tą samą pamięcią przeglądarki i tym samym serwerem.
+fn Rig.reload(mut r: Rig) {
+    r.app = App.new()
+    r.app.resize(1440.0, 900.0, 1.0)
+    r.open = false
+    r.ready = false
+    r.wires.clear()
+    r.replies.clear()
+    r.html = Map.new()
+    r.boot()
+}
+
+priv fn hello(mut s: Server) -> Vec<str> {
+    let out: Vec<str> = []
+    if !s.story.is_empty() { out.push("{\"type\":\"table\",\"version\":${s.version},\"session\":${s.story[0].session()}}") }
+    out.push(std.json.encode(krypta.core.ToBrowser.Library { scenarios: [x.info() for x in s.shelf] }))
+    out
+}
+
+/// Serwer wykonuje komendę: gracza, agenta albo mistrza gry.
+fn Rig.play(mut r: Rig, command: krypta.core.Command) -> krypta.core.Reply {
+    if r.server.story.is_empty() { return .Refused { why: "Nie ma gry." } }
+    let outcome = try r.server.story[0].apply(command)
+    match move outcome {
+        .Err(refusal) => .Refused { why: refusal.why.clone() }
+        .Ok(_) => {
+            r.server.version += 1
+            let truth = r.server.story[0].truth.clone()
+            r.server.story[0].settle(move truth)
+            let checksum = r.server.story[0].checksum()
+            if r.open { r.wires.push(std.json.encode(krypta.core.ToBrowser.Played { version: r.server.version, command: command.clone(), checksum })) }
+            .Done { version: r.server.version }
+        }
+    }
+}
+
+fn Rig.start(mut r: Rig, id: str, setup: krypta.core.Setup) -> krypta.core.Reply {
+    let .Some(i) = r.server.shelf.find_index({ s => s.id == id || id == krypta.desk.CAMPAIGN }) else { return .Refused { why: "Nie ma scenariusza `$id`." } }
+    r.server.version += 1
+    let made = try Story.new(r.server.shelf[i].clone(), setup, r.server.version)
+    match move made {
+        .Err(refusal) => return .Refused { why: refusal.why.clone() }
+        .Ok(it) => { let (story, _) = move it; r.server.story = [move story] }
+    }
+    let frames = hello(mut r.server)
+    if r.open { r.wires.push(frames[0].clone()) }
+    .Done { version: r.server.version }
+}
+
+/// Wykonuje polecenia klienta.
+fn Rig.obey(mut r: Rig) {
+    while !r.app.acts.is_empty() {
+        for act in std.mem.take(mut r.app.acts) {
+            match act {
+                .Channel { open } => {
+                    r.open = false
+                    r.wires.clear()
+                    if !open { continue }
+                    r.opened += 1
+                    if !r.server.up { r.app.tell("broken", ""); continue }
+                    r.open = true
+                    r.app.tell("open", "")
+                    r.wires.append_move(hello(mut r.server))
+                }
+                .Ask { id, body } => {
+                    let ask: krypta.core.Ask = std.json.decode(body) catch { e => { assert e.format_in(body) == ""; continue } }
+                    r.asks.push(ask.clone())
+                    if !r.server.up { r.replies.push(("unanswered", "$id")); continue }
+                    let reply = match ask { .Play { command } => r.play(command), .Start { scenario, setup } => r.start(scenario, setup) }
+                    if !r.server.mute { r.replies.push(("reply", "{\"id\":$id,\"reply\":${std.json.encode(reply)}}")) }
+                }
+                .Load { names } => r.load(names)
+                .Keep { key, text } => if text.is_empty() { r.kept.remove(key) } else { r.kept.insert(key.clone(), text.clone()) }
+                .Html { id, html } => r.html.insert(id.clone(), html.clone())
+                .Mark { name, value } => if value is .Some(v) { r.marks.insert(name.clone(), v.clone()) } else { r.marks.remove(name) }
+                .Focus { id, other } => r.focus.push(if r.page().contains(" id=\"$id\"") { id.clone() } else { other.clone() })
+                .Sound { cue, .. } => r.sounds.push(cue)
+                .Bed { bed, gain } => r.beds.insert(krypta.sound.bed_id(bed), gain)
+                .Render { .. } => {}
+                .Ready => r.ready = true
+            }
+        }
+    }
+}
+
+priv fn Rig.load(mut r: Rig, names: str) {
+    for name in names.split(" ") {
+        if name == "scenarios/index.json" {
+            // Za stroną bez serwera stoją zwykłe pliki.
+            r.app.file("index.json", std.bytes.of_str(std.json.encode([x.info() for x in r.server.shelf])))
+        } else if name.starts_with("scenarios/") {
+            let id = name.replace("scenarios/", "").replace(".json", "")
+            let found = r.server.shelf.find_index { s => s.id == id || id == krypta.desk.CAMPAIGN }
+            if found is .Some(i) { r.app.file("$id.json", std.bytes.of_str(std.json.encode(r.server.shelf[i]))) } else { r.app.tell("missing", name) }
+        } else if name.ends_with(".kmod") {
+            r.app.files.arrived(name.replace("assets/models/", ""))
+        }
+    }
+}
+
+/// Dostarcza pocztę z serwera.
+fn Rig.deliver(mut r: Rig) {
+    for data in std.mem.take(mut r.wires) { r.app.tell("frame", data) }
+    for reply in std.mem.take(mut r.replies) { r.app.tell(reply.0, reply.1) }
+}
+
+/// Jedna klatka przeglądarki.
+fn Rig.tick(mut r: Rig, dt: f32) {
+    r.app.advance(dt)
+    r.obey()
+    if r.auto { r.deliver() }
+}
+
+fn Rig.run(mut r: Rig, seconds: f32) {
+    let left = seconds
+    while left > 0.0 {
+        r.tick(0.05)
+        left -= 0.05
+    }
+}
+
+/// Czeka, aż wszystko się odtworzy i nic nie będzie w drodze.
+fn Rig.settle(mut r: Rig) {
+    let quiet: u32 = 0
+    for _ in 0..20_000 {
+        r.tick(0.1)
+        let still = r.ready && !r.app.reel.busy() && !r.app.unpacking && r.wires.is_empty() && r.replies.is_empty() && r.app.acts.is_empty() && !r.app.restoring && r.app.speech.lines.is_empty()
+        quiet = if still { quiet + 1 } else { 0 }
+        // Ostatnia odpowiedź zmienia stronę dopiero w następnej klatce.
+        if quiet == 3 { return }
+    }
+    assert "gra nie doszła do spokoju" == ""
+}
+
+/// Cała strona.
+fn Rig.page(r: Rig) -> str {
+    let out = ""
+    for id in krypta.hud.REGIONS { out.push(r.html.lookup(id) ?? "") }
+    out
+}
+
+fn Rig.part(r: Rig, id: str) -> str { r.html.lookup(id) ?? "" }
+
+priv fn unescape(text: str) -> str { text.replace("&quot;", "\"").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&") }
+
+/// Naciska przycisk, który stoi na stronie, dokładnie tak, jak zrobiłby to `web/host.js`.
+fn Rig.click(mut r: Rig, id: str) {
+    let page = r.page()
+    let from = page.find(" id=\"$id\"") catch { NotFound { .. } => { assert "na stronie nie ma $id" == ""; return } }
+    let end = page.find_from(">", from) ?? page.len()
+    let markup: str = page[from..end].clone()
+    let start = markup.find(" data-do=\"") catch { NotFound { .. } => { assert "$id jest niedostępny" == ""; return } }
+    let stop = markup.find_from("\"", start + 10) ?? markup.len()
+    r.app.tell("button", "{\"id\":\"$id\",\"decision\":${unescape(markup[start + 10..stop].clone())},\"pointer\":\"mouse\"}")
+}
+
+/// Stan, który widzi gracz, i to, co stoi na planszy, opisane tak samo: do porównania po odtworzeniu.
+fn Rig.shown(mut r: Rig) -> str { if r.app.story.is_empty() { "" } else { r.app.story[0].game.checksum() } }
+
+fn Rig.served(mut r: Rig) -> str { if r.server.story.is_empty() { "" } else { r.server.story[0].checksum() } }
+
+/// Czy strona, figurki i dziennik mówią dokładnie to, co widok stanu.
+fn Rig.agrees(mut r: Rig) -> str {
+    let v = r.app.story[0].game.view(.Party)
+    if r.app.frame.view != .Some(v.clone()) { return "widok paska" }
+    if r.app.scene.view != .Some(v.clone()) { return "scena stołu" }
+    if r.app.figures.len() != v.units.len() { return "figurek ${r.app.figures.len()} zamiast ${v.units.len()}" }
+    for u in v.units {
+        let .Some(i) = r.app.figure(u.id) else { return "brak figurki ${u.id}" }
+        let f = r.app.figures[i]
+        if f.x != u.at.x.to_f32() || f.y != u.at.y.to_f32() || f.lying != (u.hp <= 0) || f.torch != u.torch { return "figurka ${u.id}" }
+        if r.app.stage.scale_of(u.id) != 1.0 { return "wielkość ${u.id}" }
+        if r.app.ready && r.app.at_table() && v.mode is .Explore | .Battle && !v.safe {
+            if !r.part("labels").contains("${std.num.max(u.hp, 0)}/${u.max_hp}") { return "napis ${u.id}" }
+        }
+    }
+    ""
+}

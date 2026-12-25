@@ -1,0 +1,121 @@
+/// Kanał ze wszystkimi kolejnościami zdarzeń: co przeglądarka miałaby otwarte i co widziałby gracz.
+namespace krypta.client
+
+@derive(Copy, Eq, Show)
+priv enum Hap { Wake, Hide, Opened, Broke, Library, Resync, Short, Long }
+
+priv const HAPS: [Hap; 8] = [.Wake, .Hide, .Opened, .Broke, .Library, .Resync, .Short, .Long]
+
+/// Przeglądarka: ile kanałów jest otwartych i co gracz widzi.
+@derive(Copy, Eq, Show)
+priv struct Tab { wire: Wire, open: i32 = 0, banner: bool = false, alone: bool = false, greeted: u32 = 0 }
+
+priv fn Tab.obey(mut t: Tab, steps: Vec<Step>) {
+    for s in steps {
+        match s {
+            .Open => t.open += 1
+            .Close => t.open = 0
+            .Alone => t.alone = true
+            .Lost => { assert !t.banner; t.banner = true }
+            .Greeted => { t.greeted += 1; t.banner = false }
+        }
+    }
+}
+
+priv fn Tab.meet(mut t: Tab, hap: Hap) {
+    let steps = match hap {
+        .Wake => t.wire.wake()
+        .Hide => t.wire.hide()
+        // Zdarzenia kanału przychodzą tylko, gdy jest otwarty: zamknięty milczy.
+        .Opened => if t.open > 0 { t.wire.opened() } else { [] }
+        .Broke => if t.open > 0 { t.wire.broke() } else { [] }
+        .Library => if t.open > 0 { t.wire.library() } else { [] }
+        .Resync => if t.open > 0 { t.wire.resync() } else { [] }
+        .Short => t.wire.tick(700)
+        .Long => t.wire.tick(20_000)
+    }
+    t.obey(steps)
+}
+
+/// To, co ma być prawdą po każdym zdarzeniu.
+priv fn Tab.sound(t: Tab) -> bool {
+    let wants = t.wire.phase is .Opening | .Greeting | .Live
+    t.open == (if wants { 1 } else { 0 }) && t.banner == t.wire.lost && t.alone == (t.wire.phase == .Alone)
+        && !(t.alone && t.banner) && !(t.wire.phase == .Live && t.banner)
+}
+
+/// Serwer działa, karta jest na ekranie, a czas płynie.
+priv fn Tab.recover(mut t: Tab) {
+    t.obey(t.wire.wake())
+    for _ in 0..4 {
+        t.obey(t.wire.tick(1500))
+        if t.open > 0 {
+            t.obey(t.wire.opened())
+            t.obey(t.wire.library())
+        }
+    }
+}
+
+priv fn every_order(t: Tab, left: u32, mut seen: u64) {
+    for hap in HAPS {
+        let next = t
+        next.meet(hap)
+        assert "$hap $t → $next ${next.sound()}" == "$hap $t → $next true"
+        let after = next
+        after.recover()
+        // Gdy serwer wraca, gra zawsze wraca z nim, chyba że od początku jest lokalna.
+        assert "$next → $after ${after.alone || (after.wire.phase == .Live && !after.banner)}" == "$next → $after true"
+        seen += 1
+        if left > 1 { every_order(next, left - 1, mut seen) }
+    }
+}
+
+test "w każdej kolejności zdarzeń jest najwyżej jeden kanał, a komunikat znika razem z powrotem" {
+    let seen: u64 = 0
+    let t = Tab { wire: Wire {} }
+    every_order(t, 5, mut seen)
+    assert seen == 37_448
+}
+
+test "bez serwera gra jest lokalna od razu po pierwszej odmowie, a z serwerem nigdy" {
+    let w = Wire {}
+    assert w.wake() == [.Open] && w.broke() == [.Close, .Alone]
+    assert w.wake().is_empty() && w.tick(100_000).is_empty() && w.hide().is_empty()
+    let met = Wire {}
+    met.wake()
+    met.opened()
+    // Błąd przed końcem powitania to zerwanie, a nie brak serwera.
+    assert met.broke() == [.Close, .Lost]
+    assert met.tick(1499).is_empty() && met.tick(1) == [.Open]
+    assert met.broke() == [.Close] && met.tick(1500) == [.Open]
+    met.opened()
+    assert met.library() == [.Greeted] && met.library().is_empty()
+}
+
+test "kanał, który milczy, nie trzyma ekranu wczytywania" {
+    let silent = Wire {}
+    silent.wake()
+    assert silent.tick(7999).is_empty() && silent.tick(1) == [.Close, .Alone]
+    let mute = Wire {}
+    mute.wake()
+    mute.opened()
+    assert mute.tick(14_999).is_empty() && mute.tick(1) == [.Close, .Lost]
+}
+
+test "ukryta karta zamyka kanał bez komunikatu, a po powrocie łączy się od razu" {
+    let w = Wire {}
+    w.wake()
+    w.opened()
+    w.library()
+    assert w.hide() == [.Close] && !w.lost
+    assert w.tick(60_000).is_empty()
+    assert w.wake() == [.Open] && !w.lost
+}
+
+test "rozjazd ze stołem łączy od nowa bez czekania" {
+    let w = Wire {}
+    w.wake()
+    w.opened()
+    w.library()
+    assert w.resync() == [.Close, .Lost, .Open] && w.phase == .Opening
+}

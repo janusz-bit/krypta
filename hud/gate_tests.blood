@@ -24,7 +24,7 @@ priv fn decisions(html: str) -> Vec<str> { [attribute(m, "data-do") for m in but
 priv fn forged() -> Vec<str> {
     let all: Vec<krypta.desk.Decision> = [
         .Set { change: .Volume { level: 9 } }, .Set { change: .Volume { level: -1 } },
-        .Seat { who: "ilsa", by: .Bot }, .Seat { who: "wit", by: .Player }, .Seat { who: "nikt", by: .Agent },
+        .Seat { who: "ilsa", by: .Bot }, .Seat { who: "enemies", by: .Player }, .Seat { who: "wit", by: .Player }, .Seat { who: "nikt", by: .Agent },
         .Lead { hero: "wit" }, .Show { panel: .Talent { hero: "wit" } },
         .Play { action: .Rest { long: false } }, .Play { action: .Torch { unit: "bran", lit: false } }, .Dismiss,
         .Show { panel: .Talent { hero: "bran" } }, .Show { panel: .Descent },

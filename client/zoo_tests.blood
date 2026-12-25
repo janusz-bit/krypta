@@ -1,0 +1,161 @@
+/// Opowieść, w której zdarza się wszystko: sceny na żądanie mistrza gry robią każdy skutek, a reszta to walka i zwiedzanie.
+namespace krypta.client
+
+priv fn deed(id: str, effects: Vec<krypta.core.Effect>) -> krypta.core.Scene {
+    krypta.core.Scene { id: id.clone(), on: .Zone("nigdy"), again: true, effects: effects.clone() }
+}
+
+priv fn say(who: str, text: str) -> krypta.core.Effect { .Say { who: who.clone(), text: text.clone() } }
+
+priv fn line(who: str, text: str) -> krypta.core.Line { krypta.core.Line { who: who.clone(), text: text.clone() } }
+
+priv fn guest(id: str, kind: krypta.core.Kind, x: i32, y: i32) -> krypta.core.Effect {
+    .Spawn { unit: krypta.core.Spawn { id: id.clone(), kind, at: at(x, y) } }
+}
+
+/// Sceny, które uruchamia `Direct { Play }`.
+fn deeds() -> Vec<krypta.core.Scene> {
+    [
+        deed("mowa", [say("Narrator", "Coś skrzypi."), say("bran", "Słyszę.")])
+        deed("mowa-i-gosc", [say("Narrator", "Ziemia drży."), guest("gosc", .Skeleton, 3, 6), say("mira", "Uwaga!")])
+        deed("mag", [guest("mag", .SkeletonMage, 9, 6)])
+        deed("kapitan", [guest("kapitan", .SkeletonCaptain, 3, 6), guest("lucznik", .SkeletonArcher, 9, 2)])
+        deed("znika", [.Remove { unit: "wit" }])
+        deed("pokoj", [.StandDown { unit: "" }])
+        deed("pobudka", [.Rouse { unit: "" }])
+        deed("zapasy", [.Supply { candles: 1, sparks: 2 }])
+        deed("brak", [.Supply { candles: -1, sparks: -1 }])
+        deed("maciej", [.Join { hero: "maciej" }])
+        deed("maciej-odchodzi", [.Leave { hero: "maciej" }])
+        deed("ciemno", [.Light { prop: "znicz-1-1", lit: false }])
+        deed("jasno", [.Light { prop: "znicz-1-1" }])
+        deed("odkrycie", [.Reveal { prop: "przejscie" }])
+        deed("pozar", [.Ignite { at: at(4, 5) }])
+        deed("huk", [.Noise { at: at(5, 5), loud: 9 }])
+        deed("rana", [.Hurt { unit: "", amount: 3 }])
+        deed("mocna-rana", [.Hurt { unit: "ilsa", amount: 40 }])
+        deed("leczenie", [.Hurt { unit: "", amount: -6 }])
+        deed("prog", [.Milestone])
+        deed("nauka", [.Milestone, .Milestone, .Travel { place: "kaplica" }])
+        deed("w-dol", [say("Narrator", "Podłoga się zapada."), .Travel { place: "krypta" }])
+        deed("w-gore", [.Travel { place: "sala", entry: "drugie" }])
+        deed("dwa-razy", [.Travel { place: "krypta" }, say("Narrator", "I dalej."), .Travel { place: "kaplica" }])
+        deed("tyka", [.Tick { clock: "mur" }])
+        deed("pamiec", [.Remember { hero: "bran", honoured: true, text: "Tak trzeba." }])
+        deed("cel", [.AddGoal { goal: krypta.core.Goal { id: "drugi", text: "Drugi cel" } }, .FinishGoal { goal: "drugi" }])
+        krypta.core.Scene {
+            id: "gadanie", on: .Zone("nigdy"), again: true
+            nodes: [krypta.core.Node { id: "n", say: [line("Narrator", "Nikt nie odpowiada."), line("mira", "To chodźmy.")] }]
+        }
+        krypta.core.Scene {
+            id: "pytanie", on: .Zone("nigdy"), again: true
+            nodes: [
+                krypta.core.Node {
+                    id: "n", say: [line("wit", "Kto idzie?")]
+                    choices: [
+                        krypta.core.Choice { text: "Swoi.", then: krypta.core.Outcome { say: [line("wit", "To dobrze.")], next: "dalej" } }
+                        krypta.core.Choice {
+                            text: "Zgadnij.", check: .Some(krypta.core.CheckSpec { skill: .Voice, dc: 12 })
+                            then: krypta.core.Outcome { say: [line("wit", "Ha.")], effects: [guest("cien", .Skeleton, 7, 2)] }
+                            failed: .Some(krypta.core.Outcome { say: [line("wit", "Nie mam czasu.")] })
+                        }
+                    ]
+                }
+                krypta.core.Node { id: "dalej", say: [line("bran", "Szukamy schodów.")], choices: [krypta.core.Choice { text: "Bywaj.", then: krypta.core.Outcome { say: [line("wit", "Bywajcie.")] } }] }
+            ]
+        }
+    ]
+}
+
+fn zoo() -> krypta.core.Scenario {
+    let hall = krypta.core.Place {
+        id: "sala", name: "Sala", dark: true
+        map: [
+            ".###########", "#*....#....#", "#..o..#..o.#", "#..%%.+....#", "#..~~.#..%.#", "#..oo......#", "#.....#....#", "#..........#", "############",
+        ]
+        // Pole [6, 5] to przejście, którego nikt nie odkrył, więc wygląda jak ściana.
+        entries: [krypta.core.Entry { id: "pierwsze", at: at(2, 7) }, krypta.core.Entry { id: "drugie", at: at(9, 7) }]
+        props: [
+            krypta.core.PropSpec { id: "przejscie", kind: .Door, at: at(6, 5), hidden: 30 }
+            krypta.core.PropSpec { id: "beczka", kind: .Barrel, at: at(9, 5) }
+            krypta.core.PropSpec { id: "dzwignia", kind: .Lever, at: at(1, 5) }
+            krypta.core.PropSpec { id: "skrzynia", kind: .Chest, at: at(10, 1), lock: 8 }
+            krypta.core.PropSpec { id: "pajeczyna", kind: .Web, at: at(8, 7) }
+            krypta.core.PropSpec { id: "w-dol", kind: .Stairs, at: at(10, 7), to: "krypta" }
+        ]
+        // Pole za rogiem muru: nikt tam nie wejdzie, więc sceny stref ruszają tylko na życzenie mistrza gry.
+        zones: [krypta.core.Zone { id: "nigdy", at: at(0, 0), size: at(1, 1) }]
+        units: [
+            krypta.core.Spawn { id: "wit", kind: .Villager, name: "Wit", at: at(2, 5), side: .Some(.Others) }
+            krypta.core.Spawn { id: "spioch", kind: .Skeleton, name: "Śpioch", at: at(9, 3), stance: .Asleep }
+        ]
+    }
+    let crypt = krypta.core.Place {
+        id: "krypta", name: "Krypta"
+        map: ["##########", "#........#", "#..oo....#", "#........#", "#....~...#", "#........#", "#........#", "##########"]
+        entries: [krypta.core.Entry { id: "a", at: at(2, 5) }]
+        props: [krypta.core.PropSpec { id: "w-gore", kind: .Stairs, at: at(1, 6), to: "kaplica" }]
+        units: [
+            krypta.core.Spawn { id: "stroz", kind: .Skeleton, name: "Stróż", at: at(7, 2), stance: .Watching }
+            krypta.core.Spawn { id: "strzelec", kind: .SkeletonArcher, name: "Strzelec", at: at(8, 5), stance: .Asleep }
+        ]
+    }
+    let chapel = krypta.core.Place {
+        id: "kaplica", name: "Kaplica", safe: true, map: ["########", "#......#", "#......#", "#......#", "#......#", "#......#", "#......#", "########"]
+        entries: [krypta.core.Entry { id: "a", at: at(3, 3) }]
+        props: [krypta.core.PropSpec { id: "do-sali", kind: .Stairs, at: at(6, 6), to: "sala" }]
+    }
+    let scenes = deeds()
+    // Kończy opowieść, ale odpala ją tylko ktoś, kto by tam wszedł, więc losowe gry trwają dalej.
+    let last = deed("koniec", [.Set { fact: "nigdy" }])
+    last.again = false
+    last.on = .Down { unit: "maciej" }
+    scenes.push(move last)
+    krypta.core.Scenario {
+        id: "zoo", title: "Wszystko naraz", intro: "Próba.", places: [move hall, move crypt, move chapel], scenes: move scenes
+        heroes: [
+            krypta.core.HeroSpec { id: "bran", kind: .Fighter, name: "Bran" }, krypta.core.HeroSpec { id: "ilsa", kind: .Wizard, name: "Ilsa" }
+            krypta.core.HeroSpec { id: "mira", kind: .Rogue, name: "Mira" }, krypta.core.HeroSpec { id: "maciej", kind: .Villager, name: "Maciej", present: false }
+        ]
+        goals: [krypta.core.Goal { id: "wieczny", text: "Nigdy", done: [.Fact { id: "nigdy" }] }]
+        clocks: [krypta.core.Clock { id: "mur", name: "Mur pęka", size: 12 }], candles: 3, sparks: 2, director_budget: 6
+    }
+}
+
+/// Losowa komenda: najczęściej to, co zrobiłby bot drużyny, czasem scena, talent, pochodnia albo kamyk.
+fn any_command(g: krypta.core.Game, mut mind: krypta.core.Mind, mut dice: krypta.core.Rng) -> krypta.core.Command {
+    let roll = dice.die(20)
+    if roll <= 4 {
+        let all = deeds()
+        return .Direct { effects: [.Play { scene: all[(dice.die(all.len().to_i32()) - 1).to_u64()].id.clone() }] }
+    }
+    if roll <= 11 {
+        let v = g.view(.Party)
+        let options: Vec<krypta.core.Command> = []
+        for u in v.units {
+            if u.side != .Party || (v.mode == .Battle && u.id != v.current) { continue }
+            let l = g.legal(u.id)
+            for d in l.deeds { if d.reason.is_empty() && d.from == u.at && !(d.action is .March { .. } | .Cast { .. } | .Throw { .. }) { options.push(.Act { action: d.action.clone() }) } }
+            for p in l.aims { if dice.die(6) == 1 { options.push(.Act { action: .Cast { unit: u.id.clone(), at: p } }) } }
+            for p in g.throws(u.id) { if dice.die(25) == 1 { options.push(.Act { action: .Throw { unit: u.id.clone(), at: p } }) } }
+            for p in g.snares(u.id) { options.push(.Act { action: .Trick { unit: u.id.clone(), talent: .Tripwire, at: .Some(p) } }) }
+        }
+        // Talentów trzeba się najpierw nauczyć, a potem ich użyć, więc mają pierwszeństwo przed resztą.
+        let gifts = [c.clone() for c in options if c is .Act(a) && a is .Learn { .. } | .Trick { .. } | .Help { .. } | .Shove { .. }]
+        if !gifts.is_empty() && dice.die(3) > 1 { return gifts[(dice.die(gifts.len().to_i32()) - 1).to_u64()].clone() }
+        if !options.is_empty() { return options[(dice.die(options.len().to_i32()) - 1).to_u64()].clone() }
+    }
+    krypta.core.party_command(g.world, g.state, mut mind)
+}
+
+test "opowieść z każdym skutkiem przechodzi kontrolę" {
+    let notes = [n.clone() for n in krypta.core.review(zoo()) if !n.starts_with("Uwaga")]
+    assert "$notes" == "[]"
+}
+
+test "ta sama opowieść leży w testy/wszystko.json, z którego nagrywa się gry do porównania z WASM" {
+    provide { std.sys.Host } {
+        let saved: krypta.core.Scenario = std.json.decode(std.sys.Fs.read_text("testy/wszystko.json")?)?
+        assert saved == zoo()
+    }
+}
