@@ -9,7 +9,7 @@
 
 /// Widoki pamięci trzeba tworzyć od nowa, gdy moduł ją powiększy: stare mają wtedy długość 0.
 function memoryOf() {
-  const memory = { wasm: null, u8: new Uint8Array(0) };
+  const memory = { wasm: null, u8: new Uint8Array(0), running: false };
   const decoder = new TextDecoder(), encoder = new TextEncoder();
   memory.bytes = () => (memory.u8.length ? memory.u8 : (memory.u8 = new Uint8Array(memory.wasm.memory.buffer)));
   memory.text = (at, length) => decoder.decode(memory.bytes().subarray(at, at + length));
@@ -297,6 +297,12 @@ export async function start({ canvas, module, files = {}, total = 4e6, imports =
     throw error;
   }
 
+  /// Klatka. Moduł zmienia w niej stronę, a przeglądarka zgłasza część zmian od razu, np. przeniesiony fokus.
+  /// Drugie wejście do modułu w połowie pierwszego zatrzymałoby grę, więc obsługa pyta wtedy o `memory.running`.
+  const step = seconds => {
+    memory.running = true;
+    try { memory.wasm.app_frame(app, seconds); } finally { memory.running = false; }
+  };
   let last = 0, width = 0, height = 0, ratio = 0;
   const fit = () => {
     // Ekrany telefonów mają nawet trzy piksele na punkt; dwa wystarczą i nie dławią karty.
@@ -312,13 +318,13 @@ export async function start({ canvas, module, files = {}, total = 4e6, imports =
     if (lost) return;
     try {
       fit();
-      memory.wasm.app_frame(app, last ? (now - last) / 1000 : 0);
+      step(last ? (now - last) / 1000 : 0);
       last = now;
     } catch (error) { stop(error); }
   };
   listen(canvas, memory, app, on);
   request = requestAnimationFrame(frame);
-  return { app, memory, gl: graphic.gl, wasm: memory.wasm, code, load, on, stop, signal: quit.signal };
+  return { app, memory, step, gl: graphic.gl, wasm: memory.wasm, code, load, on, stop, signal: quit.signal };
 }
 
 // --- Strona -----------------------------------------------------------------------
@@ -400,7 +406,7 @@ const store = {
 
 /// Kliknięcia i fokus przycisków. Liczy się przycisk, na którym wskaźnik się zaczął i skończył, więc dotknięcie
 /// planszy nie naciśnie karty, która wyrosła pod palcem, a podmiana treści w trakcie kliknięcia go nie zgubi.
-function buttons(on, tell) {
+function buttons(on, tell, memory) {
   let held = null;
   const press = (button, pointer) => {
     if (!button || !byId('hud').contains(button) || button.closest('[inert]')) return;
@@ -416,7 +422,8 @@ function buttons(on, tell) {
   on(document, 'pointercancel', () => { held = null; });
   // Bez wskaźnika naciska klawiatura i czytnik ekranu.
   on(document, 'click', event => { if (event.detail === 0) press(event.target.closest?.('button'), ''); });
-  on(document, 'focusin', event => { if (event.target.dataset?.why) tell('why', event.target.dataset.why); });
+  // O powód pyta gracz, który doszedł do przycisku, a nie gra, która sama oddała mu fokus.
+  on(document, 'focusin', event => { if (!memory.running && event.target.dataset?.why) tell('why', event.target.dataset.why); });
 }
 
 // --- Serwer -----------------------------------------------------------------------
@@ -550,12 +557,12 @@ export async function play(module) {
   for (const [what, key] of [['prefs', 'krypta.ustawienia'], ['save', 'krypta.gra'], ['trial', 'krypta.proba']]) if (store.read(key)) tell(what, store.read(key));
   tell('calm', calm.matches ? '1' : '0');
   on(calm, 'change', () => tell('calm', calm.matches ? '1' : '0'));
-  buttons(on, tell);
+  buttons(on, tell, game.memory);
   const attend = () => {
     tell(document.hidden ? 'hidden' : 'shown');
     sound.rest(document.hidden);
     // Ukryta karta nie dostaje klatek, a kanał ma się zamknąć teraz.
-    if (document.hidden) game.wasm.app_frame(game.app, 0);
+    if (document.hidden) game.step(0);
   };
   on(document, 'visibilitychange', attend);
   attend();

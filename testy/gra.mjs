@@ -454,6 +454,40 @@ step('wynik próby nie zasłania rozmowy, która zaczęła się po nim', async b
   }
 });
 
+step('fokus oddany przyciskowi, który jest już niedostępny, nie zatrzymuje gry', async browser => {
+  await tool('start_mission', { id: MISSION, seed: 5 });
+  await tool('direct', { effects: [{ type: 'open', prop: 'krata' }] });
+  await tool('act', { action: { type: 'march', unit: 'bran', to: [7, 4] } });
+  await tool('direct', { effects: [{ type: 'rouse', unit: 'stroz' }] });
+  const p = await browser.page(SMALL);
+  await open(p, table());
+  await p.press('start-continue');
+  await p.wait('walka', "document.documentElement.dataset.mode === 'battle' && !!document.getElementById('act-end')", 60000);
+  await idle(p);
+  const id = await until('cios pod ręką', async () => {
+    const found = await p.run("[...document.querySelectorAll('#targets button[data-do]')].find(b => /^aim-attack-.*-stroz$/.test(b.id))?.id");
+    if (!found) { await p.press('act-end'); await idle(p); }
+    return found;
+  }, 120000);
+  await tabTo(p, id);
+  await p.key('Enter');
+  await p.wait('karta ciosu', "document.activeElement?.id === 'card-roll'");
+  await p.key('Enter');
+  await p.wait('wynik', "!!document.getElementById('card-result')", 60000);
+  await idle(p);
+  // Zamknięta karta oddaje fokus celowi, a ten cios jest już zużyty.
+  await tabTo(p, 'card-close');
+  await p.key('Enter');
+  await p.wait('karta zamknięta', "!document.getElementById('card-result')");
+  await idle(p);
+  assert.ok(await p.run('!!document.activeElement.dataset.why'), 'fokus stoi na niedostępnym przycisku');
+  clean(p);
+  await p.press('act-end');
+  await idle(p);
+  clean(p);
+  await p.close();
+});
+
 step('błąd startu mówi, co się stało', async browser => {
   const p = await browser.page(SMALL);
   await p.send('Page.addScriptToEvaluateOnNewDocument', { source: 'HTMLCanvasElement.prototype.getContext = () => null;' });
