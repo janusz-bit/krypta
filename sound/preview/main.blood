@@ -1,0 +1,234 @@
+/// Generator plików WAV, strony HTML z odtwarzaczami i tabeli pomiarów dla syntezy Krypty (48 kHz).
+namespace krypta.sound.preview
+
+/// Największy poziom z ważeniem K (BS.1770-4, 48 kHz) w oknie 100 ms dla dwóch jednakowych kanałów.
+priv fn peak_100ms_k_lufs(mono: [f32]) -> f32 {
+    let n = mono.len()
+    if n == 0 { return -120.0 }
+    let s1_z1: f64 = 0.0
+    let s1_z2: f64 = 0.0
+    let s2_z1: f64 = 0.0
+    let s2_z2: f64 = 0.0
+    let kw: Vec<f64> = Vec.with_capacity(n)
+    for i in 0..n {
+        let x = mono[i].to_f64()
+        let y1 = 1.53512485958697 * x + s1_z1
+        s1_z1 = -2.69169618940638 * x + 1.69065929318241 * y1 + s1_z2
+        s1_z2 = 1.19839281085285 * x - 0.73248077421585 * y1
+        let y2 = y1 + s2_z1
+        s2_z1 = -2.0 * y1 + 1.99004745483398 * y2 + s2_z2
+        s2_z2 = y1 - 0.99007225036621 * y2
+        kw.push(y2 * y2)
+    }
+    let win: u64 = 4800
+    let best_ms: f64 = 0.0
+    if n <= win {
+        let acc: f64 = 0.0
+        for i in 0..n { acc = acc + kw[i] }
+        best_ms = acc / n.to_f64()
+    } else {
+        let acc: f64 = 0.0
+        for i in 0..win { acc = acc + kw[i] }
+        best_ms = acc / win.to_f64()
+        for i in win..n {
+            acc = acc + kw[i] - kw[i - win]
+            let ms = acc / win.to_f64()
+            if ms > best_ms { best_ms = ms }
+        }
+    }
+    let lr_ms = 2.0 * best_ms
+    if lr_ms <= 1.0e-12 { -120.0 } else { (-0.691 + 10.0 * std.f64.log10(lr_ms)).to_f32() }
+}
+
+priv fn mono_as_stereo(mono: [f32]) -> Vec<f32> {
+    let out: Vec<f32> = Vec.with_capacity(mono.len() * 2)
+    for i in 0..mono.len() {
+        let s = mono[i]
+        out.push(s)
+        out.push(s)
+    }
+    out
+}
+
+priv fn dc_abs(samples: [f32]) -> f32 {
+    if samples.len() == 0 { return 0.0 }
+    let sum: f64 = 0.0
+    for i in 0..samples.len() { sum = sum + samples[i].to_f64() }
+    (sum / samples.len().to_f64()).abs().to_f32()
+}
+
+priv fn spectral_centroid_hz(samples: [f32], sr: u32) -> f32 {
+    let n: u64 = 4096
+    let re: Vec<f32> = Vec.filled(n, 0.0)
+    let im: Vec<f32> = Vec.filled(n, 0.0)
+    let peak_idx: u64 = 0
+    let pk: f32 = 0.0
+    for i in 0..samples.len() {
+        let a = samples[i].abs()
+        if a > pk { pk = a; peak_idx = i }
+    }
+    let start: u64 = if samples.len() <= n {
+        0
+    } else if peak_idx < 512 {
+        0
+    } else if peak_idx - 512 + n > samples.len() {
+        samples.len() - n
+    } else {
+        peak_idx - 512
+    }
+    let copy_n = if samples.len() - start < n { samples.len() - start } else { n }
+    for i in 0..copy_n {
+        let u = i.to_f32() / copy_n.to_f32()
+        let w = 0.5 - 0.5 * audio.fast_sin01(audio.wrap01(u + 0.25))
+        re[i] = samples[start + i] * w
+    }
+    audio.fft_radix2_inplace(mut re, mut im, n)
+    let num: f64 = 0.0
+    let den: f64 = 0.0
+    let bin_hz = sr.to_f64() / n.to_f64()
+    for b in 1..(n / 2) {
+        let mag = std.f64.sqrt(re[b].to_f64() * re[b].to_f64() + im[b].to_f64() * im[b].to_f64())
+        num = num + mag * (b.to_f64() * bin_hz)
+        den = den + mag
+    }
+    if den <= 1.0e-12 { 0.0 } else { (num / den).to_f32() }
+}
+
+priv fn envelope_times_ms(samples: [f32], sr: u32) -> (f32, f32) {
+    let n = samples.len()
+    if n == 0 { return (0.0, 0.0) }
+    let pk: f32 = 0.0
+    let pk_idx: u64 = 0
+    for i in 0..n {
+        let a = samples[i].abs()
+        if a > pk { pk = a; pk_idx = i }
+    }
+    if pk <= 1.0e-6 { return (0.0, 0.0) }
+    let lo = pk * 0.10
+    let hi = pk * 0.90
+    let first10: u64 = 0
+    for i in 0..n { if samples[i].abs() >= lo { first10 = i; break } }
+    let first90: u64 = pk_idx
+    for i in first10..n { if samples[i].abs() >= hi { first90 = i; break } }
+    let last10: u64 = pk_idx
+    for i in 0..n {
+        let idx = n - 1 - i
+        if samples[idx].abs() >= lo { last10 = idx; break }
+    }
+    let to_ms = 1000.0 / sr.to_f32()
+    let att = if first90 > first10 { (first90 - first10).to_f32() * to_ms } else { 0.0 }
+    let dec = if last10 > pk_idx { (last10 - pk_idx).to_f32() * to_ms } else { 0.0 }
+    (att, dec)
+}
+
+priv fn onset_20db_ms(samples: [f32], sr: u32) -> f32 {
+    let pk: f32 = 0.0
+    for i in 0..samples.len() {
+        let a = samples[i].abs()
+        if a > pk { pk = a }
+    }
+    if pk <= 1.0e-6 { return 0.0 }
+    let thresh = pk * 0.10
+    for i in 0..samples.len() {
+        if samples[i].abs() >= thresh { return i.to_f32() * 1000.0 / sr.to_f32() }
+    }
+    samples.len().to_f32() * 1000.0 / sr.to_f32()
+}
+
+priv fn fmt1(x: f32) -> str { audio.fmt_fixed(x, 1u32) }
+priv fn fmt2(x: f32) -> str { audio.fmt_fixed(x, 2u32) }
+priv fn fmt4(x: f32) -> str { audio.fmt_fixed(x, 4u32) }
+
+priv fn html_head() -> str {
+    "<!doctype html>\n<html lang=\"pl\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>Krypta — podgląd dźwięku</title>\n<style>\nbody{font-family:system-ui,sans-serif;background:#161412;color:#e8dfd2;margin:0;padding:24px;max-width:1160px}\nh1,h2{color:#d9b37c;font-weight:600}\ntable{width:100%;border-collapse:collapse;margin:12px 0 32px;font-size:14px}\nth,td{border-bottom:1px solid #302a24;padding:8px 6px;text-align:left;vertical-align:middle}\naudio{height:30px;width:240px}\n.num{font-variant-numeric:tabular-nums;color:#b8aa98;white-space:nowrap}\n</style>\n</head>\n<body>\n<h1>Krypta — synteza dźwięku (48 kHz)</h1>\n<p>Wszystkie pliki powstały z czystego kodu Blood (pakiet <code>krypta.sound</code> z <code>audio</code>). Efekty wyrównane są miarą największego okna 100 ms z ważeniem K dla dwóch jednakowych kanałów (<code>ffmpeg</code> dla mono pokaże ok. 3 dB mniej).</p>\n"
+}
+
+priv fn write_preview(dir: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, audio.Error } {
+    std.sys.Fs.make_dir_all(dir)?
+    let sr = krypta.sound.RATE
+    let html = html_head()
+    let report = "id | nazwa | czas_ms | K100_LUFS | dBTP | centroid_Hz | atak_ms | wybrzmienie_ms | prog20_ms | dc | szew\n"
+
+    html.push("<h2>Efekty (mono, ok. -18 / kroki -26 K100 LUFS)</h2>\n<table><thead><tr><th>Efekt</th><th>Odtwarzacz</th><th>Czas</th><th>Poziom K100</th><th>Szczyt</th><th>Centroid</th><th>Atak / wybrzm.</th><th>−20 dB</th></tr></thead><tbody>\n")
+
+    let cues = krypta.sound.all_cues()
+    for i in 0..cues.len() {
+        let cue = cues[i]
+        let vars = krypta.sound.cue_variants(cue)
+        let id = krypta.sound.cue_id(cue)
+        let label = krypta.sound.cue_label(cue)
+        for v in 0..vars {
+            let s = krypta.sound.render(cue, v)
+            let fname = if vars > 1u32 { "${id}_v${v}.wav" } else { "${id}.wav" }
+            let path = std.path.join(dir, fname)
+            let wav = audio.encode_wav_mono_i16(s.view_of(), sr)?
+            std.sys.Fs.write(path, wav)?
+
+            let dur_ms = s.len().to_f32() * 1000.0 / sr.to_f32()
+            let st = mono_as_stereo(s.view_of())
+            let lufs = audio.measure_lufs(st.view_of(), sr)
+            let k100 = peak_100ms_k_lufs(s.view_of())
+            let cent = spectral_centroid_hz(s.view_of(), sr)
+            let (att, dec) = envelope_times_ms(s.view_of(), sr)
+            let p20 = onset_20db_ms(s.view_of(), sr)
+            let dc = dc_abs(s.view_of())
+            let row_label = if vars > 1u32 { "$label (wariant ${v + 1u32})" } else { "$label" }
+            let row_id = if vars > 1u32 { "${id}_v${v}" } else { "$id" }
+
+            report.push("$row_id | $row_label | ${fmt1(dur_ms)} | ${fmt1(k100)} | ${fmt2(lufs.true_peak_dbtp)} | ${fmt1(cent)} | ${fmt1(att)} | ${fmt1(dec)} | ${fmt1(p20)} | ${fmt4(dc)} | -\n")
+            html.push("<tr><td>$row_label</td><td><audio controls preload=\"none\" src=\"$fname\"></audio></td><td class=\"num\">${fmt1(dur_ms)} ms</td><td class=\"num\">${fmt1(k100)} LUFS</td><td class=\"num\">${fmt2(lufs.true_peak_dbtp)} dBTP</td><td class=\"num\">${fmt1(cent)} Hz</td><td class=\"num\">${fmt1(att)} / ${fmt1(dec)} ms</td><td class=\"num\">${fmt1(p20)} ms</td></tr>\n")
+        }
+    }
+    html.push("</tbody></table>\n")
+
+    html.push("<h2>Pętle tła (stereo, -28 LUFS zintegrowane)</h2>\n<table><thead><tr><th>Pętla</th><th>Odtwarzacz (z pętlą)</th><th>Czas</th><th>LUFS</th><th>Szczyt</th><th>Szew</th></tr></thead><tbody>\n")
+    let beds = krypta.sound.all_beds()
+    for i in 0..beds.len() {
+        let bed = beds[i]
+        let id = krypta.sound.bed_id(bed)
+        let label = krypta.sound.bed_label(bed)
+        let s = krypta.sound.render_bed(bed, 0u32)
+        let fname = "${id}.wav"
+        let path = std.path.join(dir, fname)
+        let buf = audio.Buffer { sample_rate: sr, samples: move s }
+        audio.write_wav_i16(path, buf)?
+
+        let dur_ms = buf.frames().to_f32() * 1000.0 / sr.to_f32()
+        let lufs = audio.measure_lufs(buf.samples.view_of(), sr)
+        let seam = buf.seam_delta()
+        let dc = dc_abs(buf.samples.view_of())
+        report.push("$id | $label | ${fmt1(dur_ms)} | ${fmt1(lufs.integrated_lufs)} LUFS | ${fmt2(lufs.true_peak_dbtp)} | - | - | - | - | ${fmt4(dc)} | ${fmt4(seam)}\n")
+        html.push("<tr><td>$label</td><td><audio controls loop preload=\"none\" src=\"$fname\"></audio></td><td class=\"num\">${fmt1(dur_ms)} ms</td><td class=\"num\">${fmt1(lufs.integrated_lufs)} LUFS</td><td class=\"num\">${fmt2(lufs.true_peak_dbtp)} dBTP</td><td class=\"num\">${fmt4(seam)}</td></tr>\n")
+    }
+    html.push("</tbody></table>\n</body>\n</html>\n")
+
+    std.sys.write_text(std.path.join(dir, "index.html"), html)?
+    report
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let args = std.os.args()
+    if args.len() < 1 {
+        std.sys.Stdio.eprintln("użycie: krypta.sound.preview.main KATALOG")
+        return 2u8
+    }
+    let dir = args[0].clone()
+    let rep = write_preview(dir) catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("błąd zapisu plików podglądu")
+            return 1u8
+        }
+        audio.Error { .. } => {
+            std.sys.Stdio.eprintln("błąd kodowania WAV")
+            return 1u8
+        }
+    }
+    let out_bytes = std.bytes.of_str(rep)
+    std.sys.Stdio.write_out(out_bytes.view_of()) catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("błąd wypisywania tabeli na stdout")
+            return 1u8
+        }
+    }
+    0u8
+}

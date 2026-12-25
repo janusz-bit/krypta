@@ -1,0 +1,11 @@
+/// Program zapisujący próbki WAV i stronę HTML z odtwarzaczami do odsłuchu.
+Package {
+    name: "krypta.sound.preview"
+    entry: "krypta.sound.preview.main"
+    caps: [.Fs, .Env, .Stdio]
+    test_caps: [.Fs]
+    deps: [
+        Dep { name: "krypta.sound", source: .Path { path: ".." }, caps: [.Fs] }
+        Dep { name: "audio", source: .Blood, caps: [.Fs] }
+    ]
+}

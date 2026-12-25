@@ -1,0 +1,284 @@
+/// Efekty foley Krypty: kroki po kamieniu i gruzie, zamki, wyważanie, drzwi, kamień grobowca,
+/// upadek, wstanie, odepchnięcie, kość na stole i przycisk. Materiały: kamień, żelazo, drewno, wosk.
+namespace krypta.sound
+
+/// Krok po kamieniu: 4 osobno strojone warianty (pięta + palce, lekkie szurnięcie, pogłos krypty).
+priv fn synth_step_stone(variant: u32, seed: u64) -> Vec<f32> {
+    let v = variant % 4u32
+    let rng = seed
+    let gap_s: f32 = match v { 0u32 => 0.034, 1u32 => 0.048, 2u32 => 0.026, _ => 0.041 }
+    let heel_hz: f32 = match v { 0u32 => 162.0, 1u32 => 208.0, 2u32 => 140.0, _ => 235.0 }
+    let toe_hz: f32 = match v { 0u32 => 295.0, 1u32 => 365.0, 2u32 => 240.0, _ => 410.0 }
+    let scuff_fc: f32 = match v { 0u32 => 980.0, 1u32 => 1450.0, 2u32 => 720.0, _ => 1750.0 }
+    let scuff_gain: f32 = match v { 0u32 => 0.24, 1u32 => 0.34, 2u32 => 0.20, _ => 0.30 }
+    let toe_gain: f32 = match v { 0u32 => 0.58, 1u32 => 0.45, 2u32 => 0.72, _ => 0.52 }
+
+    let dry: Vec<f32> = Vec.filled(frames_of(0.16), 0.0)
+    // Pięta na chłodnej płycie.
+    add_thump(mut dry, 0, frames_of(0.065), heel_hz * 1.15, 52.0, 0.013, 0.024, 0.92)
+    add_modal(mut dry, 0, frames_of(0.065), .Wood, heel_hz, 0.65, 0.88, 0.35 + 0.1 * v.to_f32(), 0.75, rng + 11u64)
+    add_noise_env(mut dry, 0, frames_of(0.028), rng + 17u64, 0.001, 0.009, scuff_fc * 1.2, scuff_fc * 0.7, 1.4, .BandPass, scuff_gain)
+
+    // Palce po krótkim kroku.
+    let toe_off = frames_of(gap_s)
+    add_thump(mut dry, toe_off, frames_of(0.045), toe_hz * 0.8, 72.0, 0.009, 0.016, toe_gain * 0.6)
+    add_modal(mut dry, toe_off, frames_of(0.055), .Wood, toe_hz, 0.52, 0.90, 0.45, toe_gain * 0.7, rng + 23u64)
+    add_noise_env(mut dry, toe_off, frames_of(0.042), rng + 31u64, 0.002, 0.014, scuff_fc, scuff_fc * 1.35, 1.8, .BandPass, scuff_gain * 0.85)
+
+    let rev = crypt_reverb()
+    apply_reverb_mono(dry.view_of(), 0.22, mut rev, 0.12)
+}
+
+/// Krok po gruzie: 4 osobno strojone warianty z chrzęstem drobnych kamyków.
+priv fn synth_step_rubble(variant: u32, seed: u64) -> Vec<f32> {
+    let v = variant % 4u32
+    let rng = seed
+    let n_grains: u64 = match v { 0u32 => 7, 1u32 => 11, 2u32 => 6, _ => 9 }
+    let base_fc: f32 = match v { 0u32 => 1250.0, 1u32 => 1900.0, 2u32 => 880.0, _ => 2350.0 }
+    let spread_s: f32 = match v { 0u32 => 0.145, 1u32 => 0.185, 2u32 => 0.115, _ => 0.165 }
+    let heel_hz: f32 = match v { 0u32 => 108.0, 1u32 => 138.0, 2u32 => 92.0, _ => 152.0 }
+
+    let dry: Vec<f32> = Vec.filled(frames_of(0.24), 0.0)
+    add_thump(mut dry, 0, frames_of(0.065), heel_hz * 1.25, 44.0, 0.014, 0.026, 0.52)
+    add_noise_env(mut dry, 0, frames_of(spread_s + 0.04), rng + 7u64, 0.008, 0.065, base_fc, base_fc * 1.4, 1.1, .BandPass, 0.34)
+
+    for g in 0..n_grains {
+        let off_s = (g.to_f32() / n_grains.to_f32()) * spread_s + audio.rng_u01(mut rng) * 0.022
+        let off = frames_of(audio.clamp_f32(off_s, 0.001, 0.21))
+        let f = 680.0 + audio.rng_u01(mut rng) * 2600.0 + v.to_f32() * 140.0
+        let amp = (0.18 + audio.rng_u01(mut rng) * 0.28) * (1.0 - 0.35 * (g.to_f32() / n_grains.to_f32()))
+        add_modal(mut dry, off, frames_of(0.028), .Wood, f, 0.55, 0.94, 0.65, amp, rng + g * 13u64)
+        add_noise_env(mut dry, off, frames_of(0.012), rng + g * 29u64, 0.0005, 0.004, f * 1.2, f * 0.85, 2.6, .BandPass, amp * 0.65)
+    }
+
+    let rev = crypt_reverb()
+    apply_reverb_mono(dry.view_of(), 0.18, mut rev, 0.12)
+}
+
+/// Odepchnięcie: tępy cios barkiem/tarczą, tarcie skóry i krótkie szurnięcie po kamieniu.
+priv fn synth_shove(seed: u64) -> Vec<f32> {
+    let rng = seed
+    let dry: Vec<f32> = Vec.filled(frames_of(0.28), 0.0)
+    add_noise_env(mut dry, 0, frames_of(0.11), rng + 3u64, 0.018, 0.038, 380.0, 920.0, 1.3, .BandPass, 0.42)
+    add_thump(mut dry, frames_of(0.018), frames_of(0.16), 122.0, 42.0, 0.022, 0.058, 0.95)
+    add_modal(mut dry, frames_of(0.018), frames_of(0.14), .Membrane, 96.0, 0.78, 0.65, 0.32, 0.65, rng + 19u64)
+    add_noise_env(mut dry, frames_of(0.085), frames_of(0.14), rng + 41u64, 0.006, 0.055, 1100.0, 620.0, 1.5, .BandPass, 0.28)
+    let rev = crypt_reverb()
+    apply_reverb_mono(dry.view_of(), 0.22, mut rev, 0.16)
+}
+
+/// Zamek ustępuje: trzy wyraźne kliknięcia żelaznych zapadek i jasne odskoczenie rygla.
+priv fn synth_lock_open(seed: u64) -> Vec<f32> {
+    let rng = seed
+    let dry: Vec<f32> = Vec.filled(frames_of(0.30), 0.0)
+    // Trzy głośne kliknięcia zapadek (+8 dB względem starej wersji), żeby atak był natychmiastowy.
+    add_modal(mut dry, 0, frames_of(0.050), .Metal, 1780.0, 0.90, 0.88, 0.88, 1.55, rng + 1u64)
+    add_modal(mut dry, frames_of(0.068), frames_of(0.050), .Metal, 2320.0, 0.92, 0.88, 0.90, 1.65, rng + 2u64)
+    add_modal(mut dry, frames_of(0.128), frames_of(0.050), .Metal, 2880.0, 0.96, 0.86, 0.92, 1.85, rng + 3u64)
+    // Odskoczenie rygla i lekki drewniany korpus skrzyni/drzwi.
+    let snap = frames_of(0.185)
+    add_modal(mut dry, snap, frames_of(0.125), .Metal, 1480.0, 0.90, 0.60, 0.90, 1.15, rng + 7u64)
+    add_modal(mut dry, snap, frames_of(0.115), .Wood, 420.0, 0.86, 0.66, 0.58, 0.95, rng + 11u64)
+    add_thump(mut dry, snap, frames_of(0.065), 210.0, 88.0, 0.012, 0.026, 0.52)
+    add_noise_env(mut dry, snap, frames_of(0.032), rng + 13u64, 0.001, 0.011, 3200.0, 1900.0, 2.0, .BandPass, 0.36)
+
+    let rev = crypt_reverb()
+    apply_reverb_mono(dry.view_of(), 0.18, mut rev, 0.14)
+}
+
+/// Zamek zgrzyta: niskie, chropowate tarcie i dwa głuche zacięcia (dłuższe i ciemniejsze niż otwarcie).
+priv fn synth_lock_grind(seed: u64) -> Vec<f32> {
+    let rng = seed
+    let len = frames_of(0.56)
+    let dry: Vec<f32> = Vec.filled(len, 0.0)
+    // Przerywane tarcie z zacięciami ok. 23 Hz.
+    let svf1 = audio.CytomicSvf.new(360.0, 2.8)
+    let svf2 = audio.CytomicSvf.new(640.0, 3.0)
+    let mod_ph: f32 = 0.0
+    for i in 0..len {
+        let u = i.to_f32() / len.to_f32()
+        mod_ph = audio.wrap01(mod_ph + (21.0 + 9.0 * audio.fast_sin01(u * 1.5)) / SR_F)
+        let stutter = 0.32 + 0.68 * audio.clamp_f32(audio.fast_sin01(mod_ph) * 0.5 + 0.5, 0.0, 1.0)
+        let env = if u < 0.06 { u / 0.06 } else if u > 0.80 { (1.0 - u) / 0.20 } else { 1.0 }
+        let n = audio.rng_bipolar(mut rng)
+        let grit = svf1.step(.BandPass, n) * 0.72 + svf2.step(.BandPass, n) * 0.42
+        dry[i] = audio.tanh7(grit * 1.6) * stutter * env * 0.55
+    }
+    fade_range_end(mut dry, 0, len, 10.0)
+    // Dwa tępe odbicia zakleszczonego rygla.
+    add_modal(mut dry, frames_of(0.14), frames_of(0.11), .Metal, 340.0, 0.72, 0.86, 0.25, 0.68, rng + 21u64)
+    add_modal(mut dry, frames_of(0.36), frames_of(0.12), .Metal, 295.0, 0.78, 0.86, 0.22, 0.75, rng + 27u64)
+    add_thump(mut dry, frames_of(0.36), frames_of(0.10), 110.0, 52.0, 0.015, 0.032, 0.45)
+
+    let rev = crypt_reverb()
+    apply_reverb_mono(dry.view_of(), 0.20, mut rev, 0.18)
+}
+
+/// Wyważanie: pękające dębowe deski, suche drzazgi i grzechot żelaznych okuć (odległe od ciosu).
+priv fn synth_bash(seed: u64) -> Vec<f32> {
+    let rng = seed
+    let dry: Vec<f32> = Vec.filled(frames_of(0.46), 0.0)
+    // Uderzenie ramieniem/taranem w skrzydło — krótsze i wyżej niż cios w ciało.
+    add_thump(mut dry, 0, frames_of(0.14), 108.0, 46.0, 0.018, 0.052, 0.68)
+    add_modal(mut dry, 0, frames_of(0.24), .Wood, 128.0, 0.95, 0.58, 0.68, 0.92, rng + 1u64)
+    // Seria pęknięć suchego drewna i trzasków.
+    add_noise_env(mut dry, 0, frames_of(0.11), rng + 5u64, 0.001, 0.028, 2200.0, 920.0, 1.3, .BandPass, 1.05)
+    add_noise_env(mut dry, frames_of(0.034), frames_of(0.095), rng + 15u64, 0.0008, 0.024, 3400.0, 1300.0, 1.8, .BandPass, 0.92)
+    add_noise_env(mut dry, frames_of(0.078), frames_of(0.085), rng + 21u64, 0.0008, 0.022, 4200.0, 1650.0, 2.0, .BandPass, 0.78)
+    for k in 0..5 {
+        let off = frames_of(0.012 + k.to_f32() * 0.038 + audio.rng_u01(mut rng) * 0.014)
+        let f = 680.0 + audio.rng_u01(mut rng) * 1950.0
+        add_modal(mut dry, off, frames_of(0.085), .Wood, f, 0.85, 0.78, 0.82, 0.75, rng + 31u64 + k * 7u64)
+    }
+    // Wyraźne dzwonienie i klekot żelaznych zawiasów i zasuwy w górnym paśmie.
+    add_modal(mut dry, frames_of(0.018), frames_of(0.32), .Metal, 1280.0, 0.82, 0.56, 0.90, 0.82, rng + 9u64)
+    add_modal(mut dry, frames_of(0.064), frames_of(0.28), .Metal, 2140.0, 0.78, 0.62, 0.92, 0.68, rng + 13u64)
+    add_modal(mut dry, frames_of(0.118), frames_of(0.24), .Metal, 3180.0, 0.72, 0.68, 0.92, 0.58, rng + 19u64)
+
+    let rev = crypt_reverb()
+    apply_reverb_mono(dry.view_of(), 0.30, mut rev, 0.22)
+}
+
+/// Drzwi: powolne skrzypienie drewnianych drzwi na zardzewiałych zawiasach i domknięcie.
+priv fn synth_door(seed: u64) -> Vec<f32> {
+    let rng = seed
+    let len = frames_of(0.72)
+    let dry: Vec<f32> = Vec.filled(len, 0.0)
+    // Skrzyp zawiasu: przemiatanie dwóch pasm z ziarnistą modulacją cierną.
+    let creak_n = frames_of(0.50)
+    let f_lo = audio.CytomicSvf.new(270.0, 5.5)
+    let f_hi = audio.CytomicSvf.new(610.0, 6.0)
+    let ph: f32 = 0.0
+    for i in 0..creak_n {
+        let u = i.to_f32() / creak_n.to_f32()
+        let pitch = 240.0 + 185.0 * audio.fast_sin01(u * 0.55) + 42.0 * audio.fast_sin01(u * 3.1)
+        if (i & 31) == 0 {
+            f_lo.set_params(pitch, 5.5)
+            f_hi.set_params(pitch * 2.28, 6.0)
+        }
+        ph = audio.wrap01(ph + (38.0 + 24.0 * audio.fast_sin01(u * 0.7)) / SR_F)
+        let pulse = 0.35 + 0.65 * (0.5 + 0.5 * audio.fast_sin01(ph))
+        let stick = pulse * pulse
+        let n = audio.rng_bipolar(mut rng) * 0.85 + 0.25 * audio.fast_sin01(ph * 3.0)
+        let env = if u < 0.14 { u / 0.14 } else if u > 0.78 { (1.0 - u) / 0.22 } else { 1.0 }
+        let s = f_lo.step(.BandPass, n) * 0.62 + f_hi.step(.BandPass, n) * 0.32
+        dry[i] = dry[i] + audio.tanh7(s * 1.3) * stick * env * 0.42
+    }
+    fade_range_end(mut dry, 0, creak_n, 10.0)
+    // Głuchy opór i domknięcie drewnianego skrzydła.
+    let thud = frames_of(0.50)
+    add_thump(mut dry, thud, frames_of(0.18), 96.0, 42.0, 0.022, 0.055, 0.78)
+    add_modal(mut dry, thud, frames_of(0.20), .Wood, 152.0, 0.78, 0.62, 0.38, 0.72, rng + 17u64)
+
+    let rev = crypt_reverb()
+    apply_reverb_mono(dry.view_of(), 0.28, mut rev, 0.22)
+}
+
+/// Przesuwany kamień grobowca: niskie tarcie głazu po posadzce i ciężkie osadzenie.
+priv fn synth_tomb_stone(seed: u64) -> Vec<f32> {
+    let rng = seed
+    let len = frames_of(1.02)
+    let dry: Vec<f32> = Vec.filled(len, 0.0)
+    let slide_n = frames_of(0.84)
+    let lp = audio.CytomicSvf.new(95.0, 0.9)
+    let bp1 = audio.CytomicSvf.new(210.0, 2.2)
+    let bp2 = audio.CytomicSvf.new(470.0, 2.6)
+    let ph: f32 = 0.0
+    for i in 0..slide_n {
+        let u = i.to_f32() / slide_n.to_f32()
+        ph = audio.wrap01(ph + (11.5 + 5.0 * audio.fast_sin01(u * 2.1)) / SR_F)
+        let grind = 0.55 + 0.45 * audio.fast_sin01(ph)
+        let env = if u < 0.12 { u / 0.12 } else if u > 0.84 { (1.0 - u) / 0.16 } else { 1.0 }
+        let n = audio.rng_bipolar(mut rng)
+        let rumble = lp.step(.LowPass, n) * 1.45
+        let scrape = bp1.step(.BandPass, n) * 0.62 + bp2.step(.BandPass, n) * 0.30
+        dry[i] = audio.tanh7(rumble * 0.9 + scrape * grind * 0.95) * env * 0.72
+    }
+    fade_range_end(mut dry, 0, slide_n, 10.0)
+    // Drobne odpryski piasku w czasie przesuwu.
+    for g in 0..8 {
+        let off = frames_of(0.08 + g.to_f32() * 0.085 + audio.rng_u01(mut rng) * 0.035)
+        let f = 750.0 + audio.rng_u01(mut rng) * 1600.0
+        add_modal(mut dry, off, frames_of(0.025), .Wood, f, 0.42, 0.92, 0.55, 0.22, rng + g * 11u64)
+    }
+    // Głuche osadzenie wieka.
+    let settle = frames_of(0.80)
+    add_thump(mut dry, settle, frames_of(0.20), 78.0, 34.0, 0.030, 0.075, 0.92)
+    add_modal(mut dry, settle, frames_of(0.20), .Membrane, 68.0, 0.72, 0.60, 0.20, 0.55, rng + 53u64)
+
+    let rev = crypt_reverb()
+    apply_reverb_mono(dry.view_of(), 0.34, mut rev, 0.26)
+}
+
+/// Upadek: szelest płaszcza, ciężkie uderzenie o kamień, drugie odbicie i brzęk sprzączki.
+priv fn synth_fall(seed: u64) -> Vec<f32> {
+    let rng = seed
+    let dry: Vec<f32> = Vec.filled(frames_of(0.42), 0.0)
+    add_noise_env(mut dry, 0, frames_of(0.11), rng + 1u64, 0.015, 0.038, 620.0, 290.0, 1.1, .BandPass, 0.36)
+    let hit = frames_of(0.068)
+    add_thump(mut dry, hit, frames_of(0.18), 104.0, 36.0, 0.022, 0.068, 1.05)
+    add_modal(mut dry, hit, frames_of(0.16), .Membrane, 82.0, 0.82, 0.62, 0.26, 0.68, rng + 5u64)
+    add_noise_env(mut dry, hit, frames_of(0.065), rng + 9u64, 0.002, 0.024, 920.0, 420.0, 1.4, .BandPass, 0.32)
+    // Mniejsze odbicie i ciche zadzwonienie kolczugi.
+    let bounce = frames_of(0.195)
+    add_thump(mut dry, bounce, frames_of(0.11), 88.0, 44.0, 0.014, 0.036, 0.42)
+    add_modal(mut dry, bounce, frames_of(0.16), .Metal, 1620.0, 0.36, 0.72, 0.55, 0.28, rng + 17u64)
+
+    let rev = crypt_reverb()
+    apply_reverb_mono(dry.view_of(), 0.26, mut rev, 0.18)
+}
+
+/// Wstanie: szelest odzieży i skóry w górę, oparcie dłoni o kamień, lekkie stuknięcie oporządzenia.
+priv fn synth_stand_up(seed: u64) -> Vec<f32> {
+    let rng = seed
+    let dry: Vec<f32> = Vec.filled(frames_of(0.36), 0.0)
+    add_noise_env(mut dry, 0, frames_of(0.24), rng + 3u64, 0.075, 0.085, 290.0, 860.0, 1.2, .BandPass, 0.42)
+    add_modal(mut dry, frames_of(0.11), frames_of(0.07), .Wood, 195.0, 0.48, 0.82, 0.38, 0.42, rng + 11u64)
+    add_thump(mut dry, frames_of(0.11), frames_of(0.06), 96.0, 56.0, 0.012, 0.024, 0.32)
+    add_modal(mut dry, frames_of(0.26), frames_of(0.09), .Metal, 1940.0, 0.32, 0.78, 0.60, 0.24, rng + 19u64)
+
+    let rev = crypt_reverb()
+    apply_reverb_mono(dry.view_of(), 0.18, mut rev, 0.14)
+}
+
+/// Kość toczy się po dębowym stole: seria coraz cichszych stuknięć kości o drewno.
+priv fn synth_dice_roll(seed: u64) -> Vec<f32> {
+    let rng = seed
+    let dry: Vec<f32> = Vec.filled(frames_of(0.56), 0.0)
+    let t: f32 = 0.008
+    let step_s: f32 = 0.082
+    for b in 0..11 {
+        let off = frames_of(audio.clamp_f32(t, 0.002, 0.50))
+        let f_bone = 740.0 + audio.rng_u01(mut rng) * 760.0
+        let f_oak = 195.0 + audio.rng_u01(mut rng) * 85.0
+        let amp = (0.85 - b.to_f32() * 0.055) * (0.7 + 0.3 * audio.rng_u01(mut rng))
+        add_modal(mut dry, off, frames_of(0.042), .Wood, f_bone, 0.72, 0.88, 0.74, amp * 0.72, rng + b * 7u64)
+        add_modal(mut dry, off, frames_of(0.050), .Wood, f_oak, 0.55, 0.76, 0.38, amp * 0.48, rng + b * 11u64)
+        t = t + step_s * (0.78 + 0.32 * audio.rng_u01(mut rng))
+        step_s = audio.clamp_f32(step_s * 0.84, 0.024, 0.090)
+    }
+    let rev = chapel_reverb()
+    apply_reverb_mono(dry.view_of(), 0.14, mut rev, 0.12)
+}
+
+/// Kość staje: dwa krótkie, zdecydowane stuknięcia na stole.
+priv fn synth_dice_land(seed: u64) -> Vec<f32> {
+    let rng = seed
+    let dry: Vec<f32> = Vec.filled(frames_of(0.14), 0.0)
+    add_modal(mut dry, 0, frames_of(0.055), .Wood, 820.0, 0.88, 0.84, 0.78, 0.92, rng + 1u64)
+    add_modal(mut dry, 0, frames_of(0.065), .Wood, 235.0, 0.65, 0.76, 0.42, 0.62, rng + 3u64)
+    let settle = frames_of(0.026)
+    add_modal(mut dry, settle, frames_of(0.042), .Wood, 960.0, 0.52, 0.88, 0.70, 0.46, rng + 5u64)
+    let rev = chapel_reverb()
+    apply_reverb_mono(dry.view_of(), 0.12, mut rev, 0.09)
+}
+
+/// Przycisk: dyskretne, ciepłe kliknięcie drewna i wosku — bez elektronicznego piszczenia.
+priv fn synth_click(seed: u64) -> Vec<f32> {
+    let rng = seed
+    let dry: Vec<f32> = Vec.filled(frames_of(0.065), 0.0)
+    add_modal(mut dry, 0, frames_of(0.042), .Wood, 540.0, 0.72, 0.92, 0.52, 0.85, rng + 1u64)
+    add_thump(mut dry, 0, frames_of(0.025), 210.0, 95.0, 0.005, 0.010, 0.42)
+    let rev = chapel_reverb()
+    apply_reverb_mono(dry.view_of(), 0.07, mut rev, 0.05)
+}

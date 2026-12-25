@@ -1,0 +1,464 @@
+/// Pętle tła Krypty (stereo z przeplotem, 48 kHz): kaplica, krypta, walka i ogień.
+/// Zdarzenia i ogony pogłosu zawijane są cyklicznie modulo długość pętli, a każdy filtr
+/// ze stanem przechodzi przez drugi przebieg (rozgrzewka pierwszym), żeby szew nie trzaskał.
+/// Tła oddychają: ciche pasmo powietrza ustępuje miejsca wyraźnym kroplom, dzwonowi i chórowi.
+namespace krypta.sound
+
+/// Składa zdarzenie stereo cyklicznie, opcjonalnie zamieniając kanały L/R.
+priv fn add_stereo_cyclic_flip(mut dst: Vec<f32>, frames: u64, start: u64, ev: [f32], gain: f32, flip: bool) {
+    let ev_frames = ev.len() / 2
+    for i in 0..ev_frames {
+        let dst_fi = (start + i) % frames
+        let l = if flip { ev[i * 2 + 1] } else { ev[i * 2] }
+        let r = if flip { ev[i * 2] } else { ev[i * 2 + 1] }
+        dst[dst_fi * 2] = dst[dst_fi * 2] + l * gain
+        dst[dst_fi * 2 + 1] = dst[dst_fi * 2 + 1] + r * gain
+    }
+}
+
+/// Gładko wycisza końcowe `fade_ms` sygnału stereo z przeplotem (najwyżej 1/3 długości).
+priv fn fade_stereo_end(mut buf: Vec<f32>, fade_ms: f32) {
+    let frames = buf.len() / 2
+    if frames < 4 { return }
+    let fn_n = std.num.min(frames / 3, (audio.clamp_f32(fade_ms, 1.0, 200.0) * 0.001 * SR_F).to_u64())
+    if fn_n < 2 { return }
+    for k in 0..fn_n {
+        let idx = frames - 1 - k
+        let u = k.to_f32() / fn_n.to_f32()
+        let g = u * u * (3.0 - 2.0 * u)
+        buf[idx * 2] = buf[idx * 2] * g
+        buf[idx * 2 + 1] = buf[idx * 2 + 1] * g
+    }
+    buf[(frames - 1) * 2] = 0.0
+    buf[(frames - 1) * 2 + 1] = 0.0
+}
+
+/// Przepuszcza krótkie zdarzenie stereo przez pogłos z ogonem.
+/// Zarówno koniec wejścia, jak i koniec ogona są gładko wyciszane, żeby nie zostawić tyknięcia.
+priv fn reverb_event_stereo(ev: [f32], mut rev: audio.HouseholderFdnReverb, wet: f32, tail_s: f32) -> Vec<f32> {
+    let in_f = ev.len() / 2
+    let tail_f = frames_of(tail_s)
+    let total = in_f + tail_f
+    let out: Vec<f32> = Vec.filled(total * 2, 0.0)
+    let dry_g = 1.0 - 0.35 * wet
+    let in_fade = std.num.min(in_f / 3, frames_of(0.010))
+    for i in 0..total {
+        let xl: f32 = 0.0
+        let xr: f32 = 0.0
+        if i < in_f {
+            let g: f32 = if in_fade > 0 && i >= in_f - in_fade {
+                let u = (in_f - 1 - i).to_f32() / in_fade.to_f32()
+                u * u * (3.0 - 2.0 * u)
+            } else {
+                1.0
+            }
+            xl = ev[i * 2] * g
+            xr = ev[i * 2 + 1] * g
+        }
+        let (rl, rr) = rev.step(xl, xr, false)
+        out[i * 2] = xl * dry_g + rl * wet
+        out[i * 2 + 1] = xr * dry_g + rr * wet
+    }
+    fade_stereo_end(mut out, 10.0)
+    out
+}
+
+/// Dodaje błądzący, filtrowany szum stereo z pełną rozgrzewką filtrów (dwa przebiegi
+/// z tym samym ziarnem), żeby koniec i początek pętli miały ciągły stan filtra.
+priv fn add_wandering_band_bed(
+    mut dst: Vec<f32>,
+    frames: u64,
+    seed: u64,
+    fc_lo: f32,
+    fc_hi: f32,
+    q: f32,
+    mode: audio.SvfMode,
+    fc_cycles_a: f32,
+    fc_cycles_b: f32,
+    amp_cycles: f32,
+    amp_floor: f32,
+    gain: f32,
+) {
+    let fl = audio.CytomicSvf.new(0.5 * (fc_lo + fc_hi), q)
+    let fr = audio.CytomicSvf.new(0.5 * (fc_lo + fc_hi), q)
+    let fc_mid = 0.5 * (fc_lo + fc_hi)
+    let fc_span = 0.5 * (fc_hi - fc_lo)
+    let inv_f = 1.0 / frames.to_f32()
+    let total = frames * 2
+    let rng = seed
+    let amp_depth = 1.0 - amp_floor
+    for k in 0..total {
+        if k == frames {
+            rng = seed
+        }
+        let i = k % frames
+        let u = i.to_f32() * inv_f
+        if (k & 63) == 0 {
+            let sw_l = 0.62 * audio.fast_sin01(audio.wrap01(u * fc_cycles_a))
+                + 0.38 * audio.fast_sin01(audio.wrap01(u * fc_cycles_b + 0.19))
+            let sw_r = 0.62 * audio.fast_sin01(audio.wrap01(u * fc_cycles_a + 0.31))
+                + 0.38 * audio.fast_sin01(audio.wrap01(u * fc_cycles_b + 0.67))
+            fl.set_params(fc_mid + fc_span * sw_l, q)
+            fr.set_params(fc_mid + fc_span * sw_r, q)
+        }
+        let mod_l = amp_floor + amp_depth * (0.5 + 0.5 * audio.fast_sin01(audio.wrap01(u * amp_cycles + 0.08)))
+        let mod_r = amp_floor + amp_depth * (0.5 + 0.5 * audio.fast_sin01(audio.wrap01(u * amp_cycles + 0.37)))
+        let nl = audio.rng_bipolar(mut rng)
+        let nr = audio.rng_bipolar(mut rng)
+        let sl = fl.step(mode, nl) * mod_l
+        let sr = fr.step(mode, nr) * mod_r
+        if k >= frames {
+            dst[i * 2] = dst[i * 2] + sl * gain
+            dst[i * 2 + 1] = dst[i * 2 + 1] + sr * gain
+        }
+    }
+}
+
+/// Dodaje jedną długą falę chóru (dwa albo trzy głosy formantowe z lekkim rozstrojeniem)
+/// z przenikaniem i cyklicznym zawinięciem przez granicę pętli.
+priv fn add_choir_wave(
+    mut dst: Vec<f32>,
+    frames: u64,
+    start_s: f32,
+    dur_s: f32,
+    hz_a: f32,
+    hz_b: f32,
+    hz_c: f32,
+    v_start: audio.Vowel,
+    v_end: audio.Vowel,
+    gain: f32,
+    seed: u64,
+) {
+    let ev_len = frames_of(dur_s)
+    let gate_len = frames_of(audio.clamp_f32(dur_s - 0.9, 1.0, dur_s))
+    let va = audio.VocalVoice.new_part(.Bass)
+    let vb = audio.VocalVoice.new_part(.Tenor)
+    let vc = audio.VocalVoice.new_part(.Alto)
+    va.trigger(hz_a, gate_len, 0.42, -0.35, v_start, v_end, 0.85, 850.0, 950.0, 0.08, 0.18, 9.0, 4.1, 11.0, 0.0, 0.0, 0.40, seed + 1u64)
+    vb.trigger(hz_b, gate_len, 0.72, 0.30, v_start, v_end, 0.80, 950.0, 1050.0, 0.08, 0.20, 11.0, 4.6, 13.0, 0.0, 0.0, 0.40, seed + 7u64)
+    vc.trigger(hz_c, gate_len, 0.56, 0.0, v_end, v_start, 0.75, 1100.0, 1150.0, 0.08, 0.16, 10.0, 4.9, 12.0, 0.0, 0.0, 0.45, seed + 13u64)
+    let ev: Vec<f32> = Vec.filled(ev_len * 2, 0.0)
+    // Łagodny filtr dolnoprzepustowy tłumi syczenie powyżej 3 kHz, zostawiając ciepłe formanty.
+    let lp_l = audio.CytomicSvf.new(1150.0, 0.707)
+    let lp_r = audio.CytomicSvf.new(1150.0, 0.707)
+    let fade_in = frames_of(0.55)
+    let fade_out = frames_of(0.75)
+    for i in 0..ev_len {
+        let (la, ra) = va.step()
+        let (lb, rb) = vb.step()
+        let (lc, rc) = vc.step()
+        let g_in: f32 = if i < fade_in {
+            let u = i.to_f32() / fade_in.to_f32()
+            u * u * (3.0 - 2.0 * u)
+        } else {
+            1.0
+        }
+        let g_out: f32 = if i >= ev_len - fade_out {
+            let u = (ev_len - 1 - i).to_f32() / fade_out.to_f32()
+            u * u * (3.0 - 2.0 * u)
+        } else {
+            1.0
+        }
+        let env = g_in * g_out
+        ev[i * 2] = lp_l.step(.LowPass, (la * 0.65 + lb * 0.50 + lc * 0.34)) * env
+        ev[i * 2 + 1] = lp_r.step(.LowPass, (ra * 0.65 + rb * 0.50 + rc * 0.34)) * env
+    }
+    fade_stereo_end(mut ev, 12.0)
+    add_stereo_cyclic_flip(mut dst, frames, frames_of(start_s) % frames, ev.view_of(), gain, false)
+}
+
+/// Kaplica (28 s): ciche ciepłe powietrze, dyskretne trzaski knota, trzy długie fale chóru
+/// (>40% pętli, różne akordy) oraz jeden daleki dzwon wybrzmiewający 3–5 s.
+priv fn synth_bed_chapel(variant: u32) -> Vec<f32> {
+    let dur_s: f32 = 28.0
+    let frames = frames_of(dur_s)
+    let rng = seed_for(bed_code(.Chapel), variant)
+    let buf: Vec<f32> = Vec.filled(frames * 2, 0.0)
+
+    // 1. Ciche ciepłe powietrze bez syczenia (powyżej 3 kHz zostaje tylko oddech świec).
+    add_wandering_band_bed(mut buf, frames, rng + 5u64, 170.0, 520.0, 1.15, .BandPass, 2.0, 3.0, 2.0, 0.45, 0.24)
+    // Subtelny niski pogłos wnętrza kaplicy (ciepło poniżej 150 Hz w zakresie 5–20%).
+    add_wandering_band_bed(mut buf, frames, rng + 17u64, 65.0, 135.0, 0.85, .LowPass, 1.0, 2.0, 2.0, 0.60, 0.05)
+
+    // 2. Rzadkie, ciche trzaski knota (poniżej progu 5% energii >3 kHz).
+    let wick_count: u64 = 7
+    for w in 0..wick_count {
+        let base_t = if w == wick_count - 1 {
+            dur_s - 0.012
+        } else {
+            1.5 + audio.rng_u01(mut rng) * (dur_s - 3.0)
+        }
+        let start = frames_of(base_t) % frames
+        let pan = audio.rng_bipolar(mut rng) * 0.60
+        let (gl, gr) = audio.equal_power_pan(pan)
+        let ev_f = frames_of(0.018 + audio.rng_u01(mut rng) * 0.014)
+        let ev_m: Vec<f32> = Vec.filled(ev_f, 0.0)
+        let fc = 2400.0 + audio.rng_u01(mut rng) * 1800.0
+        let amp = 0.06 + audio.rng_u01(mut rng) * 0.10
+        add_noise_env(mut ev_m, 0, ev_f, rng + w * 23u64, 0.0005, 0.0032, fc, fc * 0.72, 2.4, .BandPass, amp)
+        for i in 0..ev_f {
+            let di = (start + i) % frames
+            buf[di * 2] = buf[di * 2] + ev_m[i] * gl
+            buf[di * 2 + 1] = buf[di * 2 + 1] + ev_m[i] * gr
+        }
+    }
+
+    // 3. Trzy długie, przenikające się fale chóru (razem >50% pętli, różne akordy).
+    let shift: f32 = if (variant & 1u32) == 0u32 { 1.0 } else { 1.05946 }
+    add_choir_wave(mut buf, frames, 0.8, 5.4, 146.83 * shift, 220.0 * shift, 293.66 * shift, .U, .O, 0.92, rng + 41u64)
+    add_choir_wave(mut buf, frames, 9.0, 5.2, 130.81 * shift, 196.0 * shift, 261.63 * shift, .O, .U, 0.90, rng + 59u64)
+    add_choir_wave(mut buf, frames, 23.8, 5.4, 123.47 * shift, 185.0 * shift, 246.94 * shift, .U, .A, 0.92, rng + 73u64)
+
+    // 4. Jeden daleki dzwon na całą pętlę (400–1000 Hz wyraźnie nad szumem, wybrzmiewa 3–4,5 s).
+    let rev = chapel_reverb()
+    rev.set_params(1.35, 11.0, 0.44)
+    let bell_len = frames_of(2.6)
+    let bell_ev: Vec<f32> = Vec.filled(bell_len * 2, 0.0)
+    let m = audio.ModalVoice.new()
+    m.trigger(.Bell, 293.66 * shift, 0.68, -0.28, 0.34, 0.56, rng + 20u64)
+    let att_n: u64 = 64u64
+    for i in 0..bell_len {
+        let (l, r) = m.step(false)
+        let ga: f32 = if i < att_n {
+            let u = i.to_f32() / att_n.to_f32()
+            u * u * (3.0 - 2.0 * u)
+        } else {
+            1.0
+        }
+        bell_ev[i * 2] = l * ga
+        bell_ev[i * 2 + 1] = r * ga
+    }
+    let bell_wet = reverb_event_stereo(bell_ev.view_of(), mut rev, 0.52, 1.45)
+    let bell_start: f32 = if (variant & 1u32) == 0u32 { 16.4 } else { 15.6 }
+    add_stereo_cyclic_flip(mut buf, frames, frames_of(bell_start) % frames, bell_wet.view_of(), 0.34, false)
+
+    buf
+}
+
+/// Krypta (30 s): powolny przeciąg w korytarzach (zmienia się o >6 dB), ciemny rezonans
+/// poniżej 150 Hz oraz 5 wyraźnych, różnych kropli wody w nierównych odstępach z długim pogłosem.
+priv fn synth_bed_crypt(variant: u32) -> Vec<f32> {
+    let dur_s: f32 = 30.0
+    let frames = frames_of(dur_s)
+    let rng = seed_for(bed_code(.Crypt), variant)
+    let buf: Vec<f32> = Vec.filled(frames * 2, 0.0)
+
+    // 1. Powolny przeciąg w korytarzach (180–520 Hz) zmieniający głośność o ok. 12 dB w cyklu.
+    // Powyżej 1,5 kHz nie ma szumu, więc krople błyszczą w ciemności.
+    add_wandering_band_bed(mut buf, frames, rng + 9u64, 180.0, 520.0, 2.0, .BandPass, 1.0, 2.0, 1.0, 0.14, 0.28)
+    // Ciemny podźwięk sklepienia (45–125 Hz) daje 10–30% energii poniżej 150 Hz bez stałego sinusa.
+    add_wandering_band_bed(mut buf, frames, rng + 19u64, 48.0, 118.0, 0.85, .LowPass, 1.0, 2.0, 1.0, 0.32, 0.46)
+
+    // 2. Pięć naprawdę różnych kropli wody w paśmie 1–4 kHz i w nierównych odstępach:
+    // czasy: 1.6, 4.1, 13.7, 16.5, 29.3 s → odstępy: 2.5, 9.6, 2.8, 12.8, 2.3 s (max/min = 5.6×).
+    // Ostatnia kropla zawija ogon pogłosu przez szew pętli.
+    let drip_t: [f32; 5] = [1.6, 4.1, 13.7, 16.5, 29.3]
+    let drip_hz: [f32; 5] = [1040.0, 1220.0, 1390.0, 1130.0, 1320.0]
+    let drip_rise: [f32; 5] = [0.24, 0.28, 0.22, 0.30, 0.24]
+    let drip_tau: [f32; 5] = [0.022, 0.017, 0.014, 0.020, 0.015]
+    let drip_pan: [f32; 5] = [-0.62, 0.50, -0.20, 0.66, -0.44]
+    let drip_gain: [f32; 5] = [0.58, 0.54, 0.50, 0.56, 0.52]
+    let shift: f32 = if (variant & 1u32) == 0u32 { 1.0 } else { 1.07 }
+    let t_off: f32 = if (variant & 1u32) == 0u32 { 0.0 } else { 0.45 }
+    let rev = crypt_reverb()
+    for d in 0..5 {
+        let ev_len = frames_of(0.085)
+        let ev: Vec<f32> = Vec.filled(ev_len * 2, 0.0)
+        let (gl, gr) = audio.equal_power_pan(drip_pan[d])
+        let ph: f32 = 0.0
+        for i in 0..ev_len {
+            let t = i.to_f32() / SR_F
+            let att = if i < 24 { i.to_f32() / 24.0 } else { 1.0 }
+            let env = att * audio.fast_exp(-t / drip_tau[d])
+            let f = drip_hz[d] * shift * (1.0 + drip_rise[d] * (1.0 - audio.fast_exp(-t / 0.015)))
+            ph = audio.wrap01(ph + f / SR_F)
+            let s = audio.fast_sin01(ph) * env * 0.85
+            ev[i * 2] = s * gl
+            ev[i * 2 + 1] = s * gr
+        }
+        if d > 0 { rev.reset() }
+        // 0,88 s ogona daje dobrze słyszalny pogłos każdej kropli przy zachowaniu budżetu WASM.
+        let wet = reverb_event_stereo(ev.view_of(), mut rev, 0.72, 0.88)
+        let start_s = if d == 4 { drip_t[d] } else { drip_t[d] + t_off }
+        add_stereo_cyclic_flip(mut buf, frames, frames_of(start_s) % frames, wet.view_of(), drip_gain[d], false)
+    }
+
+    buf
+}
+
+/// Walka (20 s, 96 BPM = 8 taktów 4/4): chropowate napięcie 300–900 Hz (smyczek po żelazie /
+/// tarcie kamienia) oraz nieregularny puls z niskiego uderzenia ze składowymi harmonicznymi —
+/// żadne dwa takty nie są takie same, żeby nie męczyć jednostajnym taktem.
+priv fn synth_bed_battle(variant: u32) -> Vec<f32> {
+    let dur_s: f32 = 20.0
+    let frames = frames_of(dur_s)
+    let rng = seed_for(bed_code(.Battle), variant)
+    let buf: Vec<f32> = Vec.filled(frames * 2, 0.0)
+
+    // 1. Chropowate napięcie (300–900 Hz) + dyskretny niski rdzeń z harmonicznymi (rozgrzewka 2×).
+    let inv_d = 1.0 / dur_s
+    let c_d = (73.42 * dur_s + 0.5).to_i32().to_f32() * inv_d
+    let c_a = (110.0 * dur_s + 0.5).to_i32().to_f32() * inv_d
+    let c_eb = (77.78 * dur_s + 0.5).to_i32().to_f32() * inv_d
+    let ph1: f32 = 0.0
+    let ph2: f32 = 0.19
+    let ph3: f32 = 0.43
+    let lfo: f32 = 0.0
+    let scrape_l = audio.CytomicSvf.new(460.0, 2.2)
+    let scrape_r = audio.CytomicSvf.new(610.0, 2.4)
+    let body_l = audio.CytomicSvf.new(340.0, 1.2)
+    let body_r = audio.CytomicSvf.new(380.0, 1.2)
+    let bow_rng = rng + 31u64
+    let bow_total = frames * 2
+    let shift: f32 = if (variant & 1u32) == 0u32 { 1.0 } else { 1.05946 }
+    for k in 0..bow_total {
+        if k == frames {
+            bow_rng = rng + 31u64
+            ph1 = 0.0
+            ph2 = 0.19
+            ph3 = 0.43
+            lfo = 0.0
+        }
+        let i = k % frames
+        let phase_u = i.to_f32() / frames.to_f32()
+        lfo = audio.wrap01(lfo + 3.0 * inv_d / SR_F)
+        let swell = 0.55 + 0.45 * audio.fast_sin01(lfo)
+        if (k & 63) == 0 {
+            let fc_l = 310.0 + 490.0 * (0.5 + 0.5 * audio.fast_sin01(audio.wrap01(phase_u * 2.0)))
+            let fc_r = 350.0 + 520.0 * (0.5 + 0.5 * audio.fast_sin01(audio.wrap01(phase_u * 3.0 + 0.25)))
+            scrape_l.set_params(fc_l, 2.3)
+            scrape_r.set_params(fc_r, 2.5)
+        }
+        ph1 = audio.wrap01(ph1 + (c_d * shift) / SR_F)
+        ph2 = audio.wrap01(ph2 + (c_a * shift) / SR_F)
+        ph3 = audio.wrap01(ph3 + (c_eb * shift) / SR_F)
+        let saw1 = 2.0 * ph1 - 1.0
+        let saw2 = 2.0 * ph2 - 1.0
+        let saw3 = 2.0 * ph3 - 1.0
+        let nl = audio.rng_bipolar(mut bow_rng)
+        let nr = audio.rng_bipolar(mut bow_rng)
+        let sc_l = scrape_l.step(.BandPass, saw1 * 0.45 + saw2 * 0.35 + nl * 0.55)
+        let sc_r = scrape_r.step(.BandPass, saw1 * 0.35 + saw3 * 0.35 + nr * 0.55)
+        let b_l = body_l.step(.LowPass, saw1 * 0.22 + audio.fast_sin01(ph1) * 0.16)
+        let b_r = body_r.step(.LowPass, saw1 * 0.20 + audio.fast_sin01(ph2) * 0.14)
+        if k >= frames {
+            buf[i * 2] = audio.tanh7(sc_l * 1.15 + b_l * 0.55) * swell * 0.42
+            buf[i * 2 + 1] = audio.tanh7(sc_r * 1.15 + b_r * 0.55) * swell * 0.42
+        }
+    }
+
+    add_wandering_band_bed(mut buf, frames, rng + 3u64, 240.0, 720.0, 1.0, .BandPass, 2.0, 5.0, 3.0, 0.35, 0.20)
+
+    // 2. Puls bębna ramowego i stuku żelaza — osiem różnych taktów bez powtarzającego się wzoru.
+    let rev = crypt_reverb()
+    let beat_ev: Vec<f32> = Vec.filled(frames_of(0.24) * 2, 0.0)
+    let beat_m: Vec<f32> = Vec.filled(frames_of(0.24), 0.0)
+    add_thump(mut beat_m, 0, frames_of(0.18), 132.0, 56.0, 0.016, 0.056, 0.72)
+    add_modal(mut beat_m, 0, frames_of(0.20), .Membrane, 118.0, 0.85, 0.58, 0.52, 0.78, rng + 11u64)
+    add_modal(mut beat_m, 0, frames_of(0.12), .Wood, 285.0, 0.72, 0.76, 0.65, 0.58, rng + 17u64)
+    add_noise_env(mut beat_m, 0, frames_of(0.032), rng + 21u64, 0.001, 0.009, 680.0, 290.0, 1.4, .BandPass, 0.48)
+    for i in 0..beat_m.len() { beat_ev[i * 2] = beat_m[i]; beat_ev[i * 2 + 1] = beat_m[i] }
+    let beat_wet = reverb_event_stereo(beat_ev.view_of(), mut rev, 0.30, 0.38)
+
+    let tick_ev: Vec<f32> = Vec.filled(frames_of(0.09) * 2, 0.0)
+    let tick_m: Vec<f32> = Vec.filled(frames_of(0.09), 0.0)
+    add_modal(mut tick_m, 0, frames_of(0.07), .Metal, 740.0 * shift, 0.62, 0.84, 0.68, 0.52, rng + 19u64)
+    for i in 0..tick_m.len() { tick_ev[i * 2] = tick_m[i] * 0.82; tick_ev[i * 2 + 1] = tick_m[i] * 1.10 }
+    rev.reset()
+    let tick_wet = reverb_event_stereo(tick_ev.view_of(), mut rev, 0.22, 0.18)
+
+    // Każda z 8 ósemek ma własne uderzenia, przerwy i przesunięcia akcentu.
+    let hits_t: [f32; 21] = [
+        0.18, 0.49, 1.43,
+        2.68, 4.24,
+        5.80, 6.12, 7.06,
+        7.68, 8.30, 9.87,
+        10.49, 11.43,
+        12.68, 13.62, 14.56,
+        15.80, 16.74,
+        17.99, 18.62, 19.90,
+    ]
+    let hits_g: [f32; 21] = [
+        0.52, 0.24, 0.40,
+        0.44, 0.48,
+        0.48, 0.24, 0.42,
+        0.54, 0.30, 0.36,
+        0.46, 0.50,
+        0.38, 0.48, 0.28,
+        0.40, 0.52,
+        0.34, 0.40, 0.46,
+    ]
+    for h in 0..21 {
+        let t = if (variant & 1u32) == 0u32 { hits_t[h] } else { hits_t[h] + 0.12 }
+        add_stereo_cyclic_flip(mut buf, frames, frames_of(t) % frames, beat_wet.view_of(), hits_g[h], (h & 1) == 1)
+    }
+
+    let ticks_t: [f32; 12] = [0.80, 3.62, 4.87, 5.49, 8.93, 9.24, 12.06, 13.30, 14.87, 15.18, 16.43, 19.24]
+    let ticks_g: [f32; 12] = [0.30, 0.34, 0.26, 0.28, 0.32, 0.28, 0.36, 0.24, 0.32, 0.30, 0.26, 0.32]
+    for k in 0..12 {
+        add_stereo_cyclic_flip(mut buf, frames, frames_of(ticks_t[k]) % frames, tick_wet.view_of(), ticks_g[k], (k & 1) == 1)
+    }
+
+    buf
+}
+
+/// Ogień (6 s): ciepłe buczenie płomienia i gęsty trzask drewna w płynnej pętli.
+priv fn synth_bed_fire(variant: u32) -> Vec<f32> {
+    let dur_s: f32 = 6.0
+    let frames = frames_of(dur_s)
+    let rng = seed_for(bed_code(.Fire), variant)
+    let buf: Vec<f32> = Vec.filled(frames * 2, 0.0)
+
+    // Szum żaru (180–520 Hz) i wyższe syczenie płomienia (1000–2800 Hz) z pełną rozgrzewką filtrów.
+    add_wandering_band_bed(mut buf, frames, rng + 1u64, 180.0, 520.0, 0.72, .BandPass, 2.0, 5.0, 3.0, 0.55, 0.62)
+    add_wandering_band_bed(mut buf, frames, rng + 7u64, 1050.0, 2800.0, 0.95, .BandPass, 3.0, 7.0, 5.0, 0.55, 0.26)
+
+    // Dwadzieścia osiem trzasków i strzałów drewna; ostatni zawija się przez granicę pętli.
+    for c in 0..28 {
+        let start_s = if c == 27 { dur_s - 0.008 } else { audio.rng_u01(mut rng) * dur_s }
+        let start = frames_of(start_s) % frames
+        let pan = audio.rng_bipolar(mut rng) * 0.72
+        let (gl, gr) = audio.equal_power_pan(pan)
+        let ev_f = frames_of(0.022 + audio.rng_u01(mut rng) * 0.025)
+        let ev_m: Vec<f32> = Vec.filled(ev_f, 0.0)
+        let fc = 1800.0 + audio.rng_u01(mut rng) * 3400.0
+        let amp = 0.24 + audio.rng_u01(mut rng) * 0.52
+        add_noise_env(mut ev_m, 0, ev_f, rng + c * 17u64, 0.0005, 0.0045, fc, fc * 0.65, 2.2, .BandPass, amp)
+        if (c % 3) == 0 {
+            add_modal(mut ev_m, 0, ev_f, .Wood, 950.0 + audio.rng_u01(mut rng) * 1400.0, 0.65, 0.90, 0.72, amp * 0.42, rng + c * 29u64)
+        }
+        for i in 0..ev_f {
+            let di = (start + i) % frames
+            buf[di * 2] = buf[di * 2] + ev_m[i] * gl
+            buf[di * 2 + 1] = buf[di * 2 + 1] + ev_m[i] * gr
+        }
+    }
+
+    buf
+}
+
+/// Finalizuje pętlę stereo: usuwa DC, wyrównuje do zintegrowanych `-28 LUFS`, pilnuje `-1,5 dBTP`.
+priv fn finalize_bed(move raw: Vec<f32>) -> Vec<f32> {
+    remove_dc_stereo(mut raw)
+    let frames = raw.len() / 2
+    if frames == 0 { return raw }
+
+    let m = audio.measure_lufs(raw.view_of(), SR)
+    if m.integrated_lufs > -100.0 {
+        let gain_db = audio.clamp_f32(-28.0 - m.integrated_lufs, -36.0, 24.0)
+        let gain = audio.db_to_lin(gain_db)
+        for elem in mut raw {
+            elem = audio.clamp_f32(elem * gain, -0.99, 0.99)
+        }
+    }
+
+    let post = audio.measure_lufs(raw.view_of(), SR)
+    if post.true_peak_dbtp > -1.55 {
+        let buf = audio.Buffer { sample_rate: SR, samples: move raw }
+        let mastered = audio.master_loop(buf, -28.0, -1.60, 250.0)
+        raw = move mastered.samples
+    }
+
+    remove_dc_stereo(mut raw)
+    raw
+}

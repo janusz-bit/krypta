@@ -1,0 +1,593 @@
+/// Testy syntezy Krypty: stałe 48 kHz, powtarzalność, warianty, jedna miara głośności K100,
+/// opóźnienie ataku, odległość log-mel wszystkich par efektów i pętli, ciągłość szwu (1. i 2.
+/// różnica) oraz czytelność tła powyżej 200 Hz bez dominującego prążka.
+namespace krypta.sound
+
+priv fn mono_to_stereo_buf(mono: [f32]) -> audio.Buffer {
+    let out: Vec<f32> = Vec.with_capacity(mono.len() * 2)
+    for i in 0..mono.len() {
+        let s = mono[i]
+        out.push(s)
+        out.push(s)
+    }
+    audio.Buffer { sample_rate: RATE, samples: move out }
+}
+
+priv fn dc_offset(samples: [f32]) -> f32 {
+    if samples.len() == 0 { return 0.0 }
+    let sum: f64 = 0.0
+    for i in 0..samples.len() {
+        sum = sum + samples[i].to_f64()
+    }
+    (sum / samples.len().to_f64()).abs().to_f32()
+}
+
+priv fn all_in_bounds(samples: [f32]) -> bool {
+    for i in 0..samples.len() {
+        let s = samples[i]
+        if !std.f32.is_finite(s) || s < -1.0 || s > 1.0 { return false }
+    }
+    true
+}
+
+priv fn max_abs(samples: [f32]) -> f32 {
+    let pk: f32 = 0.0
+    for i in 0..samples.len() {
+        let a = samples[i].abs()
+        if a > pk { pk = a }
+    }
+    pk
+}
+
+priv fn onset_20db_ms(samples: [f32]) -> f32 {
+    let pk = max_abs(samples)
+    if pk <= 1.0e-6 { return 0.0 }
+    let thresh = pk * 0.10
+    for i in 0..samples.len() {
+        if samples[i].abs() >= thresh {
+            return i.to_f32() * 1000.0 / RATE.to_f32()
+        }
+    }
+    samples.len().to_f32() * 1000.0 / RATE.to_f32()
+}
+
+priv fn normalized_diff(a: [f32], b: [f32]) -> f32 {
+    let n = if a.len() < b.len() { a.len() } else { b.len() }
+    if n == 0 { return 0.0 }
+    let err: f64 = 0.0
+    let energy: f64 = 0.0
+    for i in 0..n {
+        let d = a[i].to_f64() - b[i].to_f64()
+        err = err + d * d
+        energy = energy + 0.5 * (a[i].to_f64() * a[i].to_f64() + b[i].to_f64() * b[i].to_f64())
+    }
+    if energy <= 1.0e-12 { return 0.0 }
+    std.f64.sqrt(err / energy).to_f32()
+}
+
+priv fn hz_to_mel(hz: f64) -> f64 {
+    2595.0 * std.f64.log10(1.0 + hz / 700.0)
+}
+
+priv fn mel_to_hz(mel: f64) -> f64 {
+    700.0 * (std.f64.pow(10.0, mel / 2595.0) - 1.0)
+}
+
+/// 40-pasmowy profil log-mel (60 Hz – 14 kHz, wyrównany do szczytu 0 dB, próg -45 dB).
+/// Dla długich pętli uśrednia okna po całej długości.
+priv fn log_mel_profile(samples: [f32]) -> Vec<f32> {
+    let bands: u64 = 40
+    let nfft: u64 = 2048
+    let half = nfft / 2
+    let power_mel: Vec<f64> = Vec.filled(bands, 0.0)
+    let mel_lo = hz_to_mel(60.0)
+    let mel_hi = hz_to_mel(14000.0)
+    let edges: Vec<f64> = Vec.with_capacity(bands + 2)
+    for k in 0..(bands + 2) {
+        edges.push(mel_to_hz(mel_lo + (mel_hi - mel_lo) * k.to_f64() / (bands + 1).to_f64()))
+    }
+    let bin_hz = RATE.to_f64() / nfft.to_f64()
+
+    let re: Vec<f32> = Vec.filled(nfft, 0.0)
+    let im: Vec<f32> = Vec.filled(nfft, 0.0)
+    let win_count: u64 = if samples.len() <= nfft { 1 } else if samples.len() <= 24000 { 6 } else if samples.len() <= 96000 { 12 } else { 16 }
+    let span = if samples.len() > nfft { samples.len() - nfft } else { 0 }
+    for w in 0..win_count {
+        let start: u64 = if win_count == 1 || span == 0 {
+            0
+        } else {
+            (span * w) / (win_count - 1)
+        }
+        let copy_n = if samples.len() - start < nfft { samples.len() - start } else { nfft }
+        for i in 0..copy_n {
+            let u = i.to_f32() / copy_n.to_f32()
+            let hw = 0.5 - 0.5 * audio.fast_sin01(audio.wrap01(u + 0.25))
+            re[i] = samples[start + i] * hw
+            im[i] = 0.0
+        }
+        for i in copy_n..nfft { re[i] = 0.0; im[i] = 0.0 }
+        audio.fft_radix2_inplace(mut re, mut im, nfft)
+        for b in 0..bands {
+            let f0 = edges[b]
+            let f1 = edges[b + 1]
+            let f2 = edges[b + 2]
+            let i_lo = std.num.max(1u64, (f0 / bin_hz).to_u64())
+            let i_hi = std.num.min(half - 1, (f2 / bin_hz).to_u64() + 1)
+            let acc: f64 = 0.0
+            for k in i_lo..=i_hi {
+                let hz = k.to_f64() * bin_hz
+                let wt: f64 = if hz >= f0 && hz <= f1 && f1 > f0 {
+                    (hz - f0) / (f1 - f0)
+                } else if hz > f1 && hz <= f2 && f2 > f1 {
+                    (f2 - hz) / (f2 - f1)
+                } else {
+                    0.0
+                }
+                if wt > 0.0 {
+                    let p = re[k].to_f64() * re[k].to_f64() + im[k].to_f64() * im[k].to_f64()
+                    acc = acc + p * wt
+                }
+            }
+            power_mel[b] = power_mel[b] + acc
+        }
+    }
+
+    let max_p: f64 = 1.0e-18
+    for b in 0..bands {
+        if power_mel[b] > max_p { max_p = power_mel[b] }
+    }
+    let out: Vec<f32> = Vec.with_capacity(bands)
+    for b in 0..bands {
+        let db = 10.0 * std.f64.log10(if power_mel[b] < max_p * 1.0e-4 { max_p * 1.0e-4 } else { power_mel[b] } / max_p)
+        out.push((if db < -45.0 { -45.0 } else { db }).to_f32())
+    }
+    out
+}
+
+priv fn log_mel_dist_db(a: [f32], b: [f32]) -> f32 {
+    let n = std.num.min(a.len(), b.len())
+    if n == 0 { return 0.0 }
+    let sum_sq: f64 = 0.0
+    for i in 0..n {
+        let d = a[i].to_f64() - b[i].to_f64()
+        sum_sq = sum_sq + d * d
+    }
+    std.f64.sqrt(sum_sq / n.to_f64()).to_f32()
+}
+
+priv fn stereo_to_mono(stereo: [f32]) -> Vec<f32> {
+    let frames = stereo.len() / 2
+    let out: Vec<f32> = Vec.with_capacity(frames)
+    for i in 0..frames {
+        out.push(0.5 * (stereo[i * 2] + stereo[i * 2 + 1]))
+    }
+    out
+}
+
+/// Sprawdza ciągłość szwu: 1. i 2. różnica na zawinięciu nie przekraczają maksimów wewnątrz pętli.
+priv fn assert_smooth_seam(stereo: [f32]) {
+    let frames = stereo.len() / 2
+    assert frames >= 8
+    for ch in 0..2 {
+        let max_d1: f32 = 0.0
+        let max_d2: f32 = 0.0
+        for i in 1..frames {
+            let d1 = (stereo[i * 2 + ch] - stereo[(i - 1) * 2 + ch]).abs()
+            if d1 > max_d1 { max_d1 = d1 }
+        }
+        for i in 2..frames {
+            let d2 = (stereo[i * 2 + ch] - 2.0 * stereo[(i - 1) * 2 + ch] + stereo[(i - 2) * 2 + ch]).abs()
+            if d2 > max_d2 { max_d2 = d2 }
+        }
+        let s0 = stereo[ch]
+        let s1 = stereo[2 + ch]
+        let sn1 = stereo[(frames - 1) * 2 + ch]
+        let sn2 = stereo[(frames - 2) * 2 + ch]
+        let seam_d1 = (s0 - sn1).abs()
+        let seam_d2a = (s1 - 2.0 * s0 + sn1).abs()
+        let seam_d2b = (s0 - 2.0 * sn1 + sn2).abs()
+        assert seam_d1 <= max_d1 * 1.05
+        assert seam_d2a <= max_d2 * 1.05
+        assert seam_d2b <= max_d2 * 1.05
+    }
+}
+
+/// Głośność (dB) pętli stereo po filtrze górnoprzepustowym 200 Hz (4. rząd).
+priv fn hpf200_loss_db(stereo: [f32]) -> f32 {
+    let frames = stereo.len() / 2
+    let f1_l = audio.CytomicSvf.new(200.0, 0.707)
+    let f2_l = audio.CytomicSvf.new(200.0, 0.707)
+    let f1_r = audio.CytomicSvf.new(200.0, 0.707)
+    let f2_r = audio.CytomicSvf.new(200.0, 0.707)
+    let full_e: f64 = 0.0
+    let hp_e: f64 = 0.0
+    for i in 0..frames {
+        let l = stereo[i * 2]
+        let r = stereo[i * 2 + 1]
+        full_e = full_e + l.to_f64() * l.to_f64() + r.to_f64() * r.to_f64()
+        let hl = f2_l.step(.HighPass, f1_l.step(.HighPass, l))
+        let hr = f2_r.step(.HighPass, f1_r.step(.HighPass, r))
+        hp_e = hp_e + hl.to_f64() * hl.to_f64() + hr.to_f64() * hr.to_f64()
+    }
+    if full_e <= 1.0e-12 || hp_e <= 1.0e-12 { return 120.0 }
+    (10.0 * std.f64.log10(full_e / hp_e)).to_f32()
+}
+
+/// Największy udział energii w jednym paśmie ±3 Hz (uśrednione widmo całej pętli).
+priv fn max_tone_energy_share(mono: [f32]) -> f32 {
+    let nfft: u64 = 16384
+    let half = nfft / 2
+    let re: Vec<f32> = Vec.filled(nfft, 0.0)
+    let im: Vec<f32> = Vec.filled(nfft, 0.0)
+    let psd: Vec<f64> = Vec.filled(half, 0.0)
+    let blocks: u64 = if mono.len() / nfft == 0 { 1 } else { mono.len() / nfft }
+    for b in 0..blocks {
+        let start = b * nfft
+        let copy_n = std.num.min(nfft, mono.len() - start)
+        for i in 0..copy_n {
+            let u = i.to_f32() / copy_n.to_f32()
+            let hw = 0.5 - 0.5 * audio.fast_sin01(audio.wrap01(u + 0.25))
+            re[i] = mono[start + i] * hw
+            im[i] = 0.0
+        }
+        for i in copy_n..nfft { re[i] = 0.0; im[i] = 0.0 }
+        audio.fft_radix2_inplace(mut re, mut im, nfft)
+        for k in 1..half {
+            psd[k] = psd[k] + re[k].to_f64() * re[k].to_f64() + im[k].to_f64() * im[k].to_f64()
+        }
+    }
+    let total: f64 = 0.0
+    for k in 1..half { total = total + psd[k] }
+    if total <= 1.0e-12 { return 0.0 }
+    // ~2.93 Hz/bin: okno ±1 bin ≈ ±3 Hz.
+    let best: f64 = 0.0
+    for k in 1..(half - 1) {
+        let band = psd[k - 1] + psd[k] + psd[k + 1]
+        if band > best { best = band }
+    }
+    (best / total).to_f32()
+}
+
+test "pakiet pracuje wyłącznie w 48 kHz i efekty są powtarzalne" {
+    assert RATE == 48000u32
+    let cues = all_cues()
+    assert cues.len() == 30
+    for i in 0..cues.len() {
+        let cue = cues[i]
+        let a = render(cue, 0u32)
+        let b = render(cue, 0u32)
+        assert a.len() > 0
+        assert a.len() == b.len()
+        for k in 0..a.len() {
+            assert a[k] == b[k]
+        }
+    }
+}
+
+test "kroki i ciosy mają co najmniej 4 wyraźnie różne warianty" {
+    let multi: [Cue; 3] = [.StepStone, .StepRubble, .Hit]
+    for m in 0..3 {
+        let cue = multi[m]
+        assert cue_variants(cue) >= 4u32
+        let v0 = render(cue, 0u32)
+        let v1 = render(cue, 1u32)
+        let v2 = render(cue, 2u32)
+        let v3 = render(cue, 3u32)
+        assert normalized_diff(v0.view_of(), v1.view_of()) > 0.25
+        assert normalized_diff(v0.view_of(), v2.view_of()) > 0.25
+        assert normalized_diff(v0.view_of(), v3.view_of()) > 0.25
+        assert normalized_diff(v1.view_of(), v2.view_of()) > 0.25
+        assert normalized_diff(v1.view_of(), v3.view_of()) > 0.25
+        assert normalized_diff(v2.view_of(), v3.view_of()) > 0.25
+    }
+}
+
+test "efekty i ich warianty: zakres, brak DC, gładkie końce, jedna głośność K100 i szczyt" {
+    let cues = all_cues()
+    for i in 0..cues.len() {
+        let cue = cues[i]
+        let vars = cue_variants(cue)
+        let is_step = cue == .StepStone || cue == .StepRubble
+        let target: f32 = if is_step { -26.0 } else { -18.0 }
+        for v in 0..vars {
+            let s = render(cue, v)
+            assert s.len() >= 1200
+            assert all_in_bounds(s.view_of())
+            assert max_abs(s.view_of()) > 0.02
+            assert dc_offset(s.view_of()) < 0.002
+            assert s[0].abs() < 0.002
+            assert s[s.len() - 1].abs() < 0.002
+            let dur_s = s.len().to_f32() / RATE.to_f32()
+            if cue == .Hit {
+                assert dur_s <= 0.50
+            }
+            assert dur_s <= 4.50
+            let k100 = peak_100ms_k_lufs(s.view_of())
+            assert (k100 - target).abs() <= 1.0
+            let buf = mono_to_stereo_buf(s.view_of())
+            let lufs = audio.measure_lufs(buf.samples.view_of(), RATE)
+            assert lufs.true_peak_dbtp <= -1.45
+            assert lufs.clipped_samples == 0
+        }
+    }
+}
+
+test "szybkie efekty nie mają opóźnionego startu (do 30 ms przy -20 dB od szczytu)" {
+    let fast: [Cue; 12] = [
+        .Click, .Hit, .Miss, .StepStone, .StepRubble,
+        .ArrowLoose, .ArrowHit, .LockOpen, .LockGrind,
+        .DiceRoll, .DiceLand, .Snuff,
+    ]
+    for i in 0..12 {
+        let cue = fast[i]
+        let vars = cue_variants(cue)
+        for v in 0..vars {
+            let s = render(cue, v)
+            assert onset_20db_ms(s.view_of()) <= 30.0
+        }
+    }
+}
+
+test "wszystkie pary efektów różnią się, a krytyczne i wyważanie stoją >= 8 dB od ciosów" {
+    let cues = all_cues()
+    let profiles: Vec<Vec<f32>> = Vec.with_capacity(cues.len())
+    let waves: Vec<Vec<f32>> = Vec.with_capacity(cues.len())
+    for i in 0..cues.len() {
+        let w = render(cues[i], 0u32)
+        profiles.push(log_mel_profile(w.view_of()))
+        waves.push(move w)
+    }
+
+    // Każda para efektów musi być naprawdę różna (łapie np. Door grające TombStone).
+    for i in 0..cues.len() {
+        for j in (i + 1)..cues.len() {
+            let d_mel = log_mel_dist_db(profiles[i].view_of(), profiles[j].view_of())
+            let d_wav = normalized_diff(waves[i].view_of(), waves[j].view_of())
+            assert d_mel > 1.55 && d_wav > 0.35
+        }
+    }
+
+    // Trafienie krytyczne i wyważanie >= 8 dB log-mel od KAŻDEGO wariantu ciosu.
+    let crit_p = log_mel_profile(render(.Crit, 0u32).view_of())
+    let bash_p = log_mel_profile(render(.Bash, 0u32).view_of())
+    for v in 0..4u32 {
+        let hp = log_mel_profile(render(.Hit, v).view_of())
+        assert log_mel_dist_db(crit_p.view_of(), hp.view_of()) >= 8.0
+        assert log_mel_dist_db(bash_p.view_of(), hp.view_of()) >= 8.0
+    }
+}
+
+/// Długość, głośność, szew, słyszalność na telefonie i brak prążka jednej pętli, w obu wariantach.
+/// Każda pętla ma osobny test: razem nie mieszczą się w limicie czasu na wolnej maszynie CI.
+priv fn assert_bed(bed: Bed, shortest_s: f32, longest_s: f32) {
+    let first = render_bed(bed, 0u32)
+    let again = render_bed(bed, 0u32)
+    assert first == again
+    for v in 0..2u32 {
+        let s = if v == 0u32 { first.clone() } else { render_bed(bed, v) }
+        assert s.len() > 0 && (s.len() & 1) == 0
+        assert all_in_bounds(s.view_of())
+        assert dc_offset(s.view_of()) < 0.002
+        let dur_s = (s.len() / 2).to_f32() / RATE.to_f32()
+        assert dur_s >= shortest_s && dur_s <= longest_s
+
+        assert_smooth_seam(s.view_of())
+
+        if bed != .Fire {
+            assert hpf200_loss_db(s.view_of()) <= 8.0
+            let mono = stereo_to_mono(s.view_of())
+            assert max_tone_energy_share(mono.view_of()) <= 0.15
+        }
+
+        let buf = audio.Buffer { sample_rate: RATE, samples: move s }
+        let lufs = audio.measure_lufs(buf.samples.view_of(), RATE)
+        assert (lufs.integrated_lufs + 28.0).abs() <= 1.5
+        assert lufs.true_peak_dbtp <= -1.45
+        assert lufs.clipped_samples == 0
+        assert buf.stitched_wrap_clicks() == 0
+    }
+}
+
+test "pętla kaplicy: długość, -28 LUFS, gładki szew, >200 Hz i bez prążka" { assert_bed(.Chapel, 20.0, 40.0) }
+
+test "pętla krypty: długość, -28 LUFS, gładki szew, >200 Hz i bez prążka" { assert_bed(.Crypt, 20.0, 40.0) }
+
+test "pętla walki: długość, -28 LUFS, gładki szew, >200 Hz i bez prążka" { assert_bed(.Battle, 20.0, 40.0) }
+
+test "pętla ognia: długość, -28 LUFS i gładki szew" { assert_bed(.Fire, 4.0, 8.0) }
+
+test "wszystkie pary pętli wyraźnie się różnią" {
+    let beds = all_beds()
+    assert beds.len() == 4
+    let profiles = [log_mel_profile(stereo_to_mono(render_bed(bed, 0u32).view_of()).view_of()) for bed in beds]
+    for i in 0..beds.len() {
+        for j in (i + 1)..beds.len() {
+            assert log_mel_dist_db(profiles[i].view_of(), profiles[j].view_of()) > 2.5
+        }
+    }
+}
+
+priv fn assert_layer_clean_end(buf: [f32]) {
+    let n = buf.len()
+    assert n >= 2400
+    assert buf[n - 1].abs() < 1.0e-4
+    let tail_start = n - 480
+    let max_body_jump: f32 = 0.0
+    for i in 1..tail_start {
+        let d = (buf[i] - buf[i - 1]).abs()
+        if d > max_body_jump { max_body_jump = d }
+    }
+    let max_tail_jump: f32 = 0.0
+    for i in tail_start..n {
+        let d = (buf[i] - buf[i - 1]).abs()
+        if d > max_tail_jump { max_tail_jump = d }
+    }
+    assert max_body_jump > 1.0e-5
+    assert max_tail_jump <= max_body_jump * 1.05
+}
+
+test "każda warstwa kończy się gładko poniżej 1e-4 bez skoku na końcu" {
+    let len: u64 = 14400
+    let b1: Vec<f32> = Vec.filled(len, 0.0)
+    add_modal(mut b1, 0, len, .Bell, 146.83, 0.85, 0.35, 0.35, 0.9, 11u64)
+    assert_layer_clean_end(b1.view_of())
+
+    let b2: Vec<f32> = Vec.filled(len, 0.0)
+    add_noise_env(mut b2, 0, len, 17u64, 0.01, 0.8, 400.0, 900.0, 1.5, .BandPass, 0.8)
+    assert_layer_clean_end(b2.view_of())
+
+    let b3: Vec<f32> = Vec.filled(len, 0.0)
+    add_thump(mut b3, 0, len, 140.0, 50.0, 0.03, 0.6, 0.9)
+    assert_layer_clean_end(b3.view_of())
+
+    let b4: Vec<f32> = Vec.filled(len, 0.0)
+    let v = audio.VocalVoice.new_part(.Bass)
+    v.trigger(98.0, len, 0.8, 0.0, .O, .U, 0.6, 40.0, 200.0, 0.15, 0.3, 8.0, 4.0, 6.0, 0.0, 0.0, 0.4, 23u64)
+    add_vocal_mono(mut b4, 0, len, mut v, 0.9)
+    assert_layer_clean_end(b4.view_of())
+}
+
+/// Energia pasmowa z FFT nad oknem całej pętli mono (udziały [0,1]).
+priv fn band_energy_share(mono: [f32], lo_hz: f32, hi_hz: f32) -> f32 {
+    let nfft: u64 = 16384
+    let half = nfft / 2
+    let re: Vec<f32> = Vec.filled(nfft, 0.0)
+    let im: Vec<f32> = Vec.filled(nfft, 0.0)
+    let total: f64 = 0.0
+    let band: f64 = 0.0
+    let bin_hz = RATE.to_f32() / nfft.to_f32()
+    let n_blocks = mono.len() / nfft
+    let blocks = if n_blocks == 0 { 1 } else { n_blocks }
+    for b in 0..blocks {
+        let start = b * nfft
+        let copy_n = std.num.min(nfft, mono.len() - start)
+        for i in 0..copy_n {
+            let u = i.to_f32() / copy_n.to_f32()
+            let hw = 0.5 - 0.5 * audio.fast_sin01(audio.wrap01(u + 0.25))
+            re[i] = mono[start + i] * hw
+            im[i] = 0.0
+        }
+        for i in copy_n..nfft { re[i] = 0.0; im[i] = 0.0 }
+        audio.fft_radix2_inplace(mut re, mut im, nfft)
+        for k in 1..half {
+            let hz = k.to_f32() * bin_hz
+            let p = re[k].to_f64() * re[k].to_f64() + im[k].to_f64() * im[k].to_f64()
+            total = total + p
+            if hz >= lo_hz && hz < hi_hz { band = band + p }
+        }
+    }
+    if total <= 1.0e-12 { 0.0 } else { (band / total).to_f32() }
+}
+
+/// Kontrast zdarzenia w paśmie `[lo_hz, hi_hz]` (okna 30 ms, dB nad medianą pasma).
+priv fn band_contrast_db(mono: [f32], lo_hz: f32, hi_hz: f32, event_times_s: [f32], half_win_s: f32) -> (f32, f32) {
+    let f_hp1 = audio.CytomicSvf.new(lo_hz, 0.707)
+    let f_hp2 = audio.CytomicSvf.new(lo_hz, 0.707)
+    let f_lp1 = audio.CytomicSvf.new(hi_hz, 0.707)
+    let f_lp2 = audio.CytomicSvf.new(hi_hz, 0.707)
+    let win: u64 = 1440
+    let hop: u64 = 240
+    let levels: Vec<f32> = Vec.with_capacity(mono.len() / hop + 2)
+    let sq: Vec<f64> = Vec.with_capacity(mono.len())
+    for i in 0..mono.len() {
+        let hp = f_hp2.step(.HighPass, f_hp1.step(.HighPass, mono[i]))
+        let y = f_lp2.step(.LowPass, f_lp1.step(.LowPass, hp))
+        sq.push(y.to_f64() * y.to_f64())
+    }
+    let pos: u64 = 0
+    while pos + win <= sq.len() {
+        let acc: f64 = 0.0
+        for k in 0..win { acc = acc + sq[pos + k] }
+        levels.push((10.0 * std.f64.log10(acc / win.to_f64() + 1.0e-14)).to_f32())
+        pos += hop
+    }
+    let sorted = levels.clone()
+    sorted.sort()
+    let med = sorted[sorted.len() / 2]
+    let min_ev: f32 = 999.0
+    let max_ev: f32 = -999.0
+    let hw_hops = (half_win_s * RATE.to_f32() / hop.to_f32()).to_u64()
+    for e in 0..event_times_s.len() {
+        let center = (event_times_s[e] * RATE.to_f32() / hop.to_f32()).to_u64()
+        let lo = if center > hw_hops { center - hw_hops } else { 0 }
+        let hi = std.num.min(levels.len(), center + hw_hops)
+        let pk: f32 = -999.0
+        for i in lo..hi {
+            if levels[i] > pk { pk = levels[i] }
+        }
+        let over = pk - med
+        if over < min_ev { min_ev = over }
+        if over > max_ev { max_ev = over }
+    }
+    (min_ev, max_ev)
+}
+
+/// Cykliczna autokorelacja obwiedni (okno 50 ms, krok 10 ms) przy podanym opóźnieniu w sekundach.
+priv fn envelope_autocorr(mono: [f32], lag_s: f32) -> f32 {
+    let win: u64 = 2400
+    let hop: u64 = 480
+    let n_env = mono.len() / hop
+    let env: Vec<f64> = Vec.with_capacity(n_env)
+    let mean: f64 = 0.0
+    for e in 0..n_env {
+        let start = e * hop
+        let end = std.num.min(mono.len(), start + win)
+        let acc: f64 = 0.0
+        for i in start..end {
+            let v = mono[i].to_f64()
+            acc = acc + v * v
+        }
+        let rms = std.f64.sqrt(acc / (end - start).to_f64())
+        env.push(rms)
+        mean = mean + rms
+    }
+    mean = mean / n_env.to_f64()
+    let denom: f64 = 0.0
+    for i in 0..n_env {
+        let d = env[i] - mean
+        env[i] = d
+        denom = denom + d * d
+    }
+    if denom <= 1.0e-18 { return 0.0 }
+    let lag = (lag_s * RATE.to_f32() / hop.to_f32()).to_u64() % n_env
+    let num: f64 = 0.0
+    for i in 0..n_env {
+        num = num + env[i] * env[(i + lag) % n_env]
+    }
+    (num / denom).to_f32()
+}
+
+test "krypta: krople wystają nad przeciąg, a szum nie syczy" {
+    // 5 kropel w 1–4 kHz >= +15 dB nad medianą, <150 Hz w 10–30%, >1,5 kHz <= 8%.
+    let crypt_m = stereo_to_mono(render_bed(.Crypt, 0u32).view_of())
+    let drips: [f32; 5] = [1.6, 4.1, 13.7, 16.5, 29.3]
+    let (min_drip, _) = band_contrast_db(crypt_m.view_of(), 1000.0, 4000.0, drips, 0.25)
+    assert min_drip >= 15.0
+    let cr_lo = band_energy_share(crypt_m.view_of(), 20.0, 150.0)
+    assert cr_lo >= 0.10 && cr_lo <= 0.30
+    let cr_hi = band_energy_share(crypt_m.view_of(), 1500.0, 24000.0)
+    assert cr_hi <= 0.08
+}
+
+test "kaplica: słychać dzwon i trzy fale chóru, a dół nie dudni" {
+    // Dzwon w 400–1000 Hz >= +12 dB, chór w 150–400 Hz >= +8 dB, <150 Hz w 5–20%, >3 kHz <= 5%.
+    let chapel_m = stereo_to_mono(render_bed(.Chapel, 0u32).view_of())
+    let bell_t: [f32; 1] = [16.4]
+    let (min_bell, _) = band_contrast_db(chapel_m.view_of(), 400.0, 1000.0, bell_t, 0.5)
+    assert min_bell >= 12.0
+    let choir_t: [f32; 3] = [3.5, 11.6, 26.5]
+    let (min_choir, _) = band_contrast_db(chapel_m.view_of(), 150.0, 400.0, choir_t, 1.5)
+    assert min_choir >= 8.0
+    let ch_lo = band_energy_share(chapel_m.view_of(), 20.0, 150.0)
+    assert ch_lo >= 0.05 && ch_lo <= 0.20
+    let ch_hi = band_energy_share(chapel_m.view_of(), 3000.0, 24000.0)
+    assert ch_hi <= 0.05
+}
+
+test "walka: takty się nie powtarzają" {
+    // Autokorelacja obwiedni przy 2,5, 5 i 10 s <= 0,5; ten sam takt co 5 s daje 0,75.
+    let battle_m = stereo_to_mono(render_bed(.Battle, 0u32).view_of())
+    assert envelope_autocorr(battle_m.view_of(), 2.5) <= 0.5
+    assert envelope_autocorr(battle_m.view_of(), 5.0) <= 0.5
+    assert envelope_autocorr(battle_m.view_of(), 10.0) <= 0.5
+}
