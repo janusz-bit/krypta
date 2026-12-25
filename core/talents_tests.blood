@@ -476,6 +476,18 @@ test "podróż na inne wejście przerywa cios i szarżę" {
     assert struck > 0 && charged > 0
 }
 
+test "Echo nie obiecuje nic o postronnym, bo nie ma tur" {
+    let failed: u64 = 0
+    for seed in 0..40u32 {
+        let g = fight(blast_hall(), "ilsa", seed) ?? continue
+        teach(mut g, "ilsa", [.Echo])
+        let log = act_now(mut g, .Cast { unit: "ilsa", at: at(7, 4) })
+        if log.any({ r => r.event is .Cast { hits, .. } && hits.any({ h => h.unit == "wojt" && !h.saved && h.hp > 0 }) }) { failed += 1 }
+        assert !log.any({ r => r.event is .Echoed(id) && id == "wojt" }) && !lines(log).contains("Echo: wojt nie ruszy się w następnej turze.")
+    }
+    assert failed > 0
+}
+
 // --- Zimny płomień ----------------------------------------------------------------
 
 priv fn snuff_hall() -> Scenario {

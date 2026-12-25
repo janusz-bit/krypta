@@ -299,7 +299,8 @@ priv fn blast(w: World, mut p: Play, unit: u64, name: str, at: Pos, inside: Vec<
     for i in 0..inside.len() { if !p.moved_on(place, since) { hurt(w, mut p, inside[i], owed[i]) } }
     // Poza walką, której nikt nie zacznie, nie ma następnej tury.
     if !echoes || p.moved_on(place, since) || (p.state.battle is .None && !p.state.units.any({ u => u.fighting() })) { return }
-    for i in failed { if p.state.units[i].up() { echo(mut p, i) } }
+    // Postronny nie ma tur, więc nie ma czego mu zabierać.
+    for i in failed { if p.state.units[i].up() && ready(p.state.units[i]) { echo(mut p, i) } }
 }
 
 priv fn blast_line(s: State, name: str, hits: Vec<Hit>) -> str {
