@@ -255,26 +255,39 @@ priv fn reach(v: krypta.core.View, a: krypta.core.Action) -> i32 {
     else { 999 }
 }
 
+/// Wybrany wpis listy celów: numer ręki i czynności w `Frame.legal`.
 @derive(Copy)
-priv struct Listed { rank: i32, hand: u64, deed: u64 }
+priv struct Listed { score: i32, near: i32, hand: u64, deed: u64 }
 
-/// Lista celów dla klawiatury i czytnika: prawdziwe przyciski, ukryte wizualnie, od najbliższego.
-/// Każda czynność z celem występuje raz, u tego, kto zrobi ją najlepiej.
-priv fn targets(f: Frame, v: krypta.core.View, play: krypta.desk.Play) -> str {
+/// Każda czynność z celem raz, u tego, kto zrobi ją najlepiej, od najbliższego; przy równej odległości
+/// w kolejności z rdzenia. Jedno przejście, bo przy tłumie czynności są setki: ten sam cel to to samo `id`.
+priv fn chosen(f: Frame, v: krypta.core.View, play: krypta.desk.Play) -> Vec<Listed> {
+    let at: Map<str, u64> = Map.new()
     let list: Vec<Listed> = []
     for li in 0..f.legal.len() {
         for di in 0..f.legal[li].deeds.len() {
             let d = f.legal[li].deeds[di]
             if !listed(d.action) || (krypta.desk.camping(v) && has_button(v, d.action)) { continue }
             if play.tool is .Some(tool) && !krypta.desk.fits(tool, d.action) { continue }
-            if krypta.desk.best(f.legal, d.action, play.leader) is .Some(pick) && (pick.0 != li || pick.1 != di) { continue }
-            // Przy równej odległości zostaje kolejność z rdzenia.
-            list.push(Listed { rank: reach(v, d.action) * 1000 + list.len().to_i32(), hand: li, deed: di })
+            let id = target_id(d.action)
+            let score = krypta.desk.rank(d, play.leader)
+            if at.lookup(id) is .Some(i) {
+                if score > list[i].score { list[i] = Listed { score, near: list[i].near, hand: li, deed: di } }
+                continue
+            }
+            at.insert(move id, list.len())
+            list.push(Listed { score, near: 0, hand: li, deed: di })
         }
     }
-    list.sort_by { a, b => a.rank.cmp(b.rank) }
+    for item in mut list { item.near = reach(v, f.legal[item.hand].deeds[item.deed].action) }
+    list.sort_by { a, b => if a.near != b.near { a.near.cmp(b.near) } else if a.hand != b.hand { a.hand.cmp(b.hand) } else { a.deed.cmp(b.deed) } }
+    list
+}
+
+/// Lista celów dla klawiatury i czytnika: prawdziwe przyciski, ukryte wizualnie.
+priv fn targets(f: Frame, v: krypta.core.View, play: krypta.desk.Play) -> str {
     let h = Html {}
-    for item in list {
+    for item in chosen(f, v, play) {
         let d = f.legal[item.hand].deeds[item.deed]
         h.button(Button { id: target_id(d.action), label: target_name(v, d), decision: krypta.desk.decide(d), class: "sr", why: d.reason.clone() })
     }

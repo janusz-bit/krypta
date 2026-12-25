@@ -2,30 +2,28 @@
 /// cyfry z klawiatury i to, na co czeka gra, liczy się w jednym miejscu.
 namespace krypta.desk
 
-/// Czynność bez osoby i bez iskry: tak karta próby znajduje innych chętnych.
-priv fn bare(a: krypta.core.Action) -> krypta.core.Action {
+/// Czy to ta sama czynność, choć może ktoś inny ją robi i z iskrą. Porównuje pola bez kopiowania:
+/// lista celów pyta o to tysiące razy.
+pub fn alike(a: krypta.core.Action, b: krypta.core.Action) -> bool {
     match a {
-        .Move { to, .. } => .Move { unit: "", to }
-        .March { to, .. } => .March { unit: "", to }
-        .Attack { attack, target, .. } => .Attack { unit: "", attack: attack.clone(), target: target.clone() }
-        .Cast { at, .. } => .Cast { unit: "", at }
-        .Dash { .. } => .Dash { unit: "" }
-        .Shove { target, .. } => .Shove { unit: "", target: target.clone() }
-        .Help { target, .. } => .Help { unit: "", target: target.clone() }
-        .Use { thing, verb, .. } => .Use { unit: "", thing: thing.clone(), verb }
-        .Throw { at, .. } => .Throw { unit: "", at }
-        .Torch { lit, .. } => .Torch { unit: "", lit }
-        .Trick { talent, target, at, .. } => .Trick { unit: "", talent, target: target.clone(), at }
-        .Talk { to, .. } => .Talk { unit: "", to: to.clone() }
-        .Choose { choice, .. } => .Choose { choice }
-        .Rest { long } => .Rest { long }
-        .Learn { hero, talent } => .Learn { hero: hero.clone(), talent }
-        .EndTurn { .. } => .EndTurn { unit: "" }
+        .Move { to, .. } => if b is .Move { to: other, .. } { other == to } else { false }
+        .March { to, .. } => if b is .March { to: other, .. } { other == to } else { false }
+        .Attack { attack, target, .. } => if b is .Attack { attack: with, target: at, .. } { at == target && with == attack } else { false }
+        .Cast { at, .. } => if b is .Cast { at: other, .. } { other == at } else { false }
+        .Dash { .. } => b is .Dash { .. }
+        .Shove { target, .. } => if b is .Shove { target: other, .. } { other == target } else { false }
+        .Help { target, .. } => if b is .Help { target: other, .. } { other == target } else { false }
+        .Use { thing, verb, .. } => if b is .Use { thing: other, verb: does, .. } { does == verb && other == thing } else { false }
+        .Throw { at, .. } => if b is .Throw { at: other, .. } { other == at } else { false }
+        .Torch { lit, .. } => if b is .Torch { lit: other, .. } { other == lit } else { false }
+        .Trick { talent, target, at, .. } => if b is .Trick { talent: by, target: on, at: spot, .. } { by == talent && on == target && spot == at } else { false }
+        .Talk { to, .. } => if b is .Talk { to: other, .. } { other == to } else { false }
+        .Choose { choice, .. } => if b is .Choose { choice: other, .. } { other == choice } else { false }
+        .Rest { long } => if b is .Rest { long: other } { other == long } else { false }
+        .Learn { hero, talent } => if b is .Learn { hero: who, talent: which } { which == talent && who == hero } else { false }
+        .EndTurn { .. } => b is .EndTurn { .. }
     }
 }
-
-/// Czy to ta sama czynność, choć może ktoś inny ją robi i z iskrą.
-pub fn alike(a: krypta.core.Action, b: krypta.core.Action) -> bool { bare(a) == bare(b) }
 
 /// Kto wykonuje czynność; pusty, gdy to sprawa całej drużyny.
 pub fn actor(a: krypta.core.Action) -> str {
@@ -103,7 +101,7 @@ pub fn hand(v: krypta.core.View, legal: [krypta.core.Legal], leader: str) -> Opt
 
 /// Ranga chętnego do tej samej czynności: dostępny przed niedostępnym, większa szansa przed mniejszą,
 /// a przy remisie prowadzący.
-priv fn rank(d: krypta.core.Deed, leader: str) -> i32 {
+pub fn rank(d: krypta.core.Deed, leader: str) -> i32 {
     if !d.reason.is_empty() { return -1 }
     let lead = if actor(d.action) == leader { 1 } else { 0 }
     if d.preview is .Some(p) { p.chance * 2 + lead } else { lead }
