@@ -154,25 +154,12 @@ priv fn base(move view: krypta.core.View, move legal: Vec<krypta.core.Legal>, le
     krypta.hud.Frame {
         desk: krypta.desk.Desk { screen: .Table { play: krypta.desk.Play { leader: leader.clone() } } }
         view: .Some(move view)
-        thing_spots: [
-            krypta.hud.Spot { id: "krata", at: .Some(krypta.hud.Point { x: 660, y: 300 }) },
-            krypta.hud.Spot { id: "oliwa", at: .Some(krypta.hud.Point { x: 700, y: 560 }) },
-            krypta.hud.Spot { id: "znicz", at: .Some(krypta.hud.Point { x: 150, y: 400 }) },
-        ]
         legal: move legal
         log: [
             "Bran i Ilsa schodzą do kruchty.",
             "Bran otwiera zamek: 7 + 0 = 7 na próg 12. Nie udało się, zamek zgrzytnął.",
             "Strażnik przy bramie nasłuchuje.",
             "Mira dołącza do drużyny.",
-        ]
-        spots: [
-            krypta.hud.Spot { id: "bran", at: .Some(krypta.hud.Point { x: 340, y: 520 }) },
-            krypta.hud.Spot { id: "ilsa", at: .Some(krypta.hud.Point { x: 220, y: 600 }) },
-            krypta.hud.Spot { id: "mira", at: .Some(krypta.hud.Point { x: 460, y: 640 }) },
-            krypta.hud.Spot { id: "straznik-1", at: .Some(krypta.hud.Point { x: 580, y: 340 }) },
-            krypta.hud.Spot { id: "straznik-2", at: .Some(krypta.hud.Point { x: 720, y: 440 }) },
-            krypta.hud.Spot { id: "lucznik", at: .Some(krypta.hud.Point { x: 800, y: 260 }) },
         ]
     }
 }
@@ -371,7 +358,6 @@ pub fn chapel() -> krypta.hud.Frame {
     v.goals = [krypta.core.GoalView { id: "prawda", text: "Dowiedz się, kto puka zza muru", done: false }]
     v.stops = stops()
     let f = base(move v, [chapel_deeds("bran", "o bramie"), chapel_deeds("ilsa", "o kronice"), chapel_deeds("mira", "o gromnicy")], "bran")
-    f.spots = []
     f.desk.tip = .Teach { hint: .Chapel }
     f
 }
@@ -389,7 +375,6 @@ pub fn ending() -> krypta.hud.Frame {
         ]
     })
     let f = base(move v, [], "bran")
-    f.spots = []
     f
 }
 
@@ -452,8 +437,6 @@ pub fn companion() -> krypta.hud.Frame {
         ]
     })
     let f = base(move v, [], "bran")
-    f.spots = []
-    f.thing_spots = []
     f
 }
 

@@ -193,7 +193,7 @@ body[data-ready] #loading { opacity: 0; visibility: hidden; pointer-events: none
   grid-template-areas: 'alert alert' 'place tools' 'order order' 'mid mid' 'foot foot'; }
 #hud > *, #foot > * { pointer-events: auto; }
 #hud > :empty, #foot > :empty { display: none; }
-#hud > #labels, #hud > #foot { pointer-events: none; }
+#hud > #labels, #hud > #floats, #hud > #foot { pointer-events: none; }
 #alert, #place, #tools, #order, #camp, #foot { position: relative; z-index: 1; }
 /* Pilny komunikat stoi ponad wszystkim, a okładka i arkusz zaczynają się pod nim, więc niczego im nie zasłania. */
 #hud > #alert { z-index: 7; }
@@ -228,11 +228,12 @@ html:is([data-screen='start'], [data-screen='missions'], [data-mode='over']) #hu
 .turn .flame { position: absolute; top: -1.25rem; left: 50%; margin-left: -0.375rem; }
 .turn.down .niche { transform: rotate(8deg); filter: saturate(0.4); }
 
-#labels { position: absolute; inset: 0; overflow: hidden; }
+#labels, #floats { position: absolute; inset: 0; overflow: hidden; }
 /* Lista celów jest niewidoczna; przycisk z fokusem pokazuje się pod nazwą miejsca. */
 #targets { position: absolute; left: var(--left); top: calc(var(--top) + 4rem); z-index: 4; display: grid; justify-items: start; }
 #targets button:focus-visible { background: var(--stone); border: var(--line) solid var(--seam); border-radius: var(--r); color: var(--bone); }
-.over { position: absolute; left: var(--x); top: var(--y); transform: translate(-50%, -100%); display: grid; grid-template-columns: auto auto; justify-content: center; justify-items: center;
+/* Miejsce napisu i liczby ustawia co klatkę klient; dopóki tego nie zrobi, nic nie widać. */
+.over { position: absolute; left: 0; top: 0; visibility: hidden; display: grid; grid-template-columns: auto auto; justify-content: center; justify-items: center;
   gap: 0 0.375rem; width: max-content; max-width: 12rem; padding: 0.125rem 0.5rem; background: var(--plate); border-radius: var(--r); border-bottom: 2px solid var(--verdigris);
   font-size: 1rem; line-height: 1.25; text-align: center; }
 .over > :not(.over-name):not(.over-hp) { grid-column: 1 / -1; }
@@ -245,6 +246,11 @@ html:is([data-screen='start'], [data-screen='missions'], [data-mode='over']) #hu
 .over-tag, .over-hear, .over-threat, .over-intent { color: var(--wound); font-weight: 700; white-space: nowrap; }
 .over-hear { color: var(--candle); }
 .over-odds { color: var(--candle-lit); font-size: 1.375rem; line-height: 1.1; }
+
+.float { position: absolute; left: 0; top: 0; visibility: hidden; white-space: nowrap; font: 800 1.5rem/1 var(--caps); text-shadow: 0 1px 2px var(--night), 0 0 6px var(--night), 0 0 12px var(--night); }
+.float.harm { color: var(--wound); font-size: 2rem; }
+.float.crit { color: var(--candle-lit); font-size: 2.5rem; }
+.float.heal { color: #a9d8ca; font-size: 2rem; }
 
 /* Kaplica: wnęki przewijają się same, a nocleg i zejście stoją pod nimi zawsze na ekranie i niczego nie zasłaniają. */
 #camp { grid-area: mid; min-height: 0; display: flex; flex-direction: column; gap: 0.25rem; padding: 0.5rem var(--right) 0 var(--left); }

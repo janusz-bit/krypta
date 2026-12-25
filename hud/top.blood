@@ -1,4 +1,4 @@
-/// Góra ekranu i to, co wisi nad sceną: miejsce, narzędzia, inicjatywa, etykiety figurek, lista celów.
+/// Góra ekranu: miejsce, narzędzia, inicjatywa, lista celów.
 namespace krypta.hud
 
 /// Miejsce, pierwszy niespełniony cel i jawne zegary.
@@ -91,99 +91,6 @@ priv fn alert(f: Frame) -> str {
     h.text(LOST)
     h.close("p")
     h.finish()
-}
-
-/// Czynność, której szansę pokazuje etykieta nad celem: wskazana na karcie albo pasująca do narzędzia.
-priv fn odds_over(f: Frame, v: krypta.core.View, play: krypta.desk.Play, target: str) -> Option<i32> {
-    if play.carded() is .Some(trial) {
-        let a = trial.action()
-        if krypta.desk.aimed_unit(a) != target { return .None }
-        if krypta.desk.preview(v, f.legal, a) is .Some(p) { return .Some(chance(p, krypta.desk.sparked(a))) }
-        return .None
-    }
-    if play.tool is .Some(tool) {
-        if krypta.desk.hand(v, f.legal, play.leader) is .Some(li) {
-            for d in f.legal[li].deeds {
-                if !krypta.desk.fits(tool, d.action) || krypta.desk.aimed_unit(d.action) != target || !d.reason.is_empty() { continue }
-                if d.preview is .Some(p) { return .Some(p.chance) }
-            }
-        }
-    }
-    .None
-}
-
-/// Promile ekranu jako procent z jedną cyfrą po przecinku.
-priv fn share(n: i32) -> str { "${n / 10}.${n % 10}%" }
-
-/// Styl położenia etykiety; nic dla punktu za kamerą albo poza ekranem, bo etykieta nie może wisieć bez figurki.
-priv fn placed(s: Spot) -> Option<str> {
-    let .Some(at) = s.at else { return .None }
-    if at.x < 0 || at.x > 1000 || at.y < 0 || at.y > 1000 { return .None }
-    .Some("--x:${share(at.x)};--y:${share(at.y)}")
-}
-
-/// Etykiety nad figurkami: imię, PW i stan słowem. Położenie podaje scena.
-priv fn labels(f: Frame, v: krypta.core.View, play: krypta.desk.Play) -> str {
-    let h = Html {}
-    for s in f.spots {
-        let .Some(i) = unit_at(v, s.id) else { continue }
-        let .Some(style) = placed(s) else { continue }
-        let u = v.units[i]
-        h.raw("<div")
-        h.attr("id", "label-${slug(u.id)}")
-        h.attr("class", "over ${side_key(u.side)}")
-        h.attr("style", style)
-        h.raw(">")
-        h.el("b", "over-name", u.name)
-        h.el("span", "over-hp", "${std.num.max(u.hp, 0)}/${u.max_hp}")
-        if fallen(u) {
-            h.el("span", "over-tag", "leży")
-        } else if u.side == .Party && v.dark {
-            h.open("span", "over-state")
-            h.icon(if u.lit { "flame" } else { "hood" })
-            h.text(if u.lit { "w świetle" } else { "w cieniu" })
-            h.close("span")
-        } else if !stance_word(u.stance).is_empty() {
-            h.open("span", "over-state")
-            h.icon(stance_icon(u.stance))
-            h.text(stance_word(u.stance))
-            h.close("span")
-        }
-        if f.heard.contains(u.id) { h.el("span", "over-hear", "usłyszy") }
-        if u.threat is .Some(t) { h.el("span", "over-threat", t.name) }
-        if !u.intent.is_empty() { h.el("span", "over-intent", u.intent) }
-        if odds_over(f, v, play, u.id) is .Some(n) { h.el("b", "over-odds", "$n%") }
-        h.raw("</div>")
-    }
-    // Rzecz dostaje podpis tylko wtedy, gdy jest o czym mówić: zajmie się od ognia albo jest celem próby.
-    let kindling = krypta.desk.kindling(v, f.legal, play)
-    for s in f.thing_spots {
-        let .Some(i) = thing_at(v, s.id) else { continue }
-        let .Some(style) = placed(s) else { continue }
-        let burns = kindling.contains(s.id)
-        let odds = thing_odds(f, v, play, s.id)
-        if !burns && odds.is_none() { continue }
-        h.raw("<div")
-        h.attr("id", "label-thing-${slug(s.id)}")
-        h.attr("class", "over thing")
-        h.attr("style", style)
-        h.raw(">")
-        h.el("b", "over-name", v.things[i].name)
-        if burns { h.el("span", "over-hear", "zapali się") }
-        if odds is .Some(n) { h.el("b", "over-odds", "$n%") }
-        h.raw("</div>")
-    }
-    h.finish()
-}
-
-/// Szansa nad rzeczą, na której otwarta jest karta próby.
-priv fn thing_odds(f: Frame, v: krypta.core.View, play: krypta.desk.Play, thing: str) -> Option<i32> {
-    let .Some(trial) = play.carded() else { return .None }
-    let a = trial.action()
-    if a is .Use { thing: aimed, .. } && aimed == thing {
-        if krypta.desk.preview(v, f.legal, a) is .Some(p) && p.chance < 100 { return .Some(chance(p, krypta.desk.sparked(a))) }
-    }
-    .None
 }
 
 /// Czy czynność ma cel, który da się wskazać z listy: istotę albo rzecz.

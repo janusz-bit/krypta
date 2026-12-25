@@ -417,7 +417,6 @@ test "etykiety nad figurkami mówią stan słowem" {
     assert labels.count("usłyszy") == 1 && !labels.contains("%<")
     let battle = part(krypta.hud.sample.strike(), "labels")
     assert battle.contains("65%") && battle.contains("Zimny krąg") && battle.contains("leży")
-    assert battle.contains("--x:58.0%")
 }
 
 test "lista celów to prawdziwe przyciski z odległością i szansą" {
@@ -530,7 +529,7 @@ priv fn poisoned() -> Vec<Frame> {
     for f in every_frame() {
         let bad = Frame {
             desk: f.desk.clone(), view: f.view.clone(), legal: f.legal.clone(), log: [EVIL], said: f.said.clone(),
-            library: f.library.clone(), heroes: f.heroes.clone(), heard: f.heard.clone(), spots: f.spots.clone(),
+            library: f.library.clone(), heroes: f.heroes.clone(), heard: f.heard.clone(),
         }
         if f.said is .Some(_) { bad.said = .Some(krypta.core.Spoken { who: "bran", name: EVIL, text: EVIL }) }
         if bad.view is .Some(v) {
@@ -620,7 +619,6 @@ test "identyfikator ze scenariusza nie wychodzi poza atrybut" {
         w.order[1] = "x\" onclick=\"y"
         f.view = .Some(move w)
     }
-    f.spots = [Spot { id: "x\" onclick=\"y", at: .Some(Point { x: 1, y: 2 }) }]
     let html = page(f)
     assert !html.contains("onclick=\"y") && html.contains("label-x--onclick--y")
 }
@@ -739,19 +737,64 @@ test "nad palną rzeczą stoi zapali się, a nad celem próby szansa" {
     assert gate.contains("Krata") && gate.contains("65%<") && gate.contains("zapali się")
 }
 
-test "etykieta poza ekranem albo za kamerą znika, a ujemne położenie nie psuje stylu" {
-    let f = krypta.hud.sample.explore()
-    f.spots = [
-        Spot { id: "bran", at: .Some(Point { x: -5, y: 400 }) },
-        Spot { id: "ilsa", at: .Some(Point { x: 500, y: 1001 }) },
-        Spot { id: "mira", at: .None },
-        Spot { id: "straznik-1", at: .Some(Point { x: 0, y: 1000 }) },
-        Spot { id: "straznik-2", at: .Some(Point { x: 5, y: 42 }) },
+/// Kolejne `id` bezpośrednich elementów obszaru etykiet.
+priv fn label_ids(html: str) -> Vec<str> { [cut[9..cut.len() - 1].clone() for cut in cuts(html, "<div id=\"", "\"")] }
+
+test "położenia nie ma w HTML-u, a spis napisów zgadza się z elementami co do kolejności" {
+    let checked: u64 = 0
+    for f in every_frame() {
+        let html = part(f, "labels")
+        assert !html.contains("style=") && !html.contains("--x")
+        assert label_ids(html) == [t.id.clone() for t in tags(f)]
+        checked += tags(f).len()
+    }
+    assert checked > 100
+}
+
+test "gdy brakuje miejsca, najpierw ustępują rzeczy, potem postronni, a cel i działający na końcu" {
+    // Bran działa i celuje w strażnika.
+    let f = krypta.hud.sample.strike()
+    if f.view is .Some(v) {
+        let w = v.clone()
+        w.units[2].side = .Others
+        f.view = .Some(move w)
+    }
+    let list = tags(f)
+    assert weight(list, "label-bran") == weight(list, "label-straznik-1")
+    assert weight(list, "label-straznik-1") > weight(list, "label-lucznik")
+    assert weight(list, "label-lucznik") > weight(list, "label-mira")
+    // Rzecz, na której otwarta jest karta, jest celem, a palna obok zwykłą rzeczą.
+    let gate = tags(krypta.hud.sample.trial())
+    assert weight(gate, "label-thing-krata") > weight(gate, "label-straznik-1")
+    assert weight(gate, "label-thing-oliwa") < weight(list, "label-mira")
+}
+
+priv fn weight(list: Vec<Tag>, id: str) -> i32 {
+    for t in list { if t.id == id { return t.weight } }
+    assert "nie ma $id" == ""
+    -1
+}
+
+test "zapowiedź niewidzianego sprawcy ma podpis nad środkiem swoich pól" {
+    let f = krypta.hud.sample.battle()
+    if f.view is .Some(v) {
+        let w = v.clone()
+        let tiles: Vec<krypta.core.Pos> = [krypta.core.Pos { x: 5, y: 4 }, krypta.core.Pos { x: 5, y: 5 }]
+        w.threats = [krypta.core.Threat { name: "Zimny krąg", tiles, dice: krypta.core.Dice { count: 3, sides: 6 } }]
+        f.view = .Some(move w)
+    }
+    let last = tags(f)[tags(f).len() - 1].clone()
+    assert last.anchor == .Tile(krypta.core.Pos { x: 5, y: 4 }) && last.id == "label-threat-0"
+    assert part(f, "labels").contains("<div id=\"label-threat-0\" class=\"over foe threat\"><span class=\"over-threat\">Zimny krąg</span></div>")
+}
+
+test "liczby nad głowami: obrażenia, trafienie krytyczne, pudło, leczenie i słowo" {
+    let list = [
+        Float { serial: 7, pop: .Harm { amount: 5, crit: false } }, Float { serial: 8, pop: .Harm { amount: 12, crit: true } }
+        Float { serial: 9, pop: .Miss }, Float { serial: 10, pop: .Heal(3) }, Float { serial: 11, pop: .Word("<Echo>") }
     ]
-    f.thing_spots = [Spot { id: "oliwa", at: .Some(Point { x: 1200, y: 10 }) }]
-    let labels = part(f, "labels")
-    for gone in ["label-bran", "label-ilsa", "label-mira", "label-thing-oliwa", "-."] { assert !labels.contains(gone) }
-    assert labels.contains("--x:0.0%;--y:100.0%") && labels.contains("--x:0.5%;--y:4.2%")
+    let html = floats(list)
+    for want in [">5<", ">12!<", ">pudło<", ">+3<", ">&lt;Echo&gt;<", "id=\"float-7\"", "id=\"float-11\""] { assert "$want ${html.contains(want)}" == "$want true" }
 }
 
 test "identyfikator ze scenariusza jest bezpieczny także w decyzji przycisku" {
@@ -764,7 +807,6 @@ test "identyfikator ze scenariusza jest bezpieczny także w decyzji przycisku" {
         f.view = .Some(move w)
     }
     f.legal[0].deeds[0].action = .Attack { unit: "bran", attack: "longsword", target: evil.clone() }
-    f.spots = [Spot { id: evil.clone(), at: .Some(Point { x: 10, y: 20 }) }]
     let html = page(with_play(move f, krypta.desk.Play {
         leader: "bran", tool: .Some(.Attack { attack: "longsword" })
         aim: .Pointed { trial: .Attack { unit: "bran", attack: "longsword", target: evil.clone() } }

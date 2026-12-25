@@ -13,11 +13,30 @@ priv fn put(page: str, marker: str, html: str) -> str fails { Missing } {
     page.replace(marker, "$marker$html")
 }
 
+/// Miejsca napisów na obrazku tła, w procentach ekranu. W grze liczy je klient.
+priv fn spot(id: str) -> Option<(i32, i32)> {
+    match id {
+        "label-bran" => .Some((34, 52)), "label-ilsa" => .Some((22, 60)), "label-mira" => .Some((46, 64))
+        "label-straznik-1" => .Some((58, 34)), "label-straznik-2" => .Some((72, 44)), "label-lucznik" => .Some((80, 26))
+        "label-thing-krata" => .Some((66, 30)), "label-thing-oliwa" => .Some((70, 56)), "label-thing-znicz" => .Some((15, 40))
+        _ => .None
+    }
+}
+
+/// Styl, który stawia napisy klatki nad figurkami tła.
+priv fn placing(f: krypta.hud.Frame) -> str {
+    let out = ""
+    for tag in krypta.hud.tags(f) {
+        if spot(tag.id) is .Some(at) { out.push("#${tag.id}{left:${at.0}%;top:${at.1}%;transform:translate(-50%,-100%);visibility:visible}") }
+    }
+    out
+}
+
 /// Strona jednego ekranu: szablon gry z wypełnionymi obszarami i tłem zamiast sceny.
 pub fn page(template: str, f: krypta.hud.Frame) -> str fails { Missing } {
     let out = put(template, "<html lang=\"pl\"", " ${krypta.hud.root(f)}")?
     out = put(out, "<body", " data-ready")?
-    out = put(out, "</title>", "<style>#stage{background:#11181a url(walka.png) 50% 30%/max(150vw,240vh) auto}</style>")?
+    out = put(out, "</title>", "<style>#stage{background:#11181a url(walka.png) 50% 30%/max(150vw,240vh) auto}${placing(f)}</style>")?
     for r in krypta.hud.regions(f) { out = put(out, " id=\"${r.id}\">", r.html)? }
     out
 }
@@ -132,7 +151,7 @@ priv fn scaled(f: krypta.hud.Frame, scale: krypta.desk.Scale) -> krypta.hud.Fram
     desk.settings.text = scale
     krypta.hud.Frame {
         desk: move desk, view: f.view.clone(), legal: f.legal.clone(), log: f.log.clone(), said: f.said.clone(), library: f.library.clone()
-        heroes: f.heroes.clone(), heard: f.heard.clone(), spots: f.spots.clone(), thing_spots: f.thing_spots.clone()
+        heroes: f.heroes.clone(), heard: f.heard.clone()
     }
 }
 

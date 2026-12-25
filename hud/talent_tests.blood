@@ -46,9 +46,7 @@ test "Czytanie kości: próba na wroga z iskrą, a po sukcesie przy nim stoi zam
         if !view(b).units.any({ u => u.id == "straznik-1" && !u.intent.is_empty() }) { continue }
         let intent = view(b).units[view(b).units.find_index({ u => u.id == "straznik-1" }) ?? 0].intent.clone()
         assert shown(b, "targets").contains(intent)
-        let spotted = frame(b)
-        spotted.spots = [Spot { id: "straznik-1", at: .Some(Point { x: 500, y: 500 }) }]
-        assert part(spotted, "labels").contains(intent)
+        assert shown(b, "labels").contains(intent)
         return
     }
     assert false

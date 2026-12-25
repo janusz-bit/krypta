@@ -1,14 +1,6 @@
 /// Wejście i wyjście paska: jedna klatka danych daje HTML stałych obszarów strony.
 namespace krypta.hud
 
-/// Punkt na ekranie nad głową figurki, w promilach szerokości i wysokości. Podaje go scena.
-@derive(Copy, Eq, Show)
-pub struct Point { pub x: i32, pub y: i32 }
-
-/// Gdzie na ekranie stoi istota albo rzecz. Brak punktu znaczy, że jest za kamerą.
-@derive(Eq, Show)
-pub struct Spot { pub id: str, pub at: Option<Point> }
-
 pub struct Frame {
     pub desk: krypta.desk.Desk
     /// Brak widoku przed rozpoczęciem gry.
@@ -24,9 +16,6 @@ pub struct Frame {
     pub heroes: Vec<krypta.core.HeroSpec> = []
     /// Wrogowie w kręgu hałasu drużyny.
     pub heard: Vec<str> = []
-    pub spots: Vec<Spot> = []
-    /// Położenie rzeczy, nad którymi może stanąć podpis.
-    pub thing_spots: Vec<Spot> = []
 }
 
 /// Zawartość elementu o stałym `id`. Pusty `html` znaczy, że obszar jest teraz pusty.
@@ -38,20 +27,22 @@ pub const REGIONS: [str; 15] = [
     "alert", "place", "tools", "order", "turn", "labels", "targets", "talk", "camp", "card", "bubble", "tip", "bar", "cover", "sheet",
 ]
 
+/// Czy widać planszę z figurkami, którym należą się napisy: nie w rozmowie, nie w kaplicy i nie na końcu.
+priv fn field(v: krypta.core.View) -> bool { v.mode != .Talk && v.mode != .Over && !krypta.desk.camping(v) }
+
 /// Obszar przy stole; poza stołem i bez widoku wszystkie są puste.
 priv fn table(f: Frame, id: str) -> str {
     let .Table { play: held } = f.desk.screen else { return "" }
     let .Some(v) = f.view else { return "" }
     if v.mode == .Over { return "" }
     let play = krypta.desk.in_turn(v, held)
-    let field = v.mode != .Talk && !krypta.desk.camping(v)
     match id {
         "place" => place(v)
         "tools" => tools()
         "order" => order(v)
         "turn" => turn(v)
-        "labels" => if field { labels(f, v, play) } else { "" }
-        "targets" => if field || krypta.desk.camping(v) { targets(f, v, play) } else { "" }
+        "labels" => if field(v) { labels(f, v, play) } else { "" }
+        "targets" => if field(v) || krypta.desk.camping(v) { targets(f, v, play) } else { "" }
         "talk" => talk(v)
         "camp" => camp(f, v, play)
         "card" => card(f, v, play)
