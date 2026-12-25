@@ -270,7 +270,8 @@ test "zabity w drodze i ruch po końcu opowieści nie zostawiają kroku wstecz" 
         g.state.units[1].at = at(1, 1)
         g.state.units[1].hp = 1
         g.state.units[1].movement = 6
-        g.state.units[2].at = at(2, 1)
+        // „b” stoi na polu, z którego wychodzi się z zasięgu Brana, więc „a” ginie na cudzym polu.
+        g.state.units[2].at = at(3, 1)
         g.state.units[0].reaction = true
         let p = Play { state: g.state.clone() }
         if p.state.battle is .None { continue }
