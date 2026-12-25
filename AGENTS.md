@@ -33,11 +33,17 @@ Pułapki, które już kosztowały czas:
 - `move`, `in`, `is`, `region` to słowa kluczowe. Domknięcia nie wchodzą do zmiennych ani pól.
 - Domyślny `blood build` optymalizuje, a `blood test` nie. Pętle na 200 gier mierz z `--release`.
 - W powłoce Nix musi być ustawione `BLOOD_CC` (robi to `shell.nix`); pliku kompilatora nie wolno łatać.
+- `run`, `test` i `build` sprawdzają tylko osiągalny kod. Przed PR-em zawsze `blood check`.
+- `omit_empty` w `@std.Json` działa tylko dla `Option`, `str`, `Vec` i `Map`. Enum z `tag` nie może być rekurencyjny.
+- Warstwa ze stanem z obcego pakietu, która woła usługę systemu, kończy się błędem `unsigned_dep` bez miejsca. Przenieś wywołania systemu do wolnych funkcji.
+- `u16`-`u64` w `bind.Pack` to liczby zmiennej długości: tablic nie da się oglądać wprost w pliku.
+- WASM: `blood build PAKIET --emit cdylib --target wasm32-unknown-unknown --opt s`, potem `wasm-opt -Os` z flagami funkcji.
 
 ## Komendy
 
 ```sh
 nix-shell                                   # Blood, clang, wasm-ld, wasm-opt
+blood pkg fetch                             # raz, gdy w repozytorium jest package.lock
 blood test                                  # pętla robocza; -k TEKST zawęża
 blood check && blood lint && blood test     # bramka przed PR-em, to samo robi CI
 ```

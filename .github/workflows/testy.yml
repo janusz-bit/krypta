@@ -19,6 +19,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: cachix/install-nix-action@v32
+      # Bez pobranych pakietów `blood check` nie ruszy, a bez package.lock nie ma czego pobierać.
+      - name: Pakiety
+        run: nix-shell --run 'if [ -f package.lock ]; then blood pkg fetch; fi'
       - name: Kontrola typów i własności
         run: nix-shell --run 'blood check'
       - name: Linter

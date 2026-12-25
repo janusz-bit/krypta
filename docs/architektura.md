@@ -63,6 +63,21 @@ Funkcje rdzenia dostają świat do odczytu i komendę w toku do zmiany: `fn stri
 - `hud` zwraca HTML dla kilku stałych obszarów. Elementy mają stałe `id`, a przyciski `data-do` z gotową decyzją dla `desk`.
 - `client` odtwarza zdarzenia po kolei. Dopóki trwa odtwarzanie, `hud` pokazuje stan sprzed zdarzenia, a po nim wyrównuje się ze stanem rdzenia.
 
+## Serwer i agent
+
+Typy wiadomości: `core/protocol.blood`. Wzorce do przeniesienia, sprawdzone na 0.0.22: `~/.cache/krypta-blood-wzorce/{srv,mcpsrv,e2e}`.
+
+**Przeglądarka.** Zmiany płyną przez SSE (`GET /events`, `ToBrowser`), a prośby przez `POST /ask` (`Ask` → `Reply`). Po każdym połączeniu serwer wysyła `library` i pełne `table`, dalej tylko `played`. Klient, któremu nie zgadza się skrót albo numer wersji, łączy się od nowa i dostaje całość. Wszystko dzieje się w jednym reaktorze `pkg/http`: `SseHub.Memory` rozsyła, pilnuje kolejek i odcina kartę, która nie czyta.
+
+- WebSocket odpada: w `pkg/http` trzeba by samemu napisać zbiór klientów, ping i kontrolę przepływu.
+- Przeglądarka trzyma najwyżej 6 połączeń do jednego adresu, dlatego ukryta karta zamyka `/events`, a po powrocie łączy się od nowa.
+
+**Agent.** `POST /mcp`, Streamable HTTP bez sesji. `pkg/mcp` powstał po wersji 0.0.22, więc jest przypięty do commita `6458f632c8ed307cf847e7b504cfc53e0417abd7`; warstwa HTTP jest nasza. `wait_for_change` parkuje żądanie przez `Outcome.Pull` i nie zajmuje wątku. Kontrola scenariusza liczy się po kawałku na tym samym mechanizmie albo w osobnym wątku, nigdy w reaktorze.
+
+**Granice.** Nasłuch tylko na `127.0.0.1`. `Host` i `Origin` muszą zgadzać się z adresem serwera co do portu; żądanie bez `Origin` przechodzi tylko na `/mcp`. `POST` wymaga `application/json` i mieści się w 256 KB. Pliki `.gz` obok oryginału są wysyłane, gdy przeglądarka je przyjmuje.
+
+**Zapis.** Serwer po każdej komendzie zapisuje `Session` do `saves/`, a klient bez serwera do `localStorage`. Wczytanie odtwarza komendy.
+
 ## Budżety
 
 | Co | Cel |

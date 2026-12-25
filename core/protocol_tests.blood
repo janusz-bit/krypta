@@ -1,0 +1,21 @@
+namespace krypta.core
+
+test "zapis rozgrywki wraca bez zmian" {
+    let place = Place { id: "sala", name: "Sala", map: ["###", "#.#", "###"], entries: [Entry { id: "a", at: Pos { x: 1, y: 1 } }] }
+    let hero = HeroSpec { id: "bran", kind: .Fighter, name: "Bran" }
+    let scenario = Scenario { id: "proba", title: "Próba", intro: "", heroes: [move hero], places: [move place] }
+    let session = Session {
+        scenario: move scenario
+        setup: Setup { seed: 4_000_000_000, challenge: .Trial }
+        commands: [.Act(.EndTurn { unit: "bran" }), .Control { who: "enemies", by: .Agent }]
+        checksum: "0123456789abcdef"
+    }
+    let message = ToBrowser.Table { version: 7, session: move session }
+    let again: ToBrowser = std.json.decode(std.json.encode(message))?
+    assert again == message
+}
+
+test "prośba z nieznanym polem jest odrzucana" {
+    let bad = try { let _: Ask = std.json.decode(r#"{"type":"start","scenario":"a","setup":{"seed":1},"root":"/"}"#)?; false } catch { std.json.Bad { .. } => true }
+    assert bad
+}

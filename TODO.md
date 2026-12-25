@@ -67,7 +67,7 @@ Dokumenty z `docs/` są specyfikacją: pozycja mówi, co i w jakim zakresie, a s
   - **Scope:** `server/`, wpis w `workspace.blood`, `package.lock`.
   - **Requires:** Rdzeń: silnik, wzrok i walka w jednym miejscu
   - **Problem:** wspólny stół i narzędzia agenta istnieją tylko w `crates/server`.
-  - **Done when:** `krypta.server` spełnia P9-P14 i protokół z `docs/architektura.md`, ma narzędzia z P13 z opisami i schematami wejścia po polsku, zapisuje rozgrywkę na dysk i wraca do niej po restarcie, trzyma limity z błędu 11 i sprawdza cały `Origin` i `Host`. `wait_for_change` nie blokuje innych żądań, a odpowiedź dla agenta opisuje dokładnie jego komendę. Błędy 10-14 z `docs/parytet.md` mają testy.
+  - **Done when:** `krypta.server` spełnia P9-P14 i protokół z `docs/architektura.md`, używa stosu z rozdz. „Serwer i agent” (wzorce w `~/.cache/krypta-blood-wzorce/`), ma narzędzia z P13 z opisami i schematami wejścia po polsku, zapisuje rozgrywkę na dysk i wraca do niej po restarcie, trzyma limity z błędu 11 i sprawdza cały `Origin` i `Host`. `wait_for_change` nie blokuje innych żądań, a odpowiedź dla agenta opisuje dokładnie jego komendę. Błędy 10-14 z `docs/parytet.md` mają testy.
   - **Tests:** warstwy w pamięci: dołączenie w trakcie gry, wolny klient, dwa żądania naraz, zły `Origin`, za duża wiadomość, restart; skrypt klienta MCP przechodzi pełną turę na prawdziwym gnieździe.
   - **Model:** `claudeAgent/claude-sonnet-5-6` (high); recenzja bezpieczeństwa `antigravity/gemini-4-neon` (high).
 
