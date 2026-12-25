@@ -122,6 +122,18 @@ test "leżący nie zasłania" {
     assert attacked(act_now(mut g, swing("kosc", "shortsword", "mira"))) == ["kosc>mira"]
 }
 
+test "Zasłona nie sięga przez róg ścian" {
+    let map = "############\n#..........#\n#....#.....#\n#...#......#\n#..........#\n############"
+    let g = duel(hall(map, at(3, 2), [hero("bran", .Fighter), hero("mira", .Rogue)], [foe("kosc", .Skeleton, 6, 3, .Alert)]), "bran")
+    teach(mut g, "bran", [.Guard])
+    // Bran i Mira stykają się tylko rogami, a między nimi stoją dwie ściany.
+    g.state.units[0].at = at(4, 2)
+    g.state.units[1].at = at(5, 3)
+    until(mut g, "kosc")
+    assert !sheet_of(attack_deed(g, "kosc", "shortsword", "mira")).warnings.contains("Zasłoni: bran.")
+    assert attacked(act_now(mut g, swing("kosc", "shortsword", "mira"))) == ["kosc>mira"]
+}
+
 test "podpowiedź agenta nie zdradza zasłaniającego, którego nie widzi, choć cios i tak trafia w niego" {
     let sc = hall(OPEN, at(6, 1), [hero("mira", .Rogue), hero("bran", .Fighter)], [foe("luk", .SkeletonArcher, 9, 5, .Alert)])
     sc.places[0].dark = true
@@ -591,6 +603,16 @@ test "Zimny płomień gasi płonącą oliwę i ogień przy ołtarzu, a rzeczy zo
     }
 }
 
+test "Zimny płomień za murem: podpowiedź i odmowa mówią to samo" {
+    let sc = hall("##########\n#...#....#\n#...#....#\n#...#....#\n##########", at(2, 2), [hero("ilsa", .Wizard)], [])
+    sc.places[0].props = [PropSpec { id: "znicz", kind: .Brazier, at: at(6, 2) }]
+    let (g, _) = fresh(sc, Setup { seed: 1 })
+    know_all(mut g)
+    teach(mut g, "ilsa", [.Snuffer])
+    assert labelled(g, "ilsa", "Zapal: Znicz").reason == "Coś zasłania cel."
+    assert refusal(mut g, .Use { unit: "ilsa", thing: "znicz", verb: .Light }) == "Coś zasłania cel."
+}
+
 test "Zimny płomień gasi razem ogień i znicz, który w nim stoi" {
     let (g, _) = fresh(snuff_hall(), Setup { seed: 1 })
     know_all(mut g)
@@ -946,6 +968,11 @@ test "w marszu za Mirą o Lekkich stopach hałasuje tylko reszta" {
     }
 }
 
+test "krok bez siły nikogo nie zwraca na siebie uwagi" {
+    let (g, _) = fresh(hall(OPEN, at(1, 1), [hero("mira", .Rogue)], [foe("kosc", .Skeleton, 8, 3, .Asleep)]), Setup { seed: 1 })
+    assert g.hearers(at(8, 3), 0).is_empty()
+}
+
 test "Lekkie stopy nie prowokują okazyjnych ataków, i tyle mówi podpowiedź ruchu" {
     for light in [false, true] {
         let g = duel(hall(OPEN, at(5, 3), [hero("mira", .Rogue)], [foe("wrog", .SkeletonCaptain, 6, 3, .Alert)]), "mira")
@@ -971,6 +998,24 @@ test "Znikam: po ataku w swojej turze trzy pola ruchu więcej, także po pudle" 
         }
     }
     assert misses > 0
+}
+
+test "Znikam milczy po śmierci ostatniego wroga" {
+    let last: u64 = 0
+    for seed in 0..30u32 {
+        for two in [false, true] {
+            let foes: Vec<Spawn> = [foe("wrog", .Skeleton, 6, 3, .Alert)]
+            if two { foes.push(foe("drugi", .Skeleton, 9, 6, .Alert)) }
+            let g = fight(hall(OPEN, at(5, 3), [hero("mira", .Rogue)], move foes), "mira", seed) ?? continue
+            teach(mut g, "mira", [.Vanish])
+            g.state.units[1].hp = 1
+            let log = act_now(mut g, swing("mira", "dagger", "wrog"))
+            if !hit_in(log) { continue }
+            assert log.any({ r => r.event is .Slipped { .. } }) == two
+            if !two { last += 1; assert log.any({ r => r.event is .BattleWon }) }
+        }
+    }
+    assert last > 0
 }
 
 test "Znikam nie rusza przytrzymanego Echem" {

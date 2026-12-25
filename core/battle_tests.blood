@@ -251,7 +251,7 @@ test "kto musi zawrócić z pola towarzysza, odzyskuje wydany ruch" {
     // Droga urywa się na polu Ilsy, jak wtedy, gdy zagrodzi ją ktoś niewidziany.
     let p = Play { state: g.state.clone() }
     assert !walk(g.world, mut p, 0, [at(2, 1), at(2, 0)], 1, false)
-    assert p.state.units[0].at == at(1, 1) && p.state.units[0].movement == 6
+    assert p.state.units[0].at == at(1, 1) && p.state.units[0].movement == 6 && p.state.units[0].walked == 0
     assert p.log.count { r => r.event is .Step { .. } } == 2
     // W trakcie rozmowy nikt nie robi ani kroku.
     let q = Play { state: g.state.clone() }

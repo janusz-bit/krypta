@@ -389,7 +389,8 @@ pub fn hold(mut p: Play, unit: u64) {
 /// Znikam: atak w swojej turze daje jeszcze trzy pola ruchu. Jedna akcja na turę, więc raz na turę.
 pub fn slip(mut p: Play, unit: u64) {
     let u = p.state.units[unit]
-    if !u.knows(.Vanish) || !u.up() || u.rooted || p.state.current() != .Some(unit) { return }
+    // Po ostatnim wrogu walka się kończy, więc nie ma dokąd znikać.
+    if !u.knows(.Vanish) || !u.up() || u.rooted || p.state.current() != .Some(unit) || !p.state.units.any({ v => v.fighting() }) { return }
     let event = Event.Slipped { unit: u.id.clone() }
     let line = "${u.name} znika: jeszcze $VANISH_STEPS pola ruchu."
     p.state.units[unit].movement += VANISH_STEPS
@@ -398,11 +399,12 @@ pub fn slip(mut p: Play, unit: u64) {
 
 // --- Ciosy i czar -----------------------------------------------------------------
 
-/// Zasłona: kto przyjmie cios wymierzony w towarzysza. Z dwóch zasłaniających pierwszy na liście.
-pub fn shield(s: State, attacker: u64, target: u64) -> Option<u64> {
+/// Zasłona: kto przyjmie cios wymierzony w towarzysza. Stoi obok niego, nie za rogiem ściany, a z dwóch
+/// zasłaniających liczy się pierwszy na liście.
+pub fn shield(w: World, s: State, attacker: u64, target: u64) -> Option<u64> {
     let friend = s.units[target]
     if friend.side != .Party || !hostile(s.units[attacker], friend) { return .None }
-    s.units.find_index { u => u.side == .Party && u.knows(.Guard) && u.up() && u.reaction && u.at.dist(friend.at) == 1 }
+    s.units.find_index { u => u.side == .Party && u.knows(.Guard) && u.up() && u.reaction && u.at.dist(friend.at) == 1 && open_corner(w, s, u.at, friend.at) }
 }
 
 /// Czy trafienie odepchnie cel: szarżujący bije wręcz w swojej turze po przejściu co najmniej trzech pól.
@@ -432,7 +434,10 @@ pub fn echo(mut p: Play, unit: u64) {
     p.emit(move event, seen, move line)
 }
 
+/// Czy rzecz jest w zasięgu Zimnego płomienia, choćby jej stąd nie było widać.
+pub fn within_flame(u: Unit, from: Pos, t: Thing, verb: Verb) -> bool { u.knows(.Snuffer) && verb is .Light | .Snuff && from.dist(t.at) <= SNUFF_RANGE }
+
 /// Zimny płomień: zapala i gasi z daleka, byle widział.
 pub fn from_distance(w: World, s: State, unit: u64, from: Pos, t: Thing, verb: Verb) -> bool {
-    s.units[unit].knows(.Snuffer) && verb is .Light | .Snuff && from.dist(t.at) <= SNUFF_RANGE && sees(w, s, from, t.at)
+    within_flame(s.units[unit], from, t, verb) && sees(w, s, from, t.at)
 }

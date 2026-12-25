@@ -159,8 +159,7 @@ pub fn use_thing(w: World, mut p: Play, unit: u64, thing: u64, verb: Verb, spark
         fail Refusal { why: if able.is_empty() { "${t.name}: nie ma tu nic do zrobienia." } else { "Tego się nie da. Można: ${std.text.join([caption(t, v) for v in able], ", ")}." } }
     }
     if me.at.dist(t.at) > 1 && !from_afar(w, p.state, verb) && !from_distance(w, p.state, unit, me.at, t, verb) {
-        let sighted = me.knows(.Snuffer) && verb is .Light | .Snuff && me.at.dist(t.at) <= SNUFF_RANGE
-        fail Refusal { why: if sighted { BLOCKED } else { "Za daleko." } }
+        fail Refusal { why: if within_flame(me, me.at, t, verb) { BLOCKED } else { "Za daleko." } }
     }
     let why = obstacle(w, p.state, unit, me.at, t, verb)
     if !why.is_empty() { fail Refusal { why } }
@@ -314,6 +313,8 @@ priv fn verb_deed(w: World, s: State, unit: u64, ways: Reach, t: Thing, verb: Ve
     }
     // Zimny płomień: z miejsca, a gdy stąd nie sięga, z najbliższego pola, z którego sięga.
     if me.knows(.Snuffer) && verb is .Light | .Snuff && vantage(w, s, unit, ways, t, verb) is .Some(at) { best = .Some(at) }
+    // Widać ją stąd, ale coś innego przeszkadza: powód poda `obstacle`.
+    if best is .None && from_distance(w, s, unit, me.at, t, verb) { best = .Some(me.at) }
     let from = best ?? me.at
     let loud = loudest(t, verb)
     let warnings: Vec<str> = []
@@ -328,7 +329,7 @@ priv fn verb_deed(w: World, s: State, unit: u64, ways: Reach, t: Thing, verb: Ve
     let tired = s.battle is .Some(_) && costly(t, verb) && !me.action
     Deed {
         action: .Use { unit: me.id.clone(), thing: t.id.clone(), verb }, label: caption(t, verb), from
-        reason: if tired { spent(me) } else if best is .None { unreachable(s) } else { obstacle(w, s, unit, from, t, verb) }
+        reason: if tired { spent(me) } else if best is .None { if within_flame(me, me.at, t, verb) { BLOCKED } else { unreachable(s) } } else { obstacle(w, s, unit, from, t, verb) }
         preview: warned(me.id, move sheet, move warnings, ways.provokes[g.index(from)])
     }
 }

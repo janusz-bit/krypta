@@ -28,6 +28,7 @@ pub fn pace(s: State, unit: u64, together: bool) -> i32 {
 
 /// Kogo dosięgnie hałas. Walczącego, poddanego i postronnego nie obchodzi.
 priv fn hearers(w: World, s: State, at: Pos, loud: i32) -> Vec<u64> {
+    if loud <= 0 { return [] }
     let g = w.grids[s.place]
     let shut = s.shut_doors()
     let out: Vec<u64> = []

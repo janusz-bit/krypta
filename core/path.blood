@@ -230,9 +230,10 @@ pub fn walk(w: World, mut p: Play, unit: u64, tiles: Vec<Pos>, loud: i32, led: b
     let fight = p.state.battle is .Some(_)
     let start = p.log.len()
     let calm = !p.state.units[unit].fighting()
-    // Ostatnie pole, na którym można stanąć, i ruch, który tam zostawał.
+    // Ostatnie pole, na którym można stanąć, a przy nim zostały ruch i przebyte pola.
     let safe = p.state.units[unit].at
     let left = p.state.units[unit].movement
+    let strode = p.state.units[unit].walked
     let halt = false
     // Nie przejdą i Linka zabierają też niewydany ruch.
     let stopped = false
@@ -271,6 +272,7 @@ pub fn walk(w: World, mut p: Play, unit: u64, tiles: Vec<Pos>, loud: i32, led: b
         if free {
             safe = to
             left = if stopped { 0 } else { p.state.units[unit].movement }
+            strode = p.state.units[unit].walked
         }
         // Rozmowa wstrzymuje wszystko od razu, a nowy wróg i początek walki dopiero tam, gdzie da się stanąć.
         // Nasłuchujący, który zauważył drużynę, też już nie idzie: walczy od swojej tury.
@@ -285,6 +287,7 @@ pub fn walk(w: World, mut p: Play, unit: u64, tiles: Vec<Pos>, loud: i32, led: b
     // Nikt nie kończy ruchu na cudzym polu: wraca i odzyskuje ruch wydany po drodze.
     let from = p.state.units[unit].at
     p.state.units[unit].at = safe
+    p.state.units[unit].walked = strode
     if p.state.units[unit].up() { p.state.units[unit].movement = if stopped { 0 } else { left } }
     stepped(w, mut p, unit, from, safe)
     look(w, mut p)

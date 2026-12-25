@@ -133,7 +133,7 @@ pub enum Swing { Plain, Spark, Reaction }
 
 /// Rozstrzyga cios i mówi, czy trafił. Cios poza okazyjnym może przyjąć ktoś z Zasłoną.
 pub fn strike(w: World, mut p: Play, unit: u64, aimed: u64, attack: Attack, swing: Swing) -> bool {
-    let target = if swing == .Reaction { aimed } else { take_blow(mut p, unit, aimed) }
+    let target = if swing == .Reaction { aimed } else { take_blow(w, mut p, unit, aimed) }
     let aim = Aim { unit, from: p.state.units[unit].at, target, attack }
     let all = edges(w, p.state, p.state.shut_doors(), known(w, p.state, p.state.units[unit].side), aim)
     let odds = Odds { bonus: attack.bonus, dc: p.state.units[target].kind.stats().ac, modifiers: all.modifiers(), cost: false }
@@ -178,8 +178,8 @@ pub fn strike(w: World, mut p: Play, unit: u64, aimed: u64, attack: Attack, swin
 }
 
 /// Zasłaniający wydaje reakcję i przyjmuje cios na siebie.
-priv fn take_blow(mut p: Play, unit: u64, aimed: u64) -> u64 {
-    let .Some(guard) = shield(p.state, unit, aimed) else { return aimed }
+priv fn take_blow(w: World, mut p: Play, unit: u64, aimed: u64) -> u64 {
+    let .Some(guard) = shield(w, p.state, unit, aimed) else { return aimed }
     p.state.units[guard].reaction = false
     let me = p.state.units[guard]
     let friend = p.state.units[aimed]

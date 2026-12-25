@@ -144,7 +144,7 @@ priv fn attacks(w: World, s: State, u: u64, ways: Reach, mut deeds: Vec<Deed>) {
                 continue
             }
             // Zasłona: rachunek liczy się dla tego, kto przyjmie cios. O niewidzianym zasłaniającym podpowiedź milczy.
-            let guard = match shield(s, u, t) { .Some(i) if aware[i] => i, _ => t }
+            let guard = match shield(w, s, u, t) { .Some(i) if aware[i] => i, _ => t }
             let sheet = blow_preview(w, s, Aim { unit: u, from: spot.from, target: guard, attack })
             if guard != t { sheet.warnings.push("Zasłoni: ${s.units[guard].name}.") }
             if charges(s, u, attack, ways.path(g.index(spot.from)).len().to_i32()) { sheet.warnings.push("Trafienie odepchnie cel.") }
