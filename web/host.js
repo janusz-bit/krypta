@@ -181,12 +181,15 @@ function graphics(canvas, memory, pictures) {
 
 // --- Pliki ------------------------------------------------------------------------
 
-/// Pobiera pliki naraz. `progress` dostaje część całości od 0 do 1, liczoną w bajtach.
+/// Pobiera pliki naraz. `progress` dostaje część całości od 0 do 1, liczoną w bajtach. Pierwszy błąd przerywa
+/// resztę: inaczej jej postęp zasłoniłby na ekranie komunikat.
 async function download(urls, progress) {
-  const parts = urls.map(() => ({ got: 0, size: 250_000 }));
-  const report = () => progress(Math.min(1, parts.reduce((n, p) => n + p.got, 0) / parts.reduce((n, p) => n + p.size, 0)));
-  return Promise.all(urls.map(async (url, i) => {
-    const answer = await fetch(url);
+  const parts = urls.map(() => ({ got: 0, size: 250_000 })), rest = new AbortController();
+  const report = () => {
+    if (!rest.signal.aborted) progress(Math.min(1, parts.reduce((n, p) => n + p.got, 0) / parts.reduce((n, p) => n + p.size, 0)));
+  };
+  const all = Promise.all(urls.map(async (url, i) => {
+    const answer = await fetch(url, { signal: rest.signal });
     if (!answer.ok) throw new Error(`${url}: ${answer.status}`);
     const size = +answer.headers.get('content-length');
     // Rozmiar spakowanego pliku nie mówi nic o liczbie bajtów, które przyjdą.
@@ -203,6 +206,7 @@ async function download(urls, progress) {
     report();
     return new Blob(chunks);
   }));
+  try { return await all; } finally { rest.abort(); }
 }
 
 // --- Wejście ----------------------------------------------------------------------
@@ -273,12 +277,6 @@ export async function start({ canvas, module, files, imports = () => ({}), progr
     if (app !== null) memory.wasm.app_lost(app);
     lost = false;
   });
-  const names = Object.keys(files);
-  const [code, ...blobs] = await download([module, ...names.map(name => files[name])], progress);
-  const { instance } = await WebAssembly.instantiate(await code.arrayBuffer(), { env: { ...graphic.calls, ...imports(memory) } });
-  memory.wasm = instance.exports;
-  memory.wasm.__wasm_call_ctors?.();
-  app = memory.wasm.app_new();
 
   const accept = async (name, blob) => {
     if (name.endsWith('.png')) {
@@ -290,9 +288,21 @@ export async function start({ canvas, module, files, imports = () => ({}), progr
     const known = memory.lendText(name, (at, length) => memory.lend(bytes, (from, size) => memory.wasm.app_file(app, at, length, from, size)));
     if (!known) throw new Error(`${name}: bad file`);
   };
-  // Obrazki najpierw: model prosi o swój od razu po wczytaniu.
-  const order = names.map((name, i) => [name, blobs[i]]).sort(([a], [b]) => b.endsWith('.png') - a.endsWith('.png'));
-  for (const [name, blob] of order) await accept(name, blob);
+  try {
+    const names = Object.keys(files);
+    const [code, ...blobs] = await download([module, ...names.map(name => files[name])], progress);
+    const { instance } = await WebAssembly.instantiate(await code.arrayBuffer(), { env: { ...graphic.calls, ...imports(memory) } });
+    memory.wasm = instance.exports;
+    memory.wasm.__wasm_call_ctors?.();
+    app = memory.wasm.app_new();
+    // Obrazki najpierw: model prosi o swój od razu po wczytaniu.
+    const order = names.map((name, i) => [name, blobs[i]]).sort(([a], [b]) => b.endsWith('.png') - a.endsWith('.png'));
+    for (const [name, blob] of order) await accept(name, blob);
+  } catch (error) {
+    // Nieudany start nie zostawia nasłuchów, które wołałyby moduł wczytany w połowie.
+    quit.abort();
+    throw error;
+  }
 
   let last = 0, width = 0, height = 0, ratio = 0;
   const fit = () => {

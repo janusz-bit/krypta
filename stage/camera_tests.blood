@@ -12,7 +12,7 @@ priv fn wide() -> Camera {
     c
 }
 
-test "punkt, na ktory patrzy kamera, lezy na srodku ekranu" {
+test "punkt, na który patrzy kamera, leży na środku ekranu" {
     let c = wide()
     let .Some(s) = c.project(c.target) else { assert false; return }
     assert close(s.x, 720.0, 0.01) && close(s.y, 450.0, 0.01)
@@ -23,13 +23,13 @@ test "punkt, na ktory patrzy kamera, lezy na srodku ekranu" {
     assert right.x > s.x + 10.0 && close(right.y, s.y, 0.01)
 }
 
-test "punkt za kamera nie ma polozenia na ekranie" {
+test "punkt za kamerą nie ma położenia na ekranie" {
     let c = wide()
     assert c.project(c.eye.add(c.back.scale(5.0))) is .None
     assert c.project(c.eye) is .None
 }
 
-test "macierz kamery i rzut punktu daja to samo" {
+test "macierz kamery i rzut punktu dają to samo" {
     let c = wide()
     c.set_cover(480.0, 200.0)
     c.calm = true
@@ -43,7 +43,7 @@ test "macierz kamery i rzut punktu daja to samo" {
     assert close((1.0 - clip.y / w) * 450.0, s.y, 0.05)
 }
 
-test "pole pod pikselem to pole, ktorego srodek tam widac" {
+test "pole pod pikselem to pole, którego środek tam widać" {
     let c = wide()
     c.orbit(130.0, -40.0)
     c.zoom(0.7)
@@ -61,7 +61,7 @@ test "pole pod pikselem to pole, ktorego srodek tam widac" {
     assert c.floor_at(720.0, -4000.0) is .None
 }
 
-test "cel stoi na srodku wolnej czesci ekranu, gdy reszte zaslania interfejs" {
+test "cel stoi na środku wolnej części ekranu, gdy resztę zasłania interfejs" {
     let c = wide()
     c.calm = true
     c.set_cover(480.0, 280.0)
@@ -71,7 +71,7 @@ test "cel stoi na srodku wolnej czesci ekranu, gdy reszte zaslania interfejs" {
     assert c.floor_at(s.x, s.y) == .Some(Cell { x: 7, y: 5 })
 }
 
-test "kamera nie opuszcza mapy, a przyblizanie i pochylenie maja granice" {
+test "kamera nie opuszcza mapy, a przybliżanie i pochylenie mają granice" {
     let c = wide()
     c.pan(-500.0, -500.0)
     c.update(0.016)
@@ -88,7 +88,7 @@ test "kamera nie opuszcza mapy, a przyblizanie i pochylenie maja granice" {
     assert close(c.pitch, 1.35, 0.0001)
 }
 
-test "waski ekran odsuwa kamere" {
+test "wąski ekran odsuwa kamerę" {
     let c = wide()
     let far = c.eye.sub(c.target).len()
     c.set_screen(390.0, 844.0)
@@ -96,7 +96,7 @@ test "waski ekran odsuwa kamere" {
     assert close(c.eye.sub(c.target).len() / far, 1.45, 0.001)
 }
 
-test "lot do celu trwa tyle samo przy kazdej liczbie klatek i przerywa go gracz" {
+test "lot do celu trwa tyle samo przy każdej liczbie klatek i przerywa go gracz" {
     let few = wide()
     let many = wide()
     few.glide(2.0, 2.0)
@@ -113,7 +113,7 @@ test "lot do celu trwa tyle samo przy kazdej liczbie klatek i przerywa go gracz"
     assert calm.target.x == 4.0 && calm.goal is .None
 }
 
-test "przesuniecie idzie za ekranem po obrocie kamery" {
+test "przesunięcie idzie za ekranem po obrocie kamery" {
     let c = wide()
     c.yaw = std.f32.HALF_PI
     c.pan(1.0, 0.0)

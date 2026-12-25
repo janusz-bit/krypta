@@ -124,7 +124,7 @@ priv fn mark_everything(mut s: Stage) {
     s.flash("stroz")
 }
 
-test "liczba rysowan nie zalezy od wielkosci mapy" {
+test "liczba rysowań nie zależy od wielkości mapy" {
     provide { std.sys.Host } {
         let small = loaded(16, 12)?
         let large = loaded(32, 32)?
@@ -158,7 +158,7 @@ priv fn many_frames(mut s: Stage) needs { Gpu } {
     }
 }
 
-test "klatka po rozgrzewce nie alokuje, takze z efektami, obszarami i zmiana klipu" {
+test "klatka po rozgrzewce nie alokuje, także z efektami, obszarami i zmianą klipu" {
     provide { std.sys.Host } {
         let s = loaded(32, 32)?
         let log = Shared.new_mutex(Log.new())
@@ -172,7 +172,7 @@ test "klatka po rozgrzewce nie alokuje, takze z efektami, obszarami i zmiana kli
     }
 }
 
-test "po utracie kontekstu nastepna klatka odtwarza cala scene" {
+test "po utracie kontekstu następna klatka odtwarza całą scenę" {
     provide { std.sys.Host } {
         let s = loaded(16, 12)?
         let log = Shared.new_mutex(Log.new())
@@ -203,7 +203,7 @@ test "scena bez wczytanej planszy niczego nie rysuje" {
     Shared.release_mutex(move log)
 }
 
-test "nieznany plik jest pomijany, a zepsuty zgloszony" {
+test "nieznany plik jest pomijany, a zepsuty zgłoszony" {
     let s = Stage.new()
     assert !s.load("smok", b"KMOD")?
     let refused = try {
@@ -216,7 +216,7 @@ test "nieznany plik jest pomijany, a zepsuty zgloszony" {
     assert refused
 }
 
-test "po dlugiej przerwie w klatkach nic nie przeskakuje" {
+test "po długiej przerwie w klatkach nic nie przeskakuje" {
     provide { std.sys.Host } {
         let s = loaded(16, 12)?
         s.advance(0.016)
@@ -234,7 +234,7 @@ test "po dlugiej przerwie w klatkach nic nie przeskakuje" {
     }
 }
 
-test "wskazanie: posadzka, figurka przed polem za nia i punkt poza mapa" {
+test "wskazanie: posadzka, figurka przed polem za nią i punkt poza mapą" {
     let s = Stage.new()
     s.resize(1440.0, 900.0, 1.0)
     s.open(rooms(16, 12, false), [])
@@ -254,7 +254,7 @@ test "wskazanie: posadzka, figurka przed polem za nia i punkt poza mapa" {
     assert s.pick(out.x, out.y) is .None
 }
 
-test "etykieta istoty za kamera znika" {
+test "etykieta istoty za kamerą znika" {
     let s = Stage.new()
     s.resize(1440.0, 900.0, 1.0)
     s.open(rooms(32, 32, false), [])
@@ -283,7 +283,7 @@ test "nowe miejsce zaczyna od czystej sceny" {
     assert s.veil.fog.len() == 64
 }
 
-test "zly czas klatki niczego nie rusza" {
+test "zły czas klatki niczego nie rusza" {
     provide { std.sys.Host } {
         let s = loaded(16, 12)?
         let log = Shared.new_mutex(Log.new())
@@ -303,7 +303,7 @@ test "zly czas klatki niczego nie rusza" {
     }
 }
 
-test "wynik rzutu, ktory nie jest liczba, chowa etykiete" {
+test "wynik rzutu, który nie jest liczbą, chowa etykietę" {
     let s = Stage.new()
     s.resize(1440.0, 900.0, 1.0)
     assert s.project(std.f32.NAN, 1.0, 0.0) is .None
@@ -311,7 +311,7 @@ test "wynik rzutu, ktory nie jest liczba, chowa etykiete" {
     assert s.project(0.0, 0.0, 0.0) is .Some(_)
 }
 
-test "z dwoch figurek pod kursorem wygrywa blizsza, niezaleznie od kolejnosci" {
+test "z dwóch figurek pod kursorem wygrywa bliższa, niezależnie od kolejności" {
     for near_first in [true, false] {
         let s = Stage.new()
         s.resize(1440.0, 900.0, 1.0)
@@ -335,7 +335,7 @@ test "z dwoch figurek pod kursorem wygrywa blizsza, niezaleznie od kolejnosci" {
     }
 }
 
-test "przy mniejszym ruchu nieruchoma scena nie rysuje sie od nowa" {
+test "przy mniejszym ruchu nieruchoma scena nie rysuje się od nowa" {
     provide { std.sys.Host } {
         let s = loaded(16, 12)?
         s.play("stroz", .Idle, 1.0)
@@ -401,7 +401,7 @@ priv fn lowest_torch(s: Stage) -> f32 {
     y
 }
 
-test "kazdy niesie wlasna pochodnie, takze lezacy, a swiatlo idzie za figurka" {
+test "każdy niesie własną pochodnię, także leżący, a światło idzie za figurką" {
     let s = Stage.new()
     s.open(rooms(16, 12, true), [])
     s.set_fog(Vec.filled(192, 2u8))
@@ -432,7 +432,7 @@ test "kazdy niesie wlasna pochodnie, takze lezacy, a swiatlo idzie za figurka" {
     assert lit_count(s.lamps) == 1
 }
 
-test "w jasnym miejscu lagodne swiatlo idzie za tym, kto dziala, dopoki nikt nie niesie pochodni" {
+test "w jasnym miejscu łagodne światło idzie za tym, kto działa, dopóki nikt nie niesie pochodni" {
     let s = Stage.new()
     s.open(Board { w: 16, h: 3, tiles: Vec.filled(48, Tile.Floor) }, [])
     s.set_fog(Vec.filled(48, 2u8))
@@ -451,7 +451,7 @@ test "w jasnym miejscu lagodne swiatlo idzie za tym, kto dziala, dopoki nikt nie
     assert lit_count(s.lamps) == 1 && torch_lamps(s) == 1
 }
 
-test "lezacy ma etykiete nad soba, a nie na wysokosci stojacego" {
+test "leżący ma etykietę nad sobą, a nie na wysokości stojącego" {
     let s = Stage.new()
     s.resize(1440.0, 900.0, 1.0)
     s.open(rooms(16, 12, false), [])

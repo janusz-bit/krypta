@@ -314,9 +314,13 @@ pub fn Stage.let_go(mut s: Stage) { s.hands.let_go() }
 
 // --- Klatka ---
 
-/// Posuwa scenę o `dt` sekund i rysuje ją. Czas ujemny albo niebędący liczbą nie posuwa niczego.
+/// O ile sekund wolno posunąć ruch po klatce, która trwała `dt`. Czas ujemny albo niebędący liczbą nie posuwa
+/// niczego, a po ukrytej karcie nic nie przeskakuje. Kto sam przesuwa figurki, liczy tak samo.
+pub fn step(dt: f32) -> f32 { if std.f32.is_finite(dt) { std.f32.clamp(dt, 0.0, LONGEST_STEP) } else { 0.0 } }
+
+/// Posuwa scenę o `dt` sekund i rysuje ją.
 pub fn Stage.frame(mut s: Stage, dt: f32) needs { Gpu } {
-    s.advance(if std.f32.is_finite(dt) { std.f32.clamp(dt, 0.0, LONGEST_STEP) } else { 0.0 })
+    s.advance(step(dt))
     s.draw()
 }
 

@@ -21,14 +21,14 @@ priv fn turned(l: Layout, part: u64) -> (f32, f32) {
     (l.copies[at + 4], l.copies[at + 5])
 }
 
-test "sciana ma rdzen i lica tylko tam, gdzie widac ja z podlogi" {
+test "ściana ma rdzeń i lica tylko tam, gdzie widać ją z podłogi" {
     // Jedno pole podłogi w środku 5×5: osiem ścian wokół, cztery lica. Zewnętrzny pierścień jest niewidoczny.
     let l = laid(board_of(["#####", "#####", "##.##", "#####", "#####"], true), [], [])
     assert l.count[PART_CORE] == 8
     assert l.count[PART_WALL] == 4
 }
 
-test "plansza wyglada tak samo przy kazdym ulozeniu" {
+test "plansza wygląda tak samo przy każdym ułożeniu" {
     let b = board_of(["######", "#....#", "#.~..#", "#....#", "######"], false)
     let things = [Thing { kind: .Crates, at: Cell { x: 1, y: 1 } }]
     assert laid(b, things, []).copies.eq(laid(b, things, []).copies)
@@ -40,7 +40,7 @@ test "plansza wyglada tak samo przy kazdym ulozeniu" {
     assert l.count[PART_CRATES] + l.count[PART_BARREL] + l.count[PART_BOX] == 1
 }
 
-test "kopie jednej siatki leza obok siebie i mieszcza sie w buforze" {
+test "kopie jednej siatki leżą obok siebie i mieszczą się w buforze" {
     let b = board_of(["########", "#..~...#", "#......#", "########"], false)
     let l = laid(b, [Thing { kind: .Barrel, at: Cell { x: 2, y: 2 } }], [])
     let sum: u32 = 0
@@ -51,7 +51,7 @@ test "kopie jednej siatki leza obok siebie i mieszcza sie w buforze" {
     assert l.copies.len() == sum.to_u64() * PLACED_FLOATS
 }
 
-test "drzwi i linka staja w poprzek przejscia, a kufer plecami do sciany" {
+test "drzwi i linka stają w poprzek przejścia, a kufer plecami do ściany" {
     let b = board_of(["#####", "#.#.#", "#...#", "#.#.#", "#####"], false)
     let l = laid(b, [
         Thing { kind: .Door, at: Cell { x: 2, y: 2 } },
@@ -66,13 +66,13 @@ test "drzwi i linka staja w poprzek przejscia, a kufer plecami do sciany" {
     assert turned(side, PART_ROPE).0 > 0.999
 }
 
-test "zamkniete drzwi zaslaniaja swiatlo, otwarte nie" {
+test "zamknięte drzwi zasłaniają światło, otwarte nie" {
     let b = board_of(["###", "#.#", "#.#"], false)
     assert laid(b, [Thing { kind: .Door, at: Cell { x: 1, y: 1 } }], []).cover[4] == 159
     assert laid(b, [Thing { kind: .Door, at: Cell { x: 1, y: 1 }, open: true }], []).cover[4] == 0
 }
 
-test "pochodnie wisza rzadko, a w ciemnym miejscu wcale" {
+test "pochodnie wiszą rzadko, a w ciemnym miejscu wcale" {
     let rows: Vec<str> = ["##############################", "#............................#", "##############################", "#............................#", "##############################"]
     let torches = place_torches(board_of(rows, false), [])
     assert torches.len() >= 2 && torches.len() <= 5
@@ -82,14 +82,14 @@ test "pochodnie wisza rzadko, a w ciemnym miejscu wcale" {
     assert place_torches(board_of(rows, true), []).is_empty()
 }
 
-test "plonaca rzecz i plonace pole daja jedno swiatlo na pole" {
+test "płonąca rzecz i płonące pole dają jedno światło na pole" {
     let b = board_of(["####", "#..#", "####"], true)
     let l = laid(b, [Thing { kind: .Oil, at: Cell { x: 1, y: 1 }, burning: true }], [Cell { x: 1, y: 1 }, Cell { x: 2, y: 1 }, Cell { x: 9, y: 9 }])
     assert l.sources.len() == 2
     assert !l.flames.is_empty()
 }
 
-test "mgla na nowej planszy pojawia sie od razu, a potem plynie" {
+test "mgła na nowej planszy pojawia się od razu, a potem płynie" {
     let v = Veil.new()
     v.reset(3)
     v.set_fog([0, 1, 2])
@@ -114,7 +114,7 @@ test "mgla na nowej planszy pojawia sie od razu, a potem plynie" {
     assert !v.stale
 }
 
-test "nieznane pole ma w teksturze dokladnie zero, a zapamietane 0,32" {
+test "nieznane pole ma w teksturze dokładnie zero, a zapamiętane 0,32" {
     let v = Veil.new()
     v.reset(2)
     v.set_fog([0, 1])
@@ -124,7 +124,7 @@ test "nieznane pole ma w teksturze dokladnie zero, a zapamietane 0,32" {
     assert v.bytes[1] == 0 && v.bytes[5] == 128
 }
 
-test "sciana swieci jasnoscia najjasniejszego sasiada" {
+test "ściana świeci jasnością najjaśniejszego sąsiada" {
     let s = Stage.new()
     s.open(board_of(["####", "#..#", "####"], true), [])
     s.set_light([0, 0, 0, 0, 0, 200, 0, 0, 0, 0, 0, 0])
@@ -143,7 +143,7 @@ priv fn lit_count(l: Lamps) -> u64 {
     n
 }
 
-test "karta dostaje najwyzej szesc swiatel, w tym swiatlo druzyny" {
+test "karta dostaje najwyżej sześć świateł, w tym światło drużyny" {
     let veil = Veil.new()
     veil.reset(40)
     veil.set_fog(Vec.filled(40, 2u8))
@@ -173,7 +173,7 @@ test "karta dostaje najwyzej szesc swiatel, w tym swiatlo druzyny" {
     assert near_end && lit_count(l) == 6
 }
 
-test "swiatlo z nieznanego pola nie swieci" {
+test "światło z nieznanego pola nie świeci" {
     let veil = Veil.new()
     veil.reset(4)
     let l = Lamps.new()
@@ -181,7 +181,7 @@ test "swiatlo z nieznanego pola nie swieci" {
     assert lit_count(l) == 0
 }
 
-test "cztery pochodnie i blysk zostawiaja miejsce dla znicza" {
+test "cztery pochodnie i błysk zostawiają miejsce dla znicza" {
     let veil = Veil.new()
     veil.reset(40)
     veil.set_fog(Vec.filled(40, 2u8))
@@ -199,4 +199,15 @@ test "cztery pochodnie i blysk zostawiaja miejsce dla znicza" {
         if s.key >= 0 { standing += 1 }
     }
     assert carried == 4 && standing == 1
+}
+
+test "pochodnia obok znicza świeci razem z nim, a światło dochodzi do pełni" {
+    let veil = Veil.new()
+    veil.reset(40)
+    veil.set_fog(Vec.filled(40, 2u8))
+    veil.update(0.0)
+    let l = Lamps.new()
+    for _ in 0..45 { l.update([spark(5, 10.0)], [Source { pull: TORCH_PULL, ..spark(KEY_ACTORS, 11.0) }], veil, vec3(0.0, 0.0, 0.0), .None, 0.0, 0.016) }
+    assert lit_count(l) == 2
+    for s in l.slots { if s.key != KEY_NONE { assert s.level == 1.0 } }
 }

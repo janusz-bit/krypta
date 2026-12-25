@@ -34,7 +34,7 @@ pub fn app_resize(app: u64, width: f32, height: f32, ratio: f32) {
 pub fn app_frame(app: u64, dt: f32) {
     provide { krypta.stage.Gpu.Web, Page } {
         std.hot.with_box_mut<Show, ()>(app) { mut s =>
-            s.advance(std.f32.min(dt, 0.1))
+            s.advance(krypta.stage.step(dt))
             s.stage.frame(dt)
             for i in 0u64..8 {
                 let at: Option<krypta.stage.Spot> = if i < s.cast.len() { s.stage.head(s.cast[i].0) } else { .None }

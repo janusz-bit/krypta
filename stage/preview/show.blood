@@ -288,7 +288,7 @@ fn Show.act(mut s: Show, what: str, value: f32) {
         "pochodnie" => { s.torches = n.to_u64(); s.show_world() }
         // Jak po wczytaniu zapisu: Ilsa leży od pierwszej klatki.
         "lezy" => {
-            let at = s.cast[1].1
+            let at = s.cast[s.cast.find_index({ c => c.0 == "wizard" }) ?? 1].1
             s.stage.enter("wizard", .Wizard, .Party, at.x.to_f32(), at.y.to_f32(), 0.6, if n == 1 { .Death } else { .Idle })
             s.show_world()
         }

@@ -122,7 +122,10 @@ fn Lamps.update(
         if l.slots[i].level < 0.02 { l.slots[i] = Lamp.dead() }
     }
     for i in 0u64..LAMPS {
-        if l.slots[i].wanted { l.slots[i].level = toward(l.slots[i].level, 1.0, ease(9.0, dt)) }
+        if !l.slots[i].wanted { continue }
+        l.slots[i].level = toward(l.slots[i].level, 1.0, ease(9.0, dt))
+        // Bez tego światło dochodzi do pełni bez końca, a scena bez ruchu rysuje się od nowa.
+        if l.slots[i].level > 0.995 { l.slots[i].level = 1.0 }
     }
 }
 

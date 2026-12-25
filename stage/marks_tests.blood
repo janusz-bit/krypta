@@ -37,7 +37,7 @@ priv fn square(from: i32, to: i32, hole: Option<Cell>) -> Vec<Cell> {
     out
 }
 
-test "obszar z dziura ma obrys zewnetrzny i obrys dziury, bez kratek w srodku" {
+test "obszar z dziurą ma obrys zewnętrzny i obrys dziury, bez kratek w środku" {
     let m = Marks.new()
     m.set(.Move, square(1, 6, .None))
     m.rebuild(10, 10)
@@ -53,7 +53,7 @@ test "obszar z dziura ma obrys zewnetrzny i obrys dziury, bez kratek w srodku" {
     assert around(m, 2, 2) & 15 == 15 && around(m, 2, 2) & 32 == 0
 }
 
-test "pola spoza mapy i powtorzone nie psuja obrysu" {
+test "pola spoza mapy i powtórzone nie psują obrysu" {
     let m = Marks.new()
     m.set(.Area, [Cell { x: 0, y: 0 }, Cell { x: 0, y: 0 }, Cell { x: -1, y: 0 }, Cell { x: 4, y: 0 }])
     m.rebuild(4, 4)
@@ -63,7 +63,7 @@ test "pola spoza mapy i powtorzone nie psuja obrysu" {
     assert m.count() == 0
 }
 
-test "droga zachowuje kolejnosc i wyroznia koniec" {
+test "droga zachowuje kolejność i wyróżnia koniec" {
     let m = Marks.new()
     m.set(.Path, [Cell { x: 3, y: 1 }, Cell { x: 2, y: 1 }, Cell { x: 1, y: 1 }])
     m.rebuild(4, 4)
@@ -72,7 +72,7 @@ test "droga zachowuje kolejnosc i wyroznia koniec" {
     assert m.data[2 * MARK_FLOATS] == 2.0
 }
 
-test "kazdy rodzaj obszaru ma inny wzor" {
+test "każdy rodzaj obszaru ma inny wzór" {
     let seen = Vec.filled(REGIONS, false)
     for r in [Region.Range, Region.Move, Region.Danger, Region.Area, Region.Friend, Region.Path, Region.Threat, Region.Burning, Region.Flammable] {
         assert !seen[r.index()]
