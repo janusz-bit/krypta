@@ -115,7 +115,7 @@ priv fn unit_label(mut h: Html, f: Frame, v: krypta.core.View, play: krypta.desk
         h.icon(if u.lit { "flame" } else { "hood" })
         h.text(if u.lit { "w świetle" } else { "w cieniu" })
         h.close("span")
-    } else if !stance_word(u.stance).is_empty() {
+    } else if u.side == .Foes && !stance_word(u.stance).is_empty() {
         h.open("span", "over-state")
         h.icon(stance_icon(u.stance))
         h.text(stance_word(u.stance))

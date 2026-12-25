@@ -1,0 +1,8 @@
+/// Scenariusze dla gry bez serwera: sprawdza je i układa obok strony razem ze spisem.
+Package {
+    name: "krypta.client.shelf"
+    entry: "krypta.client.shelf.main"
+    caps: [.Fs, .Env, .Stdio]
+    test_caps: [.Fs]
+    deps: [Dep { name: "krypta.core", source: .Path { path: "../../core" } }]
+}

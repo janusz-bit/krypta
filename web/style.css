@@ -544,6 +544,12 @@ html[data-sheet='talent'] :is(#place, #tools, #order, #labels, #camp, #foot), ht
   html[data-card] #foot { grid-template-columns: minmax(0, 1fr) 21.25rem; column-gap: 1rem; }
   /* Karta trzyma się dołu marginesem: gdy jest wyższa niż ekran, margines znika i da się ją przewinąć od góry. */
   #foot > #card { grid-area: 1 / 2 / 4 / 3; align-self: start; margin-top: auto; }
+  /* Cel stoi po prawej, więc karta ustępuje mu na lewą stronę. */
+  html[data-card][data-card-side='left'] #foot { grid-template-columns: 21.25rem minmax(0, 1fr); }
+  html[data-card-side='left'] #foot > #card { grid-area: 1 / 1 / 4 / 2; }
+  html[data-card-side='left'] #foot > #bubble { grid-area: 1 / 2; }
+  html[data-card-side='left'] #foot > #tip { grid-area: 2 / 2; }
+  html[data-card-side='left'] #foot > #bar { grid-area: 3 / 2; }
   html[data-card] #bar:not(:empty) { display: flex; }
 
   #bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; width: auto; gap: 0.625rem 0.875rem; }

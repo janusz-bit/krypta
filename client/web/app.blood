@@ -1,4 +1,151 @@
+/// Eksporty, które woła `web/host.js`. Nazwy są te same co na stronie próbnej sceny; doszły `app_tell`
+/// (wszystko, co strona ma do powiedzenia tekstem) i `app_render` (dźwięk liczony w tle).
 namespace krypta.client.web
 
+/// Funkcje, które daje strona. Każda robi jedną rzecz, której moduł nie umie.
+extern service Page {
+    fn channel(open: u32) = "page_channel";
+    fn ask(id: u32, body: [u8]) = "page_ask";
+    fn load(names: [u8]) = "page_load";
+    fn keep(key: [u8], text: [u8]) = "page_keep";
+    fn html(id: [u8], html: [u8]) = "page_html";
+    fn mark(name: [u8], value: [u8], on: u32) = "page_mark";
+    fn focus(id: [u8], other: [u8]) = "page_focus";
+    fn sound(code: u32, variant: u32, gain: f32, pan: f32) = "page_sound";
+    fn bed(code: u32, gain: f32) = "page_bed";
+    /// Prosi o policzenie dźwięku w tle; `kind` 0 to efekt, 1 pętla.
+    fn render(kind: u32, code: u32, variant: u32) = "page_render";
+    fn ready() = "page_ready";
+    /// Wpisuje rozmiary `labels` napisów i `floats` liczb, potem brzegi zasłon. Zwraca, ile liczb wpisała.
+    fn measure(labels: u32, floats: u32, mut out: [f32]) -> u32 = "page_measure";
+    /// Lewy górny róg napisu (`kind` 0) albo liczby (`kind` 1); krycie 0 chowa.
+    fn place(kind: u32, i: u32, x: f32, y: f32, alpha: f32) = "page_place";
+    /// Gotowe próbki dźwięku, 48 kHz.
+    fn samples(channels: u32, data: [f32]) = "page_samples";
+}
+
 @export("app_new")
-pub fn app_new() -> u64 { 0 }
+pub fn app_new() -> u64 { std.hot.box_new(krypta.client.App.new()) }
+
+@export("app_file")
+pub fn app_file(app: u64, name: [u8], bytes: [u8]) -> u32 {
+    let full = std.text.from_utf8_lossy(name)
+    std.hot.with_box_mut<krypta.client.App, u32>(app) { mut a => if a.file(full, bytes) { 1 } else { 0 } }
+}
+
+/// Wiadomość od strony: `what` to jej rodzaj z `App.tell`.
+@export("app_tell")
+pub fn app_tell(app: u64, what: [u8], text: [u8]) {
+    let kind = std.text.from_utf8_lossy(what)
+    let body = std.text.from_utf8_lossy(text)
+    std.hot.with_box_mut<krypta.client.App, ()>(app) { mut a => a.tell(kind, body) }
+}
+
+@export("app_lost")
+pub fn app_lost(app: u64) { std.hot.with_box_mut<krypta.client.App, ()>(app) { mut a => a.stage.lose_gpu() } }
+
+@export("app_resize")
+pub fn app_resize(app: u64, width: f32, height: f32, ratio: f32) {
+    std.hot.with_box_mut<krypta.client.App, ()>(app) { mut a => a.resize(width, height, ratio) }
+}
+
+@export("app_frame")
+pub fn app_frame(app: u64, dt: f32) {
+    provide { krypta.stage.Gpu.Web, Page } {
+        std.hot.with_box_mut<krypta.client.App, ()>(app) { mut a =>
+            a.render(dt)
+            for act in std.mem.take(mut a.acts) { perform(act) }
+            if a.unmeasured() { measure(mut a) }
+            place(a)
+        }
+    }
+}
+
+priv fn perform(act: krypta.client.Act) needs { Page } {
+    match act {
+        .Channel { open } => Page.channel(if open { 1 } else { 0 })
+        .Ask { id, body } => Page.ask(id.to_u32(), body)
+        .Load { names } => Page.load(names)
+        .Keep { key, text } => Page.keep(key, text)
+        .Html { id, html } => Page.html(id, html)
+        .Mark { name, value } => if value is .Some(v) { Page.mark(name, v, 1) } else { Page.mark(name, "", 0) }
+        .Focus { id, other } => Page.focus(id, other)
+        .Sound { cue, variant, gain, pan } => Page.sound(cue_code(cue), variant, gain, pan)
+        .Bed { bed, gain } => Page.bed(bed_code(bed), gain)
+        .Render { sound } => match sound {
+            .Cue { cue, variant } => Page.render(0, cue_code(cue), variant)
+            .Bed { bed } => Page.render(1, bed_code(bed), 0)
+        }
+        .Ready => Page.ready()
+    }
+}
+
+/// Miejsce na brzegi kilkunastu zasłon; strona nie wpisze więcej, niż się mieści.
+const WALLS: u64 = 16
+
+priv fn measure(mut a: krypta.client.App) needs { Page } {
+    let labels = a.label_count()
+    let floats = a.float_count()
+    let out: Vec<f32> = Vec.filled((labels + floats) * 2 + WALLS * 4, 0.0)
+    let used = Page.measure(labels.to_u32(), floats.to_u32(), mut out.view_of_mut())
+    out.truncate(std.num.min(used.to_u64(), out.len()))
+    a.measured(out)
+}
+
+priv fn place(a: krypta.client.App) needs { Page } {
+    let labels = a.label_places()
+    for i in 0..labels.len() {
+        if labels[i] is .Some(at) { Page.place(0, i.to_u32(), at.x, at.y, 1.0) } else { Page.place(0, i.to_u32(), 0.0, 0.0, 0.0) }
+    }
+    for i in 0..a.float_count() {
+        let (spot, alpha) = a.float_at(i)
+        if spot is .Some(at) { Page.place(1, i.to_u32(), at.x, at.y, alpha) } else { Page.place(1, i.to_u32(), 0.0, 0.0, 0.0) }
+    }
+}
+
+@export("app_touch")
+pub fn app_touch(app: u64, phase: u32, id: i32, x: f32, y: f32, button: u32, finger: u32) {
+    std.hot.with_box_mut<krypta.client.App, ()>(app) { mut a =>
+        match phase {
+            0 => a.touch(.Down, id, x, y, button, finger == 1)
+            1 => a.touch(.Move, id, x, y, button, finger == 1)
+            2 => a.touch(.Up, id, x, y, button, finger == 1)
+            4 => a.leave()
+            _ => a.touch(.Cancel, id, x, y, button, finger == 1)
+        }
+    }
+}
+
+@export("app_wheel")
+pub fn app_wheel(app: u64, lines: f32) { std.hot.with_box_mut<krypta.client.App, ()>(app) { mut a => a.stage.wheel(lines) } }
+
+/// `down`: 0 puszczony, inaczej suma: 1 wciśnięty, 2 powtórka, 4 fokus na przycisku.
+@export("app_key")
+pub fn app_key(app: u64, down: u32, code: [u8]) -> u32 {
+    let name = std.text.from_utf8_lossy(code)
+    let stroke = krypta.client.Stroke { down: down & 1 != 0, repeat: down & 2 != 0, button: down & 4 != 0 }
+    std.hot.with_box_mut<krypta.client.App, u32>(app) { mut a => if a.key(name, stroke) { 1 } else { 0 } }
+}
+
+@export("app_blur")
+pub fn app_blur(app: u64) { std.hot.with_box_mut<krypta.client.App, ()>(app) { mut a => a.stage.let_go() } }
+
+// --- Dźwięk w tle -------------------------------------------------------------------------
+
+/// Numer na liście wszystkich efektów: tyle o nich wie strona.
+priv fn cue_code(cue: krypta.sound.Cue) -> u32 { (krypta.sound.all_cues().find_index({ c => c == cue }) ?? 0).to_u32() }
+
+priv fn bed_code(bed: krypta.sound.Bed) -> u32 { (krypta.sound.all_beds().find_index({ b => b == bed }) ?? 0).to_u32() }
+
+/// Liczy jeden dźwięk i oddaje go przez `page_samples`. Woła to druga instancja modułu, w Web Workerze.
+@export("app_render")
+pub fn app_render(kind: u32, code: u32, variant: u32) {
+    provide { Page } {
+        let i = code.to_u64()
+        if kind == 0 && i < krypta.sound.all_cues().len() {
+            Page.samples(1, krypta.sound.render(krypta.sound.all_cues()[i], variant))
+        } else if kind == 1 && i < krypta.sound.all_beds().len() {
+            Page.samples(2, krypta.sound.render_bed(krypta.sound.all_beds()[i], variant))
+        }
+    }
+}

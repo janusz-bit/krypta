@@ -2,7 +2,7 @@
 /// bo Blood przed 1.0 zmienia się bez zgodności wstecz.
 Workspace {
     toolchain: "0.0.22"
-    members: ["core", "models", "stage", "stage/web", "stage/preview", "desk", "hud", "hud/preview", "sound", "sound/preview", "client", "client/web", "tools", "server"]
+    members: ["core", "models", "stage", "stage/web", "stage/preview", "desk", "hud", "hud/preview", "sound", "sound/preview", "client", "client/web", "client/shelf", "tools", "server"]
     // Uprawnienia paczek `pkg/http`; wolno je przyznać tylko tutaj.
     grants: [
         Grant { via: ["http", "schedule"], caps: [.Clock] }

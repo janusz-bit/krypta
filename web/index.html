@@ -8,6 +8,16 @@
     <title>Krypta</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M6 30V15a10 10 0 0 1 20 0v15z' fill='%23263134'/><path d='M16 9c3 4 4 6 4 8a4 4 0 0 1-8 0c0-2 1-4 4-8z' fill='%23e2a24c'/><path d='M13 22h6v8h-6z' fill='%23eadfc8'/></svg>" />
     <link rel="stylesheet" href="./style.css" />
+    <!-- Moduł i pierwsza scena jadą równo ze stroną, zanim skrypt o nie poprosi. -->
+    <link rel="preload" as="fetch" crossorigin href="./client.wasm" />
+    <link rel="preload" as="fetch" crossorigin href="assets/models/board.png" />
+    <link rel="preload" as="fetch" crossorigin href="assets/models/board.kmod" />
+    <link rel="preload" as="fetch" crossorigin href="assets/models/fighter.png" />
+    <link rel="preload" as="fetch" crossorigin href="assets/models/fighter.kmod" />
+    <link rel="preload" as="fetch" crossorigin href="assets/models/wizard.png" />
+    <link rel="preload" as="fetch" crossorigin href="assets/models/wizard.kmod" />
+    <link rel="preload" as="fetch" crossorigin href="assets/models/rogue.png" />
+    <link rel="preload" as="fetch" crossorigin href="assets/models/rogue.kmod" />
   </head>
   <body>
     <canvas aria-hidden="true" id="stage"></canvas>
@@ -35,11 +45,14 @@
     </div>
     <main id="loading">
       <h1>Krypta</h1>
-      <p role="status" id="status">Wczytuję grę…</p>
-      <progress max="1" value="0" aria-label="Postęp" id="progress"></progress>
+      <p role="status" data-wait="Siadam do stołu…" data-load="Nie udało się wczytać gry. Sprawdź połączenie i spróbuj ponownie." data-webgl="Ta przeglądarka nie obsługuje WebGL2, a bez niego nie da się narysować krypty." data-crash="Gra się zatrzymała. Po ponownym wczytaniu wrócisz do ostatniego ruchu." id="status">Wczytuję grę…</p>
+      <progress max="1" value="0" aria-label="Postęp" data-bytes="0" id="progress"></progress>
       <a class="btn" href="./" id="retry">Spróbuj ponownie</a>
       <noscript><p>Krypta potrzebuje JavaScriptu, żeby uruchomić grę.</p></noscript>
     </main>
-    <script type="module" src="./host.js"></script>
+    <script type="module">
+      import { play } from './host.js';
+      play('./client.wasm');
+    </script>
   </body>
 </html>

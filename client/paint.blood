@@ -182,6 +182,7 @@ priv fn App.publish(mut app: App) {
     if app.html.is_empty() { app.html = ["" for _ in regions] }
     let changed = false
     let marks = krypta.hud.marks(app.frame)
+    marks.push(krypta.hud.Mark { name: "data-card-side", value: if app.card_left() { .Some("left") } else { .None } })
     // Znaczniki idą pierwsze, bo od nich zależy układ obszarów.
     for i in 0..marks.len() {
         if i < app.marks.len() && app.marks[i] == marks[i] { continue }
@@ -219,8 +220,33 @@ pub fn App.measured(mut app: App, numbers: [f32]) {
         app.walls.push(Rect { left: numbers[k], top: numbers[k + 1], right: numbers[k + 2], bottom: numbers[k + 3] })
         k += 4
     }
+    // Karta spod myszy nie rusza obrazu: cel uciekłby spod kursora, karta by zgasła i tak w kółko.
+    if app.frame.desk.pointer == .Mouse && app.carded() is .Some(_) { return }
     let covered = if app.at_table() { cover(app.walls, app.screen.x, app.screen.y) } else { krypta.stage.Spot { x: 0.0, y: 0.0 } }
     app.stage.camera.set_cover(covered.x, covered.y)
+}
+
+priv fn App.carded(app: App) -> Option<krypta.desk.Trial> { if app.frame.desk.screen is .Table { play } { play.carded() } else { .None } }
+
+/// Karta próby ma 21,25rem i odstępy, a obok paska staje od 53,75rem.
+const CARD_REM: f32 = 23.5
+const WIDE_REM: f32 = 53.75
+
+/// Czy karta ma stanąć z lewej: z prawej zasłoniłaby swój cel.
+priv fn App.card_left(app: App) -> bool {
+    let .Some(trial) = app.carded() else { return false }
+    let .Some(v) = app.frame.view else { return false }
+    if v.mode == .Talk { return false }
+    let rem = 0.16 * app.frame.desk.settings.text.percent().to_f32()
+    if app.screen.x < WIDE_REM * rem { return false }
+    let a = trial.action()
+    let id = if a is .Use { thing, .. } { thing.clone() } else { krypta.desk.aimed_unit(a) }
+    let at: Option<krypta.core.Pos> = .None
+    for t in v.things { if t.id == id { at = .Some(t.at) } }
+    for u in v.units { if u.id == id { at = .Some(u.at) } }
+    let .Some(p) = at else { return false }
+    let .Some(spot) = app.stage.project(p.x.to_f32(), p.y.to_f32(), 1.0) else { return false }
+    spot.x > app.screen.x - CARD_REM * rem && spot.y > app.screen.y * 0.25
 }
 
 /// Miejsca napisów w tej klatce, w kolejności elementów `labels`.

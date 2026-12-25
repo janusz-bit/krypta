@@ -343,7 +343,7 @@ priv fn App.unpack(mut app: App) {
     let text = std.mem.take(mut app.saved)
     let session = (try std.json.decode<krypta.core.Session>(text)).ok()
     let done = false
-    if session is .Some(s) && s.commands.len() <= HISTORY_LIMIT && krypta.core.playable(s.scenario) {
+    if session is .Some(s) && s.commands.len() <= HISTORY_LIMIT {
         let loaded = try Story.load(s.clone(), 2 + s.commands.len())
         if move loaded is .Ok(it) {
             let (story, log, _) = move it
@@ -397,14 +397,14 @@ fn App.serve(mut app: App, id: u64, ask: krypta.core.Ask) {
 
 priv const UNREACHED: str = "Nie udało się wczytać misji."
 
-/// Scenariusz, na który czekała nowa gra.
+/// Scenariusz, na który czekała nowa gra. Kontrolę przeszedł przy budowaniu strony, a jej kod waży tyle, co cała scena.
 priv fn App.scenario(mut app: App, id: str, text: str) {
     let .Some(wanted) = std.mem.take(mut app.opening) else { return }
     let request = wanted.id
     if wanted.scenario != id { app.opening = .Some(move wanted); return }
     let version = if app.story.is_empty() { 2u64 } else { app.story[0].version + 1 }
     let why = ""
-    if (try std.json.decode<krypta.core.Scenario>(text)).ok() is .Some(scenario) && krypta.core.playable(scenario) {
+    if (try std.json.decode<krypta.core.Scenario>(text)).ok() is .Some(scenario) {
         let started = try Story.new(scenario.clone(), wanted.setup, version)
         match move started {
             .Ok(it) => {
