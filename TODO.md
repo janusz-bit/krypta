@@ -24,10 +24,10 @@ Dokumenty z `docs/` są specyfikacją: pozycja mówi, co i w jakim zakresie, a s
   - **Model:** `claudeAgent/claude-fable-5-2` (effort medium); recenzja `antigravity/gemini-4-neon` (high).
 
 - **Rdzeń: marsz, hałas, ogień i rzeczy** *(orkiestrator, 2026-12-25)*
-  - **Scope:** `core/{field,things}.blood`, nowy `core/attempt.blood`, testy obok; w `core/battle.blood` tylko odwrót i rezygnacja z pościgu; w `core/{path,bot}.blood` tylko drzwi otwierane przez wrogów; w `core/{view,sheet}.blood` tylko `Preview.skill` i mapa zejścia.
+  - **Scope:** `core/{field,things}.blood`, testy obok; w `core/battle.blood` tylko odwrót i rezygnacja z pościgu; w `core/{path,bot}.blood` tylko drzwi otwierane przez wrogów; w `core/{view,sheet}.blood` tylko mapa zejścia i wrogowie w zasięgu kroku.
   - **Requires:** –
   - **Problem:** świat nie reaguje: brak marszu drużyny, nasłuchujących, ognia, zamków, zniczy i schodów.
-  - **Done when:** działa `docs/zasady.md` 2 (rzeczy ukryte), 3, 4, 5, a z 6 odwrót i wróg, który po dwóch rundach bez widoku drużyny przestaje walczyć. Każda próba poza walką idzie przez `attempt`: jeden rachunek z pomocą towarzysza (rozdz. 1), jeden rzut, iskra za porażkę; skorzysta z niego też rozmowa. Schody zapamiętują stan miejsca i przywracają go po powrocie. Interfejs dostaje z rdzenia to, czego dziś nie ma skąd wziąć: marsz, kamyk i rzeczy w `Legal` z rachunkiem, cechą i ostrzeżeniem o hałasie i ogniu, listę widzianych wrogów, którzy usłyszą krok, oraz mapę zejścia z `docs/interfejs.md` 3, bez zdradzania nieznanego.
+  - **Done when:** działa `docs/zasady.md` 2 (rzeczy ukryte), 3, 4, 5, a z 6 odwrót i wróg, który po dwóch rundach bez widoku drużyny przestaje walczyć. Każda próba poza walką idzie przez gotowy `core/attempt.blood` (rachunek, pomoc towarzysza, iskra za porażkę). Schody zapamiętują stan miejsca i przywracają go po powrocie. Interfejs dostaje z rdzenia to, czego dziś nie ma skąd wziąć: marsz, kamyk i rzeczy w `Legal` z rachunkiem, cechą i ostrzeżeniem o hałasie i ogniu, listę widzianych wrogów, którzy usłyszą krok, oraz mapę zejścia z `docs/interfejs.md` 3, bez zdradzania nieznanego.
   - **Tests:** sala prób z wrogiem, drzwiami, oliwą, skrzyniami i zniczem ma co najmniej trzy różne wyjścia, każde zagrane komendami; ogień rozchodzi się tak samo przy każdym uruchomieniu; siły hałasu z tabeli; próba zamka z sukcesem, kosztem i porażką, z pomocą i bez; odwrót z leżącym towarzyszem i odmowa ostatniemu przytomnemu; ucieczka w ciemność kończy walkę; powrót do miejsca zastaje je bez zmian.
   - **Model:** `claudeAgent/claude-opus-5-6` (high); recenzja `antigravity/gemini-4-neon` (high).
 
@@ -35,7 +35,7 @@ Dokumenty z `docs/` są specyfikacją: pozycja mówi, co i w jakim zakresie, a s
   - **Scope:** `core/story.blood`, `core/camp.blood`, `core/director.blood`, testy obok; w `core/sheet.blood` tylko `TalkView`, cele, zegary i zakończenie, a w `core/view.blood` tylko `Deed.price`.
   - **Requires:** –
   - **Problem:** schemat scen, warunków i skutków jest gotowy, ale nic go nie wykonuje.
-  - **Done when:** działa `docs/zasady.md` 7, 9, 10 i klęska z 6, a próby w rozmowie idą przez `attempt` z pozycji „Rdzeń: marsz, hałas, ogień i rzeczy”. Rozmowa trzyma stan w `Talk`, więc odświeżona karta pokazuje to samo. Skutki `ignite`, `noise`, `light`, `open`, `reveal` i `travel` wołają gniazda z `things` i `field`. Postój i nocleg mają w `Legal` cenę słowami, z zegarem, który przesuną sceny `rested`; na poziomie „Próba” cena mówi o jednej ranie.
+  - **Done when:** działa `docs/zasady.md` 7, 9, 10 i klęska z 6, a próby w rozmowie idą przez gotowy `core/attempt.blood`. Rozmowa trzyma stan w `Talk`, więc odświeżona karta pokazuje to samo. Skutki `ignite`, `noise`, `light`, `open`, `reveal` i `travel` wołają gniazda z `things` i `field`. Postój i nocleg mają w `Legal` cenę słowami, z zegarem, który przesuną sceny `rested`; na poziomie „Próba” cena mówi o jednej ranie.
   - **Tests:** każdy warunek i każdy skutek przez małe scenariusze; sukces, koszt i porażka tej samej odpowiedzi; wspomnienia zapisane mimo porażki; scena jednorazowa nie wraca nawet przy zagnieżdżeniu; cel dodający następny cel; granice mistrza gry z cofnięciem całej komendy; klęska z bezpiecznym miejscem i bez niego.
   - **Model:** `claudeAgent/claude-opus-5-6` (high); recenzja `antigravity/gemini-4-neon` (high).
 
