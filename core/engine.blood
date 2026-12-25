@@ -43,12 +43,20 @@ pub fn Play.travelled(p: Play, since: u64) -> bool {
     false
 }
 
+/// Czy reszta tego, co właśnie dzieje się na mapie, przepada: drużyna odeszła albo padła, zaczęła się
+/// rozmowa albo skończyła opowieść. `place` i `since` pochodzą sprzed tego, co mogło uruchomić scenę.
+pub fn Play.cut_short(p: Play, w: World, place: u64, since: u64) -> bool {
+    p.left(place) || p.travelled(since) || p.state.talk is .Some(_) || !p.state.standing(w)
+}
+
 /// Szuka scen na moment, który właśnie nadszedł. W trakcie rozmowy albo za starszymi momentami
 /// czeka na swoją kolej w `State.due`, a po końcu opowieści już się nie liczy. Czeka też moment ze zbyt
 /// głęboko zagnieżdżonej sceny: dwie sceny, które budzą się nawzajem, nie zatrzymają gry.
 pub fn trigger(w: World, mut p: Play, move moment: Moment) {
-    if !p.state.ending.is_empty() || p.muted { return }
-    if p.state.talk is .None && p.state.waiting.is_empty() && p.state.due.is_empty() && p.depth < MAX_NESTED { return happen(w, mut p, moment) }
+    // Gdy sceny milczą, przepada tylko to, co dotyczy miejsca. Spełniony cel albo upadek poczeka do następnej czynności.
+    if !p.state.ending.is_empty() || (p.muted && moment.local()) { return }
+    let idle = p.state.talk is .None && p.state.waiting.is_empty() && p.state.due.is_empty()
+    if idle && !p.muted && p.depth < MAX_NESTED { return happen(w, mut p, moment) }
     let place = p.state.place
     p.state.due.push(Due { moment: move moment, place })
 }
@@ -271,10 +279,8 @@ priv fn act(w: World, mut p: Play, action: Action) fails { Refusal } {
         _ => deed(w, mut p, action)?
     }
     // Kroki liczą się osobno, co szósty, a rozmowa, podróż i czynność, która zaczęła walkę, nie zużywają chwili.
-    // Gdy nikt z drużyny nie stoi, zaraz przyjdzie klęska.
     let counts = !(action is .Move { .. } | .March { .. } | .Talk { .. })
-    let standing = p.state.units.any({ u => u.side == .Party && u.up() })
-    if counts && !fight && standing && !p.left(place) && !p.travelled(since) && p.state.talk is .None && !p.state.units.any({ u => u.fighting() }) { moment_passes(w, mut p) }
+    if counts && !fight && !p.cut_short(w, place, since) && !p.state.units.any({ u => u.fighting() }) { moment_passes(w, mut p) }
 }
 
 /// Czynność jednej istoty.
@@ -471,9 +477,12 @@ priv fn settle(w: World, mut p: Play) {
     for _ in 0..MAX_SETTLE { if !settle_step(w, mut p) { return } }
     // Sceny powalają drużynę za każdym razem, gdy się budzi: bez nikogo na nogach nie byłoby już czym grać.
     if p.state.talk is .None && !p.state.standing(w) { return conclude(w, mut p, DEFEAT) }
-    // Bez scen kolejka zawsze dochodzi do czyjejś czynności, więc walka nie zostanie między turami.
+    // Bez scen kolejka zawsze dochodzi do czyjejś czynności, więc walka nie zostanie między turami. Z czekających
+    // momentów zostają te spoza miejsca, każdy raz: zapętlony nie może rosnąć z czynności na czynność.
     p.muted = true
-    p.state.due = []
+    let kept: Vec<Due> = []
+    for d in p.state.due { if !d.moment.local() && !kept.any({ k => k.moment == d.moment }) { kept.push(d.clone()) } }
+    p.state.due = move kept
     for _ in 0..MAX_SETTLE { if !settle_step(w, mut p) { break } }
     p.muted = false
 }
@@ -488,13 +497,15 @@ priv fn settle_step(w: World, mut p: Play) -> bool {
         defeat(w, mut p)
         return true
     }
-    if !p.state.due.is_empty() {
-        let next = p.state.due[0].clone()
-        p.state.due.drop_front(1)
-        if next.place == p.state.place || !next.moment.local() { happen(w, mut p, next.moment) }
-        return true
+    if !p.muted {
+        if !p.state.due.is_empty() {
+            let next = p.state.due[0].clone()
+            p.state.due.drop_front(1)
+            if next.place == p.state.place || !next.moment.local() { happen(w, mut p, next.moment) }
+            return true
+        }
+        if check_goals(w, mut p) { return true }
     }
-    if check_goals(w, mut p) { return true }
     let fighting = p.state.units.any({ u => u.fighting() })
     if p.state.battle is .None {
         if fighting {

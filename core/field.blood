@@ -181,8 +181,8 @@ pub fn moment_passes(w: World, mut p: Play) {
     let since = p.log.len()
     fire_spreads(w, mut p)
     for i in 0..p.state.units.len() {
-        // Rozmowa wstrzymuje świat, a w nowym miejscu numery znaczą co innego.
-        if p.left(place) || p.travelled(since) || p.state.talk is .Some(_) { return }
+        // Rozmowa i klęska wstrzymują świat, a w nowym miejscu numery znaczą co innego.
+        if p.cut_short(w, place, since) { return }
         if p.state.units[i].up() && p.state.units[i].side == .Foes && p.state.units[i].stance == .Wary { prowl(w, mut p, i) }
     }
 }

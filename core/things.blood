@@ -164,7 +164,6 @@ pub fn use_thing(w: World, mut p: Play, unit: u64, thing: u64, verb: Verb, spark
 
 /// Robi z rzeczą to, co mówi czasownik. Zwraca `false`, gdy się nie udało.
 priv fn work(w: World, mut p: Play, unit: u64, thing: u64, t: Thing, verb: Verb, spark: bool) -> bool {
-    let place = p.state.place
     let grade: Grade = match trial(t, verb) {
         .Some(it) => attempt(mut p, unit, it.what, trial_odds(w, p.state, unit, p.state.units[unit].at, t, it), spark)
         .None => .Success
@@ -186,14 +185,14 @@ priv fn work(w: World, mut p: Play, unit: u64, thing: u64, t: Thing, verb: Verb,
         .Read => changed(w, mut p, thing, "Przeczytane")
         .Go => {}
     }
+    // Zamek, który puścił bez kosztu, milczy: słychać najwyżej otwierane drzwi.
+    let loud: i32 = if verb == .Unlock && grade is .Success | .Triumph { loudest(t, .Open) } else { loudest(t, verb) }
+    if loud > 0 { noise(w, mut p, t.at, loud) }
+    // Rana na końcu: upadek mógłby zacząć rozmowę albo zabrać drużynę, a huk i tak już poszedł.
     if verb == .Bash && grade == .Cost {
         let damage = p.state.rng.die(BASH_COST)
         bruise(w, mut p, unit, damage)
     }
-    if p.left(place) { return won }
-    // Zamek, który puścił bez kosztu, milczy: słychać najwyżej otwierane drzwi.
-    let loud: i32 = if verb == .Unlock && grade is .Success | .Triumph { loudest(t, .Open) } else { loudest(t, verb) }
-    if loud > 0 { noise(w, mut p, t.at, loud) }
     won
 }
 
@@ -458,11 +457,11 @@ pub fn fire_spreads(w: World, mut p: Play) {
     look(w, mut p)
     let fight = p.state.battle is .Some(_)
     for i in 0..p.state.units.len() {
-        // Śmierć w ogniu mogła zabrać drużynę albo zacząć rozmowę: wtedy reszta chwili przepada.
-        if p.left(place) || p.travelled(since) || p.state.talk is .Some(_) { return }
+        // Śmierć w ogniu mogła zabrać drużynę, zacząć rozmowę albo być klęską: wtedy reszta chwili przepada.
+        if p.cut_short(w, place, since) { return }
         if !fight || !ready(p.state.units[i]) { burn(w, mut p, i) }
     }
-    if p.left(place) || p.travelled(since) || p.state.talk is .Some(_) { return }
+    if p.cut_short(w, place, since) { return }
     for i in old {
         if p.state.boards[place].fire[i] == 0 { continue }
         p.state.boards[place].fire[i] -= 1
@@ -562,10 +561,12 @@ priv fn climb(w: World, mut p: Play, unit: u64, t: Thing) {
     let place = p.state.place
     let since = p.log.len()
     trigger(w, mut p, .Use(t.id.clone()))
-    if p.left(place) || p.travelled(since) || p.state.talk is .Some(_) || !p.state.units[unit].up() { return }
+    if p.cut_short(w, place, since) || !p.state.units[unit].up() { return }
+    let fighting = p.state.units.any({ u => u.fighting() })
     if p.state.battle is .Some(_) {
-        if left_behind(w, p.state, unit, p.state.units[unit].at) is .None { withdraw(w, mut p, unit, t) }
-    } else if !p.state.units.any({ u => u.fighting() }) { let _ = travel(w, mut p, t.to, t.entry) }
+        // Gdy scena zakończyła walkę, nie ma się od czego wycofywać: najpierw przyjdzie jej koniec.
+        if fighting && left_behind(w, p.state, unit, p.state.units[unit].at) is .None { withdraw(w, mut p, unit, t) }
+    } else if !fighting { let _ = travel(w, mut p, t.to, t.entry) }
 }
 
 /// Prowadzi całą drużynę do miejsca `to`, na wejście `entry` (puste: pierwsze). Zwraca `false` i niczego nie

@@ -436,8 +436,9 @@ pub fn next_turn(w: World, mut p: Play) {
         p.emit(.RoundStarted(round), true, "Runda $round")
         // Chwila między rundami; pierwszą rundę otwiera czynność, która już się policzyła.
         let place = p.state.place
+        let since = p.log.len()
         if round > 1 { moment_passes(w, mut p) }
-        if !p.left(place) { trigger(w, mut p, .Round(round)) }
+        if !p.left(place) && !p.travelled(since) { trigger(w, mut p, .Round(round)) }
         return
     }
     let unit = battle.order[battle.turn]
@@ -457,8 +458,9 @@ priv fn begin_turn(w: World, mut p: Play, unit: u64) {
     let seen = u.seen
     p.emit(.TurnStarted(u.id.clone()), seen, "")
     let place = p.state.place
+    let since = p.log.len()
     land_threat(w, mut p, unit)
-    if !p.left(place) { burn(w, mut p, unit) }
+    if !p.cut_short(w, place, since) { burn(w, mut p, unit) }
 }
 
 /// Kończy trwającą turę.

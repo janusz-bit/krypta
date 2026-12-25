@@ -67,7 +67,7 @@ Hałas rzeczy powstaje na jej polu, a skrzyń tam, dokąd wjechały. Samotny pro
 - Kto wejdzie na płonące pole albo zacznie na nim turę, dostaje 1k6 od ognia. Nikt nie wchodzi w ogień z własnej woli; wpycha się tam innych. Kto już stoi w ogniu, może z niego wyjść. Kto nie ma własnej tury (poza walką każdy, w walce śpiący, nasłuchujący i postronny), płonie co chwilę, zanim ubędzie jej ogniowi.
 - Płonącej rzeczy nie da się użyć, a pola pod własnymi nogami podpalić ani pochodnią, ani pociskiem.
 
-**Chwila** to runda walki, a poza walką każda czynność oraz każde 6 kroków. Kroki liczy się osobno dla każdego bohatera i sumuje między ruchami, więc krótki ruch nie jest ani czynnością, ani darmowy. Rozmowa, podróż (także na inne wejście tego samego miejsca) i czynność, która zaczęła walkę, nie zużywają chwili. Gdy w jej trakcie zacznie się rozmowa albo podróż, reszta chwili przepada. Nie mija też, gdy nikt z drużyny już nie stoi.
+**Chwila** to runda walki, a poza walką każda czynność oraz każde 6 kroków. Kroki liczy się osobno dla każdego bohatera i sumuje między ruchami, więc krótki ruch nie jest ani czynnością, ani darmowy. Rozmowa, podróż (także na inne wejście tego samego miejsca) i czynność, która zaczęła walkę, nie zużywają chwili. Gdy w jej trakcie zacznie się rozmowa, podróż albo klęska, reszta chwili przepada. Nie zaczyna się też, gdy nikt z drużyny już nie stoi.
 
 ## 5. Eksploracja
 
@@ -79,7 +79,7 @@ Hałas rzeczy powstaje na jej polu, a skrzyń tam, dokąd wjechały. Samotny pro
 
 | Rzecz | Czasowniki |
 |---|---|
-| drzwi, skrzynia | otwórz, zamknij; z zamkiem: otwórz zamek (zwinność ≥ `lock`; koszt i porażka: hałas 4), wyważ (krzepa ≥ `lock`; zawsze hałas 8; koszt: 1k4 obrażeń); udana próba od razu otwiera |
+| drzwi, skrzynia | otwórz, zamknij; z zamkiem: otwórz zamek (zwinność ≥ `lock`; koszt i porażka: hałas 4), wyważ (krzepa ≥ `lock`; zawsze hałas 8, a po nim koszt: 1k4 obrażeń); udana próba od razu otwiera |
 | grobowiec | odsuń (krzepa ≥ `lock`, bez progu od razu; zawsze hałas 5) |
 | skrzynie, beczka | przepchnij o pole od siebie, jeśli jest wolne (hałas 5); oliwa i pajęczyna nie przeszkadzają, inne rzeczy tak |
 | znicz | zapal (z pochodnią albo jako Ilsa), zgaś |
@@ -87,7 +87,7 @@ Hałas rzeczy powstaje na jej polu, a skrzyń tam, dokąd wjechały. Samotny pro
 | dźwignia, ołtarz, inskrypcja | pociągnij, przeszukaj, przeczytaj |
 | schody | przejdź: cała drużyna zmienia miejsce, gdziekolwiek stoi reszta; w bezpiecznym miejscu z każdego pola |
 
-- Próba zamka i wyważania z porażką nie blokuje rzeczy, ale hałas zostaje. Udane użycie, także bez próby, uruchamia sceny `use`, a porażka nie. Przy schodach scena rusza przed odejściem; gdy zacznie rozmowę albo walkę, drużyna zostaje i schodów trzeba użyć jeszcze raz.
+- Próba zamka i wyważania z porażką nie blokuje rzeczy, ale hałas zostaje. Udane użycie, także bez próby, uruchamia sceny `use`, a porażka nie. Przy schodach scena rusza przed odejściem; gdy zacznie rozmowę, zacznie walkę albo ją zakończy, drużyna zostaje i schodów trzeba użyć jeszcze raz.
 - Gdy skrzynie blokuje coś albo ktoś, o kim drużyna nie wie, odmowy nie ma: robią hałas i stoją dalej. Tak samo drzwi, które nie dają się domknąć: hałas 2.
 - Po każdej chwili, także w walce, nasłuchujący idą do 3 pól ruchu w stronę hałasu. Kto po drodze zauważy drużynę, staje i walczy od swojej tury.
 - Atak albo czar na wroga, który nie walczy, to **zasadzka**: rozstrzyga się od razu, a dopiero potem zaczyna się walka. Bohater, który zaatakował, nie ma akcji w pierwszej turze.
@@ -165,7 +165,7 @@ Schemat danych: `core/content.blood`.
 - **Kto odpowiada:** bohater z `who`, wskazany w komendzie albo ten z najlepszą szansą. Iskra bez próby to odmowa `Tu nie ma rzutu.`
 - **`stakes`** zapisują wspomnienia od razu po wyborze, bez względu na wynik próby. Dziennik mówi tylko `Bran to zapamięta.` To samo zdanie nie zapisuje się u bohatera drugi raz.
 - **Kolejność skutków odpowiedzi:** wspomnienia, próba, kwestie, `do`, przejście do `next`. Rachunek próby powstaje przed wspomnieniami: decyzja, która zraża Brana, odbierze jego pomoc dopiero w następnej próbie, bo inaczej podpowiedź by kłamała.
-- **`play`** uruchamia scenę na tych samych warunkach co moment (`if`, `unless`, raz bez `again`). Naraz rozgrywa się najwyżej 8 scen uruchomionych jedna z drugiej: głębiej `play` nic nie robi, a momenty czekają w kolejce. Sceny, które bez końca budzą się nawzajem, po 500 krokach kolejki milkną do końca czynności, żeby ktoś doszedł do głosu.
+- **`play`** uruchamia scenę na tych samych warunkach co moment (`if`, `unless`, raz bez `again`). Naraz rozgrywa się najwyżej 8 scen uruchomionych jedna z drugiej: głębiej `play` nic nie robi, a momenty czekają w kolejce. Sceny, które bez końca budzą się nawzajem, po 500 krokach kolejki milkną do końca czynności, żeby ktoś doszedł do głosu. Momenty, które nie dotyczą miejsca, np. spełniony cel albo upadek bohatera, poczekają wtedy do następnej czynności.
 - **Kolejność po czynności.** Gra robi po jednej rzeczy i za każdym razem zaczyna od początku listy:
   1. opowieść się skończyła: nic więcej się nie dzieje, a czekające momenty przepadają;
   2. trwa rozmowa: sprawdzają się tylko cele, a ich momenty idą na koniec kolejki;

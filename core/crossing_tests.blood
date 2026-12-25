@@ -126,3 +126,114 @@ test "scena podpala rzecz i budzi hałasem śpiącego" {
     let log = step_in(mut g)
     assert g.view(.Party).fires.contains(at(6, 6)) && log.any({ r => if r.event is .Sensed { unit, stance } { unit == "kosc" && stance == .Wary } else { false } })
 }
+
+test "ostatni stojący na mapie nie odejdzie, choć ktoś czeka za progiem" {
+    let g = cornered([Scene { id: "odchodzi", on: .Round(2), effects: [.Leave { hero: "ilsa" }] }])
+    let _ = act_now(mut g, climb_up("bran"))
+    for _ in 0..6 { if g.view(.Party).round == 1 { let _ = act_now(mut g, .EndTurn(g.view(.Director).current)) } }
+    let v = g.view(.Party)
+    assert v.round == 2 && v.place == "sala" && v.waiting == ["bran"] && [u.id.clone() for u in v.units if u.side == .Party] == ["ilsa"]
+}
+
+test "scena na schodach, która kończy walkę, daje zwycięstwo zamiast odwrotu" {
+    let g = cornered([Scene { id: "rozejm", on: .Use("w-gore"), effects: [.StandDown] }, says("wygrana", .BattleWon("sala"))])
+    let log = act_now(mut g, climb_up("bran"))
+    let v = g.view(.Party)
+    assert said(log) == ["wygrana"] && v.place == "sala" && v.mode == .Explore && v.waiting.is_empty()
+    assert !log.any({ r => r.line == "bran wychodzi." })
+}
+
+test "gdy ostatni padnie w ogniu, reszta chwili przepada, a potem przychodzi klęska" {
+    // Mur dzieli nasłuchującego od blasku ognia, więc walka się nie zacznie.
+    let sc = two_places([foe("nasluch", .Skeleton, 10, 1, .Asleep)])
+    sc.places[0].map = SPLIT.lines()
+    sc.places[0].dark = true
+    sc.scenes = [Scene { id: "start", on: .Start, effects: [.Travel { place: "kaplica" }, .Travel { place: "sala" }] }]
+    let (g, _) = fresh(sc, Setup { seed: 1 })
+    let grid = g.world.grids[0]
+    for i in 0..2u64 {
+        g.state.units[i].hp = 1
+        g.state.boards[0].fire[grid.index(g.state.units[i].at)] = 5
+    }
+    let foe = g.state.find("nasluch") ?? 0
+    g.state.units[foe].stance = .Wary
+    g.state.units[foe].lure = .Some(at(6, 1))
+    let burnt = grid.index(g.state.units[0].at)
+    let log = act_now(mut g, .Torch { unit: "bran", lit: true })
+    // Ogień nie dopalił się o chwilę, a nasłuchujący nie zrobił kroku.
+    assert g.view(.Party).place == "kaplica" && !log.any({ r => r.event is .BattleStarted })
+    assert g.state.boards[0].fire[burnt] == 5 && steps_of(log, "nasluch") == 0
+}
+
+test "huk wyważania słychać, zanim upadek zacznie rozmowę" {
+    for seed in 0..60u32 {
+        let sc = stocked([PropSpec { id: "krata", kind: .Door, name: "Krata", at: at(3, 1), lock: 15 }])
+        sc.scenes = [Scene { id: "pada", on: .Down("bran"), nodes: [Node { id: "n", say: [Line { who: "Narrator", text: "Bran!" }] }] }]
+        let (g, _) = fresh(sc, Setup { seed })
+        g.state.units[0].at = at(2, 1)
+        g.state.units[0].hp = 1
+        let log = act_now(mut g, .Use { unit: "bran", thing: "krata", verb: .Bash })
+        if g.view(.Party).mode != .Talk { continue }
+        let loud = log.find_index({ r => r.event is .Noise { loud, .. } && loud == 8 })
+        let talk = log.find_index({ r => r.event is .TalkStarted(_) })
+        assert loud is .Some(_) && talk is .Some(_) && (loud ?? 99) < (talk ?? 0)
+        return
+    }
+    assert false
+}
+
+/// Dwie sceny, które bez końca zaczynają i kończą walkę.
+priv fn bickering(more: Vec<Scene>, goals: Vec<Goal>) -> Scenario {
+    let sc = hall(OPEN, at(5, 3), [hero("bran", .Fighter)], [foe("kosc", .Skeleton, 6, 3, .Yielded)])
+    sc.scenes = [
+        Scene { id: "zgoda", on: .BattleStarted("sala"), again: true, effects: [.StandDown] }
+        Scene { id: "klotnia", on: .BattleWon("sala"), again: true, effects: [.Rouse { unit: "kosc" }] }
+    ]
+    for scene in more { sc.scenes.push(scene.clone()) }
+    sc.goals = goals.clone()
+    sc
+}
+
+test "zapętlone sceny nie gubią spełnionego celu ani upadku bohatera" {
+    let goal = Goal { id: "cel", text: "Dotrwajcie do rundy.", done: [.Round(1)] }
+    let sc = bickering([says("cel", .GoalDone("cel")), says("upadek", .Down("bran"))], [move goal])
+    let heard: Set<str> = []
+    for seed in 0..30u32 {
+        let (g, _) = fresh(sc, Setup { seed })
+        g.state.units[0].hp = 1
+        for text in said(run(mut g, .Direct([.Rouse { unit: "kosc" }]))) { heard.insert(text.clone()) }
+        assert g.view(.Party).mode != .Battle || !g.view(.Director).current.is_empty()
+        for _ in 0..4 {
+            if g.view(.Party).mode != .Battle { break }
+            for text in said(act_now(mut g, .EndTurn("bran"))) { heard.insert(text.clone()) }
+        }
+    }
+    assert heard.contains("cel") && heard.contains("upadek")
+}
+
+test "gdy zapowiedziany cios zacznie rozmowę, mag w ogniu jeszcze nie płonie" {
+    let sc = mage_hall()
+    sc.scenes = [Scene { id: "pada", on: .Down("bran"), nodes: [Node { id: "n", say: [Line { who: "ilsa", text: "Bran!" }] }] }]
+    let g = announced(sc, at(5, 2))
+    g.state.units[0].hp = 1
+    g.state.boards[0].fire[g.world.grids[0].index(at(5, 5))] = 9
+    for _ in 0..4 {
+        if g.view(.Party).mode == .Talk { break }
+        let _ = act_now(mut g, .EndTurn(g.view(.Director).current))
+    }
+    assert g.view(.Party).mode == .Talk && someone(g, "mag").hp == 18
+}
+
+test "zapętlony zegar nie rośnie z czynności na czynność i nie blokuje gry" {
+    let sc = hall(OPEN, at(5, 3), [hero("bran", .Fighter)], [])
+    sc.clocks = [Clock { id: "mur", name: "Mur pęka", size: 2 }]
+    let back = Effect.Tick { clock: "mur", by: -1 }
+    let on = Effect.Tick { clock: "mur" }
+    sc.scenes = [Scene { id: "drga", on: .Clock("mur"), again: true, effects: [back.clone(), on.clone(), back.clone(), on.clone()] }]
+    let (g, _) = fresh(sc, Setup { seed: 1 })
+    let _ = run(mut g, .Direct([.Tick { clock: "mur", by: 2 }]))
+    for lit in [true, false, true] {
+        let _ = act_now(mut g, .Torch { unit: "bran", lit })
+        assert g.view(.Party).mode == .Explore && g.state.due.len() <= 1
+    }
+}

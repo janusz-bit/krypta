@@ -241,3 +241,9 @@ test "odmowa podaje najbliższe dobre pole, a zegar ma granice jak fakt" {
     assert why.contains("Najbliższe takie: [10, 1].")
     assert denied(mut g, [.Tick { clock: "mur", by: 1000 }]).starts_with("Zmiana zegara: od -999 do 999") && denied(mut g, [.Tick { clock: "mur", by: -1000 }]).contains("a jest -1000")
 }
+
+test "cel może pilnować, żeby fakt spadł poniżej zera" {
+    let g = directed()
+    let _ = grant(mut g, [.AddGoal(Goal { id: "dlug", text: "Zaciągnijcie dług.", done: [.Fact { id: "zloto", at_most: .Some(-1) }] })])
+    assert g.view(.Party).goals.any({ q => q.id == "dlug" && !q.done })
+}
