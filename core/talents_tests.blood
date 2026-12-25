@@ -543,6 +543,15 @@ test "zamiar wroga, który nie widzi drużyny, to szukanie, a kto nie walczy, ż
     assert v.units[1].intent == "szuka was" && v.units[2].stance == .Asleep && v.units[2].intent == ""
 }
 
+test "zamiar przytrzymanego Echem nie obiecuje ruchu, którego nie ma" {
+    let g = duel(hall(OPEN, at(1, 3), [hero("bran", .Fighter)], [foe("wrog", .SkeletonCaptain, 9, 3, .Alert)]), "bran")
+    g.state.units[1].read = true
+    let _ = run(mut g, .Control { who: "enemies", by: .Bot })
+    assert someone(g, "wrog").intent == "podejdzie: bran"
+    g.state.units[1].echoed = true
+    assert someone(g, "wrog").intent == "czeka"
+}
+
 // --- Z cienia ---------------------------------------------------------------------
 
 /// Kapitan stoi przy zniczu, a Mira cztery pola od niego w ciemności.

@@ -240,7 +240,7 @@ pub fn intent(w: World, s: State, foe: u64) -> str {
             then.units[foe].at = to
             if strike_intent(then, foe, foe_action(w, then, foe)) is .Some(line) { return line }
         }
-        .Dash(_) => moving = true
+        .Dash(_) => moving = !then.units[foe].rooted
         _ => {}
     }
     let aware = known(w, then, .Foes)

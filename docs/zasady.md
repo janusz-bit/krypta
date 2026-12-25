@@ -148,7 +148,30 @@ Podpowiedź liczona z pola, na które bohater dopiero dojdzie, nie uwzględnia k
 
 ## 8. Rozwój
 
-Skutek `milestone` podnosi poziom drużyny (najwyżej 2). W bezpiecznym miejscu każdy bohater wybiera talent progu i może go tam zmienić za darmo. Treść reguł: `core/talents.blood`. Doświadczenie nie zależy od liczby zabitych.
+Skutek `milestone` podnosi poziom drużyny (najwyżej 2). W bezpiecznym miejscu, poza walką, każdy bohater wybiera po jednym talencie z każdego odblokowanego progu i może go tam podmienić za darmo na drugi z tej samej pary; wybrany już ma powód `Już wybrany.` Zdanie talentu w `core/talents.blood` jest obietnicą dla gracza. Doświadczenie nie zależy od liczby zabitych.
+
+**Kto i co może**
+
+| Talent | Doprecyzowanie |
+|---|---|
+| Zasłona | Działa sama. Gdy cios albo strzał pojedynczego wroga mierzy w towarzysza, obok którego stoi przytomny bohater z Zasłoną i wolną reakcją, trafia w niego, a rachunek (KP, okoliczności) liczy się już dla zasłaniającego. Nie dotyczy czarów, kręgów, ognia ani okazyjnych ataków. Z dwóch zasłaniających pierwszy na liście. |
+| Szarża | Liczą się pola przebyte w tej turze przed ciosem. Odepchnięcie działa jak udane odpychanie: te same przeszkody, ogień, linki i strefy, a zablokowany cel zostaje i traci reakcję. Nie działa poza walką, w rozkazie ani w okazyjnym ataku. |
+| Nie przejdą | Trafiony zostaje na polu, z którego wychodził, i kończy ruch (niżej). |
+| Rozkaz | Akcja Brana i reakcja towarzysza, bez iskry. Towarzysz bije ze swojego pola wroga i bronią, które dają najwyższy wynik szansa × obrażenia (nie więcej niż PW celu), przy remisie pierwsze. `Legal` ma wpis `Rozkaz: Mira` na każdego przytomnego towarzysza na mapie, z rachunkiem i ostrzeżeniem `Cel: Szkielet.`; bez celu powód `Nikogo nie sięga.` |
+| Kształt czaru | Roztrzaskanie omija bohaterów, także rzucającą, ale nie postronnych ani rzeczy. `Game.blast` nie podaje ich pól. |
+| Zimny płomień | `Zapal`, `Podpal` i `Zgaś` z odległości do 12 pól w linii wzroku; w walce kosztuje akcję. `Zgaś` działa też na każdą rzecz, na której polu widać ogień: gasi pole, a rzecz zostaje. |
+| Echo | Kto nie obronił się przed Roztrzaskaniem i przeżył, traci reakcję do początku swojej następnej tury i ma w niej ruch 0, a sprint go nie przywraca. Atakować może. Z zasadzki trwa do pierwszej tury. |
+| Czytanie kości | Akcja i próba: wiedza ≥ 10 + czujność wroga, do 12 pól w linii wzroku, z pomocą i iskrą; porażka zabiera akcję. Sukces rozpoznaje do końca walki. |
+| Z cienia | „Nie widzi cię”: cel się nie spodziewa albo jego strona nie zna teraz pola, z którego pada cios. Każde trafienie jest wtedy krytyczne. |
+| Lekkie stopy | Własne kroki mają siłę 0, także po gruzie, i nie prowokują. W marszu hałasuje reszta drużyny. `Game.step_noise` i `MoveOption.provokes` mówią to samo. |
+| Znikam | Po ataku w swojej turze +3 pola ruchu, także po pudle. |
+| Linka | Akcja (można też poza walką): na wolnym sąsiednim polu bez ognia; pola podaje `Game.snares`. Drużyna ma w miejscu najwyżej jedną, nowa zdejmuje starą. Wróg jej nie widzi. Pierwszy, który na nią wejdzie, także odepchnięty i nasłuchujący, kończy ruch, a linka znika. Ogień ją przepala. |
+
+**Koniec ruchu** (Nie przejdą, Linka): ruch spada do 0 i w tej turze nie wraca nawet po sprincie; resztę tury można zagrać.
+
+**Zamiar** rozpoznanego wroga to to, co zrobiłby bot, gdyby właśnie zaczynała się tura wroga: `uderzy: Mira`, `strzeli: Mira`, `zapowie: Zimny krąg`, `podejdzie: Bran`, `szuka was` albo `czeka`, gdy nie ruszy się z miejsca i nie uderzy. Jest pusty, gdy wrogami nie gra bot.
+
+**Krytyk w podpowiedzi.** Rachunek ciosu podaje szansę na trafienie krytyczne (`crit`, z iskrą `spark_crit`): 5% i 9%, a z cienia tyle, ile na trafienie.
 
 ## 9. Opowieść
 
