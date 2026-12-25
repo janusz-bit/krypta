@@ -148,7 +148,7 @@ priv fn arena(place: str, entry: str, seeds: u32, share: i32) -> (i32, i32) need
             if !g.state.ending.is_empty() || g.state.place != at { break }
             let command = krypta.core.party_command(base.world, g.state, mut mind)
             g.log.clear()
-            krypta.core.perform(base.world, mut g, command) catch { krypta.core.Refusal { .. } => {} }
+            krypta.core.perform(base.world, mut g, command) catch { krypta.core.Refusal { why } => std.test.fail_msg(why) }
             let calm = !g.state.units.any { u => u.side == .Foes && u.up() && u.stance == .Alert }
             for r in g.log { tallies(mut score, base.world, r, calm) }
         }

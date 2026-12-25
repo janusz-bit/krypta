@@ -296,7 +296,7 @@ test "martwy wójt nie zamyka drogi do szuflady" {
         conjure(mut g, .Reveal { prop: "szuflada" })
         conjure(mut g, .Hurt { unit: "sobek", amount: 100 })
         let lines = tries(mut g, "mira", "Otwórz zamek: Szuflada wójta", .Success)
-        assert heard(lines, "Rachunki za dach.") && !heard(lines, "To moja szuflada.") && fact(g, "niedopalek") == 2
+        assert heard(lines, "żaden nie zapłacony") && !heard(lines, "To moja szuflada.") && fact(g, "niedopalek") == 2
     }
 }
 
@@ -312,7 +312,7 @@ test "wezwany wójt schodzi pod mur, sam przynosi niedopałek i może przejąć 
         let asked = g.state.clone()
         let _ = attempts(mut g, "To samo, co nam", .Success)
         let _ = descends(mut g)
-        assert heard(answer(mut g, "Wójcie, pora."), "leżał w szufladzie".replace("leżał", "Leżał")) && fact(g, "niedopalek") == 2
+        assert heard(answer(mut g, "Wójcie, pora."), "Leżał w szufladzie") && fact(g, "niedopalek") == 2
         assert odds(g, "Za murem byli żywi.").any { m => m.text == "wójt stoi obok" }
         lights_up(mut g)
         let _ = answer(mut g, "Warta trwa.")

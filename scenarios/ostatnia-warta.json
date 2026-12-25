@@ -676,7 +676,7 @@
         {
           "id": "n",
           "say": [
-            {"who": "bran", "text": "Wynieśli nas. We czterech, równo, jak na noszach."},
+            {"who": "bran", "text": "Wynieśli nas. Równo, krok w krok, jak na noszach."},
             {"who": "ilsa", "text": "W rozkazie stoi, że nikt nie wejdzie i nikt nie wyjdzie. O leżących nie ma słowa."},
             {"who": "mira", "text": "To mi wygląda na dziurę w przepisie. Lubię dziury.", "if": [{"type": "with", "hero": "mira"}]}
           ]
@@ -2188,7 +2188,7 @@
       "on": {"type": "zone", "zone": "wneki"},
       "if": [{"type": "no_foes"}],
       "unless": [{"type": "down", "unit": "bednarz"}, {"type": "down", "unit": "zielarka"}],
-      "do": [{"type": "say", "who": "bran", "text": "Kamyk w tamten koniec i pójdą za nim. Wszyscy naraz."}]
+      "do": [{"type": "say", "who": "bran", "text": "Jeden krok po tym gruzie i wstaną wszyscy. Dołem jest dłużej, ale ciszej."}]
     },
     {"id": "sznur", "on": {"type": "use", "prop": "sznur"}, "again": true, "do": [{"type": "noise", "at": [17, 3], "loud": 12}, {"type": "play", "scene": "dzwonek"}]},
     {
@@ -2411,7 +2411,7 @@
           "say": [
             {"who": "sobek", "text": "Grabarz zszedł w niedzielę. Mówiłem: Maciej, po co to ruszać. A on, że ktoś puka."},
             {"who": "bran", "text": "I nie poszedł pan za nim."},
-            {"who": "sobek", "text": "Zamknąłem, żeby nikt więcej nie poszedł. No co miałem."}
+            {"who": "sobek", "text": "Zamknąłem, żeby nikt więcej nie poszedł. No co miałem robić."}
           ]
         }
       ]
@@ -2727,7 +2727,7 @@
         {"type": "set", "fact": "niedopalek", "value": 2},
         {"type": "remember", "hero": "bran", "honoured": false, "text": "Zabraliście niedopałek z cudzej szuflady."},
         {"type": "remember", "hero": "mira", "honoured": true, "text": "Zabraliście z szuflady wójta to, co jej odebrał."},
-        {"type": "say", "who": "ilsa", "text": "Rachunki za dach. Ani jeden niezapłacony. I niedopałek, zawinięty w najstarszy."},
+        {"type": "say", "who": "ilsa", "text": "Rachunki za dach, żaden nie zapłacony. I niedopałek, zawinięty w najstarszy."},
         {"type": "play", "scene": "szuflada-wojt"}
       ]
     },
@@ -2798,7 +2798,7 @@
           "id": "n",
           "say": [
             {"who": "odzwierny", "text": "Daliście słowo i stoicie tutaj. Zapisujemy to codziennie, bo ładnie wygląda."},
-            {"who": "odzwierny", "text": "Kapitan stoi po ciemku. Gdyby było światło, zanieślibyśmy je sami. My wolno do muru."}
+            {"who": "odzwierny", "text": "Kapitan stoi po ciemku. Gdyby było światło, zanieślibyśmy je sami. Nam do muru wolno."}
           ],
           "choices": [
             {

@@ -227,7 +227,8 @@ priv fn wins(mut g: krypta.core.Game) -> Vec<krypta.core.Record> needs { std.tes
 }
 
 /// Bot gra do końca opowieści i oddaje każdy wpis dziennika. Pilnuje tego, co musi zajść w każdej grze z osobna:
-/// opowieść się kończy, i to nie ekranem klęski, sceny się nie zapętlają, a bot nie dostaje odmowy.
+/// opowieść się kończy, i to nie ekranem klęski, sceny się nie zapętlają, bot nie dostaje odmowy, a rozmowa mieści się na
+/// ekranie: najwyżej cztery odpowiedzi naraz.
 priv fn bot_plays(w: krypta.core.World, mut p: krypta.core.Play, seed: u32, hear: (krypta.core.Record) -> ()) needs { std.test.Asserts } {
     let mind = krypta.core.Mind.new(w, seed)
     let flaw = ""
@@ -235,8 +236,13 @@ priv fn bot_plays(w: krypta.core.World, mut p: krypta.core.Play, seed: u32, hear
         if !p.state.ending.is_empty() || !flaw.is_empty() { break }
         let command = krypta.core.party_command(w, p.state, mut mind)
         p.log.clear()
+        p.visits.clear()
         krypta.core.perform(w, mut p, command) catch { krypta.core.Refusal { why } => { flaw = "odmowa: $why" } }
         if p.looped { flaw = "sceny się zapętliły" }
+        if !p.visits.is_empty() && p.state.talk is .Some(talk) {
+            let shown = krypta.core.answers(w, p.state).len()
+            if shown > 4 { flaw = "$shown odpowiedzi naraz w scenie `${w.scenario.scenes[talk.scene].id}`" }
+        }
         for r in p.log { hear(r) }
     }
     if flaw.is_empty() && p.state.ending.is_empty() { flaw = "utknęła" }
