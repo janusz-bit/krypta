@@ -718,9 +718,7 @@
                 "dc": 13,
                 "factors": [
                   {"text": "knot był ucięty", "by": 2, "if": [{"type": "fact", "id": "ucieta"}]},
-                  {"text": "widzieliście, jak trzymała torbę", "by": 2, "if": [{"type": "fact", "id": "torba"}]},
-                  {"text": "macie świadka", "by": 4, "if": [{"type": "fact", "id": "wyznanie", "at_least": 1, "at_most": 1}]},
-                  {"text": "macie świadka", "by": 4, "if": [{"type": "fact", "id": "wyznanie", "at_least": 3, "at_most": 3}]}
+                  {"text": "widzieliście, jak trzymała torbę", "by": 2, "if": [{"type": "fact", "id": "torba"}]}
                 ]
               },
               "then": {
@@ -767,9 +765,7 @@
                 "dc": 13,
                 "factors": [
                   {"text": "knot był ucięty", "by": 2, "if": [{"type": "fact", "id": "ucieta"}]},
-                  {"text": "widzieliście, jak trzymała torbę", "by": 2, "if": [{"type": "fact", "id": "torba"}]},
-                  {"text": "macie świadka", "by": 4, "if": [{"type": "fact", "id": "wyznanie", "at_least": 1, "at_most": 1}]},
-                  {"text": "macie świadka", "by": 4, "if": [{"type": "fact", "id": "wyznanie", "at_least": 3, "at_most": 3}]}
+                  {"text": "widzieliście, jak trzymała torbę", "by": 2, "if": [{"type": "fact", "id": "torba"}]}
                 ]
               },
               "then": {
@@ -1499,7 +1495,7 @@
           "id": "przysiega",
           "say": [
             {"who": "bran", "text": "Słowo dane umarłemu to dalej słowo."},
-            {"who": "ilsa", "text": "Nie podpisuję niczego, czego nie sprawdziłam."},
+            {"who": "ilsa", "text": "Nie podpisuję niczego, czego nie sprawdziłam. Wolę stracić noc niż podpis."},
             {"who": "mira", "text": "Zakaz zawsze podnosi cenę. Moją też.", "if": [{"type": "with", "hero": "mira"}]}
           ],
           "choices": [
@@ -1572,11 +1568,17 @@
               "who": "bran",
               "text": "To będzie nasze słowo przeciw słowu wójta.",
               "if": [{"type": "fact", "id": "wyznanie", "at_least": 1, "at_most": 1}],
+              "unless": [{"type": "fact", "id": "wojt-wezwany"}, {"type": "down", "unit": "sobek"}]
+            },
+            {
+              "who": "bran",
+              "text": "Wójt już nie zaprzeczy. Ale i nie potwierdzi.",
+              "if": [{"type": "fact", "id": "wyznanie", "at_least": 1, "at_most": 1}, {"type": "down", "unit": "sobek"}],
               "unless": [{"type": "fact", "id": "wojt-wezwany"}]
             },
             {
               "who": "mira",
-              "text": "Do tej celi wchodzi się łatwo. Z wychodzeniem bywa różnie.",
+              "text": "Do celi warty wchodzi się łatwo. Z wychodzeniem bywa różnie.",
               "if": [{"type": "fact", "id": "wyznanie", "at_least": 2, "at_most": 2}, {"type": "with", "hero": "mira"}]
             },
             {
@@ -1682,7 +1684,7 @@
               },
               "fail": {
                 "say": [
-                  {"who": "odzwierny", "text": "Nie. Kapitan ogłosił zmarłych. Gdyby byli żywi, to my…"},
+                  {"who": "odzwierny", "text": "Nie. Kapitan ogłosił, że to zmarli. Gdyby byli żywi, to my…"},
                   {"who": "odzwierny", "text": "Musimy to policzyć od początku. Liczymy nocą."}
                 ],
                 "do": [{"type": "set", "fact": "uslyszal"}, {"type": "set", "fact": "czeka"}]
@@ -1796,7 +1798,13 @@
         {
           "text": "Mira obiecała Odźwiernemu, że wróci do celi pierwsza. Pyta, czy „pierwsza” znaczy „zaraz”.",
           "hero": "mira",
-          "if": [{"type": "fact", "id": "zakladniczka"}]
+          "if": [{"type": "fact", "id": "zakladniczka"}],
+          "unless": [{"type": "down", "unit": "odzwierny"}]
+        },
+        {
+          "text": "Mira obiecała Odźwiernemu, że wróci do celi pierwsza. Nie ma już komu tego sprawdzić, a ona dalej o tym pamięta.",
+          "hero": "mira",
+          "if": [{"type": "fact", "id": "zakladniczka"}, {"type": "down", "unit": "odzwierny"}]
         },
         {
           "text": "Niedopałek leży w notesie Ilsy. Mira co jakiś czas pyta, czy się nie pogniótł.",
@@ -1856,7 +1864,13 @@
         {
           "text": "Mira obiecała Odźwiernemu, że wróci do celi pierwsza. Pyta, czy „pierwsza” znaczy „zaraz”.",
           "hero": "mira",
-          "if": [{"type": "fact", "id": "zakladniczka"}]
+          "if": [{"type": "fact", "id": "zakladniczka"}],
+          "unless": [{"type": "down", "unit": "odzwierny"}]
+        },
+        {
+          "text": "Mira obiecała Odźwiernemu, że wróci do celi pierwsza. Nie ma już komu tego sprawdzić, a ona dalej o tym pamięta.",
+          "hero": "mira",
+          "if": [{"type": "fact", "id": "zakladniczka"}, {"type": "down", "unit": "odzwierny"}]
         },
         {
           "text": "Niedopałek leży w notesie Ilsy. Mira co jakiś czas pyta, czy się nie pogniótł.",

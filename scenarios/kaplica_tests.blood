@@ -233,7 +233,8 @@ test "rozmowy Brana i Ilsy: każda odpowiedź zostawia ślad" {
             let _ = answer(mut g, "Nie. Wieś")
             assert g.state.candles == 0
             let _ = does(mut g, "bran", "Porozmawiaj: o jego bramie")
-            assert heard(answer(mut g, way.0), way.1) && fact(g, "brama-brana") == way.2
+            let lines = answer(mut g, way.0)
+            assert heard(lines, way.1) && !heard(lines, "Dobra świeca") && fact(g, "brama-brana") == way.2
         }
         for way in [("Rodzina to nie dowód.", "powiecie to ładniej"), ("Może ktoś kazał", "Jak miał rozkaz, to nie zapisał")] {
             let g = asked()

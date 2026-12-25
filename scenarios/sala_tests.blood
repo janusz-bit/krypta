@@ -494,3 +494,42 @@ test "w sypialni leży ogarek, a dziewiąta prycza należy do kapitana" {
         assert heard(does(mut g, "bran", "Porozmawiaj: o gromnicy"), "Dziewięć prycz tam stoi")
     }
 }
+
+// --- Progi ------------------------------------------------------------------------------------------
+
+/// Próg z karty próby: wynik, którego trzeba na kości, i wszystko, co się do niej dodaje.
+priv fn threshold(p: krypta.core.Preview) -> i32 {
+    let kind: krypta.core.Kind = match p.who { "bran" => .Fighter, "ilsa" => .Wizard, "mira" => .Rogue, _ => .Villager }
+    let sum = p.need
+    if p.skill is .Some(skill) { sum += kind.stats().skills.of(skill) }
+    for m in p.modifiers { sum += m.by }
+    sum
+}
+
+priv fn bar(g: krypta.core.Game, text: str) -> i32 needs { std.test.Asserts } {
+    let index = numbered(g, text)
+    for c in replies(g) { if c.index == index && !c.previews.is_empty() { return threshold(c.previews[0]) } }
+    std.test.fail_msg("Odpowiedź „$text” nie ma próby.")
+    0
+}
+
+test "progi dróg przez bramę i zamków są takie, jak je wyceniono" {
+    provide { std.sys.Host } {
+        let g = before_gate([("wyznanie", 1), ("tropy", 1)])
+        let _ = speaks_up(mut g)
+        assert bar(g, "Za murem byli żywi.") == 14 && bar(g, "Gromnica sama nie zgasła.") == 14
+        let _ = answer(mut g, "Nic takiego.")
+        let _ = answer(mut g, "Otwórzcie.")
+        assert bar(g, "Przysięgamy. (Kłamiecie.)") == 13
+        let shy = before_gate([])
+        let _ = answer(mut shy, "Czego pilnujecie?")
+        assert bar(shy, "Jeśli leżą tam zmarli") == 12
+        let locks: Vec<(str, str, i32)> = [("kruchta", "Otwórz zamek: Krata", 12), ("sala-strozow", "Otwórz zamek: Kufer kapitana", 14)]
+        for lock in locks {
+            let there = below(1)
+            let _ = visit(mut there, lock.0, "")
+            let deeds = there.legal("mira").deeds
+            assert deeds.any { d => d.label == lock.1 && d.preview is .Some(p) && threshold(p) == lock.2 }
+        }
+    }
+}

@@ -126,7 +126,7 @@ Epilog składa się z faktów: los Miry, Macieja, wójta, kroniki i tego, co kto
 
 Żadna droga przez bramę nie jest darmowa: każda kosztuje noc, próbę, rzecz albo czyjąś wartość, a cena pada w rozmowie, zanim gracz wybierze. Trzy słowa z dylematu 4 i prawda stoją za odpowiedzią „Zanim przysięgniemy, posłuchajcie.”, bo na ekranie mieszczą się cztery odpowiedzi.
 
-**Kto może zginąć.** Więźniarka, wójt i Odźwierny giną od czaru drużyny. Każda scena i kwestia, która zakłada, że żyją, ma `down` w `unless`, a `gone_tests` dogrywa takie gry do końca i sprawdza, że nikt martwy się nie odzywa.
+**Kto może zginąć.** Więźniarka, wójt i Odźwierny giną od czaru drużyny. Każda scena i kwestia, która zakłada, że żyją, ma `down` w `unless`, a `gone_tests` sprawdza to na dwa sposoby: czyta warunki każdego zdania w pliku i dogrywa takie gry do końca.
 
 **Fakty.** Fakt bez wpisu w ostatniej kolumnie czeka na drugą połowę. Test pilnuje, że żadnego tu nie brakuje.
 
@@ -141,7 +141,7 @@ Epilog składa się z faktów: los Miry, Macieja, wójta, kroniki i tego, co kto
 | `mira` | jak dołączyła: 1 od razu, 2 po pytaniach, 3 zostawiona i zabrana później | rozmowy przy celi | Bran, Mira, epilog |
 | `zostawiona` | kazali jej czekać | `cela` | powrót do celi, Bran |
 | `zaciety` | próba otwarcia zamka się nie udała | `cela` | kwestia po otwarciu |
-| `pytali` | zapytali Mirę, za co siedzi, zanim otworzyli | `cela` | `mira-po-pytaniach` |
+| `pytali` | zapytali Mirę, za co siedzi, zanim otworzyli | `cela` | `mira-po-pytaniach`, `mira-od-reki` |
 | `torba` | zauważyli, że Mira coś ukrywa | `cela` | wstęp do wyznania, rozmowa o gromnicy: +2 |
 | `rytm` | Mira zna rytm pukania | `mira-zapamieta` | zeznanie: +2 |
 | `zwierzenie` | Mira jest gotowa mówić | otwarcie od razu, `torba`, noc albo wskazanie przez wójta | `wyznanie` |
@@ -169,9 +169,9 @@ Epilog składa się z faktów: los Miry, Macieja, wójta, kroniki i tego, co kto
 | `przysiega` | przysięgli, że nie podejdą do muru | `odzwierny` | Bran, Odźwierny, epilog |
 | `szczera` | mówili to poważnie; bez niej przysięga była kłamstwem | `odzwierny` | Bran, epilog |
 | `zastaw` | Odźwierny wziął świecę albo ich imiona | `odzwierny` | |
-| `przylapani` | złapał ich na kłamstwie | `odzwierny` | następna próba: −2 |
-| `odmowa` | odmówili przysięgi | `odzwierny` | `po-nocy` |
-| `czeka` | Odźwierny odłożył sprawę do rana | `odzwierny`, zdejmuje `noc` | `odzwierny-mysli`, `po-nocy` |
+| `przylapani` | złapał ich na kłamstwie | `odzwierny` | następna próba: −2, `odzwierny-mysli`, `po-nocy` |
+| `odmowa` | odmówili przysięgi | `odzwierny` | `po-nocy`, `odzwierny-mysli` |
+| `czeka` | Odźwierny odłożył sprawę do rana | `odzwierny`, zdejmuje `noc` | `odzwierny-mysli`, `po-nocy`, `po-nocy-prawdy` |
 | `brama` | jak ją otwarto: 1 przysięga, 2 prawda albo odmowa, 3 słowo z dylematu 4, 4 siła, 5 śmierć Odźwiernego; 0 zamknięta albo ominięta | rozmowy i sceny bramy | Bran, Odźwierny |
 | `odpukali` | odpukali zza bramy | `za-brama` | epilog |
 | `klotnia` | po pierwszej nocy: 1 nie wtrącali się, 2 racja Brana, 3 racja Ilsy | `klotnia` | Ilsa |
