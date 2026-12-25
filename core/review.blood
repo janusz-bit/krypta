@@ -64,9 +64,9 @@ priv fn review_place(place: Place, mut out: Vec<str>) {
     if width == 0 { return }
     let right = width.to_i64()
     let bottom = height.to_i64()
-    for entry in place.entries { on_map(mut out, here, "wejście", entry.id, entry.at, right, bottom) }
-    for prop in place.props { on_map(mut out, here, "rzecz", prop.id, prop.at, right, bottom) }
-    for unit in place.units { on_map(mut out, here, "istota", unit.id, unit.at, right, bottom) }
+    for entry in place.entries { check_spot(mut out, here, "wejście", entry.id, entry.at, right, bottom) }
+    for prop in place.props { check_spot(mut out, here, "rzecz", prop.id, prop.at, right, bottom) }
+    for unit in place.units { check_spot(mut out, here, "istota", unit.id, unit.at, right, bottom) }
     for zone in place.zones {
         let x = zone.at.x.to_i64()
         let y = zone.at.y.to_i64()
@@ -89,7 +89,7 @@ priv fn marked(map: Vec<str>) -> u64 {
     n
 }
 
-priv fn on_map(mut out: Vec<str>, here: str, what: str, id: str, at: Pos, right: i64, bottom: i64) {
+priv fn check_spot(mut out: Vec<str>, here: str, what: str, id: str, at: Pos, right: i64, bottom: i64) {
     let x = at.x.to_i64()
     let y = at.y.to_i64()
     if x < 0 || y < 0 || x >= right || y >= bottom { out.push("$here: $what `$id` na polu ${at.label()}, poza mapą.") }
@@ -113,15 +113,15 @@ priv fn review_scene(scene: Scene, mut out: Vec<str>) {
 priv fn aimed(effects: Vec<Effect>, name: str, mut out: Vec<str>) {
     for effect in effects {
         match effect {
-            .Spawn { unit } => bounded(mut out, name, "spawn", unit.at)
-            .Ignite { at } => bounded(mut out, name, "ignite", at)
-            .Noise { at, .. } => bounded(mut out, name, "noise", at)
+            .Spawn { unit } => check_field(mut out, name, "spawn", unit.at)
+            .Ignite { at } => check_field(mut out, name, "ignite", at)
+            .Noise { at, .. } => check_field(mut out, name, "noise", at)
             _ => {}
         }
     }
 }
 
-priv fn bounded(mut out: Vec<str>, name: str, effect: str, at: Pos) {
+priv fn check_field(mut out: Vec<str>, name: str, effect: str, at: Pos) {
     if at.x < 0 || at.x > FARTHEST || at.y < 0 || at.y > FARTHEST {
         out.push("$name: skutek `$effect` ma pole ${at.label()}, a pola mają numery od 0 do $FARTHEST.")
     }
