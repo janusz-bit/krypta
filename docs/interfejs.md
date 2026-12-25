@@ -43,7 +43,7 @@ Czynności: `Razem` / `Osobno`, `Pochodnia`, `Rzuć kamyk`, `Postój` (z ceną: 
 
 **Walka.** W pierwszej sekundzie: czyja tura, co jeszcze może zrobić, kto następny.
 Na górze pasek inicjatywy z wnękami 44 px. Wnęka drużyny ma łuk i pełny pasek PW, wnęka wroga płaski, wyszczerbiony szczyt i pasek w ukośne kreski. Wnęka działającego bohatera rośnie do 72 px i pokazuje `PW 18/28`, `KP 18` i świecę ruchu. Czynności: ataki, czar z komórkami (`2/3`), `Sprint`, `Odepchnij`, `Pomóż` albo `Podnieś`, `Kamyk`, czynność z talentu; główny przycisk `Zakończ turę`.
-Spacja nie kończy tury. Gdy coś zostało, wskazówka mówi `Bran ma jeszcze atak.` Powalony bohater: wnęka przechylona o 8° i słowo `powalony`. Zapowiedziany cios ma na posadzce kreskowane pola i podpis, np. `Zimny krąg`.
+Spacja nie kończy tury. Gdy coś zostało, wskazówka mówi `Bran ma jeszcze atak.` Leżący bohater: wnęka przechylona o 8° i słowo `leży`. Zapowiedziany cios ma na posadzce kreskowane pola i podpis, np. `Zimny krąg`.
 
 **Rozmowa.** W pierwszej sekundzie: kto mówi, czego chce, co mogę odpowiedzieć.
 Scena ciemnieje do 60%, kamera zwraca się na rozmówcę. Od 860 px kolumna 480 px z prawej, na telefonie arkusz na dolnych 60%. Kolejno: wnęka 72 px i imię, kwestia (1,375rem), wtrącenia drużyny (wnęka 48 px i zdanie), do czterech numerowanych odpowiedzi po co najmniej 56 px. Odpowiedź z próbą ma po prawej `Ilsa · 55%`. Niedostępna jest widoczna z powodem. Odnośnik `Wcześniej` otwiera dziennik.
@@ -69,7 +69,7 @@ Jeden wzór dla ciosu, zamka i perswazji.
 6. **Iskra:** przełącznik `Użyj iskry (masz 2)`; po włączeniu `Dwa rzuty, liczy się lepszy: 88%`.
 7. **`Rzuć`**, przy ciosie `Uderz`.
 
-Od 860 px karta ma 340 px i stoi z prawej nad paskiem, nigdy na celu. Na telefonie to arkusz do 280 px w miejscu paska, a kamera odsuwa cel nad niego.
+Od 860 px karta ma 340 px i stoi z prawej nad paskiem, nigdy na celu. Na telefonie to arkusz do 340 px w miejscu paska, a kamera odsuwa cel nad niego.
 
 **Najpierw spojrzenie, potem decyzja.** Mysz: hover pokazuje kartę i `65%` nad celem, klik rzuca. Dotyk: pierwsze dotknięcie otwiera kartę, drugie w ten sam cel albo `Rzuć` zatwierdza, dotknięcie obok anuluje. Klawiatura: Tab po celach od najbliższego, Enter rzuca, `I` przełącza iskrę, Esc anuluje.
 

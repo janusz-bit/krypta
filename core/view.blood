@@ -18,6 +18,8 @@ pub enum Mode { Explore, Battle, Talk, Over }
 pub struct Preview {
     /// Kto rzuca.
     pub who: str
+    /// Cecha próby; ciosy jej nie mają.
+    pub skill: Option<Skill> = .None
     /// Szansa na pełny sukces w procentach, bez iskry i z iskrą.
     pub chance: i32
     pub spark_chance: i32

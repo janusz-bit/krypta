@@ -1,8 +1,8 @@
 /// Opowieść: warunki, skutki, sceny, rozmowy i cele.
 ///
 /// Gniazdo: sygnatury są ostateczne, a silnik woła je we właściwej kolejności. Działają sceny na
-/// moment, warunek `fact`, skutki `say` i `set` oraz spełnianie celów. Rozmowy (`nodes`), pozostałe
-/// warunki i skutki dojdą razem z regułami z `docs/zasady.md` 9.
+/// moment, warunek `fact`, skutki `say`, `set`, zmiany rzeczy i podróż oraz spełnianie celów. Rozmowy
+/// (`nodes`), pozostałe warunki i skutki dojdą razem z regułami z `docs/zasady.md` 9.
 namespace krypta.core
 
 /// Czy zachodzi warunek. Nieobsłużony jeszcze warunek nie zachodzi.
@@ -23,7 +23,7 @@ pub fn holds(_w: World, s: State, needs: Vec<Cond>) -> bool { needs.all { c => m
 pub fn allows(w: World, s: State, needs: Vec<Cond>, unless: Vec<Cond>) -> bool { holds(w, s, needs) && !unless.any({ c => met(s, c) }) }
 
 /// Wykonuje jeden skutek.
-pub fn affect(_w: World, mut p: Play, effect: Effect) {
+pub fn affect(w: World, mut p: Play, effect: Effect) {
     match effect {
         .Say { who, text } => {
             let name = match p.state.find(who) { .Some(i) => p.state.units[i].name.clone(), .None => who.clone() }
@@ -31,6 +31,13 @@ pub fn affect(_w: World, mut p: Play, effect: Effect) {
             p.emit(.Said { who: who.clone(), name: move name, text: text.clone() }, true, move line)
         }
         .Set { fact, value } => p.state.set_fact(fact, value)
+        // Nieznane rzeczy i miejsca wyłapuje kontrola scenariusza; tu taki skutek po prostu nic nie robi.
+        .Light { prop, lit } => { let _ = set_lit(w, mut p, prop, lit) }
+        .Open { prop, open } => { let _ = set_open(w, mut p, prop, open) }
+        .Reveal { prop } => { let _ = reveal(w, mut p, prop) }
+        .Ignite { at } => ignite(w, mut p, at)
+        .Noise { at, loud } => noise(w, mut p, at, loud)
+        .Travel { place, entry } => { let _ = travel(w, mut p, place, entry) }
         _ => {}
     }
 }
