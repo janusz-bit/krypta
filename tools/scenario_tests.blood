@@ -23,7 +23,7 @@ priv fn on_disk(walks: str, scenario: str, options: Options) -> (Verdict, str) {
             if !walks.is_empty() { std.sys.write_text(WALKS, walks)? }
         } catch { std.sys.IoError { .. } => assert false }
         let got = judge(scenario, Options { path: "/gra/proba.json", ..options.clone() })
-        let left = if walks.is_empty() { "" } else { std.sys.Fs.read_text(WALKS) catch { _ => "plik przepadł" } }
+        let left = if walks.is_empty() { "" } else { std.sys.Fs.read_text(WALKS) catch { std.sys.IoError { .. } => "plik przepadł", std.Malformed { .. } => "plik zepsuty" } }
         (move got, move left)
     }
 }
