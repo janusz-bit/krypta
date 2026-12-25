@@ -182,3 +182,12 @@ Schemat danych: `core/content.blood`.
 5. Każdy krok marszu po kolei: kolizja, okazyjne ataki, przesunięcie, ogień, światło i wzrok, strefy, przerwanie.
 6. Przybysz z wyższą inicjatywą nie odbiera nikomu trwającej tury.
 7. Dwa skutki z jednej komendy mogą zależeć od siebie: `[spawn b, add_goal „pokonaj b”]` jest poprawne.
+
+## 13. Granice scenariusza
+
+Sprawdza je `review`, zanim ktokolwiek zbuduje świat: poza nimi rdzeń zjada całą pamięć albo się przepełnia.
+
+- Mapa od 8 do 32 pól w każdą stronę; od 1 do 12 miejsc i od 1 do 4 bohaterów.
+- W miejscu najwyżej 16 istot i 64 rzeczy, licząc te ze znaków mapy. Scen najwyżej 200.
+- `candles` 0-20, `sparks` 0-3, `director_budget` 0-50, `lock` i `hidden` 0-30, rozmiar zegara 2-12.
+- Wejścia, rzeczy, istoty i całe strefy leżą na mapie. Pola w skutkach `spawn`, `ignite` i `noise` (także w rozmowach) mają numery od 0 do 31.
