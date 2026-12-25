@@ -65,8 +65,10 @@ test "odmowa rdzenia to błąd narzędzia z jego zdaniem" {
         let _ = use_tool(mut lab, "start_mission", r#"{"id":"przyklad"}"#)?
         let dark = use_tool(mut lab, "act", r#"{"action":{"type":"torch","unit":"bran","lit":false}}"#)?
         assert dark == Told { text: "Pochodnia jest zgaszona.", failed: true }
-        let master = use_tool(mut lab, "direct", r#"{"effects":[{"type":"set","fact":"x"}]}"#)?
-        assert master.failed && master.text.contains("Mistrz gry")
+        // Mistrzowi gry nie wolno kończyć opowieści.
+        let master = use_tool(mut lab, "direct", r#"{"effects":[{"type":"finish","ending":"x"}]}"#)?
+        assert master.failed && !master.text.is_empty()
+        assert use_tool(mut lab, "get_state", "{}")?.text.contains("Wersja 2, widok: party.")
         let gone = use_tool(mut lab, "start_mission", r#"{"id":"nie-ma"}"#)?
         assert gone.failed && gone.text.contains("list_missions")
         let hero = use_tool(mut lab, "control", r#"{"who":"nikt","by":"agent"}"#)?
