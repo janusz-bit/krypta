@@ -232,20 +232,16 @@ async function pressTarget(p, prefix) {
   await p.key('Enter');
 }
 
-/// Prowadzi drużynę na pole rzeczy: z pól obok jest to jedna z ośmiu kombinacji strzałek, a dobra zmienia miejsce.
-async function walkTo(p, id) {
-  const near = async () => {
-    const thing = await marked(p, id);
-    const leader = await figure(p, await p.run("document.querySelector('.hero[aria-pressed=true]').id.replace('hero-', '')"));
-    return Math.hypot(leader.x - thing.x, leader.y - thing.y);
-  };
-  for (const way of [['ArrowRight'], ['ArrowRight', 'ArrowUp'], ['ArrowRight', 'ArrowDown'], ['ArrowUp'], ['ArrowDown'], ['ArrowLeft']]) {
-    for (const code of way) await p.key(code);
-    await p.key('Enter');
-    await idle(p);
-    if (await threatened(p) || await near() < 30) return;
-    await p.key('Escape');
-  }
+/// Prowadzi drużynę na pole samymi strzałkami. Kursor nie wychodzi za mapę, więc droga od rogu trafia zawsze,
+/// gdziekolwiek stoi prowadzący.
+async function walkTo(p, x, y) {
+  const press = async (code, times) => { for (let i = 0; i < times; i++) await p.key(code); };
+  await press('ArrowLeft', 32);
+  await press('ArrowUp', 32);
+  await press('ArrowRight', x);
+  await press('ArrowDown', y);
+  await p.key('Enter');
+  await idle(p);
 }
 
 /// Cała misja samą klawiaturą. `pause` dzieje się w połowie, przy otwartej kracie.
@@ -276,8 +272,7 @@ async function typeThrough(p, pause) {
   }, 240000);
   await pause();
   if (!await threatened(p)) {
-    // Kursor idzie strzałkami od prowadzącego do progu, a Enter prowadzi drużynę: kto otwierał, stoi obok kraty.
-    await walkTo(p, 'krata');
+    await walkTo(p, 7, 4);
     assert.ok(await threatened(p), 'z progu widać stróża');
   }
   await fight(p, async () => {
@@ -389,6 +384,19 @@ step('agent przy stole, dwie karty, zerwanie i powrót serwera w trakcie tury', 
   clean(a);
   clean(b);
 
+  // Zasłonięta karta zwalnia kanał, a po odsłonięciu dogania stół bez komunikatu.
+  const c = await browser.page({ ...SMALL, context: a.context, over: true });
+  const covered = await until('zasłonięta karta', async () => (await Promise.all([a, b].map(async p => await p.run('document.hidden') && p))).find(Boolean));
+  const stock = await covered.text('stock-candles');
+  await tool('direct', { effects: [{ type: 'supply', candles: 1 }] });
+  await c.close();
+  await covered.wait('odsłonięta karta', '!document.hidden');
+  await covered.wait('nowe zapasy', `document.getElementById('stock-candles').textContent !== ${JSON.stringify(stock)}`);
+  await idle(a);
+  await idle(b);
+  assert.equal(await a.text('bar'), await b.text('bar'));
+  assert.equal(await alert(covered), '');
+
   await stopServer();
   for (const p of [a, b]) await p.wait('komunikat o zerwaniu', "document.getElementById('alert').textContent.includes('Utracono połączenie')", 60000);
   const bar = await a.text('bar');
@@ -398,8 +406,10 @@ step('agent przy stole, dwie karty, zerwanie i powrót serwera w trakcie tury', 
     await idle(p);
   }
   assert.equal(await a.text('bar'), bar);
+  // Po restarcie serwer liczy wersje od nowa, z zapisu.
+  const last = await version();
   await b.press('act-end');
-  await until('tura po powrocie', async () => await version() > before + 1);
+  await until('tura po powrocie', async () => await version() > last);
   await idle(a);
   await idle(b);
   assert.equal(await a.text('bar'), await b.text('bar'));
@@ -408,7 +418,8 @@ step('agent przy stole, dwie karty, zerwanie i powrót serwera w trakcie tury', 
 
 step('przycisk, który wyrósł pod palcem, nie jest naciskany; dźwięk rusza po pierwszym geście', async browser => {
   await tool('start_mission', { id: MISSION, seed: 5 });
-  const p = await browser.page(SMALL);
+  // Na szerokim ekranie pasek kończy się przed kartą, więc pod nią jest plansza.
+  const p = await browser.page({ ...SMALL, width: 1900 });
   await p.send('Page.addScriptToEvaluateOnNewDocument', { source: `window.played = 0; const start = AudioBufferSourceNode.prototype.start;
     AudioBufferSourceNode.prototype.start = function (...a) { window.played++; return start.apply(this, a); };` });
   await open(p, `http://127.0.0.1:${port}/`);
@@ -428,8 +439,9 @@ step('przycisk, który wyrósł pod palcem, nie jest naciskany; dźwięk rusza p
   await until('Rzuć pod wskaźnikiem', () => p.spot('card-roll'));
   await p.point('mouseReleased', roll.x, roll.y, { button: 'left', clickCount: 1 });
   await idle(p);
+  // Kliknięcie należy do planszy, na której się zaczęło: zamyka kartę, a nic nie idzie do serwera.
   assert.equal(await version(), 2);
-  assert.ok(await has(p, 'card-roll'));
+  assert.equal(await has(p, 'card-roll'), false);
   await p.wait('dźwięki policzone i zagrane', 'played > 0', 60000);
   clean(p);
   await p.close();
@@ -467,7 +479,7 @@ try {
       const began = Date.now();
       try { await run(browser); } catch (error) {
         for (const [i, p] of browser.pages.entries()) {
-          console.error(`karta ${i}: ${JSON.stringify(await p.run("({ ...document.documentElement.dataset, wskazówka: document.getElementById('tip').textContent, karta: document.getElementById('card').textContent, pasek: document.getElementById('bar').textContent, fokus: document.activeElement?.id })"))}`, p.errors);
+          console.error(`karta ${i}: ${JSON.stringify(await p.run("({ ...document.documentElement.dataset, wskazówka: document.getElementById('tip')?.textContent, karta: document.getElementById('card')?.textContent, pasek: document.getElementById('bar')?.textContent, wczytywanie: document.getElementById('status')?.textContent, fokus: document.activeElement?.id })"))}`, p.errors);
           if (flag('--zrzuty')) await p.shot(join(flag('--zrzuty'), `blad-${i}.png`));
         }
         throw new Error(`${name}: ${error.message}`, { cause: error });

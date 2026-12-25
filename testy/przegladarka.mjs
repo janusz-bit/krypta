@@ -63,10 +63,11 @@ export async function launch() {
   return {
     /// Otwarte karty: po błędzie mówią, co było na ekranie.
     pages,
-    /// Nowa karta. `context` wspólny dla kart, które mają dzielić pamięć przeglądarki.
-    async page({ width = 1440, height = 900, touch = false, scale = 1, context } = {}) {
+    /// Nowa karta. `context` wspólny dla kart, które mają dzielić pamięć przeglądarki. Każda ma własne okno, więc
+    /// żadna nie jest ukryta, chyba że `over`: wtedy staje w oknie poprzedniej i ją zasłania.
+    async page({ width = 1440, height = 900, touch = false, scale = 1, context, over = false } = {}) {
       const browserContextId = context ?? (await send('Target.createBrowserContext')).browserContextId;
-      const { targetId } = await send('Target.createTarget', { url: 'about:blank', browserContextId });
+      const { targetId } = await send('Target.createTarget', { url: 'about:blank', browserContextId, newWindow: !over });
       const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
       const page = new Page((method, params) => send(method, params, sessionId), browserContextId);
       sessions.set(sessionId, message => page.hear(message));
