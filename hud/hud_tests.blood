@@ -312,6 +312,16 @@ test "wspomnienia w kaplicy nie zdradzają kierunku ani liczby" {
     assert part(krypta.hud.sample.chapel(), "bar").is_empty()
 }
 
+test "we wnęce kaplicy stoi rozmowa z jej osobą, a nie z sąsiadem" {
+    let f = krypta.hud.sample.chapel()
+    let i = f.legal.find_index({ l => l.unit == "bran" }) ?? 0
+    let k = f.legal[i].deeds.find_index({ d => d.action is .Talk { .. } }) ?? 0
+    // Bran nie ma dziś nic do powiedzenia, ale może porozmawiać z Ilsą.
+    f.legal[i].deeds[k].action = .Talk { unit: "bran", to: "ilsa" }
+    let camp = part(f, "camp")
+    assert !camp.contains(" id=\"camp-talk-bran\"") && camp.contains(" id=\"camp-talk-ilsa\"")
+}
+
 test "pamięta pokazuje najwyżej trzy ostatnie zdania" {
     let f = krypta.hud.sample.chapel()
     if f.view is .Some(v) {

@@ -244,8 +244,8 @@ priv fn assert_sane(g: Game) {
     let w = g.world.grids[g.state.place].w
     for u in party.units { assert fog[(u.at.y * w + u.at.x).to_u64()] == .Visible || u.hp == 0 }
     assert all.mode != .Battle || (!all.current.is_empty() && all.units.any({ u => u.side == .Foes && u.stance == .Alert }))
-    // Poza walką nikt nie czeka za progiem, a co stoi na planszy, stoi na podłodze.
-    assert all.waiting.is_empty() || all.mode == .Battle || all.mode == .Over
+    // Poza walką, także wstrzymaną rozmową, nikt nie czeka za progiem, a co stoi na planszy, stoi na podłodze.
+    assert all.waiting.is_empty() || g.state.battle is .Some(_) || all.mode == .Over
     for t in all.things { assert g.world.grids[g.state.place].tile(t.at) != .Wall }
     // Widok drużyny nie mówi nic o rzeczach i ogniu, których nie widać.
     for p in party.fires { assert fog[(p.y * w + p.x).to_u64()] == .Visible }

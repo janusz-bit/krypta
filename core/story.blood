@@ -1,89 +1,592 @@
-/// Opowieść: warunki, skutki, sceny, rozmowy i cele.
+/// Opowieść: warunki, skutki, sceny, rozmowy, cele i zakończenia (`docs/zasady.md` 9).
 ///
-/// Gniazdo: sygnatury są ostateczne, a silnik woła je we właściwej kolejności. Działają sceny na
-/// moment, warunek `fact`, skutki `say`, `set`, zmiany rzeczy i podróż oraz spełnianie celów. Rozmowy
-/// (`nodes`), pozostałe warunki i skutki dojdą razem z regułami z `docs/zasady.md` 9.
+/// Skutek z nieznaną rzeczą, istotą albo miejscem nic nie robi: takie błędy wyłapuje kontrola scenariusza,
+/// a mistrzowi gry odmawia `direct`.
 namespace krypta.core
 
-/// Czy zachodzi warunek. Nieobsłużony jeszcze warunek nie zachodzi.
-priv fn met(s: State, need: Cond) -> bool {
+/// Tyle scen może się uruchamiać jedna z drugiej. Głębiej `play` nic nie robi, a momenty czekają w kolejce.
+pub const MAX_NESTED: u64 = 8
+
+// --- Warunki ----------------------------------------------------------------------
+
+/// Czy zachodzi warunek.
+priv fn met(w: World, s: State, need: Cond) -> bool {
     match need {
         .Fact { id, at_least, at_most } => {
             let value = s.fact(id)
             if at_least is .None && at_most is .None { value != 0 } else { value >= (at_least ?? value) && value <= (at_most ?? value) }
         }
-        _ => false
+        .Down { unit } => defeated(s, unit)
+        .NoFoes => !s.units.any({ u => u.up() && u.side == .Foes && u.stance is .Alert | .Wary })
+        .PartyIn { zone } => party_in(w, s, zone)
+        .With { hero } => if s.hero(hero) is .Some(i) { s.units[i].along() && s.units[i].hp > 0 } else { false }
+        .Honoured { hero, times } => s.remembered(hero, true) >= times
+        .Wronged { hero, times } => s.remembered(hero, false) >= times
+        .GoalDone { goal } => s.quests.any({ q => q.done && q.goal.id == goal })
+        .At { place } => w.scenario.places[s.place].id == place
+        .Round { at_least } => if s.battle is .Some(b) { b.round >= at_least } else { false }
+        .Candles { at_least } => s.candles >= at_least
     }
 }
 
+/// Czy istota przegrała: bohater leży, a kto inny zginął, poddał się albo zniknął. Pamięta się też tych
+/// z innych miejsc. Kogo nigdy nie było, ten nie przegrał.
+priv fn defeated(s: State, id: str) -> bool {
+    for u in s.units { if u.id == id { return if u.side == .Party { u.along() && u.hp <= 0 } else { !u.up() || u.stance == .Yielded } } }
+    for board in s.boards { for u in board.away { if u.id == id { return !u.up() || u.stance == .Yielded } } }
+    false
+}
+
+priv fn party_in(w: World, s: State, zone: str) -> bool {
+    for z in w.scenario.places[s.place].zones {
+        if z.id == zone { return s.units.any({ u => u.side == .Party && u.up() }) && s.units.all({ u => u.side != .Party || !u.up() || z.contains(u.at) }) }
+    }
+    false
+}
+
 /// Czy zachodzą wszystkie warunki.
-pub fn holds(_w: World, s: State, needs: Vec<Cond>) -> bool { needs.all { c => met(s, c) } }
+pub fn holds(w: World, s: State, needs: Vec<Cond>) -> bool { needs.all { c => met(w, s, c) } }
 
 /// Czy coś jest dostępne: zachodzą wszystkie `needs` i żaden z `unless`.
-pub fn allows(w: World, s: State, needs: Vec<Cond>, unless: Vec<Cond>) -> bool { holds(w, s, needs) && !unless.any({ c => met(s, c) }) }
+pub fn allows(w: World, s: State, needs: Vec<Cond>, unless: Vec<Cond>) -> bool { holds(w, s, needs) && !unless.any({ c => met(w, s, c) }) }
 
-/// Wykonuje jeden skutek.
+// --- Skutki -----------------------------------------------------------------------
+
+/// Wykonuje jeden skutek. Może zmienić wszystko, łącznie z miejscem i końcem opowieści.
 pub fn affect(w: World, mut p: Play, effect: Effect) {
+    let here = w.grids[p.state.place]
     match effect {
-        .Say { who, text } => {
-            let name = match p.state.find(who) { .Some(i) => p.state.units[i].name.clone(), .None => who.clone() }
-            let line = "$name: „$text”"
-            p.emit(.Said { who: who.clone(), name: move name, text: text.clone() }, true, move line)
-        }
+        .Say { who, text } => speak(mut p, who, text)
         .Set { fact, value } => p.state.set_fact(fact, value)
-        // Nieznane rzeczy i miejsca wyłapuje kontrola scenariusza; tu taki skutek po prostu nic nie robi.
+        .Add { fact, by } => {
+            let value = p.state.fact(fact).saturating_add(by)
+            p.state.set_fact(fact, value)
+        }
+        .Tick { clock, by } => tick(w, mut p, clock, by)
+        .Remember { hero, honoured, text } => remember_choice(mut p, hero, honoured, text)
+        .Spawn { unit } => { let _ = try { summon(w, mut p, unit)?; true } catch { Refusal { .. } => false } }
+        .Remove { unit } => remove(w, mut p, unit)
+        .StandDown { unit } => stand_down(mut p, unit)
+        .Rouse { unit } => {
+            for i in 0..p.state.units.len() {
+                // Kto odstąpił, wraca do walki tylko wtedy, gdy scena mówi o nim wprost.
+                let called = if unit.is_empty() { p.state.units[i].stance != .Yielded } else { p.state.units[i].id == unit }
+                if called { rouse(w, mut p, i) }
+            }
+        }
+        .AddGoal { goal } => add_goal(mut p, goal)
+        .FinishGoal { goal } => {
+            if p.state.quests.find_index({ q => !q.done && q.goal.id == goal }) is .Some(i) { complete(w, mut p, i) }
+        }
+        .DropGoal { goal } => drop_goal(mut p, goal)
+        .Supply { candles, sparks } => supply(mut p, candles, sparks)
+        .Join { hero } => join(w, mut p, hero)
+        .Leave { hero } => leave(w, mut p, hero)
         .Light { prop, lit } => { let _ = set_lit(w, mut p, prop, lit) }
         .Open { prop, open } => { let _ = set_open(w, mut p, prop, open) }
         .Reveal { prop } => { let _ = reveal(w, mut p, prop) }
-        .Ignite { at } => ignite(w, mut p, at)
-        .Noise { at, loud } => noise(w, mut p, at, loud)
+        .Ignite { at } => if here.contains(at) { ignite(w, mut p, at) }
+        .Noise { at, loud } => if here.contains(at) { noise(w, mut p, at, loud) }
+        .Hurt { unit, amount } => hurt_or_heal(w, mut p, unit, amount)
+        .Milestone => {
+            if p.state.level < MAX_LEVEL {
+                p.state.level += 1
+                p.emit(.LevelReached(p.state.level), true, "Kamień milowy: w bezpiecznym miejscu każdy wybierze talent.")
+            }
+        }
         .Travel { place, entry } => { let _ = travel(w, mut p, place, entry) }
-        _ => {}
+        .Play { scene } => {
+            if w.scenario.scenes.find_index({ s => s.id == scene }) is .Some(i) && p.depth < MAX_NESTED && fits(w, p.state, i) { play(w, mut p, i) }
+        }
+        .Finish { ending } => conclude(w, mut p, ending)
     }
+}
+
+/// Skutki po kolei. Po końcu opowieści reszta przepada.
+priv fn affect_all(w: World, mut p: Play, effects: Vec<Effect>) {
+    for effect in effects {
+        if !p.state.ending.is_empty() { return }
+        affect(w, mut p, effect)
+    }
+}
+
+/// Kwestia: w dzienniku zawsze, a w trakcie rozmowy także na jej ekranie.
+priv fn speak(mut p: Play, who: str, text: str) {
+    let name = p.state.called(who)
+    if p.state.talk.clone() is .Some(talk) {
+        talk.said.push(Spoken { who: who.clone(), name: name.clone(), text: text.clone() })
+        p.state.talk = .Some(move talk)
+    }
+    let line = "$name: „$text”"
+    p.emit(.Said { who: who.clone(), name: move name, text: text.clone() }, true, move line)
+}
+
+/// Imię osoby, także z innego miejsca. Kto nie jest istotą, np. `Narrator`, nazywa się tak, jak go zapisano.
+priv fn State.called(s: State, who: str) -> str {
+    for u in s.units { if u.id == who { return u.name.clone() } }
+    for board in s.boards { for u in board.away { if u.id == who { return u.name.clone() } } }
+    who.clone()
+}
+
+/// Numer bohatera scenariusza, także takiego, który nie dołączył.
+pub fn State.hero(s: State, id: str) -> Option<u64> { s.units.find_index { u => u.side == .Party && u.id == id } }
+
+/// Przesuwa zegar w granicach jego rozmiaru. Moment pada wtedy, gdy zegar właśnie się zapełnił.
+priv fn tick(w: World, mut p: Play, id: str, by: i32) {
+    let .Some(i) = w.scenario.clocks.find_index({ c => c.id == id }) else { return }
+    let clock = w.scenario.clocks[i]
+    let old = p.state.clocks[i]
+    let now = std.num.clamp(old.saturating_add(by), 0, clock.size)
+    if now == old { return }
+    p.state.clocks[i] = now
+    p.emit(.ClockTicked { clock: id.clone(), value: now }, true, clock_line(clock, now))
+    if now == clock.size { trigger(w, mut p, .Clock(id.clone())) }
+}
+
+/// Stan zegara słowami, ten sam w dzienniku i w cenie noclegu.
+pub fn clock_line(clock: Clock, value: i32) -> str { "${clock.name}: $value z ${clock.size}." }
+
+/// Bohater zapamiętuje decyzję. Dziennik nie mówi, czy ją pochwala, a to samo zdanie nie waży dwa razy.
+priv fn remember_choice(mut p: Play, id: str, honoured: bool, text: str) {
+    let .Some(i) = p.state.hero(id) else { return }
+    if p.state.memories.any({ m => m.hero == id && m.text == text }) { return }
+    p.state.memories.push(Memory { hero: id.clone(), honoured, text: text.clone() })
+    let line = "${p.state.units[i].name} to zapamięta."
+    p.emit(.Remembered { hero: id.clone(), honoured, text: text.clone() }, true, move line)
+}
+
+/// Nowa istota wychodzi spod ziemi, a nie zza rogu.
+priv fn summon(w: World, mut p: Play, spawn: Spawn) fails { Refusal } {
+    let i = arrive(w, mut p, spawn)?
+    let id = p.state.units[i].id.clone()
+    let seen = p.state.units[i].seen
+    p.emit(.Risen(move id), seen, "")
+}
+
+/// Zabiera istotę z mapy, także w innym miejscu. Bohatera zabiera tylko `leave`.
+priv fn remove(w: World, mut p: Play, id: str) {
+    for u in mut p.state.units { if u.id == id && u.side != .Party { u.present = false } }
+    for board in mut p.state.boards { for u in mut board.away { if u.id == id { u.present = false } } }
+    let _ = look(w, mut p)
+}
+
+/// Wróg odstępuje od walki, a jego zapowiedź przepada. Pusty `id` to wszyscy w miejscu.
+priv fn stand_down(mut p: Play, id: str) {
+    for i in 0..p.state.units.len() {
+        let u = p.state.units[i]
+        if !u.up() || u.side != .Foes || u.stance == .Yielded || !(id.is_empty() || u.id == id) { continue }
+        break_threat(mut p, i)
+        p.state.units[i].stance = .Yielded
+        p.state.units[i].lure = .None
+        let line = "${p.state.units[i].name} odstępuje od walki."
+        let event = Event.Sensed { unit: p.state.units[i].id.clone(), stance: .Yielded }
+        let seen = p.state.units[i].seen
+        p.emit(move event, seen, move line)
+    }
+    for board in mut p.state.boards { for u in mut board.away { if u.id == id && u.up() && u.side == .Foes { u.stance = .Yielded } } }
+}
+
+/// Dodaje albo zabiera zapasy: świec nie bywa mniej niż zero, a iskier jest najwyżej trzy.
+priv fn supply(mut p: Play, candles: i32, sparks: i32) {
+    let had = p.state.candles
+    let held = p.state.sparks
+    p.state.candles = std.num.max(had.saturating_add(candles), 0)
+    p.state.sparks = std.num.clamp(held.saturating_add(sparks), 0, MAX_SPARKS)
+    let more = p.state.candles - had
+    let hotter = p.state.sparks - held
+    if more == 0 && hotter == 0 { return }
+    let parts: Vec<str> = []
+    if more != 0 { parts.push("świece ${signed(more)}") }
+    if hotter != 0 { parts.push("iskry ${signed(hotter)}") }
+    let line = "Zapasy: ${std.text.join(parts, ", ")}."
+    p.emit(.Supplied { candles: more, sparks: hotter }, true, move line)
+}
+
+priv fn signed(n: i32) -> str { if n < 0 { "−${n.abs()}" } else { "+$n" } }
+
+/// Bohater staje obok drużyny. Trwająca walka dopisze go do kolejki przy najbliższym kroku silnika.
+priv fn join(w: World, mut p: Play, id: str) {
+    let .Some(i) = p.state.hero(id) else { return }
+    if p.state.units[i].along() { return }
+    let entries = w.scenario.places[p.state.place].entries
+    let door = if entries.is_empty() { p.state.units[i].at } else { entries[0].at }
+    for u in p.state.units { if u.side == .Party && u.present { door = u.at; break } }
+    let at = free_near(w, p.state, door) ?? door
+    p.state.units[i].calm()
+    p.state.units[i].hp = std.num.max(p.state.units[i].hp, 1)
+    p.state.units[i].at = at
+    p.state.units[i].post = at
+    p.state.units[i].present = true
+    let line = "${p.state.units[i].name} dołącza do drużyny."
+    p.emit(.Joined(id.clone()), true, move line)
+    let _ = look(w, mut p)
+}
+
+/// Bohater odchodzi, także zza progu. Ostatni na mapie zostaje: bez niego nie byłoby kim grać.
+priv fn leave(w: World, mut p: Play, id: str) {
+    let .Some(i) = p.state.hero(id) else { return }
+    let last = p.state.units[i].present && p.state.units.count({ u => u.side == .Party && u.present }) < 2
+    if !p.state.units[i].along() || last { return }
+    p.state.units[i].present = false
+    p.state.units[i].out = false
+    p.state.units[i].calm()
+    let line = "${p.state.units[i].name} odchodzi z drużyny."
+    p.emit(.Left(id.clone()), true, move line)
+    let _ = look(w, mut p)
+}
+
+/// Rani albo leczy istotę; pusty `id` to cała przytomna drużyna. Leczenie nie stawia leżących na nogi.
+priv fn hurt_or_heal(w: World, mut p: Play, id: str, amount: i32) {
+    let place = p.state.place
+    let targets = [i for i in 0..p.state.units.len() if if id.is_empty() { p.state.units[i].side == .Party } else { p.state.units[i].id == id }]
+    for i in targets {
+        // Upadek pierwszego mógł uruchomić scenę, która zabrała resztę gdzie indziej.
+        if p.left(place) { return }
+        if !p.state.units[i].up() { continue }
+        if amount <= 0 { mend(mut p, i, if amount < -MAX_HEAL { MAX_HEAL } else { -amount }); continue }
+        let u = p.state.units[i]
+        let line = "${u.name}: $amount obr."
+        let event = Event.Hurt { unit: u.id.clone(), damage: amount, hp: std.num.max(u.hp - amount, 0) }
+        let seen = u.seen
+        p.emit(move event, seen, move line)
+        hurt(w, mut p, i, amount)
+    }
+}
+
+/// Więcej PW nie ma żadna istota.
+const MAX_HEAL: i32 = 1000
+
+/// Leczy przytomną istotę, najwyżej do maksimum.
+pub fn mend(mut p: Play, unit: u64, by: i32) {
+    let u = p.state.units[unit]
+    let gain = std.num.min(by, u.max_hp() - u.hp)
+    if gain <= 0 { return }
+    let hp = u.hp + gain
+    let line = "${u.name} odzyskuje $gain PW."
+    let event = Event.Healed { unit: u.id.clone(), hp }
+    let seen = u.seen
+    p.state.units[unit].hp = hp
+    p.emit(move event, seen, move line)
+}
+
+/// Kończy opowieść. Rozmowa i wszystko, co czekało, przepada.
+pub fn conclude(w: World, mut p: Play, ending: str) {
+    if !p.state.ending.is_empty() || ending.is_empty() { return }
+    if p.state.talk is .Some(_) { p.emit(.TalkEnded, true, "") }
+    p.state.talk = .None
+    p.state.waiting = []
+    p.state.due = []
+    p.state.ending = ending.clone()
+    let line = "Koniec: ${ending_title(w, ending)}."
+    p.emit(.Finished(ending.clone()), true, move line)
+}
+
+pub fn ending_title(w: World, ending: str) -> str {
+    for e in w.scenario.endings { if e.id == ending { return e.title.clone() } }
+    if ending == DEFEAT { "Klęska" } else { "Zwycięstwo" }
+}
+
+/// Zakończenia, które gra zna bez pomocy scenariusza.
+pub const DEFEAT: str = "defeat"
+const VICTORY: str = "victory"
+
+// --- Sceny ------------------------------------------------------------------------
+
+/// Czy scena może ruszyć teraz: jeszcze się nie odegrała albo ma `again`, a jej warunki zachodzą.
+pub fn fits(w: World, s: State, i: u64) -> bool {
+    let scene = w.scenario.scenes[i]
+    (!s.played[i] || scene.again) && allows(w, s, scene.needs, scene.unless)
+}
+
+/// Rozgrywa scenę: skutki od razu, a rozmowę zaraz potem albo po tej, która trwa.
+priv fn play(w: World, mut p: Play, i: u64) {
+    let scene = w.scenario.scenes[i]
+    // Przed skutkami, bo mogą uruchomić ten sam moment.
+    p.state.played[i] = true
+    p.depth += 1
+    affect_all(w, mut p, scene.effects)
+    if !scene.nodes.is_empty() && p.state.ending.is_empty() {
+        if p.asleep || p.state.talk is .Some(_) { p.state.waiting.push(i) } else { open_talk(w, mut p, i) }
+    }
+    p.depth -= 1
 }
 
 /// Szuka scen na podany moment i rozgrywa je. Reszta rdzenia woła to przez `trigger`, który czeka
 /// na koniec rozmowy.
 /// Scena może zmienić wszystko, łącznie z miejscem, więc po powrocie nie wolno ufać starym numerom.
+/// Po podróży szuka dalej tylko moment, który nie dotyczy miejsca (`Moment.local`).
 pub fn happen(w: World, mut p: Play, moment: Moment) {
+    if p.muted { return }
     let place = p.state.place
     for i in 0..w.scenario.scenes.len() {
-        let scene = w.scenario.scenes[i]
-        if scene.on != moment || (p.state.played[i] && !scene.again) || !allows(w, p.state, scene.needs, scene.unless) { continue }
-        // Przed skutkami, bo mogą uruchomić ten sam moment.
-        p.state.played[i] = true
-        for effect in scene.effects { if p.state.ending.is_empty() { affect(w, mut p, effect) } }
-        // Skutki po podróży należą do tej sceny, ale następnych scen moment już tu nie szuka.
-        if p.left(place) || moment is .Talk(_) | .Use(_) { return }
+        if w.scenario.scenes[i].on != moment || !fits(w, p.state, i) { continue }
+        play(w, mut p, i)
+        if !p.state.ending.is_empty() || (p.state.place != place && moment.local()) || moment is .Talk(_) | .Use(_) { return }
     }
 }
 
+// --- Rozmowa ----------------------------------------------------------------------
+
 /// Zaczyna rozmowę z istotą. O kimś, kogo drużyna nie widzi, odmowa mówi to samo, co o nieistniejącym.
-pub fn talk(_w: World, mut _p: Play, _unit: u64, _to: str) fails { Refusal } {
-    fail Refusal { why: "Nie da się jeszcze rozmawiać." }
+pub fn talk(w: World, mut p: Play, unit: u64, to: str) fails { Refusal } {
+    let s = p.state
+    let found = s.find(to)
+    let .Some(i) = found else { fail Refusal { why: "Nie widać osoby `$to`." } }
+    let other = s.units[i]
+    if !other.up() || !known(w, s, .Party)[i] { fail Refusal { why: "Nie widać osoby `$to`." } }
+    let safe = w.scenario.places[s.place].safe
+    if !safe && other.side == .Party { fail Refusal { why: "Z towarzyszem porozmawiacie w bezpiecznym miejscu." } }
+    if !safe && other.at.dist(s.units[unit].at) != 1 { fail Refusal { why: "Za daleko." } }
+    if subject(w, s, to) is .None { fail Refusal { why: "${other.name} nie ma wam teraz nic do powiedzenia." } }
+    trigger(w, mut p, .Talk(to.clone()))
+}
+
+/// Scena, od której zaczęłaby się teraz rozmowa z istotą.
+priv fn subject(w: World, s: State, who: str) -> Option<u64> {
+    for i in 0..w.scenario.scenes.len() {
+        if w.scenario.scenes[i].on is .Talk(unit) && unit == who && fits(w, s, i) { return .Some(i) }
+    }
+    .None
+}
+
+/// Rozmowy, które istota może teraz zacząć, gotowe do `Legal`: jeden wpis na rozmówcę, z tematem
+/// sceny w napisie, np. „Porozmawiaj: o odźwiernym”. W bezpiecznym miejscu bohater ma tu także siebie:
+/// od tego wpisu zaczyna się rozmowa z nim przy świecy.
+pub fn topics(w: World, s: State, unit: u64) -> Vec<Deed> {
+    let me = s.units[unit]
+    let safe = w.scenario.places[s.place].safe
+    let out: Vec<Deed> = []
+    if me.side != .Party || !me.up() || s.battle is .Some(_) { return out }
+    let aware = known(w, s, .Party)
+    for i in 0..s.units.len() {
+        let other = s.units[i]
+        if !aware[i] || !other.up() || (!safe && other.side == .Party) { continue }
+        let .Some(scene) = subject(w, s, other.id) else { continue }
+        let topic = w.scenario.scenes[scene].topic
+        let from = if safe { Option<Pos>.Some(me.at) } else { beside(w.grids[s.place], reach(w, s, unit, ANY_DISTANCE), other.at) }
+        out.push(Deed {
+            action: .Talk { unit: me.id.clone(), to: other.id.clone() }, label: "Porozmawiaj: ${if topic.is_empty() { other.name } else { topic }}"
+            from: from ?? me.at, reason: if from is .None { "Za daleko." } else { "" }
+        })
+    }
+    out
+}
+
+priv fn open_talk(w: World, mut p: Play, i: u64) {
+    let scene = w.scenario.scenes[i]
+    let with = if scene.on is .Talk(unit) { unit.clone() } else { "" }
+    p.state.talk = .Some(Talk { scene: i, node: 0, with: move with })
+    p.emit(.TalkStarted(scene.id.clone()), true, "")
+    enter(w, mut p, 0)
+}
+
+/// Wchodzi do węzła trwającej rozmowy: kwestie, potem skutki.
+priv fn enter(w: World, mut p: Play, node: u64) {
+    let .Some(talk) = p.state.talk.clone() else { return }
+    let scene = w.scenario.scenes[talk.scene]
+    talk.node = node
+    // Rozmowę spoza momentu `talk` podpisuje pierwszy, kto się w niej odezwie spoza drużyny.
+    if !(scene.on is .Talk(_)) && (talk.with.is_empty() || p.state.hero(talk.with) is .Some(_)) {
+        talk.with = partner(p.state, talk.with, [l.who.clone() for l in scene.nodes[node].say if allows(w, p.state, l.needs, l.unless)])
+    }
+    p.state.talk = .Some(move talk)
+    say_all(w, mut p, scene.nodes[node].say)
+    affect_all(w, mut p, scene.nodes[node].effects)
+}
+
+/// Rozmówca spośród mówiących: istota spoza drużyny, potem głos bez postaci, a na końcu `now` albo
+/// pierwszy z bohaterów.
+priv fn partner(s: State, now: str, speakers: Vec<str>) -> str {
+    for who in speakers { if s.find(who) is .Some(i) && s.units[i].side != .Party { return who.clone() } }
+    for who in speakers { if s.hero(who) is .None { return who.clone() } }
+    if now.is_empty() && !speakers.is_empty() { speakers[0].clone() } else { now.clone() }
+}
+
+priv fn say_all(w: World, mut p: Play, lines: Vec<Line>) {
+    for line in lines { if allows(w, p.state, line.needs, line.unless) { speak(mut p, line.who, line.text) } }
+}
+
+/// Przechodzi do węzła `next`, a bez niego kończy rozmowę i zaczyna następną z czekających.
+priv fn advance(w: World, mut p: Play, next: str) {
+    let .Some(talk) = p.state.talk else { return }
+    if w.scenario.scenes[talk.scene].nodes.find_index({ n => !next.is_empty() && n.id == next }) is .Some(node) { return enter(w, mut p, node) }
+    p.state.talk = .None
+    p.emit(.TalkEnded, true, "")
+    next_talk(w, mut p)
+}
+
+/// Zaczyna najstarszą z czekających rozmów.
+pub fn next_talk(w: World, mut p: Play) {
+    if p.state.waiting.is_empty() { return }
+    let scene = p.state.waiting[0]
+    p.state.waiting.drop_front(1)
+    open_talk(w, mut p, scene)
+}
+
+/// Dlaczego na tę odpowiedź nie ma teraz kto się zdobyć; pusty tekst, gdy ma.
+priv fn silenced(w: World, s: State, choice: Choice) -> str {
+    if choice.who.is_empty() { return if s.standing(w) { "" } else { "Nikt z was nie może odpowiedzieć." } }
+    absent(s, choice.who)
+}
+
+/// Dlaczego bohater nie może mówić: nie ma go albo leży.
+priv fn absent(s: State, hero: str) -> str {
+    let found = s.hero(hero)
+    let .Some(i) = found else { return "Nie ma tu: $hero." }
+    let u = s.units[i]
+    if u.up() { "" } else if u.fallen() { "${u.name} leży." } else { "Nie ma tu: ${u.name}." }
+}
+
+/// Rachunek próby bohatera w tej odpowiedzi. Podpowiedź i rzut biorą go stąd.
+priv fn reply_odds(w: World, s: State, unit: u64, choice: Choice, check: CheckSpec) -> Odds {
+    let factors = [Modifier { text: f.text.clone(), by: f.by } for f in check.factors if allows(w, s, f.needs, f.unless)]
+    attempt_odds(w, s, unit, check.skill, check.dc, factors, choice.cost is .Some(_))
+}
+
+/// Odpowiedzi, które widać teraz w rozmowie, z powodem przy niedostępnych. Gdy żadnej nie da się wybrać,
+/// zostaje samo „Dalej” z numerem 0, więc nikt nie utknie.
+pub fn answers(w: World, s: State) -> Vec<ChoiceView> {
+    let .Some(talk) = s.talk else { return [] }
+    let listed = replies(w, s, w.scenario.scenes[talk.scene].nodes[talk.node])
+    if listed.any({ c => c.locked.is_empty() }) { return listed }
+    [ChoiceView { index: 0, text: "Dalej", locked: "", stakes: [], previews: [] }]
+}
+
+/// Odpowiedzi węzła zapisane w scenariuszu, bez ukrytych.
+priv fn replies(w: World, s: State, node: Node) -> Vec<ChoiceView> {
+    let out: Vec<ChoiceView> = []
+    for i in 0..node.choices.len() {
+        let choice = node.choices[i]
+        let open = allows(w, s, choice.needs, choice.unless)
+        if !open && choice.locked.is_empty() { continue }
+        let locked = if open { silenced(w, s, choice) } else { choice.locked.clone() }
+        let previews: Vec<Preview> = []
+        if choice.check is .Some(check) && locked.is_empty() {
+            for u in 0..w.scenario.heroes.len() {
+                if !s.units[u].up() || !(choice.who.is_empty() || choice.who == s.units[u].id) { continue }
+                previews.push(attempt_preview(s.units[u].id, check.skill, reply_odds(w, s, u, choice, check)))
+                // Od najlepszej szansy, a przy równej pierwszeństwo ma wcześniejszy bohater.
+                let place = previews.len() - 1
+                while place > 0 && surer(previews[place], previews[place - 1]) {
+                    previews.swap(place, place - 1)
+                    place -= 1
+                }
+            }
+        }
+        out.push(ChoiceView { index: i.to_i32(), text: choice.text.clone(), locked: move locked, stakes: [stake_view(w, k.hero) for k in choice.stakes], previews: move previews })
+    }
+    out
+}
+
+priv fn surer(a: Preview, b: Preview) -> bool { a.chance > b.chance || (a.chance == b.chance && a.cost_chance > b.cost_chance) }
+
+/// Czyja to sprawa i jakiej wartości dotyczy. Kierunku nie zdradza.
+priv fn stake_view(w: World, id: str) -> StakeView {
+    let value = ""
+    for hero in w.scenario.heroes {
+        if hero.id != id { continue }
+        for v in w.scenario.values { if v.id == hero.value { value = v.name.clone() } }
+    }
+    StakeView { hero: id.clone(), value: move value }
 }
 
 /// Odpowiedź w trwającej rozmowie.
-pub fn choose(_w: World, mut _p: Play, _choice: i32, _hero: str, _spark: bool) fails { Refusal } {
-    fail Refusal { why: "Nikt teraz z wami nie rozmawia." }
+pub fn choose(w: World, mut p: Play, choice: i32, hero: str, spark: bool) fails { Refusal } {
+    let .Some(talk) = p.state.talk.clone() else { fail Refusal { why: "Nikt teraz z wami nie rozmawia." } }
+    let node = w.scenario.scenes[talk.scene].nodes[talk.node]
+    let listed = replies(w, p.state, node)
+    if !listed.any({ c => c.locked.is_empty() }) {
+        if choice != 0 { fail Refusal { why: "Nie ma odpowiedzi $choice. Zostało „Dalej” z numerem 0." } }
+        if spark { fail Refusal { why: NO_ROLL } }
+        hush(mut p)
+        return advance(w, mut p, node.next)
+    }
+    let .Some(k) = listed.find_index({ c => c.index == choice }) else {
+        fail Refusal { why: "Nie ma odpowiedzi $choice. Są: ${std.text.join(["${c.index}" for c in listed if c.locked.is_empty()], ", ")}." }
+    }
+    if !listed[k].locked.is_empty() { fail Refusal { why: listed[k].locked.clone() } }
+    let picked = node.choices[choice.to_u64()]
+    if !hero.is_empty() {
+        let why = absent(p.state, hero)
+        if !why.is_empty() { fail Refusal { why } }
+        if !picked.who.is_empty() && picked.who != hero { fail Refusal { why: "Tak odpowie tylko ${p.state.called(picked.who)}." } }
+    }
+    let .Some(check) = picked.check else {
+        if spark { fail Refusal { why: NO_ROLL } }
+        hush(mut p)
+        remember_all(mut p, picked)
+        return bear_out(w, mut p, picked.then)
+    }
+    let unit = p.state.hero(if hero.is_empty() { listed[k].previews[0].who } else { hero }) ?? 0
+    can_spark(p.state, unit, spark)?
+    // Rachunek powstaje przed wspomnieniami: decyzja, która kogoś zrazi, nie zmienia szansy, którą gracz widział.
+    let odds = reply_odds(w, p.state, unit, picked, check)
+    hush(mut p)
+    remember_all(mut p, picked)
+    let result = match attempt(mut p, unit, "odpowiada", odds, spark) {
+        .Triumph | .Success => Option.Some(picked.then.clone())
+        .Cost => picked.cost.clone()
+        .Failure => picked.failed.clone()
+    }
+    bear_out(w, mut p, result ?? Outcome {})
 }
 
-/// Sprawdza cele i zakończenia. Zwraca `true`, gdy coś się zmieniło; silnik pyta, aż przestanie.
+const NO_ROLL: str = "Tu nie ma rzutu."
+
+/// Czyści ekran rozmowy przed skutkiem nowej odpowiedzi.
+priv fn hush(mut p: Play) {
+    let .Some(talk) = p.state.talk.clone() else { return }
+    talk.said = []
+    p.state.talk = .Some(move talk)
+}
+
+priv fn remember_all(mut p: Play, choice: Choice) { for k in choice.stakes { remember_choice(mut p, k.hero, k.honoured, k.text) } }
+
+/// Co wynika z odpowiedzi: kwestie, skutki i następny węzeł.
+priv fn bear_out(w: World, mut p: Play, outcome: Outcome) {
+    say_all(w, mut p, outcome.say)
+    affect_all(w, mut p, outcome.effects)
+    if p.state.ending.is_empty() { advance(w, mut p, outcome.next) }
+}
+
+// --- Cele -------------------------------------------------------------------------
+
+/// Dopisuje cel. Znany identyfikator nic nie zmienia, więc scena może go podać drugi raz.
+priv fn add_goal(mut p: Play, goal: Goal) {
+    if p.state.quests.any({ q => q.goal.id == goal.id }) { return }
+    p.state.quests.push(Quest { goal: goal.clone() })
+    let line = "Nowy cel: ${goal.text}"
+    p.emit(.GoalAdded(goal.id.clone()), true, move line)
+}
+
+/// Skreśla niespełniony cel.
+priv fn drop_goal(mut p: Play, id: str) {
+    let .Some(i) = p.state.quests.find_index({ q => !q.done && q.goal.id == id }) else { return }
+    let line = "Cel już nieważny: ${p.state.quests[i].goal.text}"
+    p.state.quests.retain { q => q.done || q.goal.id != id }
+    p.emit(.GoalDropped(id.clone()), true, move line)
+}
+
+priv fn complete(w: World, mut p: Play, i: u64) {
+    let id = p.state.quests[i].goal.id.clone()
+    let line = "Cel spełniony: ${p.state.quests[i].goal.text}"
+    p.state.quests[i].done = true
+    p.emit(.GoalDone(id.clone()), true, move line)
+    trigger(w, mut p, .GoalDone(move id))
+}
+
+/// Sprawdza cele i zwycięstwo. Zwraca `true`, gdy coś się zmieniło; silnik pyta, aż przestanie.
 /// Cel bez warunków czeka na skutek `finish_goal`.
 pub fn check_goals(w: World, mut p: Play) -> bool {
     for i in 0..p.state.quests.len() {
         let quest = p.state.quests[i]
         if quest.done || quest.goal.done.is_empty() || !holds(w, p.state, quest.goal.done) { continue }
-        let id = quest.goal.id.clone()
-        let line = "Cel spełniony: ${quest.goal.text}"
-        p.state.quests[i].done = true
-        p.emit(.GoalDone(id.clone()), true, move line)
-        trigger(w, mut p, .GoalDone(move id))
+        complete(w, mut p, i)
         return true
     }
-    false
+    // Scena czekająca na koniec rozmowy może jeszcze dodać następny cel.
+    let settled = p.state.talk is .None && p.state.due.is_empty()
+    if !settled || !w.scenario.endings.is_empty() || p.state.quests.is_empty() || p.state.quests.any({ q => !q.done }) { return false }
+    conclude(w, mut p, VICTORY)
+    true
 }
-
-/// Rozmowy, które istota może teraz zacząć, gotowe do `Legal`: jeden wpis na rozmówcę, z tematem
-/// sceny w napisie, np. „Porozmawiaj: o odźwiernym”.
-pub fn topics(_w: World, _s: State, _unit: u64) -> Vec<Deed> { [] }

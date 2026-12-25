@@ -171,6 +171,8 @@ pub struct Deed {
     pub from: Pos
     /// Powód niedostępności; pusty, gdy czynność jest dozwolona.
     pub reason: str = ""
+    /// Cena słowami, np. „spala świecę” albo „Rany znikną. Mur pęka: 2 z 3.”; pusta, gdy nic nie kosztuje.
+    pub price: str = ""
     pub preview: Option<Preview> = .None
 }
 

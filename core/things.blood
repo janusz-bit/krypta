@@ -578,7 +578,7 @@ pub fn travel(w: World, mut p: Play, to: str, entry: str) -> bool {
     let into = w.scenario.places[there]
     let .Some(door) = into.entries.find_index({ e => entry.is_empty() || e.id == entry }) else { return false }
     let party = w.scenario.heroes.len()
-    let walking = [p.state.units[i].present || p.state.units[i].out for i in 0..party]
+    let walking = [p.state.units[i].along() for i in 0..party]
     p.state.battle = .None
     for i in 0..party {
         p.state.units[i].calm()

@@ -1,0 +1,243 @@
+/// Mistrz gry zmienia świat tylko w swoich granicach, a odmowa cofa całą komendę i mówi, co podać.
+namespace krypta.core
+
+const SPLIT_HALL: str = "############\n#.....#....#\n#.....#....#\n#..........#\n#.....#....#\n#.....#....#\n############"
+
+/// Dwie izby z przejściem. Bran stoi w zachodniej, kość śpi we wschodniej, a budżet wystarcza na trzy zagrożenia.
+priv fn directed() -> Game {
+    let sc = hall(SPLIT_HALL, at(1, 1), [hero("bran", .Fighter), hero("ilsa", .Wizard)], [foe("kosc", .Skeleton, 10, 5, .Asleep), foe("wojt", .Villager, 3, 5, .Watching)])
+    sc.places[0].props = [
+        PropSpec { id: "znicz", kind: .Brazier, at: at(5, 5) }, PropSpec { id: "krata", kind: .Door, at: at(6, 3), open: true, lock: 12 }
+        PropSpec { id: "skrytka", kind: .Chest, at: at(9, 1), hidden: 30 }
+    ]
+    sc.places[0].zones = [Zone { id: "strefa", at: at(3, 1), size: at(1, 1) }]
+    let next = sc.places[0].clone()
+    next.id = "obok"
+    next.units = [foe("dalszy", .Skeleton, 10, 5, .Asleep)]
+    next.zones = [Zone { id: "tam", at: at(3, 1), size: at(1, 1) }]
+    sc.places.push(move next)
+    sc.clocks = [Clock { id: "mur", name: "Mur pęka", size: 3 }]
+    sc.goals = [Goal { id: "cel", text: "Znajdź przejście." }]
+    sc.endings = [Ending { id: "koniec", title: "Koniec", lines: [] }]
+    let shut = says("zamknieta", .Rested)
+    shut.needs = [.Fact { id: "x" }]
+    sc.scenes = [
+        says("wizyta", .Rested), move shut, Scene { id: "final", on: .Rested, effects: [.Finish("koniec")] }
+        Scene { id: "posilki", on: .Down("cien"), effects: [.Spawn(foe("stroz", .Skeleton, 10, 1, .Alert))] }
+    ]
+    sc.director_budget = 3
+    fresh(sc, Setup { seed: 1 }).0
+}
+
+/// Powód odmowy. Żaden ze skutków nie może po niej zostać.
+priv fn denied(mut g: Game, effects: Vec<Effect>) -> str {
+    let before = g.checksum()
+    let why = try { let _ = g.apply(.Direct(effects.clone()))?; "" } catch { Refusal { why } => why }
+    assert !why.is_empty() && g.checksum() == before
+    why
+}
+
+priv fn grant(mut g: Game, effects: Vec<Effect>) -> Vec<Record> { run(mut g, .Direct(effects.clone())) }
+
+priv fn long_text(n: u64) -> str {
+    let out = ""
+    for _ in 0..n { out.push("ż") }
+    out
+}
+
+test "mistrz gry mówi, liczy i ustawia rzeczy" {
+    let g = directed()
+    let log = grant(mut g, [
+        .Say { who: "Głos", text: long_text(400) }, .Set { fact: "x", value: -999 }, .Add { fact: "x", by: 999 }, .Tick { clock: "mur", by: 2 }
+        .Supply { candles: 2, sparks: -1 }, .Light { prop: "znicz" }, .Open { prop: "krata", open: false }, .Reveal("skrytka"), .Noise { at: at(2, 2), loud: 12 }
+    ])
+    let v = g.view(.Party)
+    assert v.clocks[0].value == 2 && v.candles == 5 && v.sparks == 0 && g.state.fact("x") == 0 && log.any({ r => r.event is .Said { .. } })
+    let things = g.view(.Director).things
+    assert things[0].lit && !things[1].open && v.things.any({ t => t.id == "skrytka" })
+    let _ = grant(mut g, [.Rouse("kosc")])
+    assert g.view(.Director).mode == .Battle
+    let _ = grant(mut g, [.StandDown {}])
+    assert someone(g, "kosc").stance == .Yielded && g.view(.Party).mode == .Explore
+}
+
+test "mistrz gry nie rozstrzyga za gracza" {
+    let g = directed()
+    let banned: Vec<Effect> = [
+        .Finish("koniec"), .Travel { place: "obok" }, .Hurt { amount: 1 }, .Ignite(at(2, 2)), .Remove("wojt"), .Remember { hero: "bran", honoured: true, text: "x" }
+        .Milestone, .Join("ilsa"), .Leave("ilsa")
+    ]
+    for effect in banned { assert denied(mut g, [effect.clone()]).contains("Wolno: say, spawn,") }
+    // Zakazany skutek cofa też dozwolone, które stały przed nim.
+    let why = denied(mut g, [.Set { fact: "x" }, .Supply { candles: 1 }, .Milestone])
+    assert why.starts_with("Skutek 3: ")
+}
+
+test "granice liczb, tekstów i liczby skutków" {
+    let g = directed()
+    let many: Vec<Effect> = [.Set { fact: "x" } for _ in 0..11]
+    assert denied(mut g, many).contains("od 1 do 10") && denied(mut g, []).contains("od 1 do 10")
+    many.truncate(10)
+    let _ = grant(mut g, many)
+    assert denied(mut g, [.Say { who: "Głos", text: long_text(401) }]) == "Kwestia: od 1 do 400 znaków, a jest 401."
+    assert denied(mut g, [.Say { who: long_text(61), text: "x" }]).starts_with("Imię mówiącego: od 1 do 60") && denied(mut g, [.Say { who: "Głos", text: " " }]).starts_with("Kwestia")
+    assert denied(mut g, [.Set { fact: "x", value: 1000 }]).contains("od -999 do 999") && denied(mut g, [.Add { fact: "x", by: -1000 }]).contains("od -999 do 999")
+    let _ = grant(mut g, [.Set { fact: "x", value: 999 }])
+    assert denied(mut g, [.Add { fact: "x" }]).contains("a jest 1000")
+    for bad in ["", "Duże", "ze spacją", long_text(3), "a_b"] { assert denied(mut g, [.Set { fact: bad.clone() }]).starts_with("Identyfikator to 1-60") }
+    assert denied(mut g, [.Supply { candles: 3 }]).starts_with("Zmiana świec: od -1 do 2") && denied(mut g, [.Supply { sparks: -2 }]).starts_with("Zmiana iskier")
+    assert denied(mut g, [.Noise { at: at(40, 2), loud: 3 }]).contains("Kolumny: 0-11") && denied(mut g, [.Noise { at: at(2, 2), loud: 13 }]).contains("od 1 do 12")
+}
+
+test "nieznana rzecz, istota, scena, zegar albo cel: odmowa mówi, co podać" {
+    let g = directed()
+    let wrong: Vec<(Effect, str)> = [
+        (.Tick { clock: "x" }, "Do wyboru: `mur`."), (.Light { prop: "krata" }, "Do wyboru: `znicz`."), (.Open { prop: "x" }, "Do wyboru: `krata`, `skrytka`.")
+        (.Reveal("znicz"), "Do wyboru: `skrytka`."), (.Rouse("wojt"), "Do wyboru: `kosc`."), (.StandDown("dalszy"), "Do wyboru: `kosc`.")
+        (.FinishGoal("x"), "Do wyboru: `cel`."), (.DropGoal("x"), "Do wyboru: `cel`."), (.Play("x"), "Do wyboru: `wizyta`, `final`, `posilki`.")
+        (.Play("zamknieta"), "warunki nie zachodzą")
+        (.AddGoal(Goal { id: "b", text: "B", done: [.PartyIn("x")] }), "Do wyboru: `strefa`, `tam`.")
+        (.AddGoal(Goal { id: "b", text: "B", done: [.Down("x")] }), "`bran`, `ilsa`, `kosc`, `wojt`, `dalszy`")
+        (.AddGoal(Goal { id: "b", text: "B", done: [.With("wojt")] }), "Do wyboru: `bran`, `ilsa`.")
+        (.AddGoal(Goal { id: "b", text: "B", done: [.GoalDone("x")] }), "Do wyboru: `cel`."), (.AddGoal(Goal { id: "b", text: "B", done: [.At("x")] }), "Do wyboru: `sala`, `obok`.")
+        (.AddGoal(Goal { id: "cel", text: "B" }), "już jest"), (.AddGoal(Goal { id: "b", text: long_text(121) }), "od 1 do 120")
+    ]
+    for pair in wrong {
+        let why = denied(mut g, [pair.0.clone()])
+        assert why.contains(pair.1)
+    }
+    let _ = grant(mut g, [.Play("wizyta")])
+    assert denied(mut g, [.Play("wizyta")]).contains("już była")
+}
+
+test "drzwi nie zamkną się na kimś, a ostatniego celu nie można skreślić" {
+    let g = directed()
+    g.state.units[0].at = at(6, 3)
+    assert denied(mut g, [.Open { prop: "krata", open: false }]).contains("ktoś stoi")
+    assert denied(mut g, [.DropGoal("cel")]).contains("ostatni niespełniony cel")
+    let _ = grant(mut g, [.AddGoal(Goal { id: "b", text: "Drugi" }), .DropGoal("cel")])
+    assert [q.id.clone() for q in g.view(.Party).goals] == ["b"]
+    let _ = grant(mut g, [.FinishGoal("b")])
+    assert g.view(.Party).goals[0].done && denied(mut g, [.DropGoal("b")]).contains("nie ma żadnych do wyboru")
+}
+
+test "przybysz kosztuje, a następny skutek może się już do niego odnosić" {
+    let g = directed()
+    let _ = grant(mut g, [.Spawn(foe("cichy", .SkeletonMage, 8, 5, .Asleep)), .AddGoal(Goal { id: "b", text: "Pokonaj cichego.", done: [.Down("cichy")] })])
+    let v = g.view(.Director)
+    assert v.budget == 1 && someone(g, "cichy").at == at(8, 5) && someone(g, "cichy").stance == .Alert && v.goals.len() == 2 && v.mode == .Battle
+    assert denied(mut g, [.Spawn(foe("drugi", .SkeletonMage, 9, 1, .Alert))]) == "To zagrożenie 2, a w budżecie zostało 1."
+    let _ = grant(mut g, [.StandDown("cichy")])
+    assert g.view(.Party).goals[1].done
+    // Postronny nic nie kosztuje.
+    let _ = grant(mut g, [.Spawn(foe("babka", .Villager, 10, 1, .Watching))])
+    assert g.view(.Director).budget == 1 && someone(g, "babka").side == .Others
+}
+
+test "przybysz nie zajmie cudzego imienia, strony drużyny ani złego pola" {
+    let g = directed()
+    // Imiona: żywych tu, żywych gdzie indziej, bohatera, z momentu sceny i ze skutku, którego jeszcze nie było.
+    for id in ["kosc", "dalszy", "bran", "cien", "stroz"] { assert denied(mut g, [.Spawn(foe(id, .Skeleton, 9, 5, .Alert))]).contains("jest zajęty") }
+    assert denied(mut g, [.Spawn(foe("Nowy", .Skeleton, 9, 5, .Alert))]).starts_with("Identyfikator to 1-60")
+    let named = foe("nowy", .Skeleton, 9, 5, .Alert)
+    named.name = long_text(61)
+    assert denied(mut g, [.Spawn(move named)]).starts_with("Nazwa istoty: od 1 do 60")
+    assert denied(mut g, [.Spawn(foe("nowy", .Fighter, 9, 5, .Alert))]).contains("`foes` albo `others`")
+    let knight = foe("nowy", .Fighter, 9, 5, .Alert)
+    knight.side = .Some(.Foes)
+    assert denied(mut g, [.Spawn(move knight)]).contains("skeleton_captain")
+    // Na widoku, w murze, na kimś i poza mapą.
+    for spot in [at(4, 4), at(6, 1), at(10, 5)] {
+        let why = denied(mut g, [.Spawn(foe("nowy", .Skeleton, spot.x, spot.y, .Alert))])
+        assert why.contains("poza wzrokiem drużyny") && why.contains("Najbliższe takie: [")
+    }
+    assert denied(mut g, [.Spawn(foe("nowy", .Skeleton, 99, 1, .Alert))]).contains("poza mapą")
+    // Za kratą zamkniętą na zamek nie ma drogi do drużyny, a za samymi drzwiami jest, choć nie w progu.
+    let shut = directed()
+    shut.state.boards[0].things[1].open = false
+    shut.state.boards[0].things[1].lock = 0
+    assert denied(mut shut, [.Spawn(foe("nowy", .Skeleton, 6, 3, .Alert))]).contains("Najbliższe takie: [")
+    let _ = grant(mut shut, [.Spawn(foe("nowy", .Skeleton, 9, 5, .Alert))])
+    let _ = grant(mut g, [.Open { prop: "krata", open: false }])
+    assert denied(mut g, [.Spawn(foe("nowy", .Skeleton, 9, 5, .Alert))]).contains("Teraz nie ma takiego.")
+}
+
+test "scena mistrza gry może skończyć opowieść, ale potem nic już nie następuje" {
+    let g = directed()
+    assert denied(mut g, [.Play("final"), .Set { fact: "x" }]).starts_with("Skutek 2: Poprzedni skutek kończy opowieść")
+    let _ = grant(mut g, [.Set { fact: "x" }, .Play("final")])
+    assert g.view(.Party).mode == .Over && denied(mut g, [.Set { fact: "x" }]) == "Opowieść już się skończyła."
+}
+
+test "kwestia mistrza gry w trakcie rozmowy trafia na jej ekran" {
+    let g = at_the_gate(1, [], [])
+    let _ = grant(mut g, [.Say { who: "Głos", text: "Nie wierzcie mu." }])
+    let words = spoken(g)
+    assert words[words.len() - 1] == "Nie wierzcie mu."
+}
+
+test "przybysz nie weźmie nazwy rzeczy ze znaku mapy ani celu" {
+    let sc = hall("############\n#.....#....#\n#.....+....#\n#..o..#....#\n############", at(1, 1), [hero("bran", .Fighter)], [])
+    let next = sc.places[0].clone()
+    next.id = "obok"
+    next.map[3] = "#....o#....#"
+    sc.places.push(move next)
+    sc.goals = [Goal { id: "cel", text: "Cel" }]
+    sc.director_budget = 3
+    let (g, _) = fresh(sc, Setup { seed: 1 })
+    let _ = grant(mut g, [.AddGoal(Goal { id: "nocny", text: "Drugi" })])
+    // Tu, w innym miejscu i u mistrza gry.
+    for id in ["drzwi-6-2", "skrzynie-3-3", "skrzynie-5-3", "nocny", "cel"] { assert denied(mut g, [.Spawn(foe(id, .Skeleton, 9, 1, .Alert))]).contains("jest zajęty") }
+    let _ = grant(mut g, [.Spawn(foe("nowy", .Skeleton, 9, 1, .Alert))])
+}
+
+test "warunek celu, który nie może się zdarzyć, to odmowa" {
+    let g = directed()
+    let wrong: Vec<(Cond, str)> = [
+        (.Fact { id: "x", at_least: .Some(3), at_most: .Some(2) }, "`at_least` nie może być większe"), (.Fact { id: "x", at_least: .Some(1000) }, "od -999 do 999")
+        (.Fact { id: "x", at_most: .Some(-1000) }, "od -999 do 999"), (.Round(0), "Runda: od 1 do 50"), (.Round(51), "Runda: od 1 do 50")
+        (.Honoured { hero: "bran", times: 0 }, "od 1 do 50"), (.Wronged { hero: "bran", times: 51 }, "od 1 do 50")
+        (.Candles(-1), "Liczba świec: od 0 do 20"), (.Candles(21), "Liczba świec: od 0 do 20")
+    ]
+    for pair in wrong { assert denied(mut g, [.AddGoal(Goal { id: "b", text: "B", done: [pair.0.clone()] })]).contains(pair.1) }
+    let edge: Vec<Cond> = [
+        .Fact { id: "x", at_least: .Some(-999), at_most: .Some(-999) }, .Fact { id: "x", at_most: .Some(999) }, .Round(50), .Round(1), .Honoured { hero: "bran", times: 50 }
+        .Wronged { hero: "bran" }, .Candles(20), .Candles(0), .NoFoes, .At("obok")
+    ]
+    let crowd = edge.clone()
+    crowd.push(.NoFoes)
+    assert denied(mut g, [.AddGoal(Goal { id: "b", text: "B", done: move crowd })]).contains("najwyżej 10 warunków")
+    // Dziesięć warunków na skraju zakresu i cel, który skończy dopiero `finish_goal`.
+    let _ = grant(mut g, [.AddGoal(Goal { id: "b", text: "B", done: move edge }), .AddGoal(Goal { id: "c", text: "C" }), .FinishGoal("c")])
+    assert [q.done for q in g.view(.Party).goals] == [false, false, true]
+}
+
+test "postronny szkielet nie kosztuje nic, także bez budżetu" {
+    let g = directed()
+    g.state.budget = 0
+    let friend = foe("dobry", .SkeletonCaptain, 8, 5, .Watching)
+    friend.side = .Some(.Others)
+    let _ = grant(mut g, [.Spawn(move friend)])
+    assert g.view(.Director).budget == 0 && someone(g, "dobry").side == .Others && g.view(.Party).mode == .Explore
+    assert denied(mut g, [.Spawn(foe("zly", .Skeleton, 9, 4, .Alert))]).contains("zostało 0")
+}
+
+test "teksty mistrza gry nie mają znaków sterujących ani odwracających kierunek" {
+    let g = directed()
+    for c in ["\n", "\t", "\u{0}", "\u{1f}", "\u{7f}", "\u{9f}", "\u{2028}", "\u{2029}", "\u{202a}", "\u{202e}", "\u{2066}", "\u{2069}"] {
+        let bad = "a${c}b"
+        let named = foe("nowy", .Skeleton, 9, 5, .Alert)
+        named.name = bad.clone()
+        for effect in [Effect.Say { who: "Głos", text: bad.clone() }, .Say { who: bad.clone(), text: "x" }, .AddGoal(Goal { id: "b", text: bad.clone() }), .Spawn(named.clone())] {
+            assert denied(mut g, [effect.clone()]).contains("bez znaków sterujących")
+        }
+    }
+    let _ = grant(mut g, [.Say { who: "Głos", text: "Zażółć „gęślą” – jaźń… ⚔ \u{2027}\u{202f}\u{2065}\u{206a}\u{a0}" }])
+}
+
+test "odmowa podaje najbliższe dobre pole, a zegar ma granice jak fakt" {
+    let g = directed()
+    let why = denied(mut g, [.Spawn(foe("nowy", .Skeleton, 11, 1, .Alert))])
+    assert why.contains("Najbliższe takie: [10, 1].")
+    assert denied(mut g, [.Tick { clock: "mur", by: 1000 }]).starts_with("Zmiana zegara: od -999 do 999") && denied(mut g, [.Tick { clock: "mur", by: -1000 }]).contains("a jest -1000")
+}
