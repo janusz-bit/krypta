@@ -1,0 +1,145 @@
+/// Podróż między miejscami oraz światło, drzwi i ukryte rzeczy, które zmienia opowieść.
+namespace krypta.core
+
+/// Dwoje bohaterów i dwa miejsca: sala ze strażnikiem i bezpieczna kaplica z dwoma wejściami.
+priv fn two_places(units: Vec<Spawn>) -> Scenario {
+    let sc = hall(OPEN, at(1, 1), [hero("bran", .Fighter), hero("ilsa", .Wizard)], units.clone())
+    let chapel = Place {
+        id: "kaplica", name: "Kaplica", map: OPEN.lines(), safe: true
+        entries: [Entry { id: "drzwi", at: at(5, 3) }, Entry { id: "schody", at: at(10, 6) }]
+        units: [foe("stroz", .Villager, 5, 5, .Watching)]
+    }
+    sc.places.push(move chapel)
+    sc
+}
+
+priv fn started(sc: Scenario) -> (World, Play) {
+    let Game { world, state } = move fresh(sc, Setup { seed: 4 }).0
+    (move world, Play { state: move state })
+}
+
+priv fn spot_of(s: State, id: str) -> Pos {
+    assert s.find(id) is .Some(_)
+    s.units[s.find(id) ?? 0].at
+}
+
+test "miejsce pamięta, co się w nim stało, a wrogowie wracają na posterunki" {
+    let sc = two_places([foe("kosc", .Skeleton, 10, 6, .Asleep), foe("czujny", .SkeletonArcher, 10, 4, .Asleep)])
+    sc.places[0].props = [PropSpec { id: "skrzynie", kind: .Crates, at: at(6, 6) }]
+    let (w, p) = started(sc)
+    smash(w, mut p, 0)
+    // Szukając drużyny, obaj zamienili się posterunkami.
+    p.state.units[2].at = at(10, 4)
+    p.state.units[2].hp = 5
+    p.state.units[2].stance = .Wary
+    p.state.units[2].lure = .Some(at(2, 2))
+    p.state.units[3].at = at(10, 6)
+    p.state.units[3].stance = .Wary
+    p.log.clear()
+    assert travel(w, mut p, "kaplica", "")
+    assert p.state.place == 1 && p.state.refuge == 1 && p.state.boards[1].visited
+    assert [u.id.clone() for u in p.state.units] == ["bran", "ilsa", "stroz"]
+    assert spot_of(p.state, "bran") == at(5, 3) && spot_of(p.state, "ilsa").dist(at(5, 3)) == 1
+    assert p.log[0].event == .Travelled("kaplica") && p.log[0].line == "Wchodzicie: Kaplica."
+    let left = p.state.boards[0].away
+    assert left[0].at == at(10, 6) && left[0].hp == 5 && left[0].stance == .Watching && left[0].lure is .None
+    assert left[1].at == at(10, 4) && left[1].stance == .Watching
+    assert travel(w, mut p, "sala", "wejscie")
+    assert p.state.place == 0 && p.state.refuge == 1
+    assert [u.id.clone() for u in p.state.units] == ["bran", "ilsa", "kosc", "czujny"]
+    assert spot_of(p.state, "kosc") == at(10, 6) && p.state.units[2].hp == 5
+    assert p.state.boards[0].things[0].gone && p.state.boards[1].away.len() == 1
+}
+
+test "podróż w trakcie walki kończy ją bez zwycięstwa, a leżący wstaje z raną" {
+    let sc = two_places([foe("kosc", .Skeleton, 6, 1, .Alert)])
+    let Game { world, state } = move duel(sc, "bran")
+    let p = Play { state: move state }
+    p.state.units[1].hp = 0
+    p.state.units[1].helped = true
+    p.state.units[2].threat = .Some(Threat { name: "Próba", tiles: [at(1, 1)], dice: BURN })
+    assert travel(world, mut p, "kaplica", "schody")
+    assert p.state.battle is .None && !p.log.any({ r => r.event is .BattleWon })
+    assert p.state.units[1].hp == 1 && p.state.units[1].wounds == 1 && !p.state.units[1].helped
+    assert spot_of(p.state, "bran") == at(10, 6)
+    let left = p.state.boards[0].away[0]
+    assert left.at == at(6, 1) && left.stance == .Watching && left.threat is .None && !left.seen
+}
+
+test "kto nie dołączył do drużyny, nie pojawia się po podróży" {
+    let sc = two_places([])
+    sc.heroes[1].present = false
+    let (w, p) = started(sc)
+    assert travel(w, mut p, "kaplica", "")
+    assert p.state.units[0].present && !p.state.units[1].present
+}
+
+test "nieznane miejsce albo wejście niczego nie zmienia" {
+    let (w, p) = started(two_places([foe("kosc", .Skeleton, 6, 1, .Alert)]))
+    let before = p.state.clone()
+    let said = p.log.len()
+    assert !travel(w, mut p, "nigdzie", "") && !travel(w, mut p, "kaplica", "okno")
+    assert p.state == before && p.log.len() == said
+}
+
+test "wejście szuka scen, a scena może otworzyć, zapalić, odkryć i zabrać dalej" {
+    let sc = two_places([])
+    sc.places[0].props = [PropSpec { id: "krata", kind: .Door, at: at(3, 3), lock: 15 }, PropSpec { id: "znicz", kind: .Brazier, at: at(4, 5) }, PropSpec { id: "skrytka", kind: .Chest, at: at(6, 5), hidden: 30 }]
+    sc.scenes = [
+        says("wita", .Enter("kaplica"))
+        Scene { id: "start", on: .Start, effects: [.Open { prop: "krata" }, .Light { prop: "znicz" }, .Reveal { prop: "skrytka" }, .Travel { place: "kaplica", entry: "schody" }] }
+    ]
+    let (g, log) = fresh(sc, Setup { seed: 1 })
+    assert g.view(.Party).place == "kaplica" && said(log) == ["wita"] && someone(g, "bran").at == at(10, 6)
+    let things = g.state.boards[0].things
+    assert things[0].open && things[1].lit && things[2].hidden == 0
+}
+
+test "scena przestawia idącego na inne wejście i tam kończy się jego droga" {
+    let sc = two_places([])
+    sc.places[0].entries.push(Entry { id: "kat", at: at(10, 6) })
+    sc.places[0].zones = [Zone { id: "zapadnia", at: at(4, 1), size: at(1, 6) }]
+    sc.scenes = [Scene { id: "zapadnia", on: .Zone("zapadnia"), effects: [.Travel { place: "sala", entry: "kat" }] }]
+    let (g, _) = fresh(sc, Setup { seed: 1 })
+    let _ = act_now(mut g, .Move { unit: "bran", to: at(8, 1) })
+    assert someone(g, "bran").at == at(10, 6)
+}
+
+test "znicz świeci od razu, a inna rzecz nim nie jest" {
+    let sc = hall("############\n#..........#\n#....*.....#\n#........o.#\n############", at(1, 1), [hero("bran", .Fighter)], [])
+    sc.places[0].dark = true
+    let (w, p) = started(sc)
+    let i = w.grids[0].index(at(6, 1))
+    assert p.state.boards[0].lit[i]
+    assert set_lit(w, mut p, "znicz-5-2", false) && !p.state.boards[0].lit[i]
+    assert p.log[p.log.len() - 1].line == "Zgaszone: Znicz."
+    assert set_lit(w, mut p, "znicz-5-2", true) && p.state.boards[0].lit[i]
+    let said = p.log.len()
+    assert set_lit(w, mut p, "znicz-5-2", true) && p.log.len() == said
+    assert !set_lit(w, mut p, "skrzynie-9-3", true) && !set_lit(w, mut p, "nic", true)
+}
+
+test "otwarcie zdejmuje zamek i odsłania widok, a drzwi nie zamkną się na kimś" {
+    let sc = hall("############\n#....#.....#\n#.........##\n#....#.....#\n############", at(1, 2), [hero("bran", .Fighter)], [])
+    sc.places[0].props = [PropSpec { id: "krata", kind: .Door, at: at(5, 2), lock: 15 }]
+    let (w, p) = started(sc)
+    assert !party_sees(w, p.state, at(8, 2))
+    assert set_open(w, mut p, "krata", true) && party_sees(w, p.state, at(8, 2))
+    assert p.state.boards[0].things[0].lock == 0
+    p.state.units[0].at = at(5, 2)
+    assert !set_open(w, mut p, "krata", false) && p.state.boards[0].things[0].open
+    p.state.units[0].at = at(4, 2)
+    assert set_open(w, mut p, "krata", false) && p.state.boards[0].things[0].shut()
+    assert !set_open(w, mut p, "nic", true)
+}
+
+test "odkryta rzecz trafia na mapę, choć nikt jeszcze nie widział jej pola" {
+    let sc = hall(SPLIT, at(1, 1), [hero("bran", .Fighter)], [])
+    sc.places[0].props = [PropSpec { id: "skrytka", kind: .Chest, name: "Skrytka", at: at(9, 2), hidden: 30 }]
+    let (w, p) = started(sc)
+    assert known_thing(w, p.state, 0, "skrytka") is .None
+    assert reveal(w, mut p, "skrytka") && known_thing(w, p.state, 0, "skrytka") == .Some(0)
+    assert p.log[p.log.len() - 1] == Record { event: .ThingChanged("skrytka"), seen: true, line: "Odkryte: Skrytka." }
+    let said = p.log.len()
+    assert reveal(w, mut p, "skrytka") && p.log.len() == said && !reveal(w, mut p, "nic")
+}

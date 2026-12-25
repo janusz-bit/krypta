@@ -40,12 +40,13 @@ Typy są gotowe i stanowią kontrakt: `content`, `command`, `state`, `view`, `ta
 
 | Plik | Odpowiada za | Główne funkcje |
 |---|---|---|
-| `engine` | rozgrywka, kolejność w komendzie | `Game.new(move scenario, setup)`, `Game.apply(mut g, command) -> Vec<Record> fails { Refusal }`, `Game.checksum` |
-| `sight` | wzrok, światło, mgła, zauważanie, alarm | `sees(w, s, a, b)`, `relight(w, mut p)`, `look(w, mut p) -> bool` |
-| `path` | zasięg i drogi | `reach(w, s, unit, budget) -> Reach`, `can_stop` |
+| `engine` | rozgrywka, kolejność w komendzie, kolejka momentów | `Game.new(move scenario, setup)`, `Game.apply(mut g, command) -> Vec<Record>`, `begin` i `perform` dla symulacji, `trigger(w, mut p, moment)`, `Game.checksum` |
+| `sight` | wzrok, światło, mgła, zauważanie, alarm | `sees(w, s, a, b)`, `known(w, s, side)`, `look(w, mut p) -> bool`, `rouse(w, mut p, foe)` |
+| `path` | zasięg, drogi i jedyny sposób chodzenia | `reach(w, s, unit, budget) -> Reach`, `Reach.stops`, `walk` |
+| `attempt` | próby poza walką: rachunek, pomoc towarzysza, rzut, iskra za porażkę | `attempt_odds`, `attempt` |
 | `battle` | inicjatywa, tury, ciosy, czar, pomoc, odpychanie, zapowiedzi, powalenie | `attack_odds`, `strike`, `cast`, `hurt`, `shove`, `next_turn` |
 | `field` | marsz, chwila, hałas, nasłuchujący | `march`, `moment_passes`, `noise` |
-| `things` | czasowniki rzeczy, ogień, schody | `verbs`, `use_thing`, `ignite`, `burn` |
+| `things` | czasowniki rzeczy, ogień, schody i podróż | `verbs`, `use_thing`, `ignite`, `burn`, `set_lit`, `set_open`, `reveal`, `travel` |
 | `story` | warunki, skutki, sceny, rozmowy, cele, zegary, zakończenia | `holds`, `affect`, `happen(w, mut p, moment)`, `choose` |
 | `camp` | postój, nocleg, talenty, klęska | `rest`, `learn`, `defeat` |
 | `director` | skutki mistrza gry i ich granice | `direct` |
@@ -55,6 +56,12 @@ Typy są gotowe i stanowią kontrakt: `content`, `command`, `state`, `view`, `ta
 | `review`, `sim` | kontrola i symulacja scenariusza | `review(scenario) -> Vec<str>`, `simulate(world, setup, games) -> Report` |
 
 Funkcje rdzenia dostają świat do odczytu i komendę w toku do zmiany: `fn strike(w: World, mut p: Play, …)`. `Game.apply` pracuje na kopii stanu i podmienia ją po sukcesie.
+
+Trzy pułapki, o których silnik nie przypomni:
+
+- Każde `hurt` i `trigger` może uruchomić scenę, a ta przenieść drużynę. Zapamiętaj miejsce i zaraz potem zapytaj `p.left(place)`: w nowym miejscu numery istot i rzeczy znaczą co innego.
+- Scen szuka się przez `trigger`, nigdy wprost przez `happen`: w trakcie rozmowy moment ma poczekać w `State.due`.
+- Istoty nie usuwa się z listy w trakcie walki, bo kolejka trzyma numery. Służy do tego `present: false`. Podróż zeruje `battle`.
 
 ## Scena, stół i pasek
 

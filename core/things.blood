@@ -1,7 +1,7 @@
-/// Rzeczy na mapie: czasowniki, ogień i schody.
+/// Rzeczy na mapie: czasowniki, ogień, schody i podróż.
 ///
-/// Gniazdo: sygnatury są ostateczne. Działa tylko to, czego potrzebuje walka: oparzenie i rozbicie.
-/// Resztę opisuje `docs/zasady.md` 4 i 5.
+/// Gniazdo: sygnatury są ostateczne. Działa to, czego potrzebuje walka i opowieść: oparzenie, rozbicie,
+/// światło, drzwi, odsłanianie i podróż. Resztę opisuje `docs/zasady.md` 4 i 5.
 namespace krypta.core
 
 const BURN: Dice = Dice { count: 1, sides: 6 }
@@ -51,9 +51,112 @@ pub fn burn(w: World, mut p: Play, unit: u64) {
 pub fn smash(w: World, mut p: Play, thing: u64) {
     let here = p.state.place
     p.state.boards[here].things[thing].gone = true
-    let t = p.state.boards[here].things[thing]
-    let line = "Rozbite: ${t.name}."
+    changed(w, mut p, thing, "Rozbite")
+}
+
+/// Zmiana rzeczy razem ze zdaniem do dziennika. Widać ją tam, gdzie drużyna patrzy.
+priv fn changed(w: World, mut p: Play, thing: u64, what: str) {
+    let t = p.state.boards[p.state.place].things[thing]
+    let line = "$what: ${t.name}."
     let event = Event.ThingChanged { thing: t.id.clone() }
     let seen = t.hidden == 0 && party_sees(w, p.state, t.at)
     p.emit(move event, seen, move line)
+}
+
+/// Rzecz bieżącego miejsca o danym identyfikatorze, także ukryta: opowieść i mistrz gry znają wszystkie.
+priv fn thing_here(s: State, id: str) -> Option<u64> { s.boards[s.place].things.find_index { t => t.id == id && !t.gone } }
+
+/// Zapala albo gasi znicz. Zwraca `false`, gdy nie ma tu takiego znicza.
+pub fn set_lit(w: World, mut p: Play, id: str, lit: bool) -> bool {
+    let .Some(i) = thing_here(p.state, id) else { return false }
+    let here = p.state.place
+    if p.state.boards[here].things[i].kind != .Brazier { return false }
+    if p.state.boards[here].things[i].lit == lit { return true }
+    p.state.boards[here].things[i].lit = lit
+    changed(w, mut p, i, if lit { "Zapalone" } else { "Zgaszone" })
+    let _ = look(w, mut p)
+    true
+}
+
+/// Otwiera albo zamyka drzwi, skrzynię i grobowiec. Otwarcie zdejmuje zamek na dobre. Zwraca `false`, gdy
+/// nie ma tu takiej rzeczy albo ktoś stoi w drzwiach, które miałyby się zamknąć.
+pub fn set_open(w: World, mut p: Play, id: str, open: bool) -> bool {
+    let .Some(i) = thing_here(p.state, id) else { return false }
+    let here = p.state.place
+    let t = p.state.boards[here].things[i]
+    if !(t.kind is .Door | .Chest | .Tomb) { return false }
+    if t.open == open { return true }
+    let at = t.at
+    if !open && p.state.units.any({ u => u.stands() && u.at == at }) { return false }
+    p.state.boards[here].things[i].open = open
+    if open { p.state.boards[here].things[i].lock = 0 }
+    changed(w, mut p, i, if open { "Otwarte" } else { "Zamknięte" })
+    let _ = look(w, mut p)
+    true
+}
+
+/// Pokazuje drużynie ukrytą rzecz razem z polem, na którym stoi. Zwraca `false`, gdy nie ma tu takiej rzeczy.
+/// Nie woła `look`, więc może jej użyć także `spot`.
+pub fn reveal(w: World, mut p: Play, id: str) -> bool {
+    let .Some(i) = thing_here(p.state, id) else { return false }
+    let here = p.state.place
+    if p.state.boards[here].things[i].hidden == 0 { return true }
+    p.state.boards[here].things[i].hidden = 0
+    let t = p.state.boards[here].things[i]
+    let index = w.grids[here].index(t.at)
+    let line = "Odkryte: ${t.name}."
+    let event = Event.ThingChanged { thing: t.id.clone() }
+    p.state.boards[here].explored[index] = true
+    p.emit(move event, true, move line)
+    true
+}
+
+/// Prowadzi całą drużynę do miejsca `to`, na wejście `entry` (puste: pierwsze). Zwraca `false` i niczego nie
+/// zmienia, gdy nie ma takiego miejsca albo wejścia.
+///
+/// Podróż kończy walkę bez zwycięstwa. Leżący wstają z raną, wrogowie z opuszczonego miejsca wracają na
+/// posterunki, a reszta zostaje w nim taka, jaka była. Numery istot i rzeczy znaczą potem co innego.
+pub fn travel(w: World, mut p: Play, to: str, entry: str) -> bool {
+    let .Some(there) = w.scenario.places.find_index({ place => place.id == to }) else { return false }
+    let into = w.scenario.places[there]
+    let .Some(door) = into.entries.find_index({ e => entry.is_empty() || e.id == entry }) else { return false }
+    let party = w.scenario.heroes.len()
+    let walking = [p.state.units[i].present for i in 0..party]
+    p.state.battle = .None
+    for i in 0..party {
+        p.state.units[i].calm()
+        p.state.units[i].present = false
+    }
+    disband(w, mut p, party)
+    let away = [p.state.units[i].clone() for i in party..p.state.units.len()]
+    p.state.units.truncate(party)
+    p.state.boards[p.state.place].away = move away
+    p.state.place = there
+    p.state.boards[there].visited = true
+    if into.safe { p.state.refuge = there }
+    let local = std.mem.take(mut p.state.boards[there].away)
+    p.state.units.append_move(move local)
+    gather(w, mut p.state, walking, into.entries[door].at)
+    p.emit(.Travelled(to.clone()), true, "Wchodzicie: ${into.name}.")
+    let _ = raise_fallen(w, mut p)
+    let _ = look(w, mut p)
+    if !p.left(there) { trigger(w, mut p, .Enter(to.clone())) }
+    true
+}
+
+/// Wrogowie opuszczanego miejsca przestają walczyć i szukać, i wracają na posterunki.
+priv fn disband(w: World, mut p: Play, party: u64) {
+    let returning = [u.up() && u.side == .Foes && u.stance is .Alert | .Wary for u in p.state.units]
+    // Najpierw wszyscy schodzą z planszy: na posterunku jednego może właśnie stać drugi.
+    for i in party..p.state.units.len() { if returning[i] { p.state.units[i].present = false } }
+    for i in party..p.state.units.len() {
+        p.state.units[i].calm()
+        p.state.units[i].seen = false
+        if !returning[i] { continue }
+        let post = free_near(w, p.state, p.state.units[i].post) ?? p.state.units[i].at
+        p.state.units[i].at = post
+        p.state.units[i].stance = .Watching
+        p.state.units[i].lure = .None
+        p.state.units[i].present = true
+    }
 }

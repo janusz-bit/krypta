@@ -28,6 +28,9 @@ priv fn Edge.text(e: Edge) -> str {
 @derive(Copy, Eq)
 pub struct Edges { priv on: [bool; 9] }
 
+/// Pomoc towarzysza jako okoliczność rzutu, który nie jest ciosem.
+pub fn helped_edge() -> Modifier { Modifier { text: Edge.Helped.text(), by: Edge.Helped.by() } }
+
 pub fn Edges.has(e: Edges, edge: Edge) -> bool {
     for i in 0..9u64 { if EDGES[i] == edge { return e.on[i] } }
     false
@@ -154,10 +157,10 @@ pub fn strike(w: World, mut p: Play, unit: u64, target: u64, attack: Attack, swi
     noise(w, mut p, from, loud)
 }
 
-/// Okoliczności w wierszu dziennika, np. „ (osaczony +2, ciemno −4)”.
+/// Okoliczności w wierszu dziennika, np. „ (osaczony +2, ciemno −4)”. Zero mówi tylko, dlaczego ktoś nie pomaga.
 pub fn listed(modifiers: Vec<Modifier>) -> str {
     if modifiers.is_empty() { return "" }
-    let parts = [if m.by < 0 { "${m.text} −${m.by.abs()}" } else { "${m.text} +${m.by}" } for m in modifiers]
+    let parts = [if m.by == 0 { m.text.clone() } else if m.by < 0 { "${m.text} −${m.by.abs()}" } else { "${m.text} +${m.by}" } for m in modifiers]
     " (${std.text.join(parts, ", ")})"
 }
 
@@ -260,7 +263,7 @@ priv fn blast_line(s: State, name: str, hits: Vec<Hit>) -> str {
 pub fn shove_odds(s: State, unit: u64, target: u64) -> Odds {
     let grip = s.units[target].kind.stats().skills
     let modifiers: Vec<Modifier> = []
-    if s.units[unit].helped { modifiers.push(Modifier { text: Edge.Helped.text(), by: Edge.Helped.by() }) }
+    if s.units[unit].helped { modifiers.push(helped_edge()) }
     Odds { bonus: s.units[unit].kind.stats().skills.might, dc: 10 + std.num.max(grip.might, grip.agility), modifiers: move modifiers, cost: false }
 }
 
@@ -466,18 +469,21 @@ priv fn pass_turn(mut p: Play) {
     p.state.battle = .Some(Battle { order: b.order.clone(), turn: b.turn + 1, round: b.round })
 }
 
+/// Znosi wszystko, co trwa tylko w walce: pomoc, rozpoznanie, zapowiedź, ruch i reakcję.
+pub fn Unit.calm(mut u: Unit) {
+    u.helped = false
+    u.read = false
+    u.threat = .None
+    u.movement = 0
+    u.walked = 0
+    u.reaction = true
+    u.action = u.side == .Party
+}
+
 /// Nikt już nie walczy: znikają pomoc, rozpoznanie i zapowiedzi, a leżący wstają.
 pub fn end_battle(w: World, mut p: Play) {
     p.state.battle = .None
-    for u in mut p.state.units {
-        u.helped = false
-        u.read = false
-        u.threat = .None
-        u.movement = 0
-        u.walked = 0
-        u.reaction = true
-        u.action = u.side == .Party
-    }
+    for u in mut p.state.units { u.calm() }
     p.emit(.BattleWon, true, "Koniec walki.")
     let _ = raise_fallen(w, mut p)
     trigger(w, mut p, .BattleWon(w.scenario.places[p.state.place].id.clone()))
