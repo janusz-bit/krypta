@@ -17,6 +17,9 @@ pub fn Game.view(g: Game, perspective: Perspective) -> View {
         order: match s.battle { .Some(b) => [s.units[i].id.clone() for i in b.order if shown[i] && ready(s.units[i])], .None => [] }
         units: [unit_view(w, s, i) for i in 0..s.units.len() if shown[i]]
         things: thing_views(w, s, all)
+        fires: fires(w, s, all)
+        stops: stops(w, s, all)
+        waiting: [u.id.clone() for u in s.units if u.out]
         threats: [threat.clone() for threat in hidden_threats(s, shown)]
         goals: [GoalView { id: q.goal.id.clone(), text: q.goal.text.clone(), done: q.done } for q in s.quests]
         clocks: [ClockView { id: w.scenario.clocks[i].id.clone(), name: w.scenario.clocks[i].name.clone(), value: s.clocks[i], size: w.scenario.clocks[i].size } for i in 0..s.clocks.len()]
@@ -79,9 +82,108 @@ priv fn thing_views(w: World, s: State, all: bool) -> Vec<ThingView> {
     for t in board.things {
         if t.gone || !g.contains(t.at) || !(all || (t.hidden == 0 && board.explored[g.index(t.at)])) { continue }
         let burning = board.fire[g.index(t.at)] > 0 && (all || party_sees(w, s, t.at))
-        out.push(ThingView { id: t.id.clone(), kind: t.kind, name: t.name.clone(), at: t.at, lit: t.lit, open: t.open, locked: t.lock > 0 && !t.open, burning })
+        out.push(ThingView { id: t.id.clone(), kind: t.kind, name: t.name.clone(), at: t.at, lit: t.lit, open: t.open, locked: t.lock > 0 && !t.open, burning, flammable: t.flammable() })
     }
     out
+}
+
+priv fn fires(w: World, s: State, all: bool) -> Vec<Pos> {
+    let g = w.grids[s.place]
+    let fire = s.boards[s.place].fire
+    [g.pos(i) for i in 0..g.len() if fire[i] > 0 && (all || party_sees(w, s, g.pos(i)))]
+}
+
+/// Mapa zejścia. Drużyna zna drogę do miejsc, w których była, i do tych, dokąd prowadzą widziane tam schody.
+priv fn stops(w: World, s: State, all: bool) -> Vec<StopView> {
+    let count = w.scenario.places.len()
+    let shown = [all || s.boards[i].visited for i in 0..count]
+    for i in 0..count {
+        if !s.boards[i].visited { continue }
+        for t in s.boards[i].things {
+            let seen = t.kind == .Stairs && !t.gone && t.hidden == 0 && s.boards[i].explored[w.grids[i].index(t.at)]
+            if seen && landing(w, t) is .Some(to) { shown[to] = true }
+        }
+    }
+    let depth = descent(w, s, 0)
+    let lowest: i32 = 0
+    for d in depth { lowest = std.num.max(lowest, d) }
+    let out: Vec<StopView> = []
+    for i in 0..count {
+        if !shown[i] { continue }
+        let here = i == s.place
+        let (go, why) = if here { (Option<Action>.None, "") } else { way_to(w, s, i) }
+        out.push(StopView {
+            place: w.scenario.places[i].id.clone(), name: w.scenario.places[i].name.clone(), known: hearsay(w, s, i, all)
+            // Miejsce, do którego trafia się tylko ze sceny, stoi pod wszystkimi.
+            depth: if depth[i] < 0 { lowest + 1 } else { depth[i] }
+            here, go: move go, why: move why, one_way: descent(w, s, i)[s.place] < 0
+        })
+    }
+    out.sort_by { a, b => a.depth.cmp(b.depth) }
+    out
+}
+
+/// Ile schodów dzieli każde miejsce od `from`; -1, gdy schody tam nie prowadzą. Liczą się także ukryte, bo
+/// pytanie brzmi, czy droga jest, a nie, czy drużyna ją zna.
+priv fn descent(w: World, s: State, from: u64) -> Vec<i32> {
+    let out = Vec.filled(w.scenario.places.len(), -1i32)
+    out[from] = 0
+    let queue: Vec<u64> = [from]
+    let next: u64 = 0
+    while next < queue.len() {
+        let i = queue[next]
+        next += 1
+        for t in s.boards[i].things {
+            if t.kind != .Stairs { continue }
+            let .Some(to) = landing(w, t) else { continue }
+            if out[to] >= 0 { continue }
+            out[to] = out[i] + 1
+            queue.push(to)
+        }
+    }
+    out
+}
+
+/// Zejście do sąsiedniego miejsca, gotowe do wysłania, albo powód, dlaczego nie teraz.
+priv fn way_to(w: World, s: State, to: u64) -> (Option<Action>, str) {
+    if !s.ending.is_empty() { return (.None, "Opowieść już się skończyła.") }
+    if s.talk is .Some(_) { return (.None, "Najpierw dokończcie rozmowę.") }
+    if s.battle is .Some(_) { return (.None, "Trwa walka.") }
+    let why = "Nie prowadzą tam stąd żadne znane schody."
+    for t in s.boards[s.place].things {
+        if t.kind != .Stairs || !familiar(w, s, t) || landing(w, t) != .Some(to) { continue }
+        why = "Podejdźcie do schodów."
+        for i in 0..w.scenario.heroes.len() {
+            let u = s.units[i]
+            if !u.up() || (u.at.dist(t.at) > 1 && !from_afar(w, s, .Go)) { continue }
+            let blocked = obstacle(w, s, i, u.at, t, .Go)
+            if blocked.is_empty() { return (.Some(.Use { unit: u.id.clone(), thing: t.id.clone(), verb: .Go }), "") }
+            why = move blocked
+        }
+    }
+    (.None, move why)
+}
+
+/// Co drużyna wie o miejscu: jasność i ilu wrogów co robiło, gdy widziała ich ostatnio.
+priv fn hearsay(w: World, s: State, place: u64, all: bool) -> str {
+    if !s.boards[place].visited && !all { return "" }
+    let light = if w.scenario.places[place].dark { "ciemno" } else { "jasno" }
+    let count: [i32; 4] = [0, 0, 0, 0]
+    for u in (if place == s.place { s.units } else { s.boards[place].away }) {
+        if u.side != .Foes { continue }
+        let stance: Option<Stance> = if !all { u.recalled } else if u.up() { .Some(u.stance) } else { .None }
+        match stance {
+            .Some(.Asleep) => count[0] += 1
+            .Some(.Watching) => count[1] += 1
+            .Some(.Wary) => count[2] += 1
+            .Some(.Alert) => count[3] += 1
+            _ => {}
+        }
+    }
+    let words = ["śpi", "czuwa", "nasłuchuje", "walczy"]
+    let parts: Vec<str> = []
+    for i in 0..4u64 { if count[i] > 0 { parts.push("${words[i]}: ${count[i]}") } }
+    if parts.is_empty() { light } else { "$light · ${std.text.join(parts, ", ")}" }
 }
 
 priv fn ending_view(w: World, s: State) -> Option<EndingView> {
