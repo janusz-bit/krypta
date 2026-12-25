@@ -1,0 +1,293 @@
+/// Zasięg, drogi i jedyny sposób chodzenia po planszy: krok po kroku.
+namespace krypta.core
+
+pub const UNREACHED: i32 = std.i32.MAX
+/// Budżet ruchu poza walką: większy niż każda droga na mapie.
+pub const ANY_DISTANCE: i32 = 100_000
+/// Tyle kroków poza walką to jedna chwila.
+const STEPS_PER_MOMENT: i32 = 6
+/// Tyle kosztuje przejście przez zajęte pole.
+const SQUEEZE: i32 = 2
+
+/// Pola osiągalne dla istoty: koszt, liczba sprowokowanych ataków i to, czy można się zatrzymać.
+/// Liczy się tylko to, co zna strona tej istoty.
+pub struct Reach {
+    pub cost: Vec<i32>
+    pub provokes: Vec<i32>
+    pub stop: Vec<bool>
+    priv prev: Vec<u64>
+}
+
+/// Czy na polu można skończyć ruch.
+pub fn Reach.stops(r: Reach, i: u64) -> bool { r.cost[i] != UNREACHED && r.stop[i] }
+
+/// Pola od startu (bez niego) do osiągalnego celu.
+pub fn Reach.path(r: Reach, to: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let at = to
+    while r.prev[at] != at {
+        out.push(at)
+        at = r.prev[at]
+    }
+    out.reverse()
+    out
+}
+
+/// Rzeczy, przy których nie ścina się rogów. Mur sprawdza się osobno.
+priv fn Thing.jams(t: Thing) -> bool { t.covers() || t.shut() }
+
+/// Czy istota zajmuje pole. Pokonany wróg nie zajmuje, leżący bohater tak.
+pub fn Unit.stands(u: Unit) -> bool { u.up() || u.fallen() }
+
+/// Czy dwie istoty są teraz przeciwnikami. Poddany nie jest niczyim.
+pub fn hostile(a: Unit, b: Unit) -> bool {
+    a.side != b.side && a.side != .Others && b.side != .Others && a.stance != .Yielded && b.stance != .Yielded
+}
+
+/// Czy przez istotę nie da się przejść: przytomny przeciwnik.
+priv fn bars(mover: Unit, other: Unit) -> bool { other.up() && hostile(mover, other) }
+
+/// Teren oczami jednej istoty. `toll` to koszt wejścia, 0 oznacza, że się nie wejdzie.
+priv struct Ground { toll: Vec<i32>, jam: Vec<bool>, stop: Vec<bool> }
+
+priv fn ground(w: World, s: State, unit: u64, aware: Vec<bool>) -> Ground {
+    let g = w.grids[s.place]
+    let board = s.boards[s.place]
+    let me = s.units[unit]
+    let n = g.len()
+    let toll = Vec.filled(n, 0i32)
+    let jam = Vec.filled(n, false)
+    let stop = Vec.filled(n, true)
+    for i in 0..n {
+        let tile = g.tile(g.pos(i))
+        jam[i] = tile == .Wall
+        // Bohater nie zaplanuje drogi przez pola, których nie zna, i nikt nie wejdzie w ogień z własnej woli.
+        if tile != .Wall && board.fire[i] == 0 && (me.side != .Party || board.explored[i]) { toll[i] = tile.cost() }
+    }
+    for t in board.things {
+        if !t.solid() || !g.contains(t.at) { continue }
+        toll[g.index(t.at)] = 0
+        if t.jams() { jam[g.index(t.at)] = true }
+    }
+    for i in 0..s.units.len() {
+        let other = s.units[i]
+        if i == unit || !aware[i] || !other.stands() { continue }
+        let at = g.index(other.at)
+        stop[at] = false
+        if bars(me, other) { toll[at] = 0 } else if toll[at] > 0 { toll[at] = SQUEEZE }
+    }
+    Ground { toll: move toll, jam: move jam, stop: move stop }
+}
+
+/// Przeciwnicy, którzy wykonaliby okazyjny atak, gdyby `unit` wyszedł z ich zasięgu.
+priv fn reactors(s: State, unit: u64, aware: Vec<bool>) -> Vec<u64> {
+    if s.battle is .None { return [] }
+    [i for i in 0..s.units.len() if aware[i] && s.units[i].reaction && s.units[i].up() && ready(s.units[i]) && hostile(s.units[i], s.units[unit])]
+}
+
+/// Walczy: bohater zawsze, wróg dopiero wtedy, gdy wie o drużynie.
+pub fn ready(u: Unit) -> bool { u.side == .Party || u.fighting() }
+
+/// Dijkstra po kosztach 1 i 2. Przy równym koszcie wygrywa droga z mniejszą liczbą okazyjnych ataków,
+/// a każdy przeciwnik liczy się na niej raz, bo ma jedną reakcję.
+pub fn reach(w: World, s: State, unit: u64, budget: i32) -> Reach {
+    let g = w.grids[s.place]
+    let n = g.len()
+    let aware = known(w, s, s.units[unit].side)
+    let land = ground(w, s, unit, aware)
+    let threats = [s.units[i].at for i in reactors(s, unit, aware)]
+    let cost = Vec.filled(n, UNREACHED)
+    let provokes = Vec.filled(n, 0i32)
+    let prev = Vec.from_fn(n) { i => i }
+    let start = g.index(s.units[unit].at)
+    cost[start] = 0
+    // Pola z kosztem `c` czekają w kubełku `c % 3`: krok kosztuje najwyżej 2.
+    let buckets: Vec<Vec<u64>> = [[start], [], []]
+    let now: i32 = 0
+    let idle: i32 = 0
+    while idle < 3 && now <= budget {
+        let level = std.mem.take(mut buckets[(now % 3).to_u64()])
+        idle = if level.is_empty() { idle + 1 } else { 0 }
+        for i in level {
+            // Pole mogło tu trafić z droższą drogą, zanim znalazła się tańsza.
+            if cost[i] != now { continue }
+            let p = g.pos(i)
+            for by in AROUND {
+                let q = p.step(by)
+                if !g.contains(q) { continue }
+                let j = g.index(q)
+                if land.toll[j] == 0 || now + land.toll[j] > budget { continue }
+                if by.x != 0 && by.y != 0 && (land.jam[g.index(Pos { x: q.x, y: p.y })] || land.jam[g.index(Pos { x: p.x, y: q.y })]) { continue }
+                let hits = provokes[i]
+                for k in 0..threats.len() {
+                    if threats[k].dist(p) == 1 && threats[k].dist(q) > 1 && !provoked(g, prev, i, threats[k]) { hits += 1 }
+                }
+                let next = now + land.toll[j]
+                if next < cost[j] || (next == cost[j] && hits < provokes[j]) {
+                    if next < cost[j] { buckets[(next % 3).to_u64()].push(j) }
+                    cost[j] = next
+                    provokes[j] = hits
+                    prev[j] = i
+                }
+            }
+        }
+        now += 1
+    }
+    Reach { cost: move cost, provokes: move provokes, stop: move land.stop, prev: move prev }
+}
+
+/// Czy droga do pola `to` już raz wyszła z zasięgu przeciwnika stojącego na `foe`.
+priv fn provoked(g: Grid, prev: Vec<u64>, to: u64, foe: Pos) -> bool {
+    let at = to
+    while prev[at] != at {
+        if foe.dist(g.pos(prev[at])) == 1 && foe.dist(g.pos(at)) > 1 { return true }
+        at = prev[at]
+    }
+    false
+}
+
+/// Najbliższe wolne pole, licząc od `at`: tu staje drużyna po wejściu i przybysz, którego pole jest zajęte.
+pub fn free_near(w: World, s: State, at: Pos) -> Option<Pos> {
+    let g = w.grids[s.place]
+    if !g.contains(at) { return .None }
+    let seen = Vec.filled(g.len(), false)
+    seen[g.index(at)] = true
+    let queue: Vec<Pos> = [at]
+    let next: u64 = 0
+    while next < queue.len() {
+        let p = queue[next]
+        next += 1
+        if walkable(w, s, p) && !s.units.any({ u => u.stands() && u.at == p }) { return .Some(p) }
+        for by in AROUND {
+            let q = p.step(by)
+            if can_step(w, s, p, q) && !seen[g.index(q)] {
+                seen[g.index(q)] = true
+                queue.push(q)
+            }
+        }
+    }
+    .None
+}
+
+/// Czy na polu da się stanąć, pomijając istoty.
+pub fn walkable(w: World, s: State, at: Pos) -> bool {
+    let g = w.grids[s.place]
+    let board = s.boards[s.place]
+    g.tile(at) != .Wall && board.fire[g.index(at)] == 0 && !board.things.any({ t => t.at == at && t.solid() })
+}
+
+/// Czy da się zrobić krok na sąsiednie pole, pomijając istoty i ogień. Rogów się nie ścina.
+pub fn can_step(w: World, s: State, from: Pos, to: Pos) -> bool {
+    let g = w.grids[s.place]
+    let things = s.boards[s.place].things
+    if g.tile(to) == .Wall || things.any({ t => t.at == to && t.solid() }) { return false }
+    if from.x == to.x || from.y == to.y { return true }
+    let one = Pos { x: from.x, y: to.y }
+    let two = Pos { x: to.x, y: from.y }
+    g.tile(one) != .Wall && g.tile(two) != .Wall && !things.any({ t => (t.at == one || t.at == two) && t.jams() })
+}
+
+/// Prowadzi istotę wyznaczoną drogą. Każdy krok po kolei: kolizja, okazyjne ataki, przesunięcie, ogień,
+/// światło i wzrok, hałas, strefy, przerwanie. `loud` to siła kroku na gołej podłodze; 0 oznacza ciszę.
+pub fn walk(w: World, mut p: Play, unit: u64, tiles: Vec<Pos>, loud: i32) {
+    let place = p.state.place
+    let party = p.state.units[unit].side == .Party
+    let fight = p.state.battle is .Some(_)
+    // Ostatnie pole, na którym można stanąć, i ruch, który tam zostawał.
+    let safe = p.state.units[unit].at
+    let left = p.state.units[unit].movement
+    let halt = false
+    for to in tiles {
+        let from = p.state.units[unit].at
+        let toll = enter_cost(w, p.state, unit, from, to)
+        if toll == 0 || (fight && toll > p.state.units[unit].movement) { break }
+        provoke(w, mut p, unit, from, to)
+        if gone(p.state, unit, place) || p.state.talk is .Some(_) { break }
+        p.state.units[unit].at = to
+        p.state.units[unit].walked += 1
+        if fight { p.state.units[unit].movement -= toll }
+        stepped(w, mut p, unit, from, to)
+        burn(w, mut p, unit)
+        if p.left(place) { break }
+        if look(w, mut p) && party { halt = true }
+        if loud > 0 { noise(w, mut p, to, if w.grids[place].tile(to) == .Rubble { loud + 2 } else { loud }) }
+        enter_zones(w, mut p, unit, from)
+        if gone(p.state, unit, place) { break }
+        let talking = p.state.talk is .Some(_)
+        if !fight && party && !talking && p.state.units[unit].walked % STEPS_PER_MOMENT == 0 { moment_passes(w, mut p) }
+        if gone(p.state, unit, place) { break }
+        let free = alone(p.state, unit)
+        if free {
+            safe = to
+            left = p.state.units[unit].movement
+        }
+        // Rozmowa wstrzymuje wszystko od razu, a nowy wróg i początek walki dopiero tam, gdzie da się stanąć.
+        halt = halt || (!fight && p.state.units.any({ u => u.fighting() }))
+        if p.state.talk is .Some(_) || (halt && free) { break }
+    }
+    if p.left(place) || !p.state.units[unit].stands() || alone(p.state, unit) { return }
+    // Nikt nie kończy ruchu na cudzym polu: wraca i odzyskuje ruch wydany po drodze.
+    let from = p.state.units[unit].at
+    p.state.units[unit].at = safe
+    if p.state.units[unit].up() { p.state.units[unit].movement = left }
+    stepped(w, mut p, unit, from, safe)
+    let _ = look(w, mut p)
+}
+
+/// Czy istota nie może iść dalej: padła, zniknęła, zmieniła miejsce albo opowieść się skończyła.
+priv fn gone(s: State, unit: u64, place: u64) -> bool { !s.ending.is_empty() || s.place != place || !s.units[unit].up() }
+
+/// Prawdziwy koszt kroku, razem z tym, czego idący nie widział przy planowaniu; 0 oznacza przeszkodę.
+priv fn enter_cost(w: World, s: State, unit: u64, from: Pos, to: Pos) -> i32 {
+    let g = w.grids[s.place]
+    if !can_step(w, s, from, to) || s.boards[s.place].fire[g.index(to)] > 0 { return 0 }
+    for i in 0..s.units.len() {
+        let other = s.units[i]
+        if i == unit || other.at != to || !other.stands() { continue }
+        return if bars(s.units[unit], other) { 0 } else { SQUEEZE }
+    }
+    g.tile(to).cost()
+}
+
+/// Czy nikt inny nie zajmuje pola istoty.
+priv fn alone(s: State, unit: u64) -> bool {
+    for i in 0..s.units.len() {
+        if i != unit && s.units[i].stands() && s.units[i].at == s.units[unit].at { return false }
+    }
+    true
+}
+
+/// Okazyjne ataki na istotę, która wychodzi z zasięgu.
+priv fn provoke(w: World, mut p: Play, unit: u64, from: Pos, to: Pos) {
+    let all = Vec.filled(p.state.units.len(), true)
+    let place = p.state.place
+    for foe in reactors(p.state, unit, all) {
+        if gone(p.state, unit, place) || p.state.talk is .Some(_) { return }
+        let u = p.state.units[foe]
+        if u.at.dist(from) != 1 || u.at.dist(to) <= 1 { continue }
+        for attack in u.kind.stats().attacks {
+            if attack.ranged { continue }
+            p.state.units[foe].reaction = false
+            strike(w, mut p, foe, unit, attack, .Reaction)
+            break
+        }
+    }
+}
+
+/// Krok widać, gdy drużyna widziała idącego i widzi pole, na które wszedł.
+priv fn stepped(w: World, mut p: Play, unit: u64, from: Pos, to: Pos) {
+    let u = p.state.units[unit]
+    let seen = u.side == .Party || (u.seen && party_sees(w, p.state, to))
+    let event = Event.Step { unit: u.id.clone(), from, to }
+    p.emit(move event, seen, "")
+}
+
+/// Sceny stref, do których bohater właśnie wszedł z pola `from`.
+pub fn enter_zones(w: World, mut p: Play, unit: u64, from: Pos) {
+    if p.state.units[unit].side != .Party { return }
+    let place = p.state.place
+    let to = p.state.units[unit].at
+    for zone in w.scenario.places[place].zones {
+        if zone.contains(to) && !zone.contains(from) && !gone(p.state, unit, place) { trigger(w, mut p, .Zone(zone.id.clone())) }
+    }
+}

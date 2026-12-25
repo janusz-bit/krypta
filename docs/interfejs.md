@@ -20,7 +20,7 @@ Wygląd zostaje z pierwszej wersji: krypta przy świecach, paleta i kroje Alegre
 | niedostępny | obwódka przerywana, tekst `dust`, `aria-disabled`, nadal przyjmuje fokus; powód trafia do wiersza wskazówki |
 | czeka na agenta | zamiast czynności jeden wiersz z wnęką i płomieniem; po 8 s przycisk `Przejmij` |
 
-Powody: `Za daleko.` `Bran już atakował.` `Brak komórek czaru.` `Teraz tura: Mira.` `Bran leży. Nie zostawicie go.`
+Powody: `Za daleko.` `Bran nie ma już akcji w tej turze.` `Brak komórek czaru.` `Teraz tura: Mira.` `Bran leży. Nikogo nie zostawicie.`
 Czekanie: `Mira wybiera…` (gra nią agent), `Strażnicy wybierają…`. Pod imieniem bohatera agenta stoi słowo `agent`.
 
 ## 2. Stałe obszary

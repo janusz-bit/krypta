@@ -1,0 +1,9 @@
+/// Mistrz gry: skutki na żywo i ich granice.
+///
+/// Gniazdo: sygnatura jest ostateczna. Granice opisuje `docs/zasady.md` 10.
+namespace krypta.core
+
+/// Wykonuje skutki po kolei. Błąd w jednym cofa wszystkie: silnik odrzuca wtedy całą kopię stanu.
+pub fn direct(_w: World, mut _p: Play, _effects: Vec<Effect>) fails { Refusal } {
+    fail Refusal { why: "Mistrz gry nie może jeszcze zmieniać świata." }
+}

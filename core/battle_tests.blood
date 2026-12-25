@@ -1,0 +1,642 @@
+/// Ciosy, okazyjne ataki, czar, pomoc, odpychanie, zapowiedzi, powalenie i kolejka.
+namespace krypta.core
+
+/// Zadaje cios stąd, gdzie istota stoi, i zwraca okoliczności. Podpowiedź musi zgadzać się z rzutem co do punktu.
+priv fn blow(mut g: Game, unit: str, key: str, target: str) -> Vec<str> {
+    let action = Action.Attack { unit: unit.clone(), attack: key.clone(), target: target.clone() }
+    let from = someone(g, unit).at
+    let deeds = g.legal(unit).deeds
+    let i = deeds.find_index { d => d.action == action }
+    let .Some(sheet) = deeds[i ?? 0].preview.clone() else { assert false; return [] }
+    assert deeds[i ?? 0].reason == "" && deeds[i ?? 0].from == from
+    let bonus: i32 = 0
+    for a in someone(g, unit).kind.stats().attacks { if a.id.key() == key { bonus = a.bonus } }
+    let log = act_now(mut g, action)
+    for r in log {
+        if r.event is .Attacked { reaction, roll, .. } && !reaction {
+            let sum: i32 = 0
+            for m in sheet.modifiers { sum += m.by }
+            assert roll.total == roll.kept + bonus + sum
+            assert sheet.need == std.num.clamp(roll.dc - bonus - sum, 2, 20)
+            assert sheet.chance == (21 - sheet.need) * 5
+            return ["${m.text} ${m.by}" for m in sheet.modifiers]
+        }
+    }
+    assert false
+    []
+}
+
+priv fn reactions(log: Vec<Record>) -> u64 { log.count { r => r.event is .Attacked { reaction, .. } && reaction } }
+
+priv fn bran_and(x: i32, y: i32, kind: Kind) -> Scenario { hall(OPEN, at(5, 3), [hero("bran", .Fighter)], [foe("wrog", kind, x, y, .Alert)]) }
+
+test "zaskoczony cel: +4, a chybiony cios i tak go podrywa" {
+    let misses: u64 = 0
+    for seed in 0..30u32 {
+        let (g, _) = fresh(hall(OPEN, at(1, 3), [hero("bran", .Fighter)], [foe("wrog", .SkeletonCaptain, 5, 3, .Asleep)]), Setup { seed })
+        let _ = run(mut g, .Control { who: "enemies", by: .Agent })
+        assert blow(mut g, "bran", "javelin", "wrog") == ["zaskoczenie 4"]
+        let wrog = someone(g, "wrog")
+        assert wrog.stance == .Alert && g.view(.Party).mode == .Battle
+        if wrog.hp == wrog.max_hp { misses += 1 }
+        until(mut g, "bran")
+        // Zasadzka zużyła akcję pierwszej tury, a następny strzał nie ma już ułatwienia.
+        assert refusal(mut g, .Attack { unit: "bran", attack: "javelin", target: "wrog" }).contains("nie ma już akcji")
+        assert someone(g, "bran").movement == 6
+        let _ = act_now(mut g, .EndTurn("bran"))
+        until(mut g, "bran")
+        assert blow(mut g, "bran", "javelin", "wrog").is_empty()
+    }
+    assert misses > 3
+}
+
+test "pomoc: +4 do jednego rzutu" {
+    let g = duel(hall(OPEN, at(5, 3), [hero("bran", .Fighter), hero("ilsa", .Wizard)], [foe("wrog", .SkeletonCaptain, 4, 3, .Alert)]), "ilsa")
+    let _ = act_now(mut g, .Help { unit: "ilsa", target: "bran" })
+    assert someone(g, "bran").helped
+    until(mut g, "bran")
+    assert blow(mut g, "bran", "longsword", "wrog") == ["pomoc 4"] && !someone(g, "bran").helped
+    let _ = act_now(mut g, .EndTurn("bran"))
+    until(mut g, "bran")
+    assert blow(mut g, "bran", "longsword", "wrog").is_empty()
+}
+
+test "osaczony: +2 tylko wręcz, a strzał przy wrogu to -4" {
+    let sc = hall(OPEN, at(5, 3), [hero("bran", .Fighter), hero("ilsa", .Wizard)], [foe("wrog", .SkeletonCaptain, 5, 2, .Alert)])
+    let g = duel(sc, "bran")
+    assert blow(mut g, "bran", "longsword", "wrog") == ["osaczony 2"]
+    let _ = act_now(mut g, .EndTurn("bran"))
+    until(mut g, "bran")
+    assert blow(mut g, "bran", "javelin", "wrog") == ["wróg tuż obok -4"]
+}
+
+test "te same okoliczności działają na bohatera" {
+    let g = duel(hall(OPEN, at(5, 3), [hero("bran", .Fighter)], [foe("a", .Skeleton, 5, 2, .Alert), foe("b", .Skeleton, 6, 4, .Alert)]), "bran")
+    let _ = act_now(mut g, .EndTurn("bran"))
+    until(mut g, "a")
+    assert blow(mut g, "a", "shortsword", "bran") == ["osaczony 2"]
+    until(mut g, "b")
+    assert blow(mut g, "b", "shortbow", "bran") == ["wróg tuż obok -4"]
+}
+
+test "rozpoznany cel: +2" {
+    let g = duel(bran_and(5, 2, .SkeletonCaptain), "bran")
+    // Rozpoznanie daje talent, którego jeszcze nie ma, więc stan ustawia test.
+    g.state.units[1].read = true
+    assert blow(mut g, "bran", "longsword", "wrog") == ["rozpoznany 2"]
+}
+
+test "ciemno: -4 dalej niż pole, a pochodnia to znosi" {
+    let sc = hall(OPEN, at(3, 3), [hero("ilsa", .Wizard)], [foe("wrog", .SkeletonCaptain, 5, 3, .Alert)])
+    sc.places[0].dark = true
+    let g = duel(sc, "ilsa")
+    assert !someone(g, "wrog").lit && blow(mut g, "ilsa", "fire_bolt", "wrog") == ["ciemno -4"]
+    let _ = act_now(mut g, .EndTurn("ilsa"))
+    until(mut g, "ilsa")
+    let _ = act_now(mut g, .Torch { unit: "ilsa", lit: true })
+    assert someone(g, "wrog").lit && blow(mut g, "ilsa", "fire_bolt", "wrog").is_empty()
+}
+
+test "podpowiedź z innego pola liczy światło pochodni, które dopiero tam dojdzie" {
+    let map = "############\n#..#.......#\n#..#.......#\n#..........#\n############"
+    let sc = hall(map, at(2, 1), [hero("bran", .Fighter), hero("ilsa", .Wizard)], [foe("wrog", .SkeletonCaptain, 7, 1, .Alert)])
+    sc.places[0].dark = true
+    let g = duel(sc, "bran")
+    know_all(mut g)
+    // Ilsa widzi wroga z bliska, więc zna go cała drużyna, choć z miejsca Brana zasłania go mur.
+    g.state.units[1].at = at(9, 1)
+    let _ = act_now(mut g, .Torch { unit: "bran", lit: true })
+    assert !someone(g, "wrog").lit
+    let action = Action.Attack { unit: "bran", attack: "javelin", target: "wrog" }
+    let .Some(deed) = g.legal("bran").deeds.find { d => d.action == action } else { assert false; return }
+    assert deed.from != at(2, 1) && deed.from.dist(at(7, 1)) > 1 && deed.preview is .Some(p) && p.modifiers.is_empty()
+    let _ = act_now(mut g, .Move { unit: "bran", to: deed.from })
+    assert someone(g, "bran").at == deed.from && blow(mut g, "bran", "javelin", "wrog").is_empty()
+}
+
+test "wróg stojący w ciemności nie trafia na listę celów, dopóki ktoś nie podejdzie" {
+    let sc = hall(OPEN, at(1, 3), [hero("bran", .Fighter)], [foe("wrog", .SkeletonCaptain, 9, 3, .Alert)])
+    sc.places[0].dark = true
+    let g = duel(sc, "bran")
+    let _ = act_now(mut g, .Torch { unit: "bran", lit: true })
+    // Wróg stoi w ciemności: drużyna nic o nim nie wie, dopóki Bran nie podejdzie.
+    assert !g.legal("bran").deeds.any { d => d.action is .Attack { .. } }
+    let _ = act_now(mut g, .Move { unit: "bran", to: at(5, 3) })
+    assert blow(mut g, "bran", "javelin", "wrog").is_empty()
+}
+
+test "strzał dalej niż zasięg: -4" {
+    let g = duel(hall(OPEN, at(1, 1), [hero("bran", .Fighter)], [foe("wrog", .SkeletonCaptain, 9, 1, .Alert)]), "bran")
+    assert blow(mut g, "bran", "javelin", "wrog") == ["za daleko -4"]
+}
+
+test "osłona liczy się na tej linii, którą biegnie wzrok" {
+    // Z (1, 1) do (3, 2) linia biegnie przez (2, 2), a gdy stoi tam mur, przez (2, 1).
+    let cases: Vec<str> = ["#.o.\n#...\n####", "#.o.\n#.#.\n####", "#...\n#.o.\n####"]
+    let want: Vec<bool> = [false, true, true]
+    for i in 0..cases.len() {
+        let map = "######\n${cases[i].replace("\n", "##\n")}##"
+        let g = duel(hall(map, at(1, 1), [hero("ilsa", .Wizard)], [foe("wrog", .SkeletonCaptain, 3, 2, .Alert)]), "ilsa")
+        let found = blow(mut g, "ilsa", "fire_bolt", "wrog")
+        assert found == (if want[i] { ["osłona -2"] } else { [] })
+    }
+}
+
+test "za tarczą: -2 obok widzianego kapitana, a niewidziany się nie liczy i nie zdradza" {
+    let foes: Vec<Spawn> = [foe("wrog", .Skeleton, 5, 3, .Alert), foe("kapitan", .SkeletonCaptain, 6, 3, .Alert)]
+    let sc = hall(OPEN, at(3, 3), [hero("ilsa", .Wizard)], move foes)
+    let g = duel(sc, "ilsa")
+    assert blow(mut g, "ilsa", "fire_bolt", "wrog") == ["za tarczą -2"]
+    sc.places[0].dark = true
+    let dark = duel(sc, "ilsa")
+    assert !dark.view(.Party).units.any { u => u.id == "kapitan" }
+    assert blow(mut dark, "ilsa", "fire_bolt", "wrog") == ["ciemno -4"]
+}
+
+test "krytyk podwaja kości, a wrażliwość wynik" {
+    let crits: u64 = 0
+    for seed in 0..200u32 {
+        let (g, _) = fresh(hall(OPEN, at(5, 3), [hero("ilsa", .Wizard)], [foe("wrog", .SkeletonCaptain, 5, 2, .Asleep)]), Setup { seed })
+        let log = act_now(mut g, .Attack { unit: "ilsa", attack: "quarterstaff", target: "wrog" })
+        for r in log {
+            if r.event is .Attacked { unit, roll, crit, damage, hp, .. } && unit == "ilsa" {
+                let won = roll.grade is .Success | .Triumph
+                assert (damage > 0) == won && crit == (roll.kept == 20) && hp == 34 - damage
+                // Śpiący nie rzucał, więc to pierwsze rzuty ziarna: k20, potem 1k6 albo przy krytyku 2k6, razy dwa.
+                let dice = Rng.new(seed)
+                assert roll.kept == dice.die(20) && (!won || damage == 2 * dice.dice(if crit { 2 } else { 1 }, 6))
+                if crit { crits += 1 }
+            }
+        }
+    }
+    assert crits > 3
+}
+
+test "cios Miry: +2k6 w zaskoczonego i osaczonego, a zwykły bez dodatku" {
+    let sneaky: i32 = 0
+    for seed in 0..60u32 {
+        let (g, _) = fresh(hall(OPEN, at(5, 3), [hero("mira", .Rogue)], [foe("wrog", .SkeletonCaptain, 5, 2, .Asleep)]), Setup { seed })
+        let _ = run(mut g, .Control { who: "enemies", by: .Agent })
+        let attack = Action.Attack { unit: "mira", attack: "dagger", target: "wrog" }
+        let shown = g.legal("mira").deeds.find { d => d.action == attack }
+        assert shown is .Some(d) && d.preview is .Some(p) && p.damage == 12
+        let first = act_now(mut g, attack)
+        until(mut g, "mira")
+        let _ = act_now(mut g, .EndTurn("mira"))
+        until(mut g, "mira")
+        let second = act_now(mut g, attack)
+        for r in first { if r.event is .Attacked { damage, crit, .. } && damage > 0 && !crit { assert damage >= 6 && damage <= 19; sneaky = std.num.max(sneaky, damage) } }
+        for r in second { if r.event is .Attacked { damage, crit, .. } && damage > 0 && !crit { assert damage >= 4 && damage <= 7 } }
+    }
+    assert sneaky > 7
+}
+
+test "iskra: dwa rzuty, liczy się lepszy, a bez iskier odmowa" {
+    let g = duel(bran_and(5, 2, .SkeletonCaptain), "bran")
+    let spark = Action.Attack { unit: "bran", attack: "longsword", target: "wrog", spark: true }
+    let log = act_now(mut g, spark)
+    assert log.any { r => r.event is .Attacked { roll, .. } && roll.dice.len() == 2 && roll.kept == std.num.max(roll.dice[0], roll.dice[1]) }
+    assert g.view(.Party).sparks == 0
+    let _ = act_now(mut g, .EndTurn("bran"))
+    until(mut g, "bran")
+    assert refusal(mut g, spark) == "Nie macie iskier."
+}
+
+test "wyjście z zasięgu prowokuje raz, a ruch w zasięgu wcale" {
+    let g = duel(bran_and(5, 2, .Skeleton), "bran")
+    assert reactions(act_now(mut g, .Move { unit: "bran", to: at(4, 2) })) == 0
+    let far = g.legal("bran").moves.find { m => m.to == at(3, 5) }
+    assert far is .Some(m) && m.provokes == 1
+    assert reactions(act_now(mut g, .Move { unit: "bran", to: at(3, 5) })) == 1
+    assert !someone(g, "wrog").reaction
+}
+
+const LOOP: str = "#######\n##...##\n##.#.##\n###..##\n####.##\n####.##\n#######"
+
+test "droga, która dwa razy wychodzi z zasięgu tego samego wroga, prowokuje raz" {
+    let g = duel(hall(LOOP, at(2, 2), [hero("mira", .Rogue)], [foe("wrog", .Skeleton, 3, 3, .Alert)]), "mira")
+    // Bohater nie zaplanuje drogi przez nieznane pola, a ta biegnie za róg.
+    know_all(mut g)
+    let end = g.legal("mira").moves.find { m => m.to == at(4, 5) }
+    assert end is .Some(m) && m.cost == 7 && m.provokes == 1
+    // Po drodze wróg znika za murem, a jego powrót przerywa ruch, więc idzie się na dwa razy.
+    let hits = reactions(act_now(mut g, .Move { unit: "mira", to: at(4, 5) }))
+    assert someone(g, "mira").at == at(4, 1) && someone(g, "mira").movement == 4
+    hits += reactions(act_now(mut g, .Move { unit: "mira", to: at(4, 5) }))
+    assert hits == 1 && someone(g, "mira").at == at(4, 5) && someone(g, "mira").movement == 0
+}
+
+test "kto pada w drodze przez pole towarzysza, nie leży na nim" {
+    let fell: u64 = 0
+    for seed in 0..80u32 {
+        let map = "######\n#....#\n#.####\n######"
+        let (g, _) = fresh(hall(map, at(1, 1), [hero("bran", .Fighter), hero("ilsa", .Wizard)], [foe("wrog", .Skeleton, 1, 2, .Alert)]), Setup { seed })
+        let _ = run(mut g, .Control { who: "enemies", by: .Agent })
+        if someone(g, "bran").hp <= 0 { continue }
+        until(mut g, "bran")
+        g.state.units[0].hp = 1
+        if !someone(g, "wrog").reaction { continue }
+        let _ = act_now(mut g, .Move { unit: "bran", to: at(3, 1) })
+        let bran = someone(g, "bran")
+        if bran.hp > 0 { assert bran.at == at(3, 1); continue }
+        fell += 1
+        assert bran.at == at(1, 1) && g.view(.Director).current != "bran"
+    }
+    assert fell > 5
+}
+
+test "kto musi zawrócić z pola towarzysza, odzyskuje wydany ruch" {
+    let map = "########\n#......#\n########"
+    let g = duel(hall(map, at(1, 1), [hero("bran", .Fighter), hero("ilsa", .Wizard)], [foe("wrog", .SkeletonCaptain, 6, 1, .Alert)]), "bran")
+    // Droga urywa się na polu Ilsy, jak wtedy, gdy zagrodzi ją ktoś niewidziany.
+    let p = Play { state: g.state.clone() }
+    walk(g.world, mut p, 0, [at(2, 1), at(2, 0)], 1)
+    assert p.state.units[0].at == at(1, 1) && p.state.units[0].movement == 6
+    assert p.log.count { r => r.event is .Step { .. } } == 2
+    // W trakcie rozmowy nikt nie robi ani kroku.
+    let q = Play { state: g.state.clone() }
+    q.state.talk = .Some(Talk { scene: 0, node: 0 })
+    walk(g.world, mut q, 0, [at(2, 1), at(3, 1)], 1)
+    assert q.log.is_empty() && q.state.units[0].at == at(1, 1)
+}
+
+test "zabity w drodze i ruch po końcu opowieści nie zostawiają kroku wstecz" {
+    let map = "######\n#....#\n##.###\n######"
+    let foes: Vec<Spawn> = [foe("a", .Skeleton, 1, 1, .Alert), foe("b", .Skeleton, 2, 1, .Alert)]
+    let fell = false
+    for seed in 0..60u32 {
+        let (g, _) = fresh(hall(map, at(2, 2), [hero("bran", .Fighter)], foes.clone()), Setup { seed })
+        g.state.units[0].hp = 28
+        g.state.units[1].at = at(1, 1)
+        g.state.units[1].hp = 1
+        g.state.units[1].movement = 6
+        // „b” stoi na polu, z którego wychodzi się z zasięgu Brana, więc „a” ginie na cudzym polu.
+        g.state.units[2].at = at(3, 1)
+        g.state.units[0].reaction = true
+        let p = Play { state: g.state.clone() }
+        if p.state.battle is .None { continue }
+        walk(g.world, mut p, 1, [at(2, 1), at(3, 1), at(4, 1)], 0)
+        let steps = p.log.count { r => r.event is .Step { unit, .. } && unit == "a" }
+        if p.state.units[1].hp == 0 {
+            fell = true
+            assert steps == 2
+        }
+    }
+    assert fell
+    let g = duel(hall(OPEN, at(5, 3), [hero("bran", .Fighter), hero("ilsa", .Wizard)], [foe("wrog", .Skeleton, 9, 6, .Alert)]), "bran")
+    let p = Play { state: g.state.clone() }
+    p.state.units[0].at = at(6, 3)
+    p.state.ending = "koniec"
+    walk(g.world, mut p, 0, [at(7, 3)], 1)
+    assert p.log.is_empty()
+}
+
+priv fn strikes(log: Vec<Record>, mut out: Vec<Hit>) {
+    for r in log { if r.event is .Cast { hits, .. } { for h in hits { out.push(h.clone()) } } }
+}
+
+test "Roztrzaskanie: promień 2, jeden rzut obrażeń, rani swoich i nie idzie przez mur" {
+    let map = "#############\n#...........#\n#...........#\n#...........#\n#.....#.....#\n#...........#\n#############"
+    let foes: Vec<Spawn> = [
+        foe("blisko", .SkeletonCaptain, 8, 3, .Asleep), foe("rog", .SkeletonCaptain, 8, 2, .Asleep), foe("prosto", .SkeletonCaptain, 6, 1, .Asleep)
+        foe("mur", .SkeletonCaptain, 6, 5, .Asleep)
+    ]
+    let (g, _) = fresh(hall(map, at(3, 3), [hero("ilsa", .Wizard), hero("bran", .Fighter)], move foes), Setup { seed: 4 })
+    let _ = act_now(mut g, .Move { unit: "bran", to: at(5, 2) })
+    assert !g.blast(at(6, 3)).contains(at(8, 2)) && g.blast(at(6, 3)).contains(at(8, 3)) && !g.blast(at(6, 3)).contains(at(6, 5))
+    let hits: Vec<Hit> = []
+    strikes(act_now(mut g, .Cast { unit: "ilsa", at: at(6, 3) }), mut hits)
+    // „rog” stoi (2, 1) od środka: dalej niż dwa pola po linii prostej. „mur” zasłania ściana.
+    assert [h.unit.clone() for h in hits] == ["bran", "blisko", "prosto"]
+    let full: i32 = 0
+    for h in hits { if !h.saved { full = h.damage } }
+    for h in hits { assert full == 0 || h.damage == (if h.saved { full / 2 } else { full }) }
+    assert someone(g, "ilsa").slots == 1
+}
+
+test "Roztrzaskanie rozbija skrzynie, znicze i drzwi, a za nimi robi się przejście" {
+    let map = "########\n#...o..#\n#...*..#\n####+###\n#......#\n########"
+    let (g, _) = fresh(hall(map, at(1, 1), [hero("ilsa", .Wizard)], []), Setup { seed: 1 })
+    assert g.path("ilsa", at(4, 1)).is_empty()
+    let _ = act_now(mut g, .Cast { unit: "ilsa", at: at(3, 2) })
+    assert g.view(.Director).things.is_empty() && !g.path("ilsa", at(4, 2)).is_empty()
+    let _ = act_now(mut g, .Cast { unit: "ilsa", at: at(3, 2) })
+    assert refusal(mut g, .Cast { unit: "ilsa", at: at(3, 2) }) == "Brak komórek czaru."
+}
+
+test "odpychanie: krzepa przeciw 10 + lepszej z krzepy i zwinności, przesuwa bez okazyjnego ataku" {
+    let moved: u64 = 0
+    let held: u64 = 0
+    for seed in 0..40u32 {
+        let (g, _) = fresh(hall(OPEN, at(5, 3), [hero("bran", .Fighter)], [foe("wrog", .SkeletonCaptain, 6, 3, .Alert)]), Setup { seed })
+        let _ = run(mut g, .Control { who: "enemies", by: .Agent })
+        if someone(g, "bran").at != at(5, 3) || someone(g, "wrog").at != at(6, 3) || someone(g, "bran").hp <= 0 { continue }
+        until(mut g, "bran")
+        let log = act_now(mut g, .Shove { unit: "bran", target: "wrog" })
+        for r in log {
+            let .Shoved { roll, to, .. } = r.event else { continue }
+            assert roll.dc == 14 && roll.total == roll.kept + 5
+            let won = roll.grade is .Success | .Triumph
+            assert to == (if won { at(7, 3) } else { at(6, 3) }) && someone(g, "wrog").at == to
+            if won { moved += 1 } else { held += 1 }
+        }
+        assert reactions(log) == 0 && !someone(g, "bran").action
+    }
+    assert moved > 5 && held > 5
+}
+
+test "próg odpychania bierze lepszą z krzepy i zwinności celu" {
+    let kinds: Vec<Kind> = [.Skeleton, .SkeletonCaptain]
+    // Szkielet jest zwinny (0 i 2), a kapitan krzepki (4 i 1).
+    let want: Vec<i32> = [12, 14]
+    for i in 0..kinds.len() {
+        let g = duel(bran_and(5, 2, kinds[i]), "bran")
+        let shown = g.legal("bran").deeds.find { d => d.action is .Shove { .. } }
+        assert shown is .Some(d) && d.preview is .Some(p) && p.need == want[i] - 5
+        let log = act_now(mut g, .Shove { unit: "bran", target: "wrog" })
+        assert log.any { r => r.event is .Shoved { roll, .. } && roll.dc == want[i] }
+    }
+}
+
+test "odepchnięty na mur zostaje i traci reakcję, a w ogień wpada" {
+    let walled = false
+    let burned = false
+    for seed in 0..40u32 {
+        let map = "######\n#...##\n######"
+        let (g, _) = fresh(hall(map, at(2, 1), [hero("bran", .Fighter)], [foe("wrog", .SkeletonCaptain, 3, 1, .Alert)]), Setup { seed })
+        let _ = run(mut g, .Control { who: "enemies", by: .Agent })
+        until(mut g, "bran")
+        for r in act_now(mut g, .Shove { unit: "bran", target: "wrog" }) {
+            if r.event is .Shoved { roll, to, .. } && roll.grade is .Success | .Triumph { walled = true; assert to == at(3, 1) && !someone(g, "wrog").reaction }
+        }
+        let (h, _) = fresh(hall(OPEN, at(5, 3), [hero("bran", .Fighter)], [foe("wrog", .SkeletonCaptain, 6, 3, .Alert)]), Setup { seed })
+        let _ = run(mut h, .Control { who: "enemies", by: .Agent })
+        if someone(h, "wrog").at != at(6, 3) { continue }
+        until(mut h, "bran")
+        h.state.boards[0].fire[h.world.grids[0].index(at(7, 3))] = 9
+        assert h.path("bran", at(7, 3)).is_empty()
+        let hp = someone(h, "wrog").hp
+        for r in act_now(mut h, .Shove { unit: "bran", target: "wrog" }) {
+            if r.event is .Burned { unit, damage, .. } { burned = true; assert unit == "wrog" && damage >= 1 && damage <= 6 && someone(h, "wrog").hp == hp - damage }
+        }
+    }
+    assert walled && burned
+}
+
+priv fn mage_hall() -> Scenario {
+    hall(OPEN, at(5, 3), [hero("bran", .Fighter), hero("ilsa", .Wizard)], [foe("mag", .SkeletonMage, 5, 5, .Alert)])
+}
+
+/// Walka, w której mag właśnie zapowiedział krąg i oddał turę.
+priv fn announced(sc: Scenario, centre: Pos) -> Game {
+    let g = duel(sc, "bran")
+    until(mut g, "mag")
+    assert g.legal("mag").aims.contains(centre)
+    let log = act_now(mut g, .Cast { unit: "mag", at: centre })
+    assert log.any { r => r.seen && r.event is .Threatened { name, tiles, .. } && name == "Zimny krąg" && tiles.len() == 9 && tiles[0] == centre }
+    let _ = act_now(mut g, .EndTurn("mag"))
+    g
+}
+
+priv fn cast_by(log: Vec<Record>, id: str) -> bool { log.any { r => r.event is .Cast { unit, .. } && unit == id } }
+
+test "w zamknięte drzwi nie da się wycelować, a rozbite obok nie wpuszczają czaru dalej" {
+    let map = "##########\n#...+....#\n##########"
+    let (g, _) = fresh(hall(map, at(1, 1), [hero("ilsa", .Wizard)], [foe("za", .SkeletonCaptain, 5, 1, .Asleep)]), Setup { seed: 1 })
+    assert !g.legal("ilsa").aims.contains(at(4, 1)) && g.blast(at(4, 1)).is_empty()
+    assert refusal(mut g, .Cast { unit: "ilsa", at: at(4, 1) }).contains("obok drzwi")
+    let hits: Vec<Hit> = []
+    strikes(act_now(mut g, .Cast { unit: "ilsa", at: at(3, 1) }), mut hits)
+    assert [h.unit.clone() for h in hits] == ["ilsa"] && someone(g, "za").hp == 34
+    assert g.view(.Director).things.is_empty() && someone(g, "za").stance == .Asleep
+}
+
+test "zapowiedź spada na początku następnej tury na tych, którzy zostali" {
+    let g = announced(mage_hall(), at(5, 2))
+    let v = g.view(.Party)
+    assert v.units.any { u => u.id == "mag" && u.threat is .Some(t) && t.tiles.contains(at(6, 3)) }
+    until(mut g, "ilsa")
+    let _ = act_now(mut g, .Move { unit: "ilsa", to: at(9, 3) })
+    // Kolejność tur jest losowa: krąg spada przy pierwszym oddaniu tury magowi.
+    let hits: Vec<Hit> = []
+    for _ in 0..3 {
+        if !hits.is_empty() { break }
+        let now = g.view(.Director).current
+        strikes(act_now(mut g, .EndTurn(move now)), mut hits)
+    }
+    assert hits.len() == 1 && hits[0].unit == "bran" && hits[0].damage >= 1 && hits[0].damage <= 18
+    assert g.view(.Director).current == "mag" && someone(g, "mag").threat is .None
+    // Mag odpoczywa jedną turę, a potem może zapowiedzieć znowu.
+    let _ = act_now(mut g, .EndTurn("mag"))
+    until(mut g, "ilsa")
+    let _ = act_now(mut g, .Move { unit: "ilsa", to: at(6, 3) })
+    let _ = act_now(mut g, .EndTurn("ilsa"))
+    until(mut g, "mag")
+    assert !g.legal("mag").aims.is_empty()
+}
+
+test "mag nie zapowiada dwa razy z rzędu ani na jednego bohatera" {
+    let g = announced(mage_hall(), at(5, 2))
+    until(mut g, "mag")
+    assert g.legal("mag").aims.is_empty() && refusal(mut g, .Cast { unit: "mag", at: at(5, 2) }).contains("dwóch widocznych bohaterów")
+    let alone = duel(hall(OPEN, at(5, 3), [hero("bran", .Fighter)], [foe("mag", .SkeletonMage, 5, 5, .Alert)]), "bran")
+    until(mut alone, "mag")
+    assert alone.legal("mag").aims.is_empty()
+}
+
+test "obrażenia i odepchnięcie przerywają zapowiedź" {
+    let broken: u64 = 0
+    for shoving in [false, true] {
+        let g = announced(mage_hall(), at(5, 2))
+        until(mut g, "bran")
+        if someone(g, "mag").threat is .None { continue }
+        let _ = act_now(mut g, .Move { unit: "bran", to: at(5, 4) })
+        // Z iskrą i pomocą prawie na pewno trafi; gdy chybi, zapowiedź ma zostać.
+        let log = act_now(mut g, if shoving { .Shove { unit: "bran", target: "mag", spark: true } } else { .Attack { unit: "bran", attack: "longsword", target: "mag", spark: true } })
+        let hit = log.any { r => (r.event is .Attacked { damage, .. } && damage > 0) || (r.event is .Shoved { to, .. } && to != at(5, 5)) }
+        assert (someone(g, "mag").threat is .None) == hit
+        assert log.any({ r => r.event is .Threatened { tiles, .. } && tiles.is_empty() }) == hit
+        if !hit { continue }
+        broken += 1
+        let falls = false
+        for _ in 0..3 {
+            let now = g.view(.Director).current
+            if now == "mag" { break }
+            falls = falls || cast_by(act_now(mut g, .EndTurn(move now)), "mag")
+        }
+        assert !falls && g.legal("mag").aims.is_empty()
+    }
+    assert broken > 0
+}
+
+test "zapowiedź maga z ciemności widać, ale maga nie" {
+    let sc = mage_hall()
+    sc.places[0].dark = true
+    let g = duel(sc, "bran")
+    until(mut g, "ilsa")
+    let _ = act_now(mut g, .Torch { unit: "ilsa", lit: true })
+    let _ = act_now(mut g, .Move { unit: "ilsa", to: at(2, 1) })
+    until(mut g, "bran")
+    let _ = act_now(mut g, .Move { unit: "bran", to: at(1, 1) })
+    until(mut g, "mag")
+    let _ = act_now(mut g, .Move { unit: "mag", to: at(10, 6) })
+    let v = g.view(.Party)
+    assert !v.units.any { u => u.id == "mag" } && v.current == "" && !v.order.contains("mag")
+    let log = act_now(mut g, .Cast { unit: "mag", at: at(1, 1) })
+    assert log.any { r => r.seen && r.event is .Threatened { .. } && !r.line.contains("mag") }
+    let after = g.view(.Party)
+    assert after.threats.len() == 1 && after.threats[0].tiles[0] == at(1, 1) && !after.units.any { u => u.id == "mag" }
+}
+
+test "drużyna nie dowiaduje się, kto pomaga komuś w ciemności" {
+    let foes: Vec<Spawn> = [foe("blisko", .SkeletonCaptain, 5, 3, .Alert), foe("w-mroku", .SkeletonCaptain, 6, 3, .Alert)]
+    let sc = hall(OPEN, at(3, 3), [hero("bran", .Fighter)], move foes)
+    sc.places[0].dark = true
+    let g = duel(sc, "bran")
+    until(mut g, "blisko")
+    let log = act_now(mut g, .Help { unit: "blisko", target: "w-mroku" })
+    assert log.any { r => r.event is .Helped { .. } } && !log.any { r => r.seen && "${r.event} ${r.line}".contains("w-mroku") }
+}
+
+test "powalony leży, nikt go nie bije, a sąsiad stawia go na nogi z raną" {
+    let g = duel(hall(OPEN, at(5, 3), [hero("bran", .Fighter), hero("ilsa", .Wizard)], [foe("wrog", .SkeletonCaptain, 5, 2, .Alert)]), "bran")
+    let _ = act_now(mut g, .EndTurn("bran"))
+    g.state.units[1].hp = 1
+    let down = false
+    for _ in 0..30 {
+        until(mut g, "wrog")
+        let _ = act_now(mut g, .Attack { unit: "wrog", attack: "bone_axe", target: "ilsa" })
+        let _ = act_now(mut g, .EndTurn("wrog"))
+        if someone(g, "ilsa").hp == 0 { down = true; break }
+    }
+    assert down && g.view(.Party).units.any { u => u.id == "ilsa" }
+    until(mut g, "wrog")
+    assert refusal(mut g, .Attack { unit: "wrog", attack: "bone_axe", target: "ilsa" }) == "ilsa leży."
+    assert g.legal("wrog").moves.any({ m => m.to == at(7, 3) }) && !g.legal("wrog").moves.any { m => m.to == at(6, 3) }
+    let _ = act_now(mut g, .EndTurn("wrog"))
+    until(mut g, "bran")
+    let log = act_now(mut g, .Help { unit: "bran", target: "ilsa" })
+    assert log.any { r => r.event is .Raised { unit, by } && unit == "ilsa" && by == "bran" }
+    let ilsa = someone(g, "ilsa")
+    assert ilsa.hp == 1 && ilsa.wounds == 1 && ilsa.max_hp == 17 && ilsa.movement == 0
+    until(mut g, "ilsa")
+    assert someone(g, "ilsa").movement == 6 && someone(g, "ilsa").action
+}
+
+test "po walce leżący wstają z jednym PW i raną, a pomoc znika" {
+    let g = duel(hall(OPEN, at(5, 3), [hero("bran", .Fighter), hero("ilsa", .Wizard), hero("mira", .Rogue)], [foe("wrog", .Skeleton, 5, 2, .Alert)]), "bran")
+    g.state.units[1].hp = 0
+    g.state.units[3].hp = 1
+    let ended = false
+    for _ in 0..60 {
+        if g.view(.Party).mode != .Battle { ended = true; break }
+        let now = g.view(.Director).current
+        if now == "mira" { let _ = act_now(mut g, .Help { unit: "mira", target: "bran" }) }
+        if now == "bran" {
+            let log = act_now(mut g, .Attack { unit: "bran", attack: "longsword", target: "wrog" })
+            if log.any({ r => r.event is .BattleWon }) { assert log.any { r => r.event is .Downed(unit) && unit == "wrog" } }
+        }
+        if g.view(.Party).mode == .Battle { let _ = act_now(mut g, .EndTurn(move now)) }
+    }
+    let ilsa = someone(g, "ilsa")
+    assert ended && ilsa.hp == 1 && ilsa.wounds == 1 && !someone(g, "bran").helped
+    assert g.view(.Party).mode == .Explore && !g.view(.Director).units.any { u => u.id == "wrog" }
+}
+
+test "koniec walki zdejmuje rozpoznanie i zapowiedzi, a poddany wypada z kolejki" {
+    let foes: Vec<Spawn> = [foe("mag", .SkeletonMage, 5, 5, .Alert), foe("wrog", .SkeletonCaptain, 9, 6, .Alert)]
+    let g = duel(hall(OPEN, at(5, 3), [hero("bran", .Fighter), hero("ilsa", .Wizard)], move foes), "bran")
+    until(mut g, "mag")
+    let _ = act_now(mut g, .Cast { unit: "mag", at: at(5, 2) })
+    g.state.units[3].read = true
+    g.state.units[3].stance = .Yielded
+    assert g.view(.Director).order.len() == 3 && !g.view(.Party).order.contains("wrog")
+    g.state.units[2].stance = .Yielded
+    let _ = act_now(mut g, .EndTurn("mag"))
+    assert g.state.battle is .None && g.state.units.all { u => u.threat is .None && !u.read && !u.helped }
+}
+
+test "gdy padną wszyscy, opowieść kończy się klęską" {
+    let g = duel(bran_and(5, 2, .SkeletonCaptain), "bran")
+    g.state.units[0].hp = 1
+    let _ = run(mut g, .Control { who: "enemies", by: .Bot })
+    for _ in 0..40 {
+        if g.view(.Party).mode == .Over { break }
+        let _ = act_now(mut g, .EndTurn("bran"))
+    }
+    assert g.view(.Party).mode == .Over && g.view(.Party).ending is .Some(e) && e.id == "defeat"
+    assert refusal(mut g, .EndTurn("bran")).contains("skończyła")
+}
+
+test "kto dołącza w trakcie, wchodzi na miejsce z inicjatywy i nie odbiera tury" {
+    let ahead: u64 = 0
+    for seed in 0..60u32 {
+        // Mur oddziela śpiącego od alarmu, a czar sięga go tylko obrażeniami.
+        let map = "############\n#..........#\n#..........#\n#..........#\n######.#####\n#..........#\n############"
+        let sc = hall(map, at(2, 1), [hero("ilsa", .Wizard)], [foe("wrog", .SkeletonCaptain, 10, 1, .Alert), foe("spioch", .SkeletonCaptain, 6, 5, .Asleep)])
+        let (g, _) = fresh(sc, Setup { seed })
+        let _ = run(mut g, .Control { who: "enemies", by: .Agent })
+        if someone(g, "ilsa").hp <= 0 || someone(g, "spioch").stance != .Asleep { continue }
+        until(mut g, "ilsa")
+        if !g.legal("ilsa").aims.contains(at(6, 3)) { continue }
+        let _ = act_now(mut g, .Cast { unit: "ilsa", at: at(6, 3) })
+        assert someone(g, "spioch").stance == .Alert
+        let v = g.view(.Director)
+        assert v.current == "ilsa" && v.order.len() == 3
+        let last: i32 = 99
+        for id in v.order {
+            let i = g.state.find(id) ?? 0
+            assert g.state.units[i].initiative <= last
+            last = g.state.units[i].initiative
+        }
+        if v.order[0] == "spioch" { ahead += 1 }
+        // Nikt nie ma w rundzie dwóch tur ani nie traci swojej.
+        let seen: Vec<str> = []
+        for _ in 0..3 {
+            let now = g.view(.Director).current
+            assert !seen.contains(now)
+            seen.push(now.clone())
+            let _ = act_now(mut g, .EndTurn(move now))
+        }
+    }
+    assert ahead > 3
+}
+
+test "przybysz między turami nie daje nikomu drugiej tury" {
+    let early: u64 = 0
+    for seed in 0..60u32 {
+        let g = duel_from(seed, hall(OPEN, at(5, 3), [hero("bran", .Fighter), hero("ilsa", .Wizard)], [foe("wrog", .SkeletonCaptain, 10, 6, .Alert)]), "bran")
+        let .Some(game) = g else { continue }
+        let p = Play { state: game.state.clone() }
+        let _ = arrive(game.world, mut p, foe("nowy", .SkeletonCaptain, 10, 1, .Alert))?
+        for u in mut p.state.units { u.by = .Player }
+        let round = 1
+        let done: Vec<str> = ["bran"]
+        perform(game.world, mut p, .Act(.EndTurn("bran"))) catch { Refusal { .. } => assert false }
+        for r in p.log {
+            if r.event is .RoundStarted(n) { round = n }
+            if r.event is .TurnStarted(id) && round == 1 { assert !done.contains(id); done.push(id.clone()) }
+        }
+        if p.state.units[3].initiative > p.state.units[0].initiative { early += 1 }
+    }
+    assert early > 3
+}
+
+test "przybysze pod tym samym imieniem dostają kolejne numery i wolne pola" {
+    let w = World.new(hall(OPEN, at(5, 3), [hero("bran", .Fighter)], []))
+    let p = begin(w, Setup { seed: 1 })?
+    for _ in 0..3 { let _ = arrive(w, mut p, foe("stroz", .Skeleton, 9, 3, .Asleep))? }
+    assert [u.id.clone() for u in p.state.units] == ["bran", "stroz", "stroz-2", "stroz-3"]
+    assert p.state.units[1].at == at(9, 3) && p.state.units[2].at != at(9, 3) && p.state.units[3].at != p.state.units[2].at
+    assert p.state.units.all { u => u.stance == .Alert }
+}
+
+test "kto zaczyna turę w ogniu, płonie, ale może z niego wyjść" {
+    let g = duel(bran_and(10, 6, .SkeletonCaptain), "bran")
+    g.state.boards[0].fire[g.world.grids[0].index(at(5, 3))] = 9
+    let _ = act_now(mut g, .EndTurn("bran"))
+    let log = act_now(mut g, .EndTurn("wrog"))
+    assert log.any { r => r.event is .Burned { unit, damage, .. } && unit == "bran" && damage >= 1 && damage <= 6 }
+    let _ = act_now(mut g, .Move { unit: "bran", to: at(4, 3) })
+    assert someone(g, "bran").at == at(4, 3)
+}

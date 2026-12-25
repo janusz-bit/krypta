@@ -1,18 +1,6 @@
 namespace krypta.core
 
-priv fn room(rows: str) -> Grid {
-    let tiles: Vec<Tile> = []
-    let w: i32 = 0
-    let h: i32 = 0
-    for row in rows.lines() {
-        w = row.len().to_i32()
-        h += 1
-        for i in 0..row.len() { tiles.push(match row.byte(i) { '#' => .Wall, '~' => .Rubble, _ => .Floor }) }
-    }
-    Grid.new(w, h, move tiles)
-}
-
-priv fn at(x: i32, y: i32) -> Pos { Pos { x, y } }
+priv fn room(rows: str) -> Grid { Grid.from_rows(rows.lines()) }
 
 test "ściana zasłania, a wzrok jest wzajemny" {
     let g = room("#######\n#..#..#\n#..#..#\n#.....#\n#######")
@@ -43,8 +31,18 @@ test "linia wzroku nigdy nie biegnie przez mur" {
         for b in 0..g.len() {
             let p = g.pos(a)
             let q = g.pos(b)
-            assert g.sees(p, q) != hits_wall(g, g.line_of_sight(p, q))
+            assert g.sees(p, q) != hits_wall(g, g.line_of_sight([], p, q))
         }
+    }
+}
+
+test "zamknięte drzwi zasłaniają to, co za nimi, ale nie siebie" {
+    let g = room("#######\n#..#..#\n#.....#\n#..#..#\n#######")
+    let shut: Vec<Pos> = [at(3, 2)]
+    assert g.sees_past([], at(1, 2), at(5, 2)) && !g.sees_past(shut, at(1, 2), at(5, 2))
+    assert g.sees_past(shut, at(1, 2), at(3, 2)) && g.sees_past(shut, at(1, 1), at(2, 3))
+    for a in 0..g.len() {
+        for b in 0..g.len() { assert g.sees_past(shut, g.pos(a), g.pos(b)) == g.sees_past(shut, g.pos(b), g.pos(a)) }
     }
 }
 

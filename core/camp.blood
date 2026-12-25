@@ -1,0 +1,24 @@
+/// Postój, nocleg, wybór talentów i klęska.
+///
+/// Gniazdo: sygnatury są ostateczne. Klęska umie na razie tylko zakończyć opowieść; pobudkę
+/// w bezpiecznym miejscu i odpoczynek opisuje `docs/zasady.md` 6 i 7.
+namespace krypta.core
+
+pub fn rest(_w: World, mut _p: Play, _long: bool) fails { Refusal } {
+    fail Refusal { why: "Nie da się jeszcze odpoczywać." }
+}
+
+pub fn learn(_w: World, mut _p: Play, _hero: str, _talent: Talent) fails { Refusal } {
+    fail Refusal { why: "Nie da się jeszcze wybierać talentów." }
+}
+
+/// Nie ma przytomnego bohatera. Po powrocie albo ktoś stoi na nogach, albo opowieść ma zakończenie:
+/// inaczej silnik pytałby bez końca.
+pub fn defeat(_w: World, mut p: Play) {
+    p.state.battle = .None
+    p.state.ending = "defeat"
+    p.emit(.Finished("defeat"), true, "Drużyna poległa.")
+}
+
+/// Postój, nocleg i talenty, gotowe do `Legal`.
+pub fn camping(_w: World, _s: State, _unit: u64) -> Vec<Deed> { [] }
