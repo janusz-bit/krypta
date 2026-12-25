@@ -54,6 +54,10 @@ test "„Stół” w ustawieniach jest tylko przy stole w trwającej grze" {
     activate(mut c, "menu-home")
     activate(mut c, "start-settings")
     assert !shown(c, "sheet").contains("seat-") && !shown(c, "sheet").contains("Stół")
+    // Przełącznik sprzed wyjścia też już nic nie znaczy.
+    take(mut c)
+    feed(mut c, .Button { id: "seat-hero-bran-agent", decision: .Seat { who: "bran", by: .Agent } })
+    assert take(mut c).is_empty()
 }
 
 test "niepełny stan starej gry nie zamyka prośby o nową ani o wczytanie" {
@@ -125,6 +129,29 @@ test "po „podejdź i zrób” Esc oddaje fokus przyciskowi, który otworzył k
     assert play_of(b).aim is .Resolved { .. }
     keyboard(mut b, .Escape)
     assert take(mut b).contains(.Focus { id: "aim-use-unlock-krata", other: "tool-menu" })
+}
+
+test "po rzucie bez podchodzenia Esc oddaje fokus tak samo" {
+    let tried = false
+    for seed in 0..30u32 {
+        if tried { break }
+        let b = browse(porch(), seed)
+        // Pierwsza próba doprowadza bohatera do kraty, a nieudana zostawia zamek na drugą, już z miejsca.
+        activate(mut b, "aim-use-unlock-krata")
+        activate(mut b, "card-roll")
+        keyboard(mut b, .Escape)
+        if button(b, "aim-use-unlock-krata") is .None { continue }
+        take(mut b)
+        activate(mut b, "aim-use-unlock-krata")
+        activate(mut b, "card-roll")
+        let got = sends(mut b)
+        if got.len() != 1 { continue }
+        tried = true
+        assert got[0] is .Use { verb: .Unlock, .. } && play_of(b).aim is .Resolved { .. }
+        keyboard(mut b, .Escape)
+        assert take(mut b).contains(.Focus { id: "aim-use-unlock-krata", other: "tool-menu" })
+    }
+    assert tried
 }
 
 test "karta otwarta po drodze bez iskry też pamięta, skąd przyszła" {

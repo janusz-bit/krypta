@@ -1,6 +1,6 @@
 # Do zrobienia
 
-Przepisanie Krypty z Rust i Bevy na Blood jako małego drużynowego RPG. Pozycje z `## Backlog` wykonuje cykliczny `$todo-orchestrator`, aż lista będzie pusta.
+Przepisanie Krypty z Rust i Bevy na Blood jako małego drużynowego RPG, a potem edytor, w którym agent AI sam zbuduje grę. Oprogramowanie ma być produkcyjne: standard jest w `AGENTS.md`. Pozycje z `## Backlog` wykonuje cykliczny `$todo-orchestrator`, aż lista będzie pusta.
 Dokumenty z `docs/` są specyfikacją: pozycja mówi, co i w jakim zakresie, a szczegóły są tam.
 
 ## Rules for AI agents
@@ -10,22 +10,15 @@ Dokumenty z `docs/` są specyfikacją: pozycja mówi, co i w jakim zakresie, a s
 - **Nowe wpisy w trakcie:** tylko potwierdzone w kodzie usterki **P0/P1** (awaria, utrata danych, rozjazd stanu, bezpieczeństwo, zepsute budowanie albo CI), ze `**Scope:**`, `plik:wiersz`, warunkiem ukończenia i testem. Bez upiększeń, refaktorów i pomysłów na przyszłość. Najpierw sprawdź, czy wpis już jest.
 - **Decyzje:** przeczytaj `docs/DECISIONS.md`. Nie wracaj do porzuconych kierunków.
 - **Tylko praca dla agenta:** urządzenia, ludzie i ocena słuchem trafiają do `docs/MANUAL_CHECKS.md`.
+- **Umiejętności:** `.agents/skills/` (lista w `AGENTS.md`). Wykonawca czyta `testing` zawsze, a `engine-feature` przy każdej zmianie typów w `core/`; recenzent czyta `review-change`.
 - **Zrobione** znaczy: bramka `blood check && blood lint && blood test` przechodzi lokalnie i w CI, recenzja innej rodziny modeli nie ma otwartych uwag P0/P1, PR jest scalony.
 - **`**Model:**`** to zalecenie z `model-routing`. Gdy limit się skończy, użyj zastępcy z tej matrycy.
 
 ## Backlog
 
-- **Stół gracza: wejście, karta próby i wskazówki** *(orkiestrator, 2026-12-25)*
-  - **Scope:** `desk/`, testy obok; w `hud/` tylko przejście `Frame` na pola, które doszły w rdzeniu.
-  - **Requires:** –
-  - **Problem:** nie ma logiki między kliknięciem a komendą. Typy stanu (`desk/state.blood`) i HTML są gotowe.
-  - **Done when:** maszyna stanów z `docs/interfejs.md` 3, 4, 7 i 8: mysz, dotyk na dwa dotknięcia, klawiatura z kursorem pola, prowadzący, razem i osobno, podejdź i zrób (P8), iskra, powody, wskazówki pierwszych dziesięciu minut, ustawienia, czekanie na agenta. Błędy 15, 17, 18, 22 i 23 z `docs/parytet.md` są niemożliwe. `hud.Frame` bierze z rdzenia mapę zejścia, palność rzeczy, kto usłyszy krok i cenę czynności, a jego własne pola na to znikają.
-  - **Tests:** ciągi wejścia → komenda i stan karty dla każdego trybu; ruch agenta w trakcie celowania; zerwane połączenie z komendą w drodze; cała walka klawiaturą.
-  - **Model:** `claudeAgent/claude-sonnet-5-6` (high); recenzja `antigravity/gemini-4-neon` (high).
-
 - **Klient WASM: odtwarzanie zdarzeń, połączenie i gra lokalna** *(orkiestrator, 2026-12-25)*
   - **Scope:** `client/`, `web/host.js`, `web/index.html`, `build-gry.sh`, `testy/`, wpis w `workspace.blood`.
-  - **Requires:** Stół gracza: wejście, karta próby i wskazówki
+  - **Requires:** –
   - **Problem:** części nie tworzą jeszcze gry.
   - **Done when:** `./build-gry.sh` składa `dist/`, które działa z serwerem i bez niego, w podkatalogu i po odświeżeniu (zapis lokalny). Eksporty `app_*` są takie jak w `stage/preview/app.blood`. Napisy nad figurkami idą za sceną i nie nachodzą na siebie, na pasek ani na wskazówkę. P15, P16, P20 i P22 spełnione, budżety z `docs/architektura.md` dotrzymane.
   - **Tests:** zgodność skrótu natywnie i w WASM na 50 nagranych rozgrywkach; Chromium bez okna wczytuje grę, wygrywa krótką misję, przeżywa zerwanie połączenia i restart serwera, nie ma błędów w konsoli; zrzuty przy czterech szerokościach. Testy działają w CI.
@@ -39,6 +32,38 @@ Dokumenty z `docs/` są specyfikacją: pozycja mówi, co i w jakim zakresie, a s
   - **Tests:** `review` bez uwag, 200 gier każdego scenariusza bez zapętleń, cele kalibracji starć, każda scena i odpowiedź osiągalna.
   - **Model:** `claudeAgent/claude-opus-5-6` (high); recenzja prozy i logiki `claudeAgent/claude-fable-5-2` (medium).
 
+- **Rdzeń: opis języka scenariuszy wyprowadzony z typów** *(właściciel, 2026-12-25)*
+  - **Scope:** `core/described.blood`, komentarze i `@derive` w `core/content.blood`, `core/command.blood`, `core/talents.blood`, `server/guide.blood`, `server/agent.blood` z testami.
+  - **Requires:** –
+  - **Problem:** język scenariuszy jest opisany trzy razy: w typach, w kontroli i ręcznie w przewodniku agenta, więc opisy mogą się rozjechać. Poligon i edytor potrzebują jednego źródła.
+  - **Done when:** `@derive(krypta.core.Described)` daje dla każdego typu nazwę, opis, pola, warianty, wartości domyślne, granice i to, na co wskazuje identyfikator. `mission_guide {topic?}` i schemat `act` powstają z tego opisu.
+  - **Tests:** test chodzi po opisie, a nie po ręcznej liście: każde pole ma wyjaśnienie, klucze zgadzają się z JSON-em, a granice z `review`; nowy wariant bez opisu wywraca test.
+  - **Model:** `claudeAgent/claude-sonnet-5-6` (high); recenzja `antigravity/gemini-4-neon` (high).
+
+- **Poligon: scena z każdą funkcją silnika** *(właściciel, 2026-12-25)*
+  - **Scope:** `poligon/`, `core/walkthrough.blood` z testami, `tools/scenario.blood`, `docs/testy.md`, wpis w `workspace.blood`.
+  - **Requires:** Rdzeń: opis języka scenariuszy wyprowadzony z typów
+  - **Problem:** nie ma jednego miejsca, które używa wszystkiego, co potrafi silnik, i nic nie mówi, czego żaden test nie dotyka.
+  - **Done when:** `poligon/poligon.json` i nagrane przejścia spełniają rozdział „Poligon” z `docs/testy.md`: dziewięć stanowisk, trzy warunki pokrycia z listą braków po nazwie, `--napraw` w `krypta.tools.scenario`. W poligon da się zagrać jak w zwykłą misję.
+  - **Tests:** usunięcie dowolnej rzeczy z poligonu albo dodanie wariantu do typu wywraca test z nazwą braku; przejścia przechodzą na każdym poziomie wyzwania, na którym je nagrano.
+  - **Model:** `claudeAgent/claude-opus-5-6` (high); recenzja `antigravity/gemini-4-neon` (high).
+
+- **Edytor: szkic, adresy i zmiany** *(właściciel, 2026-12-25)*
+  - **Scope:** `editor/` (nowy pakiet), `docs/edytor.md`, wpis w `workspace.blood`.
+  - **Requires:** Rdzeń: opis języka scenariuszy wyprowadzony z typów
+  - **Problem:** scenariusz da się dziś tylko podmienić w całości, więc agent przepisuje 80 kB, żeby przesunąć jedną skrzynię.
+  - **Done when:** rozdziały 2, 3 i 7 z `docs/edytor.md` działają w czystym pakiecie: adresy, osiem zmian, cofanie co do bajta, odwołania, spis treści, mapa z legendą, drzewo rozmowy, konflikt wersji.
+  - **Tests:** własność na losowych ciągach zmian (cofnięcie wszystkiego daje te same bajty, żaden ciąg nie wywraca programu, wynik zawsze da się wczytać); test chodzi po opisie języka i zmienia każde pole; `rename` i `copy` na prawdziwej kampanii nie zostawiają zawisłych odwołań.
+  - **Model:** `claudeAgent/claude-opus-5-6` (high); recenzja `antigravity/gemini-4-neon` (high).
+
+- **Edytor: narzędzia agenta** *(właściciel, 2026-12-25)*
+  - **Scope:** `server/`, `testy/mcp.mjs`, `.agents/skills/build-game/`, `docs/edytor.md`, `docs/architektura.md`.
+  - **Requires:** Edytor: szkic, adresy i zmiany; Poligon: scena z każdą funkcją silnika
+  - **Problem:** agent nie ma czym budować: brakuje szkiców, podglądu, próbnego przejścia i publikacji.
+  - **Done when:** narzędzia z rozdziału 4 `docs/edytor.md` (poza `picture`) działają przez MCP i z terminala (`krypta.server.call.main`), szkice i historia przeżywają restart, `check_mission` i `save_mission` znikają, a `build-game` prowadzi przez nowe narzędzia.
+  - **Tests:** reaktor w pamięci i prawdziwe gniazdo: zbudowanie małej gry od pustego szkicu do półki samymi narzędziami, dwóch autorów naraz, dysk pełny i plik uszkodzony, granice rozmiaru, stół nie czeka na kontrolę.
+  - **Model:** `claudeAgent/claude-opus-5-6` (high); recenzja `antigravity/gemini-4-neon` (high).
+
 - **Scenariusze: skryptorium, ossuarium, mur i zakończenia** *(orkiestrator, 2026-12-25)*
   - **Scope:** `scenarios/ostatnia-warta.json`, `scenarios/*_tests.blood`, `docs/projekt.md`; w `core/` tylko warunek „rzecz świeci” (`lit`), bez którego znicze maga nie mają znaczenia.
   - **Requires:** Scenariusze: kaplica, kruchta, sala stróżów i krótkie misje
@@ -46,6 +71,38 @@ Dokumenty z `docs/` są specyfikacją: pozycja mówi, co i w jakim zakresie, a s
   - **Done when:** trzy starcia, dylematy 3 i 5, wszystkie cztery tropy, trzy drogi do muru, pięć zakończeń i epilog z faktów. Punkt bez powrotu jest nazwany. Żadna śmierć ani porażka nie zamyka finału.
   - **Tests:** każde zakończenie osiągnięte w symulacji i osobno nagraną listą komend; finał dostępny z każdym pojedynczym tropem; cele kalibracji z `docs/projekt.md`.
   - **Model:** `claudeAgent/claude-opus-5-6` (high); recenzja prozy i logiki `claudeAgent/claude-fable-5-2` (medium).
+
+- **Nocne sprawdzenia i mutacje** *(właściciel, 2026-12-25)*
+  - **Scope:** `.github/workflows/nocne.yml`, `tools/mutate.blood` albo `testy/mutacje.mjs`, `docs/testy.md`; brakujące testy obok kodu, którego dotyczą.
+  - **Requires:** Scenariusze: kaplica, kruchta, sala stróżów i krótkie misje
+  - **Problem:** PR nie ma czasu na sanitizery, setki ziaren i sprawdzenie, czy testy w ogóle coś łapią.
+  - **Done when:** raz na dobę działa to, co opisuje rozdział „Nocne sprawdzenia” w `docs/testy.md`. Czerwona noc zakłada jedno zgłoszenie z ziarnem albo miejscem i nie zakłada drugiego, dopóki tamto jest otwarte. Ten sam zestaw da się uruchomić jedną komendą lokalnie.
+  - **Tests:** celowo zepsuty kod daje czerwony wynik w każdej części; pierwsza pełna noc jest zielona, a przeżyte mutacje w `core` i `server` mają nowe testy albo uzasadnienie w PR-ze.
+  - **Model:** `claudeAgent/claude-sonnet-5-6` (high); recenzja `antigravity/gemini-4-neon` (high).
+
+- **Obraz miejsca bez przeglądarki** *(właściciel, 2026-12-25)*
+  - **Scope:** `stage/soft/` (nowy pakiet), narzędzie `picture` w `server/`, `testy/mcp.mjs`, `docs/edytor.md`.
+  - **Requires:** Klient WASM: odtwarzanie zdarzeń, połączenie i gra lokalna; Edytor: narzędzia agenta
+  - **Problem:** agent buduje miejsca na ślepo, bo obraz istnieje tylko w przeglądarce z kartą graficzną.
+  - **Done when:** druga warstwa usługi `Gpu` rysuje programowo tę samą scenę, `picture` oddaje PNG w widokach `scene` i `plan` w granicach rozdziału 5 `docs/edytor.md`, a wynik jest co do bajta taki sam na każdej maszynie.
+  - **Tests:** wzorce obrazu dla stanowisk poligonu; porównanie z WebGL2 w Chromium w granicy tolerancji; czas i rozmiar wypisane, a rozmiar sprawdzony.
+  - **Model:** `claudeAgent/claude-opus-5-6` (high); recenzja `antigravity/gemini-4-neon` (high).
+
+- **Poligon w przeglądarce** *(właściciel, 2026-12-25)*
+  - **Scope:** `testy/`, `.github/workflows/testy.yml`; w `client/`, `hud/`, `stage/` tylko naprawy znalezionych usterek.
+  - **Requires:** Klient WASM: odtwarzanie zdarzeń, połączenie i gra lokalna; Poligon: scena z każdą funkcją silnika
+  - **Problem:** poligon sprawdza rdzeń, a nie to, co widzi gracz.
+  - **Done when:** sterownik odgrywa przejścia poligonu przy otwartej karcie, każde zdarzenie ma obsługę, a karta zgadza się skrótem z serwerem po każdym kroku. Zrzut każdego stanowiska jest artefaktem CI.
+  - **Tests:** zdarzenie bez obsługi, błąd w konsoli albo rozjazd skrótu wywraca przebieg z nazwą przejścia i kroku.
+  - **Model:** `claudeAgent/claude-sonnet-5-6` (high); recenzja `antigravity/gemini-4-neon` (high).
+
+- **Własne istoty i nastrój miejsca w danych** *(właściciel, 2026-12-25)*
+  - **Scope:** `core/`, `stage/`, `client/`, `hud/`, `poligon/`, `docs/zasady.md`, `docs/projekt.md`.
+  - **Requires:** Klient WASM: odtwarzanie zdarzeń, połączenie i gra lokalna; Scenariusze: skryptorium, ossuarium, mur i zakończenia; Poligon: scena z każdą funkcją silnika
+  - **Problem:** istoty są wpisane w kod, a każde miejsce wygląda i brzmi jak ta sama krypta, więc z edytora wyjdzie zawsze gra o szkieletach.
+  - **Done when:** scenariusz może mieć własne rodzaje istot (nazwa, wygląd z istniejących modeli i barwa, PW, obrona, szybkość, cechy, ataki, wrażliwość, zachowanie bota) i nastrój miejsca (barwa i siła światła, odcień kamienia, tło dźwiękowe) z wartościami domyślnymi równymi dzisiejszym. Kampania nie zmienia skrótów.
+  - **Tests:** poligon ma własną istotę każdego zachowania i dwa nastroje; granice w `review`; losowe istoty w losowych grach nie wywracają silnika ani bota.
+  - **Model:** `claudeAgent/claude-opus-5-6` (high); recenzja `antigravity/gemini-4-neon` (high).
 
 - **Gra od początku do końca: jakość i dostępność** *(orkiestrator, 2026-12-25)*
   - **Scope:** `hud/`, `desk/`, `client/`, `web/`, `testy/`.
@@ -57,8 +114,32 @@ Dokumenty z `docs/` są specyfikacją: pozycja mówi, co i w jakim zakresie, a s
 
 - **Przełączenie: Blood zamiast Rust** *(orkiestrator, 2026-12-25)*
   - **Scope:** całe repozytorium; nic innego nie idzie równolegle.
-  - **Requires:** wszystkie pozostałe pozycje
+  - **Requires:** wszystkie pozycje powyżej
   - **Problem:** obok nowej gry leży stara i to ją publikuje `pages.yml`.
   - **Done when:** znikają `crates/`, `Cargo.*`, `rustfmt.toml`, `missions/`, `tools/*.mjs`, `tools/package*.json`, stare GLB, `build-web.sh` i `.github/workflows/rust.yml`; `build-gry.sh` staje się `build-web.sh`; `pages.yml` buduje grę w Blood, uruchamia testy i publikuje ją przy każdym pushu do `main`; `shell.nix` nie ma Rust ani Node, jeśli testy ich nie potrzebują; `README.md`, `AGENTS.md`, `docs/architektura.md` i zrzut `docs/walka.png` opisują stan po zmianie, a `docs/parytet.md` znika, gdy wszystkie punkty są sprawdzone.
   - **Tests:** pełna bramka i budowanie w czystej powłoce Nix; `rg -i 'bevy|cargo|rust'` zwraca tylko historię decyzji; po publikacji strona wczytuje grę i pozwala zacząć kampanię.
   - **Model:** `claudeAgent/claude-opus-5-6` (high); recenzja `antigravity/gemini-4-neon` (high).
+
+- **Edytor w przeglądarce: miejsce** *(właściciel, 2026-12-25)*
+  - **Scope:** `desk/`, `hud/`, `client/`, `web/`, `testy/`, `docs/interfejs.md`.
+  - **Requires:** Edytor: narzędzia agenta; Przełączenie: Blood zamiast Rust
+  - **Problem:** człowiek nie widzi, co buduje agent, i nie może sam niczego przesunąć.
+  - **Done when:** lista szkiców, mapa z narzędziami, formularz z opisu języka i praca agenta na żywo działają według rozdziału 6 `docs/edytor.md`, także samą klawiaturą i przy 390 px.
+  - **Tests:** każda czynność z ekranu daje tę samą zmianę co narzędzie agenta; konflikt, zerwanie połączenia i cofanie przy dwóch autorach; zrzuty przy czterech szerokościach.
+  - **Model:** `claudeAgent/claude-opus-5-6` (high); recenzja `antigravity/gemini-4-neon` (high).
+
+- **Edytor w przeglądarce: opowieść i sprawdzenie** *(właściciel, 2026-12-25)*
+  - **Scope:** `desk/`, `hud/`, `client/`, `web/`, `testy/`, `docs/interfejs.md`.
+  - **Requires:** Edytor w przeglądarce: miejsce
+  - **Problem:** scen, rozmów, celów i zakończeń nie da się obejrzeć ani zmienić na ekranie.
+  - **Done when:** drzewo sceny, drużyna, świat, `Sprawdź` z postępem, `Zagraj` z powrotem do szkicu i `Na półkę` działają według rozdziału 6 `docs/edytor.md`.
+  - **Tests:** szkic małej gry zbudowany od zera klikaniem w Chromium trafia na półkę i da się go przejść; drzewo dostępności bez elementów bez nazwy; zrzuty przy czterech szerokościach i przy 150% tekstu.
+  - **Model:** `claudeAgent/claude-opus-5-6` (high); recenzja `antigravity/gemini-4-neon` (high).
+
+- **Próba generalna: agent buduje grę od zera** *(właściciel, 2026-12-25)*
+  - **Scope:** `scenarios/`, `testy/`, `.agents/skills/build-game/`, `docs/edytor.md`; w `editor/` i `server/` tylko naprawy znalezionych usterek.
+  - **Requires:** Edytor: narzędzia agenta; Obraz miejsca bez przeglądarki; Własne istoty i nastrój miejsca w danych; Edytor w przeglądarce: opowieść i sprawdzenie
+  - **Problem:** nikt nie sprawdził, że jedno zdanie wystarczy, żeby powstała gra.
+  - **Done when:** trzech agentów z różnych rodzin modeli, znających tylko narzędzia i umiejętność `build-game`, buduje z jednego zdania trzy różne gry spełniające rozdział 8 `docs/edytor.md`. Miejsca, w których utknęli, są poprawione w narzędziach albo w umiejętności, a najlepsza gra zostaje w menu.
+  - **Tests:** zapis wywołań jednego z agentów odtwarza się w CI i kończy tą samą grą na półce.
+  - **Model:** `claudeAgent/claude-opus-5-6` (high); recenzja `claudeAgent/claude-fable-5-2` (medium).

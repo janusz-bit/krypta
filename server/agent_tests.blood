@@ -475,6 +475,29 @@ test "kontrola buduje po jednej mapie na krok, a między krokami stół obsługu
     }
 }
 
+/// Misja, w której drużyna słucha opowieści o tylu kwestiach i nic więcej nie robi. Każde „Dalej” to jedna komenda.
+priv fn tale(id: str, lines: u64) -> str {
+    let row = "\"........\""
+    let map = std.text.join([row.clone() for _ in 0..8], ",")
+    let said = ["{\"id\":\"n$i\",\"say\":[{\"who\":\"Narrator\",\"text\":\"T\"}],\"next\":\"n${i + 1}\"}" for i in 1..lines]
+    said.push("{\"id\":\"n$lines\",\"say\":[{\"who\":\"Narrator\",\"text\":\"T\"}],\"do\":[{\"type\":\"finish_goal\",\"goal\":\"cel\"}]}")
+    "{\"id\":\"$id\",\"title\":\"T\",\"intro\":\"\",\"heroes\":[{\"id\":\"bran\",\"kind\":\"fighter\",\"name\":\"Bran\"}],\"places\":[{\"id\":\"p\",\"name\":\"P\",\"map\":[$map],\"entries\":[{\"id\":\"a\",\"at\":[1,1]}]}],\"scenes\":[{\"id\":\"gaweda\",\"on\":{\"type\":\"start\"},\"nodes\":[${std.text.join(said, ",")}]}],\"goals\":[{\"id\":\"cel\",\"text\":\"C\"}]}"
+}
+
+test "długa próbna gra też idzie po kawałku, więc nie zatrzymuje stołu" {
+    provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
+        let lab = Lab.open()?
+        defer lab.close()
+        // Trzydzieści pięć komend to cztery kroki, czyli obrót laboratorium na grę. W jednym kroku na grę kontrola
+        // skończyłaby się po pięćdziesięciu obrotach.
+        let checking = lab.send(tool_call(1, "check_mission", "{\"mission\":${tale("gaweda", 35)}}"))
+        for _ in 0..180 { lab.turn()? }
+        assert told(lab, checking) == Told {}
+        for _ in 0..30 { lab.turn()? }
+        assert told(lab, checking).text.contains("Da się przejść: każda gra doszła do końca (rozegrane: 200)")
+    }
+}
+
 test "kontrole idą po kolei, a rozłączenie pierwszej puszcza następną" {
     provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
         let lab = Lab.open()?
