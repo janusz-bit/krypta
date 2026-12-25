@@ -1,0 +1,558 @@
+/// Wczytywanie plików glTF 2.0 (`.glb` oraz `.gltf` z zewnętrznym `.bin`).
+namespace krypta.tools
+
+@derive(Show)
+pub struct GltfError {
+    pub message: str
+}
+
+@derive(std.Json)
+pub struct GltfBuffer {
+    pub byteLength: u64 = 0
+    pub uri: str = ""
+}
+
+@derive(Copy, std.Json)
+pub struct GltfBufferView {
+    pub buffer: u64 = 0
+    pub byteOffset: u64 = 0
+    pub byteLength: u64 = 0
+    pub byteStride: u64 = 0
+}
+
+@derive(std.Json)
+pub struct GltfAccessor {
+    pub bufferView: Option<u64> = .None
+    pub byteOffset: u64 = 0
+    pub componentType: u32 = 0
+    pub normalized: bool = false
+    pub count: u64 = 0
+    @std.Json(rename: "type")
+    pub kind: str = ""
+}
+
+@derive(std.Json)
+pub struct GltfPrimAttrs {
+    pub POSITION: Option<u64> = .None
+    pub NORMAL: Option<u64> = .None
+    pub TEXCOORD_0: Option<u64> = .None
+    pub JOINTS_0: Option<u64> = .None
+    pub WEIGHTS_0: Option<u64> = .None
+}
+
+@derive(std.Json)
+pub struct GltfPrimitive {
+    pub attributes: GltfPrimAttrs
+    pub indices: Option<u64> = .None
+    pub material: Option<u64> = .None
+    pub mode: u32 = 4
+}
+
+@derive(std.Json)
+pub struct GltfMesh {
+    pub name: str = ""
+    pub primitives: Vec<GltfPrimitive> = []
+}
+
+@derive(std.Json)
+pub struct GltfNode {
+    pub name: str = ""
+    pub mesh: Option<u64> = .None
+    pub skin: Option<u64> = .None
+    pub children: Vec<u64> = []
+    pub translation: Vec<f32> = []
+    pub rotation: Vec<f32> = []
+    pub scale: Vec<f32> = []
+    pub matrix: Vec<f32> = []
+}
+
+@derive(std.Json)
+pub struct GltfSkin {
+    pub name: str = ""
+    pub inverseBindMatrices: Option<u64> = .None
+    pub joints: Vec<u64> = []
+}
+
+@derive(std.Json)
+pub struct GltfAnimTarget {
+    pub node: Option<u64> = .None
+    pub path: str = ""
+}
+
+@derive(std.Json)
+pub struct GltfAnimChannel {
+    pub sampler: u64 = 0
+    pub target: GltfAnimTarget
+}
+
+@derive(std.Json)
+pub struct GltfAnimSampler {
+    pub input: u64 = 0
+    pub interpolation: str = "LINEAR"
+    pub output: u64 = 0
+}
+
+@derive(std.Json)
+pub struct GltfAnimation {
+    pub name: str = ""
+    pub channels: Vec<GltfAnimChannel> = []
+    pub samplers: Vec<GltfAnimSampler> = []
+}
+
+@derive(std.Json)
+pub struct GltfImage {
+    pub name: str = ""
+    pub uri: str = ""
+    pub bufferView: Option<u64> = .None
+    pub mimeType: str = ""
+}
+
+@derive(std.Json)
+pub struct GltfMaterial {
+    pub name: str = ""
+    pub emissiveFactor: Vec<f32> = []
+}
+
+@derive(std.Json)
+pub struct GltfScene {
+    pub nodes: Vec<u64> = []
+}
+
+@derive(std.Json)
+pub struct GltfRoot {
+    pub scene: u64 = 0
+    pub scenes: Vec<GltfScene> = []
+    pub nodes: Vec<GltfNode> = []
+    pub meshes: Vec<GltfMesh> = []
+    pub skins: Vec<GltfSkin> = []
+    pub animations: Vec<GltfAnimation> = []
+    pub accessors: Vec<GltfAccessor> = []
+    pub bufferViews: Vec<GltfBufferView> = []
+    pub buffers: Vec<GltfBuffer> = []
+    pub images: Vec<GltfImage> = []
+    pub materials: Vec<GltfMaterial> = []
+}
+
+pub struct GltfDoc {
+    pub root: GltfRoot
+    pub buffers: Vec<Vec<u8>>
+    pub base_dir: str
+}
+
+priv fn u32_le(b: [u8], at: u64) -> u32 {
+    b[at].to_u32() | (b[at + 1].to_u32() << 8) | (b[at + 2].to_u32() << 16) | (b[at + 3].to_u32() << 24)
+}
+
+priv fn u16_le(b: [u8], at: u64) -> u16 {
+    b[at].to_u16() | (b[at + 1].to_u16() << 8)
+}
+
+priv fn f32_le(b: [u8], at: u64) -> f32 {
+    std.f32.from_bits(u32_le(b, at))
+}
+
+priv fn decode_data_uri(uri: str) -> Vec<u8> fails { GltfError } {
+    let comma: u64 = uri.find(",") catch {
+        std.NotFound { .. } => fail GltfError { message: "brak przecinka w data URI" }
+    }
+    let payload: view str = uri[comma + 1..]
+    let decoded: Vec<u8> = std.enc.base64_decode_vec(payload, std.enc.Base64.Standard) catch {
+        std.Malformed { .. } => fail GltfError { message: "błędne kodowanie base64 w data URI" }
+    }
+    decoded
+}
+
+/// Sprawdza, czy ścieżka URI w `.gltf` jest bezpieczną ścieżką względną (bez `..` i bez ścieżek bezwzględnych).
+pub fn validate_relative_uri(uri: str) fails { GltfError } {
+    if uri.is_empty() {
+        fail GltfError { message: "puste URI w glTF" }
+    }
+    if uri.starts_with("/") || uri.starts_with("\\") || uri.contains("\\") || uri.contains(":") {
+        fail GltfError { message: "niedozwolona ścieżka bezwzględna w URI: $uri" }
+    }
+    let parts: Vec<str> = uri.split("/")
+    for i in 0u64..parts.len() {
+        if parts[i] == ".." {
+            fail GltfError { message: "niedozwolone wyjście poza katalog (`..`) w URI: $uri" }
+        }
+    }
+}
+
+/// Parsuje binarny plik GLB w pamięci (bez dostępu do dysku).
+pub fn parse_glb_bytes(bytes: [u8]) -> GltfDoc fails { GltfError } {
+    if bytes.len() < 12 {
+        fail GltfError { message: "plik GLB jest za krótki (${bytes.len()} B)" }
+    }
+    let magic: u32 = u32_le(bytes, 0)
+    let version: u32 = u32_le(bytes, 4)
+    let total: u64 = u32_le(bytes, 8).to_u64()
+    if magic != 0x46546C67 || version != 2 || total > bytes.len() {
+        fail GltfError { message: "niepoprawny nagłówek GLB" }
+    }
+    let at: u64 = 12
+    let json_start: u64 = 0
+    let json_end: u64 = 0
+    let has_json: bool = false
+    let bin_buf: Vec<u8> = []
+    let has_bin: bool = false
+    while at + 8 <= total {
+        let clen: u64 = u32_le(bytes, at).to_u64()
+        let ctype: u32 = u32_le(bytes, at + 4)
+        let data_start: u64 = at + 8
+        if data_start + clen > total {
+            fail GltfError { message: "ucięty blok w pliku GLB" }
+        }
+        if ctype == 0x4E4F534A {
+            json_start = data_start
+            json_end = data_start + clen
+            has_json = true
+        } else if ctype == 0x004E4942 {
+            bin_buf = Vec.with_capacity(clen)
+            for i in 0u64..clen {
+                bin_buf.push(bytes[data_start + i])
+            }
+            has_bin = true
+        }
+        at = data_start + clen
+    }
+    if !has_json {
+        fail GltfError { message: "brak bloku JSON w pliku GLB" }
+    }
+    let root: GltfRoot = std.json.decode_bytes<GltfRoot>(bytes[json_start..json_end]) catch {
+        e => fail GltfError { message: "błąd JSON w GLB: ${e.format()}" }
+    }
+    let buffers: Vec<Vec<u8>> = []
+    for i in 0u64..root.buffers.len() {
+        let uri: view str = root.buffers[i].uri
+        if i == 0 && uri.is_empty() && has_bin {
+            buffers.push(bin_buf.clone())
+        } else if uri.starts_with("data:") {
+            buffers.push(decode_data_uri(uri)?)
+        } else {
+            fail GltfError { message: "nieobsługiwany bufor zewnętrzny w parse_glb_bytes: $uri" }
+        }
+    }
+    GltfDoc { root, buffers, base_dir: "" }
+}
+
+/// Wczytuje plik `.glb` lub `.gltf` z dysku wraz z jego buforami `.bin`.
+pub fn load_gltf_file(path: str) -> GltfDoc needs { std.sys.Fs } fails { GltfError } {
+    let bytes: Vec<u8> = std.sys.Fs.read(path) catch {
+        e => fail GltfError { message: "nie można wczytać $path: $e" }
+    }
+    let base_dir: str = std.path.parent(path) catch {
+        std.NotFound { .. } => "."
+    }
+    if bytes.len() >= 4 && u32_le(bytes, 0) == 0x46546C67 {
+        let doc: GltfDoc = parse_glb_bytes(bytes) catch {
+            GltfError { message } => fail GltfError { message: "$path: $message" }
+        }
+        return GltfDoc { root: doc.root, buffers: doc.buffers, base_dir }
+    }
+    let root: GltfRoot = std.json.decode_bytes<GltfRoot>(bytes) catch {
+        e => fail GltfError { message: "błąd JSON w $path: ${e.format()}" }
+    }
+    let buffers: Vec<Vec<u8>> = []
+    for i in 0u64..root.buffers.len() {
+        let uri: str = root.buffers[i].uri.clone()
+        if uri.starts_with("data:") {
+            buffers.push(decode_data_uri(uri)?)
+        } else {
+            validate_relative_uri(uri)?
+            let full: str = std.path.join(base_dir, uri)
+            let data: Vec<u8> = std.sys.Fs.read(full) catch {
+                e => fail GltfError { message: "nie można wczytać bufora $full: $e" }
+            }
+            buffers.push(data)
+        }
+    }
+    GltfDoc { root, buffers, base_dir }
+}
+
+/// Wczytuje bajty obrazu `img_idx` z pliku GLB (bufferView) albo ze ścieżki obok `.gltf`.
+pub fn load_gltf_image_bytes(doc: GltfDoc, img_idx: u64) -> Vec<u8> needs { std.sys.Fs } fails { GltfError } {
+    if img_idx >= doc.root.images.len() {
+        fail GltfError { message: "brak obrazu $img_idx" }
+    }
+    let img: view GltfImage = doc.root.images[img_idx]
+    if img.bufferView is .Some(bv_idx) {
+        if bv_idx >= doc.root.bufferViews.len() {
+            fail GltfError { message: "zły bufferView obrazu: $bv_idx" }
+        }
+        let bv: view GltfBufferView = doc.root.bufferViews[bv_idx]
+        if bv.buffer >= doc.buffers.len() {
+            fail GltfError { message: "bufor obrazu ${bv.buffer} poza zakresem" }
+        }
+        let buf: view Vec<u8> = doc.buffers[bv.buffer]
+        if bv.byteOffset > buf.len() || bv.byteLength > buf.len() - bv.byteOffset {
+            fail GltfError { message: "bufferView obrazu wychodzi poza bufor" }
+        }
+        let out: Vec<u8> = Vec.with_capacity(bv.byteLength)
+        for i in 0u64..bv.byteLength {
+            out.push(buf[bv.byteOffset + i])
+        }
+        return out
+    }
+    if img.uri.starts_with("data:") {
+        return decode_data_uri(img.uri)?
+    }
+    if !img.uri.is_empty() {
+        validate_relative_uri(img.uri)?
+        let full: str = std.path.join(doc.base_dir, img.uri)
+        let data: Vec<u8> = std.sys.Fs.read(full) catch {
+            e => fail GltfError { message: "nie można wczytać tekstury $full: $e" }
+        }
+        return data
+    }
+    fail GltfError { message: "obraz bez danych i bez URI" }
+}
+
+priv fn component_size(ct: u32) -> u64 fails { GltfError } {
+    match ct {
+        5120 => 1
+        5121 => 1
+        5122 => 2
+        5123 => 2
+        5125 => 4
+        5126 => 4
+        _ => fail GltfError { message: "nieznany componentType $ct" }
+    }
+}
+
+priv fn kind_components(kind: str) -> u64 fails { GltfError } {
+    if kind == "SCALAR" { 1 }
+    else if kind == "VEC2" { 2 }
+    else if kind == "VEC3" { 3 }
+    else if kind == "VEC4" { 4 }
+    else if kind == "MAT4" { 16 }
+    else { fail GltfError { message: "nieznany typ akcesora $kind" } }
+}
+
+priv fn read_component_f32(buf: [u8], at: u64, ct: u32, normalized: bool) -> f32 fails { GltfError } {
+    match ct {
+        5126 => f32_le(buf, at)
+        5121 => {
+            let v: f32 = buf[at].to_u32().to_f32()
+            if normalized { v / 255.0 } else { v }
+        }
+        5123 => {
+            let v: f32 = u16_le(buf, at).to_u32().to_f32()
+            if normalized { v / 65535.0 } else { v }
+        }
+        5120 => {
+            let v: f32 = buf[at].to_i8().to_i32().to_f32()
+            if normalized {
+                let n: f32 = v / 127.0
+                if n < -1.0 { -1.0 } else { n }
+            } else { v }
+        }
+        5122 => {
+            let v: f32 = u16_le(buf, at).to_i16().to_i32().to_f32()
+            if normalized {
+                let n: f32 = v / 32767.0
+                if n < -1.0 { -1.0 } else { n }
+            } else { v }
+        }
+        _ => fail GltfError { message: "nieobsługiwany componentType float $ct" }
+    }
+}
+
+priv fn read_component_u32(buf: [u8], at: u64, ct: u32) -> u32 fails { GltfError } {
+    match ct {
+        5121 => buf[at].to_u32()
+        5123 => u16_le(buf, at).to_u32()
+        5125 => u32_le(buf, at)
+        _ => fail GltfError { message: "nieobsługiwany componentType int $ct" }
+    }
+}
+
+@derive(Copy)
+priv struct AccessorView {
+    pub buf_idx: u64
+    pub base: u64
+    pub stride: u64
+    pub elem_size: u64
+    pub count: u64
+    pub ct: u32
+    pub normalized: bool
+}
+
+priv fn open_accessor(doc: GltfDoc, acc_idx: u64, expect_kind: str) -> AccessorView fails { GltfError } {
+    if acc_idx >= doc.root.accessors.len() {
+        fail GltfError { message: "indeks akcesora poza zakresem: $acc_idx" }
+    }
+    let acc: view GltfAccessor = doc.root.accessors[acc_idx]
+    if acc.kind != expect_kind {
+        fail GltfError { message: "akcesor $acc_idx ma typ ${acc.kind}, oczekiwano $expect_kind" }
+    }
+    let .Some(bv_idx) = acc.bufferView else {
+        fail GltfError { message: "akcesor $acc_idx nie ma bufferView" }
+    }
+    if bv_idx >= doc.root.bufferViews.len() {
+        fail GltfError { message: "bufferView $bv_idx poza zakresem w akcesorze $acc_idx" }
+    }
+    let bv: view GltfBufferView = doc.root.bufferViews[bv_idx]
+    let csize: u64 = component_size(acc.componentType)?
+    let comps: u64 = kind_components(acc.kind)?
+    let packed: u64 = csize * comps
+    let stride: u64 = if bv.byteStride > 0 { bv.byteStride } else { packed }
+    let base: u64 = bv.byteOffset + acc.byteOffset
+    if bv.buffer >= doc.buffers.len() {
+        fail GltfError { message: "bufor ${bv.buffer} poza zakresem" }
+    }
+    let buf_len: u64 = doc.buffers[bv.buffer].len()
+    if acc.count > 0 {
+        let last_end: u64 = base + (acc.count - 1) * stride + packed
+        if last_end > buf_len {
+            fail GltfError { message: "akcesor $acc_idx wychodzi poza bufor" }
+        }
+    }
+    AccessorView {
+        buf_idx: bv.buffer
+        base
+        stride
+        elem_size: csize
+        count: acc.count
+        ct: acc.componentType
+        normalized: acc.normalized
+    }
+}
+
+pub fn read_indices(doc: GltfDoc, acc_idx: u64) -> Vec<u32> fails { GltfError } {
+    let av: AccessorView = open_accessor(doc, acc_idx, "SCALAR")?
+    let buf: [u8] = doc.buffers[av.buf_idx].view_of()
+    let out: Vec<u32> = Vec.with_capacity(av.count)
+    for i in 0u64..av.count {
+        out.push(read_component_u32(buf, av.base + i * av.stride, av.ct)?)
+    }
+    out
+}
+
+pub fn read_scalars_f32(doc: GltfDoc, acc_idx: u64) -> Vec<f32> fails { GltfError } {
+    let av: AccessorView = open_accessor(doc, acc_idx, "SCALAR")?
+    let buf: [u8] = doc.buffers[av.buf_idx].view_of()
+    let out: Vec<f32> = Vec.with_capacity(av.count)
+    for i in 0u64..av.count {
+        out.push(read_component_f32(buf, av.base + i * av.stride, av.ct, av.normalized)?)
+    }
+    out
+}
+
+pub fn read_vec2(doc: GltfDoc, acc_idx: u64) -> Vec<(f32, f32)> fails { GltfError } {
+    let av: AccessorView = open_accessor(doc, acc_idx, "VEC2")?
+    let buf: [u8] = doc.buffers[av.buf_idx].view_of()
+    let out: Vec<(f32, f32)> = Vec.with_capacity(av.count)
+    for i in 0u64..av.count {
+        let at: u64 = av.base + i * av.stride
+        let u: f32 = read_component_f32(buf, at, av.ct, av.normalized)?
+        let v: f32 = read_component_f32(buf, at + av.elem_size, av.ct, av.normalized)?
+        out.push((u, v))
+    }
+    out
+}
+
+pub fn read_vec3(doc: GltfDoc, acc_idx: u64) -> Vec<krypta.models.Vec3> fails { GltfError } {
+    let av: AccessorView = open_accessor(doc, acc_idx, "VEC3")?
+    let buf: [u8] = doc.buffers[av.buf_idx].view_of()
+    let out: Vec<krypta.models.Vec3> = Vec.with_capacity(av.count)
+    for i in 0u64..av.count {
+        let at: u64 = av.base + i * av.stride
+        let x: f32 = read_component_f32(buf, at, av.ct, av.normalized)?
+        let y: f32 = read_component_f32(buf, at + av.elem_size, av.ct, av.normalized)?
+        let z: f32 = read_component_f32(buf, at + av.elem_size * 2, av.ct, av.normalized)?
+        out.push(krypta.models.Vec3 { x, y, z })
+    }
+    out
+}
+
+pub fn read_vec4_f32(doc: GltfDoc, acc_idx: u64) -> Vec<[f32; 4]> fails { GltfError } {
+    let av: AccessorView = open_accessor(doc, acc_idx, "VEC4")?
+    let buf: [u8] = doc.buffers[av.buf_idx].view_of()
+    let out: Vec<[f32; 4]> = Vec.with_capacity(av.count)
+    for i in 0u64..av.count {
+        let at: u64 = av.base + i * av.stride
+        let x: f32 = read_component_f32(buf, at, av.ct, av.normalized)?
+        let y: f32 = read_component_f32(buf, at + av.elem_size, av.ct, av.normalized)?
+        let z: f32 = read_component_f32(buf, at + av.elem_size * 2, av.ct, av.normalized)?
+        let w: f32 = read_component_f32(buf, at + av.elem_size * 3, av.ct, av.normalized)?
+        out.push([x, y, z, w])
+    }
+    out
+}
+
+pub fn read_vec4_u16(doc: GltfDoc, acc_idx: u64) -> Vec<[u16; 4]> fails { GltfError } {
+    let av: AccessorView = open_accessor(doc, acc_idx, "VEC4")?
+    let buf: [u8] = doc.buffers[av.buf_idx].view_of()
+    let out: Vec<[u16; 4]> = Vec.with_capacity(av.count)
+    for i in 0u64..av.count {
+        let at: u64 = av.base + i * av.stride
+        let j0: u16 = read_component_u32(buf, at, av.ct)?.to_u16()
+        let j1: u16 = read_component_u32(buf, at + av.elem_size, av.ct)?.to_u16()
+        let j2: u16 = read_component_u32(buf, at + av.elem_size * 2, av.ct)?.to_u16()
+        let j3: u16 = read_component_u32(buf, at + av.elem_size * 3, av.ct)?.to_u16()
+        out.push([j0, j1, j2, j3])
+    }
+    out
+}
+
+pub fn read_mat4s(doc: GltfDoc, acc_idx: u64) -> Vec<krypta.models.Mat4> fails { GltfError } {
+    let av: AccessorView = open_accessor(doc, acc_idx, "MAT4")?
+    let buf: [u8] = doc.buffers[av.buf_idx].view_of()
+    let out: Vec<krypta.models.Mat4> = Vec.with_capacity(av.count)
+    for i in 0u64..av.count {
+        let at: u64 = av.base + i * av.stride
+        let a: [f32; 16] = [
+            read_component_f32(buf, at + av.elem_size * 0, av.ct, av.normalized)?,
+            read_component_f32(buf, at + av.elem_size * 1, av.ct, av.normalized)?,
+            read_component_f32(buf, at + av.elem_size * 2, av.ct, av.normalized)?,
+            read_component_f32(buf, at + av.elem_size * 3, av.ct, av.normalized)?,
+            read_component_f32(buf, at + av.elem_size * 4, av.ct, av.normalized)?,
+            read_component_f32(buf, at + av.elem_size * 5, av.ct, av.normalized)?,
+            read_component_f32(buf, at + av.elem_size * 6, av.ct, av.normalized)?,
+            read_component_f32(buf, at + av.elem_size * 7, av.ct, av.normalized)?,
+            read_component_f32(buf, at + av.elem_size * 8, av.ct, av.normalized)?,
+            read_component_f32(buf, at + av.elem_size * 9, av.ct, av.normalized)?,
+            read_component_f32(buf, at + av.elem_size * 10, av.ct, av.normalized)?,
+            read_component_f32(buf, at + av.elem_size * 11, av.ct, av.normalized)?,
+            read_component_f32(buf, at + av.elem_size * 12, av.ct, av.normalized)?,
+            read_component_f32(buf, at + av.elem_size * 13, av.ct, av.normalized)?,
+            read_component_f32(buf, at + av.elem_size * 14, av.ct, av.normalized)?,
+            read_component_f32(buf, at + av.elem_size * 15, av.ct, av.normalized)?,
+        ]
+        out.push(krypta.models.Mat4.from_array(a))
+    }
+    out
+}
+
+pub fn node_pose(n: GltfNode) -> krypta.models.Pose {
+    let t: krypta.models.Vec3 = if n.translation.len() == 3 {
+        krypta.models.Vec3 { x: n.translation[0], y: n.translation[1], z: n.translation[2] }
+    } else {
+        krypta.models.Vec3.zero()
+    }
+    let r: krypta.models.Quat = if n.rotation.len() == 4 {
+        krypta.models.Quat.normalize(krypta.models.Quat {
+            x: n.rotation[0], y: n.rotation[1], z: n.rotation[2], w: n.rotation[3]
+        })
+    } else {
+        krypta.models.Quat.identity()
+    }
+    let s: krypta.models.Vec3 = if n.scale.len() == 3 {
+        krypta.models.Vec3 { x: n.scale[0], y: n.scale[1], z: n.scale[2] }
+    } else {
+        krypta.models.Vec3.one()
+    }
+    krypta.models.Pose { translation: t, rotation: r, scale: s }
+}
+
+pub fn node_local_mat4(n: GltfNode) -> krypta.models.Mat4 {
+    if n.matrix.len() == 16 {
+        return krypta.models.Mat4.from_array([
+            n.matrix[0], n.matrix[1], n.matrix[2], n.matrix[3],
+            n.matrix[4], n.matrix[5], n.matrix[6], n.matrix[7],
+            n.matrix[8], n.matrix[9], n.matrix[10], n.matrix[11],
+            n.matrix[12], n.matrix[13], n.matrix[14], n.matrix[15],
+        ])
+    }
+    krypta.models.Pose.to_mat4(node_pose(n))
+}

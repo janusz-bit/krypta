@@ -1,0 +1,318 @@
+/// Testy weryfikujące zapisane pliki zasobów w `assets/models/` i `assets/ui/`:
+/// oczekiwane liczby kości, długości każdego klipu, nawinięcie trójkątów, świecenie, obrysy w polach i budżet.
+namespace krypta.tools
+
+priv fn approx_asset(a: f32, b: f32, eps: f32) -> bool {
+    std.f32.abs(a - b) <= eps
+}
+
+priv struct ClipExpect {
+    pub name: str
+    pub duration: f32
+}
+
+priv struct CharExpect {
+    pub name: str
+    pub bones: u64
+    pub expect_emissive: bool
+    pub clips: Vec<ClipExpect>
+}
+
+/// Sprawdza, czy nawinięcie trójkątów siatki zgadza się ze skierowaniem zapisanych normalnych.
+priv fn check_winding_matches_normals(mesh: krypta.models.Mesh) {
+    let stride: u64 = krypta.models.vertex_stride(mesh.skinned)
+    let tris: u64 = mesh.index_count.to_u64() / 3
+    let aligned: u64 = 0
+    let checked: u64 = 0
+    for t in 0u64..tris {
+        let i0: u64 = krypta.models.read_index_u16(mesh.indices, t * 3).to_u64()
+        let i1: u64 = krypta.models.read_index_u16(mesh.indices, t * 3 + 1).to_u64()
+        let i2: u64 = krypta.models.read_index_u16(mesh.indices, t * 3 + 2).to_u64()
+        let p0: krypta.models.Vec3 = krypta.models.read_vertex_pos(mesh.vertices, stride, i0)
+        let p1: krypta.models.Vec3 = krypta.models.read_vertex_pos(mesh.vertices, stride, i1)
+        let p2: krypta.models.Vec3 = krypta.models.read_vertex_pos(mesh.vertices, stride, i2)
+        let face_n: krypta.models.Vec3 = krypta.models.Vec3.cross(
+            krypta.models.Vec3.sub(p1, p0),
+            krypta.models.Vec3.sub(p2, p0),
+        )
+        let flen: f32 = krypta.models.Vec3.len(face_n)
+        if flen < 1.0e-7 { continue }
+        let n0: krypta.models.Vec3 = krypta.models.read_vertex_normal(mesh.vertices, stride, i0)
+        let n1: krypta.models.Vec3 = krypta.models.read_vertex_normal(mesh.vertices, stride, i1)
+        let n2: krypta.models.Vec3 = krypta.models.read_vertex_normal(mesh.vertices, stride, i2)
+        let avg_n: krypta.models.Vec3 = krypta.models.Vec3.add(krypta.models.Vec3.add(n0, n1), n2)
+        checked += 1
+        if krypta.models.Vec3.dot(face_n, avg_n) > 0.0 {
+            aligned += 1
+        }
+    }
+    assert checked > 0 && aligned * 10 >= checked * 9
+}
+
+priv fn check_character_kmod(exp: CharExpect) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, bind.TooLarge, image.Error } {
+    let bytes: Vec<u8> = std.sys.Fs.read("assets/models/${exp.name}.kmod")?
+    let m: krypta.models.Model = krypta.models.decode(bytes)?
+    assert m.meshes.len() == 1
+    assert m.bones.len() == exp.bones && m.bones.len() <= krypta.models.MAX_BONES
+
+    // Tekstura PNG obok pliku ma co najwyżej 512×512.
+    let tex_bytes: Vec<u8> = std.sys.Fs.read("assets/models/${m.texture}")?
+    let tex_img: image.Image = image.decode(tex_bytes, image.Caps {})?
+    assert tex_img.w > 0 && tex_img.w <= 512 && tex_img.h > 0 && tex_img.h <= 512
+
+    // Indeksy, kości, suma wag == 255, świecenie i zgodność nawinięcia z normalnymi.
+    let mesh: view krypta.models.Mesh = m.meshes[0]
+    assert mesh.skinned && mesh.vertex_count > 0 && mesh.index_count > 0 && mesh.index_count % 3 == 0
+    for i in 0u64..mesh.index_count.to_u64() {
+        let idx: u16 = krypta.models.read_index_u16(mesh.indices, i)
+        assert idx.to_u32() < mesh.vertex_count
+    }
+    let emissive_count: u64 = 0
+    for v in 0u64..mesh.vertex_count.to_u64() {
+        let js: [u8; 4] = krypta.models.read_vertex_joints(mesh.vertices, v)
+        let ws: [u8; 4] = krypta.models.read_vertex_weights(mesh.vertices, v)
+        let sum: u32 = ws[0].to_u32() + ws[1].to_u32() + ws[2].to_u32() + ws[3].to_u32()
+        assert sum == 255
+        for k in 0u64..4 {
+            if ws[k] > 0 {
+                assert js[k].to_u64() < exp.bones
+            }
+        }
+        if krypta.models.read_vertex_emissive(mesh.vertices, krypta.models.SKINNED_STRIDE, v) {
+            emissive_count += 1
+        }
+    }
+    if exp.expect_emissive {
+        assert emissive_count > 0
+    } else {
+        assert emissive_count == 0
+    }
+    check_winding_matches_normals(mesh)
+
+    // Tabela oczekiwanych klipów i ich dokładnych długości + obecność obrotów w klipach ruchu/ciosu.
+    assert m.clips.len() == exp.clips.len()
+    for ci in 0u64..exp.clips.len() {
+        let ce: view ClipExpect = exp.clips[ci]
+        let .Some(found_i) = m.find_clip(ce.name) else {
+            assert false
+            return
+        }
+        let clip: view krypta.models.Clip = m.clips[found_i]
+        assert approx_asset(clip.duration, ce.duration, 0.02)
+        assert !clip.tracks.is_empty()
+        let rot_tracks: u64 = 0
+        for ti in 0u64..clip.tracks.len() {
+            if !clip.tracks[ti].rotations.is_empty() {
+                rot_tracks += 1
+            }
+        }
+        assert rot_tracks >= 4
+    }
+
+    // Sprawdzenie, że animacja `melee` rzeczywiście rusza paletą macierzy względem t = 0.
+    let .Some(melee_i) = m.find_clip("melee") else { assert false; return }
+    let rig0: krypta.models.RigBuffer = krypta.models.RigBuffer.for_model(m)
+    let rig1: krypta.models.RigBuffer = krypta.models.RigBuffer.for_model(m)
+    krypta.models.sample_clip(m, krypta.models.Sample { clip: melee_i, time: 0.0, mode: .Once }, mut rig0)
+    krypta.models.sample_clip(m, krypta.models.Sample { clip: melee_i, time: m.clips[melee_i].duration * 0.45, mode: .Once }, mut rig1)
+    let max_diff: f32 = 0.0
+    for pi in 0u64..rig0.palette.len() {
+        let d: f32 = std.f32.abs(rig0.palette[pi] - rig1.palette[pi])
+        if d > max_diff { max_diff = d }
+    }
+    assert max_diff > 0.15
+}
+
+test "zapisane pliki kmod wszystkich 8 istot maja dokladne kosci, klipy, nawiniecie i swiecenie" {
+    provide { std.sys.Host } {
+        let table: Vec<CharExpect> = [
+            CharExpect {
+                name: "fighter", bones: 23, expect_emissive: false
+                clips: [
+                    ClipExpect { name: "idle", duration: 1.0667 }, ClipExpect { name: "run", duration: 0.8 },
+                    ClipExpect { name: "melee", duration: 1.0 }, ClipExpect { name: "shoot", duration: 1.3667 },
+                    ClipExpect { name: "cast", duration: 2.1 }, ClipExpect { name: "hit", duration: 0.6667 },
+                    ClipExpect { name: "death", duration: 0.8 },
+                ]
+            },
+            CharExpect {
+                name: "wizard", bones: 22, expect_emissive: false
+                clips: [
+                    ClipExpect { name: "idle", duration: 1.0667 }, ClipExpect { name: "run", duration: 0.8 },
+                    ClipExpect { name: "melee", duration: 1.1 }, ClipExpect { name: "shoot", duration: 0.9333 },
+                    ClipExpect { name: "cast", duration: 2.1 }, ClipExpect { name: "hit", duration: 0.6667 },
+                    ClipExpect { name: "death", duration: 0.8 },
+                ]
+            },
+            CharExpect {
+                name: "rogue", bones: 23, expect_emissive: false
+                clips: [
+                    ClipExpect { name: "idle", duration: 1.0667 }, ClipExpect { name: "run", duration: 0.8 },
+                    ClipExpect { name: "melee", duration: 1.6 }, ClipExpect { name: "shoot", duration: 1.3667 },
+                    ClipExpect { name: "cast", duration: 1.6 }, ClipExpect { name: "hit", duration: 0.6667 },
+                    ClipExpect { name: "death", duration: 0.8 },
+                ]
+            },
+            CharExpect {
+                name: "villager", bones: 21, expect_emissive: false
+                clips: [
+                    ClipExpect { name: "idle", duration: 1.0667 }, ClipExpect { name: "run", duration: 0.8 },
+                    ClipExpect { name: "melee", duration: 1.4667 }, ClipExpect { name: "shoot", duration: 1.3667 },
+                    ClipExpect { name: "cast", duration: 1.3 }, ClipExpect { name: "hit", duration: 0.6667 },
+                    ClipExpect { name: "death", duration: 0.8 },
+                ]
+            },
+            CharExpect {
+                name: "skeleton", bones: 22, expect_emissive: true
+                clips: [
+                    ClipExpect { name: "idle", duration: 4.2667 }, ClipExpect { name: "run", duration: 0.8 },
+                    ClipExpect { name: "melee", duration: 1.0667 }, ClipExpect { name: "shoot", duration: 1.0667 },
+                    ClipExpect { name: "cast", duration: 2.1 }, ClipExpect { name: "hit", duration: 0.6667 },
+                    ClipExpect { name: "death", duration: 2.0 }, ClipExpect { name: "spawn", duration: 3.5667 },
+                ]
+            },
+            CharExpect {
+                name: "skeleton_archer", bones: 22, expect_emissive: true
+                clips: [
+                    ClipExpect { name: "idle", duration: 1.0667 }, ClipExpect { name: "run", duration: 0.8 },
+                    ClipExpect { name: "melee", duration: 1.6 }, ClipExpect { name: "shoot", duration: 1.0667 },
+                    ClipExpect { name: "cast", duration: 2.1 }, ClipExpect { name: "hit", duration: 0.6667 },
+                    ClipExpect { name: "death", duration: 2.0 }, ClipExpect { name: "spawn", duration: 3.5667 },
+                ]
+            },
+            CharExpect {
+                name: "skeleton_mage", bones: 22, expect_emissive: true
+                clips: [
+                    ClipExpect { name: "idle", duration: 1.0667 }, ClipExpect { name: "run", duration: 0.8 },
+                    ClipExpect { name: "melee", duration: 1.1 }, ClipExpect { name: "shoot", duration: 0.9333 },
+                    ClipExpect { name: "cast", duration: 2.1 }, ClipExpect { name: "hit", duration: 0.6667 },
+                    ClipExpect { name: "death", duration: 2.0 }, ClipExpect { name: "spawn", duration: 3.5667 },
+                ]
+            },
+            CharExpect {
+                name: "skeleton_captain", bones: 23, expect_emissive: true
+                clips: [
+                    ClipExpect { name: "idle", duration: 4.2667 }, ClipExpect { name: "run", duration: 0.8 },
+                    ClipExpect { name: "melee", duration: 1.0667 }, ClipExpect { name: "shoot", duration: 1.3667 },
+                    ClipExpect { name: "cast", duration: 2.1 }, ClipExpect { name: "hit", duration: 0.6667 },
+                    ClipExpect { name: "death", duration: 2.0 }, ClipExpect { name: "spawn", duration: 3.5667 },
+                ]
+            },
+        ]
+        for i in 0u64..table.len() {
+            check_character_kmod(table[i])?
+        }
+    }
+}
+
+test "plansza board.kmod ma wspolny uklad pola 2x2, rdzen sciany, poprawne nawiniecie i swiecenie" {
+    provide { std.sys.Host } {
+        let bytes: Vec<u8> = std.sys.Fs.read("assets/models/board.kmod")?
+        let m: krypta.models.Model = krypta.models.decode(bytes)?
+        assert m.texture == "board.png"
+        assert m.bones.is_empty() && m.clips.is_empty()
+        let tex_bytes: Vec<u8> = std.sys.Fs.read("assets/models/board.png")?
+        let tex_img: image.Image = image.decode(tex_bytes, image.Caps {})?
+        assert tex_img.w == 512 && tex_img.h == 512
+
+        let half: f32 = krypta.models.TILE_SIZE * 0.5
+        let expected: [str; 27] = [
+            "wall", "wall_core", "floor", "floor_worn", "floor_cracked", "floor_weeds", "rubble",
+            "crates", "barrel", "box", "torch",
+            "door_closed", "door_open", "brazier_unlit", "brazier_lit",
+            "chest_closed", "chest_open", "tomb_closed", "tomb_open",
+            "lever", "altar", "inscription", "stairs_down", "stairs_up",
+            "web", "oil", "flame",
+        ]
+        assert m.meshes.len() == expected.len()
+        for ei in 0u64..expected.len() {
+            let name: str = expected[ei]
+            let .Some(mi) = m.find_mesh(name) else {
+                assert false
+                return
+            }
+            let mesh: view krypta.models.Mesh = m.meshes[mi]
+            assert !mesh.skinned && mesh.vertex_count > 0 && mesh.index_count > 0 && mesh.index_count % 3 == 0
+            // Każda siatka mieści się w polu 2×2 wokół środka (0, 0) w skali 1.
+            assert mesh.bounds.min.x >= -half - 0.02 && mesh.bounds.max.x <= half + 0.02
+            assert mesh.bounds.min.z >= -half - 0.02 && mesh.bounds.max.z <= half + 0.02
+            let is_floor: bool = name == "floor" || name == "floor_worn" || name == "floor_cracked" || name == "floor_weeds" || name == "rubble"
+            if is_floor {
+                assert mesh.bounds.min.y >= -0.12 && mesh.bounds.max.y <= 0.35
+            } else {
+                assert mesh.bounds.min.y >= -0.02
+            }
+            if name == "wall" {
+                assert approx_asset(mesh.bounds.max.z, half, 0.02)
+                assert approx_asset(mesh.bounds.min.x, -half, 0.02) && approx_asset(mesh.bounds.max.x, half, 0.02)
+                assert mesh.bounds.max.y <= krypta.models.WALL_HEIGHT + 0.005
+            }
+            if name == "wall_core" {
+                assert mesh.bounds.max.x < half && mesh.bounds.min.x > -half
+                assert mesh.bounds.max.z < half && mesh.bounds.min.z > -half
+                assert approx_asset(mesh.bounds.max.y, krypta.models.WALL_HEIGHT, 0.005)
+            }
+            if name == "door_closed" || name == "door_open" {
+                assert mesh.bounds.max.y <= krypta.models.WALL_HEIGHT + 0.005
+            }
+            // Sprawdzenie świecenia dla płomieni i zniczy.
+            let em: u64 = 0
+            for v in 0u64..mesh.vertex_count.to_u64() {
+                if krypta.models.read_vertex_emissive(mesh.vertices, krypta.models.STATIC_STRIDE, v) { em += 1 }
+            }
+            if name == "brazier_lit" || name == "flame" {
+                assert em > 0
+            } else if name == "brazier_unlit" {
+                assert em == 0
+            }
+            check_winding_matches_normals(mesh)
+        }
+    }
+}
+
+test "nowe portrety i 23 ikony UI maja wlasciwe wymiary" {
+    provide { std.sys.Host } {
+        let portraits: [str; 2] = ["rogue", "villager"]
+        for i in 0u64..portraits.len() {
+            let b: Vec<u8> = std.sys.Fs.read("assets/ui/${portraits[i]}.png")?
+            let img: image.Image = image.decode(b, image.Caps {})?
+            assert img.w == 160 && img.h == 192
+        }
+        let icons: [str; 23] = [
+            "together", "apart", "torch", "pebble", "short_rest", "long_rest",
+            "shove", "help", "raise", "trick", "stairs", "talk", "talent",
+            "spark", "candle", "asleep", "watching", "wary", "hood", "lock",
+            "settings", "dagger", "thrown_knife",
+        ]
+        for i in 0u64..icons.len() {
+            let b: Vec<u8> = std.sys.Fs.read("assets/ui/${icons[i]}.png")?
+            let img: image.Image = image.decode(b, image.Caps {})?
+            assert img.w == 64 && img.h == 64
+        }
+    }
+}
+
+test "pierwsza scena miesci sie w budzecie 2.5 MB" {
+    provide { std.sys.Host } {
+        let files: [str; 12] = [
+            "assets/models/board.kmod",
+            "assets/models/board.png",
+            "assets/models/fighter.kmod",
+            "assets/models/fighter.png",
+            "assets/models/wizard.kmod",
+            "assets/models/wizard.png",
+            "assets/models/skeleton.kmod",
+            "assets/models/skeleton.png",
+            "assets/fonts/AlegreyaSans-Regular.ttf",
+            "assets/fonts/AlegreyaSans-Bold.ttf",
+            "assets/fonts/AlegreyaSansSC-ExtraBold.ttf",
+            "assets/ui/fighter.png",
+        ]
+        let total: u64 = 0
+        for i in 0u64..files.len() {
+            let b: Vec<u8> = std.sys.Fs.read(files[i])?
+            total += b.len()
+        }
+        assert total <= 2_500_000
+    }
+}
