@@ -49,11 +49,11 @@
         {"id": "schody-dol", "kind": "stairs", "name": "Schody w dół", "at": [24, 5], "to": "sala-strozow", "entry": "z-kruchty"}
       ],
       "units": [
-        {"id": "spiacy", "kind": "skeleton", "name": "Strażnik bez hełmu", "at": [12, 4], "stance": "asleep"},
-        {"id": "drzemiacy", "kind": "skeleton", "name": "Strażnik w kapturze", "at": [11, 9], "stance": "asleep"},
+        {"id": "spiacy", "kind": "skeleton", "name": "Strażnik bez hełmu", "at": [10, 4], "stance": "asleep"},
+        {"id": "drzemiacy", "kind": "skeleton", "name": "Strażnik w kapturze", "at": [10, 9], "stance": "asleep"},
         {"id": "klucznik", "kind": "skeleton", "name": "Strażnik z kluczem", "at": [17, 8], "stance": "watching"},
-        {"id": "lampnik", "kind": "skeleton", "name": "Strażnik z lampą", "at": [17, 5], "stance": "watching"},
-        {"id": "celnik", "kind": "skeleton", "name": "Strażnik celi", "at": [21, 7], "stance": "asleep"},
+        {"id": "strzelec", "kind": "skeleton_archer", "name": "Strażnik z łukiem", "at": [19, 8], "stance": "watching"},
+        {"id": "celnik", "kind": "skeleton", "name": "Strażnik celi", "at": [21, 8], "stance": "asleep"},
         {"id": "wiezien", "kind": "rogue", "name": "Więźniarka", "at": [22, 2], "side": "others"}
       ],
       "zones": [
@@ -120,7 +120,7 @@
       "units": [
         {"id": "lucznik", "kind": "skeleton_archer", "name": "Łucznik", "at": [17, 8], "stance": "watching"},
         {"id": "wartownik", "kind": "skeleton", "name": "Strażnik przy skrzyniach", "at": [15, 9], "stance": "watching"},
-        {"id": "kucharz", "kind": "skeleton", "name": "Kucharz", "at": [14, 2], "stance": "asleep"},
+        {"id": "kucharz", "kind": "skeleton", "name": "Kucharz", "at": [13, 2], "stance": "asleep"},
         {"id": "pacholek", "kind": "skeleton", "name": "Pachołek", "at": [16, 10], "stance": "asleep"},
         {"id": "odzwierny", "kind": "skeleton", "name": "Odźwierny", "at": [20, 7], "side": "others"}
       ],
@@ -787,43 +787,6 @@
       ]
     },
     {
-      "id": "bran-o-bramie",
-      "on": {"type": "talk", "unit": "bran"},
-      "topic": "o jego bramie",
-      "nodes": [
-        {
-          "id": "n",
-          "say": [
-            {"who": "bran", "text": "Stałem na bramie w Olszy. Szło wojsko, przed wojskiem ludzie. Rozkaz był: nie otwierać."},
-            {"who": "bran", "text": "Rano był spokój. Dostałem pochwałę."},
-            {"who": "bran", "text": "Tej w celi otworzyliście od razu. Ja nie umiem tak szybko.", "if": [{"type": "fact", "id": "mira", "at_least": 1, "at_most": 1}]},
-            {
-              "who": "bran",
-              "text": "Ta w celi dalej tam siedzi. Nie mówię, że źle.",
-              "if": [{"type": "fact", "id": "zostawiona"}],
-              "unless": [{"type": "fact", "id": "mira"}]
-            }
-          ],
-          "choices": [
-            {
-              "text": "Miałeś rozkaz. To nie twoja wina.",
-              "stakes": [{"hero": "bran", "honoured": true, "text": "Powiedzieliście, że za rozkaz odpowiada ten, kto go wydał."}],
-              "then": {"say": [{"who": "bran", "text": "Tak mówią. Dobrze by było, żeby ten rozkaz miał sens."}], "do": [{"type": "set", "fact": "brama-brana"}]}
-            },
-            {
-              "text": "Mogłeś otworzyć.",
-              "stakes": [{"hero": "bran", "honoured": false, "text": "Powiedzieliście, że mógł wtedy otworzyć bramę."}],
-              "then": {"say": [{"who": "bran", "text": "Mogłem. Klucz miałem w ręce."}], "do": [{"type": "set", "fact": "brama-brana", "value": 2}]}
-            },
-            {
-              "text": "(Posiedźcie z nim w milczeniu.)",
-              "then": {"say": [{"who": "bran", "text": "Dobra świeca. Nie kopci."}], "do": [{"type": "set", "fact": "brama-brana", "value": 3}]}
-            }
-          ]
-        }
-      ]
-    },
-    {
       "id": "bran-o-slowie",
       "on": {"type": "talk", "unit": "bran"},
       "if": [{"type": "fact", "id": "brama"}],
@@ -891,6 +854,43 @@
       ]
     },
     {
+      "id": "bran-o-bramie",
+      "on": {"type": "talk", "unit": "bran"},
+      "topic": "o jego bramie",
+      "nodes": [
+        {
+          "id": "n",
+          "say": [
+            {"who": "bran", "text": "Stałem na bramie w Olszy. Szło wojsko, przed wojskiem ludzie. Rozkaz był: nie otwierać."},
+            {"who": "bran", "text": "Rano był spokój. Dostałem pochwałę."},
+            {"who": "bran", "text": "Tej w celi otworzyliście od razu. Ja nie umiem tak szybko.", "if": [{"type": "fact", "id": "mira", "at_least": 1, "at_most": 1}]},
+            {
+              "who": "bran",
+              "text": "Ta w celi dalej tam siedzi. Nie mówię, że źle.",
+              "if": [{"type": "fact", "id": "zostawiona"}],
+              "unless": [{"type": "fact", "id": "mira"}]
+            }
+          ],
+          "choices": [
+            {
+              "text": "Miałeś rozkaz. To nie twoja wina.",
+              "stakes": [{"hero": "bran", "honoured": true, "text": "Powiedzieliście, że za rozkaz odpowiada ten, kto go wydał."}],
+              "then": {"say": [{"who": "bran", "text": "Tak mówią. Dobrze by było, żeby ten rozkaz miał sens."}], "do": [{"type": "set", "fact": "brama-brana"}]}
+            },
+            {
+              "text": "Mogłeś otworzyć.",
+              "stakes": [{"hero": "bran", "honoured": false, "text": "Powiedzieliście, że mógł wtedy otworzyć bramę."}],
+              "then": {"say": [{"who": "bran", "text": "Mogłem. Klucz miałem w ręce."}], "do": [{"type": "set", "fact": "brama-brana", "value": 2}]}
+            },
+            {
+              "text": "(Posiedźcie z nim w milczeniu.)",
+              "then": {"say": [{"who": "bran", "text": "Dobra świeca. Nie kopci."}], "do": [{"type": "set", "fact": "brama-brana", "value": 3}]}
+            }
+          ]
+        }
+      ]
+    },
+    {
       "id": "ilsa-o-tropach",
       "on": {"type": "talk", "unit": "ilsa"},
       "if": [{"type": "fact", "id": "tropy", "at_least": 1}],
@@ -929,6 +929,31 @@
       ]
     },
     {
+      "id": "ilsa-o-godzinach",
+      "on": {"type": "talk", "unit": "ilsa"},
+      "if": [{"type": "fact", "id": "noce"}],
+      "topic": "o jej notesie",
+      "nodes": [
+        {
+          "id": "n",
+          "say": [
+            {"who": "ilsa", "text": "Ostatnie pukanie kwadrans przed świtem. Potem cisza, jakby ktoś kazał im spać."},
+            {"who": "ilsa", "text": "Bran dalej uważa, że nie powinnam pytać. Pytam ciszej.", "if": [{"type": "fact", "id": "klotnia", "at_least": 2, "at_most": 2}]},
+            {
+              "who": "ilsa",
+              "text": "Bran stoi przy drzwiach od świtu. Nie wiem, czy pilnuje nas, czy ich.",
+              "if": [{"type": "fact", "id": "klotnia", "at_least": 3, "at_most": 3}]
+            },
+            {
+              "who": "ilsa",
+              "text": "Bran wie, jak mieli na imię ci zza bramy. Nie zapisałam. Zapytam, czy mogę.",
+              "if": [{"type": "fact", "id": "klotnia", "at_least": 1, "at_most": 1}]
+            }
+          ]
+        }
+      ]
+    },
+    {
       "id": "ilsa-o-kronice",
       "on": {"type": "talk", "unit": "ilsa"},
       "topic": "o kronice pradziadka",
@@ -952,31 +977,6 @@
                 "say": [{"who": "ilsa", "text": "Mógł. Wtedy kronikarz powinien był zapisać i to."}, {"who": "bran", "text": "Jak miał rozkaz, to nie zapisał."}],
                 "do": [{"type": "set", "fact": "pradziad", "value": 2}]
               }
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "id": "ilsa-o-godzinach",
-      "on": {"type": "talk", "unit": "ilsa"},
-      "if": [{"type": "fact", "id": "noce"}],
-      "topic": "o jej notesie",
-      "nodes": [
-        {
-          "id": "n",
-          "say": [
-            {"who": "ilsa", "text": "Ostatnie pukanie kwadrans przed świtem. Potem cisza, jakby ktoś kazał im spać."},
-            {"who": "ilsa", "text": "Bran dalej uważa, że nie powinnam pytać. Pytam ciszej.", "if": [{"type": "fact", "id": "klotnia", "at_least": 2, "at_most": 2}]},
-            {
-              "who": "ilsa",
-              "text": "Bran stoi przy drzwiach od świtu. Nie wiem, czy pilnuje nas, czy ich.",
-              "if": [{"type": "fact", "id": "klotnia", "at_least": 3, "at_most": 3}]
-            },
-            {
-              "who": "ilsa",
-              "text": "Bran wie, jak mieli na imię ci zza bramy. Nie zapisałam. Zapytam, czy mogę.",
-              "if": [{"type": "fact", "id": "klotnia", "at_least": 1, "at_most": 1}]
             }
           ]
         }

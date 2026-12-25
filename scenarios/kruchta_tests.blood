@@ -1,29 +1,256 @@
-/// Kruchta: pierwsze rozmowy, cela Miry i klęska, zanim drużyna trafi do kaplicy.
+/// Kruchta: krata, trzy przejścia, cela Miry i klęska, zanim drużyna trafi do kaplicy.
 namespace krypta.scenarios
 
 /// Początek gry, po pierwszej rozmowie.
-priv fn fresh() -> krypta.core.Game needs { std.sys.Fs } {
-    let g = started(WARTA, 1)
+priv fn fresh(seed: u32) -> krypta.core.Game needs { std.sys.Fs, std.test.Asserts } {
+    let g = started(WARTA, seed)
     let _ = listen(mut g)
     g
 }
 
-/// Pod drzwiami celi, z pierwszym pytaniem na ekranie.
-priv fn at_the_cell() -> krypta.core.Game needs { std.sys.Fs } {
-    let g = fresh()
+/// Pod drzwiami celi, z pierwszym pytaniem na ekranie. Strażników już nie ma w drodze.
+priv fn at_the_cell() -> krypta.core.Game needs { std.sys.Fs, std.test.Asserts } {
+    let g = fresh(1)
     let _ = visit(mut g, "kruchta", "z-gory")
     let _ = act(mut g, .Move { unit: "bran", to: at(23, 7) })
     let _ = listen(mut g)
     g
 }
 
-test "cela otwarta od razu: Mira pamięta to dobrze, Bran źle, a wyznanie czeka już w kaplicy" {
+// --- Krata --------------------------------------------------------------------------
+
+test "krata puszcza na trzy sposoby, a tylko wyważenie budzi śpiących" {
+    provide { std.sys.Host } {
+        let quiet = fresh(1)
+        assert !offers(quiet, "ilsa", "Pociągnij: Dźwignia")
+        let _ = act(mut quiet, .Move { unit: "ilsa", to: at(5, 9) })
+        assert heard(does(mut quiet, "ilsa", "Pociągnij: Dźwignia"), "Trzymali kogoś w środku")
+        let picked = fresh(1)
+        let _ = act(mut picked, .Move { unit: "ilsa", to: at(5, 12) })
+        let _ = tries(mut picked, "ilsa", "Otwórz zamek: Krata", .Success)
+        let forced = fresh(1)
+        let _ = act(mut forced, .Move { unit: "bran", to: at(5, 12) })
+        let _ = tries(mut forced, "bran", "Wyważ: Krata", .Success)
+        assert offers(quiet, "bran", "Zamknij: Krata") && offers(picked, "bran", "Zamknij: Krata") && offers(forced, "bran", "Zamknij: Krata")
+        assert stance(quiet, "drzemiacy") == .Asleep && stance(picked, "drzemiacy") == .Asleep
+        assert stance(forced, "drzemiacy") != .Asleep
+    }
+}
+
+// --- Trzy przejścia -----------------------------------------------------------------
+
+test "przejście po cichu: osobno, bez pochodni, dołem do schodów, nikt się nie budzi" {
+    provide { std.sys.Host } {
+        let g = fresh(1)
+        sneaks(mut g, "ilsa", [at(5, 9)])
+        let _ = does(mut g, "ilsa", "Pociągnij: Dźwignia")
+        learn_map(mut g)
+        // Obok śpiących jest droga szeroka na jedno pole, a strażnicy przy zniczu nie widzą nikogo, kto trzyma się cienia.
+        for hero in ["bran", "ilsa"] { sneaks(mut g, hero, [at(8, 8), at(8, 7), at(12, 7), at(12, 8), at(13, 9), at(13, 10), at(22, 13), if hero == "bran" { at(23, 10) } else { at(22, 12) }]) }
+        assert g.state.battle is .None && g.state.level == 0
+        for id in ["spiacy", "drzemiacy", "celnik"] { assert stance(g, id) == .Asleep }
+        for id in ["klucznik", "strzelec"] { assert stance(g, id) == .Watching }
+        let _ = does(mut g, "bran", "Przejdź: Schody do kaplicy")
+        assert place_of(g) == "kaplica" && g.state.level == 1 && g.state.clocks[0] == 0
+    }
+}
+
+test "przejście ogniem: kamyk zwabia strażnika na oliwę, a śpiący niczego nie słyszą" {
+    provide { std.sys.Host } {
+        let g = fresh(1)
+        sneaks(mut g, "ilsa", [at(5, 9)])
+        let _ = does(mut g, "ilsa", "Pociągnij: Dźwignia")
+        learn_map(mut g)
+        sneaks(mut g, "ilsa", [at(8, 8), at(8, 7), at(12, 7)])
+        sneaks(mut g, "bran", [at(8, 8), at(8, 7), at(11, 7)])
+        let _ = act(mut g, .Throw { unit: "ilsa", at: at(16, 7) })
+        assert spot_of(g, "klucznik") == at(16, 7) && stance(g, "spiacy") == .Asleep && stance(g, "drzemiacy") == .Asleep
+        let log = act(mut g, .Attack { unit: "ilsa", attack: "fire_bolt", target: "oliwa-16-7" })
+        log.append_move(wins(mut g))
+        assert log.any { r => r.event is .Burned { unit, .. } && unit == "klucznik" }
+        assert !up(g, "klucznik") && place_of(g) == "kruchta"
+        // Skrzynie spłonęły razem z oliwą, więc przejście jest szersze niż przedtem.
+        assert !g.view(.Director).things.any({ t => t.id == "skrzynie-16-6" || t.id == "oliwa-15-7" })
+    }
+}
+
+test "przejście siłą: wyważona krata budzi śpiących, a strażnicy przychodzą sami" {
+    provide { std.sys.Host } {
+        let g = fresh(1)
+        for hero in ["bran", "ilsa"] { let _ = act(mut g, .Torch { unit: hero.clone(), lit: true }) }
+        let _ = act(mut g, .Move { unit: "bran", to: at(6, 12) })
+        let _ = tries(mut g, "bran", "Wyważ: Krata", .Success)
+        for _ in 0..12 { if g.state.battle is .None { let _ = act(mut g, .Throw { unit: "bran", at: at(8, 12) }) } }
+        let _ = wins(mut g)
+        assert !up(g, "drzemiacy") && place_of(g) == "kruchta" && up(g, "bran")
+    }
+}
+
+// --- Dylemat 1: Mira w celi ------------------------------------------------------------
+
+test "cela otwarta od razu: Mira pamięta to dobrze, Bran źle, a sama zaczyna wyznanie" {
     provide { std.sys.Host } {
         let g = at_the_cell()
         let lines = attempts(mut g, "Otwieramy.", .Success)
-        assert heard(lines, "Imię za darmo") && along(g, "mira") && fact(g, "mira") == 1
+        assert heard(lines, "Imię za darmo") && along(g, "mira") && !up(g, "wiezien") && fact(g, "mira") == 1
         assert remembers(g, "mira", true, "zanim spytaliście") && remembers(g, "bran", false, "Otwieraliście celę")
-        let _ = visit(mut g, "kaplica", "")
-        assert offers(g, "bran", "Porozmawiaj: o tym, co ma w torbie")
+        chapel(mut g)
+        assert heard(does(mut g, "bran", "Porozmawiaj: o tym, co ma w torbie"), "To teraz ja powiem, zanim spytacie")
+        let _ = listen(mut g)
+        let _ = answer(mut g, "Zostaje między nami.")
+        let _ = does(mut g, "bran", "Porozmawiaj: o tym, co teraz")
+        let _ = listen(mut g)
+        assert heard(does(mut g, "bran", "Porozmawiaj: o celi"), "Będzie rabat")
+    }
+}
+
+test "zamek z kosztem zgrzyta, ale puszcza" {
+    provide { std.sys.Host } {
+        let g = at_the_cell()
+        assert heard(attempts(mut g, "Otwieramy.", .Cost), "Zgrzytnął") && along(g, "mira")
+    }
+}
+
+test "zacięty zamek zostaje na mapie, z celem i ze swoim komentarzem" {
+    provide { std.sys.Host } {
+        let g = at_the_cell()
+        assert heard(attempts(mut g, "Otwieramy.", .Failure), "Twoje lewo jest naszym prawym")
+        assert !talking(g) && !along(g, "mira") && g.state.quests.any { q => q.goal.id == "wiezniarka" && !q.done }
+        let lines = tries(mut g, "bran", "Wyważ: Drzwi celi", .Success)
+        lines.append_move(listen(mut g))
+        assert heard(lines, "Jednak w lewo") && along(g, "mira") && fact(g, "mira") == 1
+        assert g.state.quests.any { q => q.goal.id == "wiezniarka" && q.done }
+    }
+}
+
+test "najpierw pytanie: czujność zauważa torbę i w kaplicy drużyna może do niej wrócić" {
+    provide { std.sys.Host } {
+        let g = at_the_cell()
+        assert heard(attempts(mut g, "Najpierw powiedz", .Success), "Trzymasz torbę obiema rękami")
+        assert remembers(g, "ilsa", true, "zanim otworzyliście") && remembers(g, "mira", false, "przez drzwi")
+        let _ = attempts(mut g, "Dobrze.", .Success)
+        assert along(g, "mira") && fact(g, "mira") == 2
+        chapel(mut g)
+        assert heard(does(mut g, "bran", "Porozmawiaj: o tym, co ma w torbie"), "W celi trzymałaś torbę obiema rękami")
+    }
+}
+
+test "pytanie bez skutku: Mira wygaduje się, że już tu była, a o torbie powie dopiero po nocy" {
+    provide { std.sys.Host } {
+        let g = at_the_cell()
+        assert heard(attempts(mut g, "Najpierw powiedz", .Failure), "Wracałaś?")
+        assert heard(attempts(mut g, "Dobrze.", .Cost), "Imię za darmo")
+        chapel(mut g)
+        assert !offers(g, "bran", "Porozmawiaj: o tym, co ma w torbie")
+        let _ = night(mut g)
+        assert heard(does(mut g, "bran", "Porozmawiaj: o tym, co ma w torbie"), "tu wszystkie zajęte")
+    }
+}
+
+test "po pytaniu też można ją zostawić, a zamek bywa uparty" {
+    provide { std.sys.Host } {
+        let left = at_the_cell()
+        let _ = attempts(mut left, "Najpierw powiedz", .Failure)
+        assert heard(answer(mut left, "Zostań tu."), "Nigdzie się nie wybieram") && fact(left, "zostawiona") == 1
+        let stuck = at_the_cell()
+        let _ = attempts(mut stuck, "Najpierw powiedz", .Success)
+        let _ = attempts(mut stuck, "Dobrze.", .Failure)
+        assert fact(stuck, "zaciety") == 1 && !along(stuck, "mira")
+    }
+}
+
+test "Mira zostawiona czeka, pamięta to, a w samotności uczy się rytmu pukania" {
+    provide { std.sys.Host } {
+        let g = at_the_cell()
+        let _ = answer(mut g, "Zostań tu.")
+        assert !talking(g) && up(g, "wiezien") && remembers(g, "mira", false, "Zostawiliście ją w celi") && remembers(g, "bran", true, "Nie ruszyliście aresztantki")
+        chapel(mut g)
+        assert heard(does(mut g, "bran", "Porozmawiaj: o jego bramie"), "Ta w celi dalej tam siedzi")
+        let _ = answer(mut g, "Miałeś rozkaz.")
+        let _ = visit(mut g, "kruchta", "z-gory")
+        let lines = tries(mut g, "ilsa", "Otwórz zamek: Drzwi celi", .Success)
+        lines.append_move(listen(mut g))
+        assert heard(lines, "Szybko zmieniacie zdanie") && heard(lines, "gdzie mam kolana")
+        assert along(g, "mira") && fact(g, "mira") == 3 && fact(g, "rytm") == 1 && remembers(g, "mira", true, "Wróciliście po nią")
+        chapel(mut g)
+        assert heard(does(mut g, "bran", "Porozmawiaj: o celi"), "Pierwsze pamiętam lepiej")
+    }
+}
+
+test "Mira zostawiona na noc wypomina czekanie" {
+    provide { std.sys.Host } {
+        let g = at_the_cell()
+        let _ = answer(mut g, "Zostań tu.")
+        chapel(mut g)
+        let _ = night(mut g)
+        let _ = visit(mut g, "kruchta", "z-gory")
+        assert heard(tries(mut g, "bran", "Wyważ: Drzwi celi", .Success), "Nie śpieszyło się wam")
+    }
+}
+
+test "drzwi celi spalone z daleka: z Mirą rozmawia się bez drzwi" {
+    provide { std.sys.Host } {
+        let g = at_the_cell()
+        let _ = answer(mut g, "Zostań tu.")
+        let _ = act(mut g, .Attack { unit: "ilsa", attack: "fire_bolt", target: "cela" })
+        for _ in 0..4 { let _ = act(mut g, .Throw { unit: "bran", at: at(22, 9) }) }
+        let _ = act(mut g, .Move { unit: "bran", to: at(22, 4) })
+        let lines = does(mut g, "bran", "Porozmawiaj: o drzwiach, których już nie ma")
+        lines.append_move(listen(mut g))
+        assert heard(lines, "Można było zapukać") && along(g, "mira") && fact(g, "mira") == 3
+    }
+}
+
+test "więźniarka może zginąć od waszego czaru; cel znika, a Bran to pamięta" {
+    provide { std.sys.Host } {
+        let g = at_the_cell()
+        let _ = attempts(mut g, "Otwieramy.", .Failure)
+        let _ = act(mut g, .Attack { unit: "ilsa", attack: "fire_bolt", target: "cela" })
+        for _ in 0..4 { let _ = act(mut g, .Throw { unit: "bran", at: at(22, 9) }) }
+        // Dwa czary średnio jej nie zabiją, więc zostaje jej jeden punkt.
+        g.state.units[g.state.find("wiezien") ?? 0].hp = 1
+        let _ = act(mut g, .Move { unit: "ilsa", to: at(22, 8) })
+        let lines = said(act(mut g, .Cast { unit: "ilsa", at: at(22, 4) }))
+        assert heard(lines, "Mówiła do nas") && remembers(g, "bran", false, "za zamkniętymi drzwiami")
+        assert !g.state.quests.any { q => q.goal.id == "wiezniarka" }
+    }
+}
+
+// --- Klęska przed kaplicą ---------------------------------------------------------------
+
+/// Drużyna z jednym punktem życia wchodzi z pochodnią między strażników i oddaje tury, aż padnie.
+priv fn loses(mut g: krypta.core.Game) needs { std.test.Asserts } {
+    for i in 0..g.world.scenario.heroes.len() { g.state.units[i].hp = 1 }
+    learn_map(mut g)
+    if !g.state.units[0].torch { let _ = act(mut g, .Torch { unit: "bran", lit: true }) }
+    for _ in 0..60 {
+        if place_of(g) != "kruchta" { return }
+        if g.state.battle is .None { let _ = act(mut g, .March { unit: "bran", to: at(18, 7) }); continue }
+        let _ = act(mut g, .EndTurn { unit: g.view(.Party).current })
+    }
+}
+
+test "klęska przed pierwszą kaplicą i po niej: wójt wnosi drużynę, zegar rusza, a gra toczy się dalej" {
+    provide { std.sys.Host } {
+        let g = fresh(3)
+        let _ = act(mut g, .Move { unit: "ilsa", to: at(5, 9) })
+        let _ = does(mut g, "ilsa", "Pociągnij: Dźwignia")
+        loses(mut g)
+        assert place_of(g) == "kaplica" && g.state.ending.is_empty() && g.state.clocks[0] == 1 && g.state.level == 1
+        assert g.state.units[0].hp == 1 && g.state.units[0].wounds == 1
+        assert heard(on_screen(g), "Ostatni kawałek niosłem")
+        let _ = listen(mut g)
+        let _ = answer(mut g, "Nie. Wieś")
+        // Druga klęska budzi drużynę już zwykłą drogą, a wójt mówi, co widział na dole.
+        let _ = does(mut g, "bran", "Przejdź: Schody do kruchty")
+        loses(mut g)
+        assert place_of(g) == "kaplica" && g.state.clocks[0] == 2 && g.state.units[0].wounds == 2 && g.state.level == 1
+        assert heard(on_screen(g), "Jeden przytrzymał mi drzwi")
+        let _ = listen(mut g)
+        // Trzecia zapełnia zegar i to on kończy tę połowę opowieści, a nie ekran klęski.
+        let _ = does(mut g, "bran", "Przejdź: Schody do kruchty")
+        loses(mut g)
+        let _ = listen(mut g)
+        assert g.state.ending == "mur-puscil" && epilogue(g).contains("Nie wie, w którą stronę ją trzymać.")
     }
 }
