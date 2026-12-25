@@ -1,0 +1,273 @@
+/// Odpoczynek z ceną i klęska, po której gra toczy się dalej.
+namespace krypta.core
+
+/// Drużyna zaczyna w kaplicy (albo w sali), a zegar „Mur pęka” ma trzy pola.
+priv fn chapel_tale(in_chapel: bool, scenes: Vec<Scene>) -> Scenario {
+    let sc = two_places([foe("kosc", .Skeleton, 10, 6, .Asleep)])
+    if in_chapel { sc.places.swap(0, 1) }
+    sc.clocks = [Clock { id: "mur", name: "Mur pęka", size: 3 }, Clock { id: "glod", name: "Głód", size: 4 }]
+    sc.scenes = scenes.clone()
+    sc
+}
+
+priv fn night(move id: str, needs: Vec<Cond>, effects: Vec<Effect>) -> Scene { Scene { id: move id, on: .Rested, again: true, needs: needs.clone(), effects: effects.clone() } }
+
+priv fn resting(g: Game) -> Deed {
+    let deeds = [d.clone() for d in g.legal("ilsa").deeds if d.action is .Rest { .. }]
+    assert deeds.len() == 1
+    deeds[0].clone()
+}
+
+test "postój spala świecę, leczy połowę PW w górę i oddaje Ilsie komórkę" {
+    let (g, _) = fresh(chapel_tale(false, []), Setup { seed: 1 })
+    let deed = resting(g)
+    assert deed.label == "Postój" && deed.price == "spala świecę" && deed.action == .Rest(false) && deed.reason.is_empty()
+    g.state.units[0].hp = 3
+    g.state.units[0].wounds = 1
+    g.state.units[1].hp = 19
+    g.state.units[1].slots = 0
+    let log = act_now(mut g, deed.action)
+    // Maksimum z jedną raną to 25, więc połowa w górę to 13.
+    assert someone(g, "bran").hp == 16 && someone(g, "bran").wounds == 1 && someone(g, "ilsa").hp == 20 && someone(g, "ilsa").slots == 1
+    assert g.view(.Party).candles == 2 && lines(log) == ["Krótki postój. Świeca się dopala.", "bran odzyskuje 13 PW.", "ilsa odzyskuje 1 PW."]
+    for _ in 0..2 { let _ = act_now(mut g, deed.action) }
+    assert someone(g, "ilsa").slots == 2 && resting(g).reason == "Brak świec." && refusal(mut g, deed.action) == "Brak świec."
+    assert refusal(mut g, .Rest(true)).contains("bezpiecznym")
+}
+
+test "gdy ktoś szuka drużyny albo trwa walka, nikt nie odpoczywa" {
+    let (g, _) = fresh(chapel_tale(false, []), Setup { seed: 1 })
+    g.state.units[2].stance = .Wary
+    assert resting(g).reason == "Ktoś was szuka." && refusal(mut g, .Rest(false)) == "Ktoś was szuka."
+    let fight = duel(hall(OPEN, at(1, 1), [hero("bran", .Fighter)], [foe("wrog", .Skeleton, 10, 6, .Alert)]), "bran")
+    assert refusal(mut fight, .Rest(false)).contains("walce") && !fight.legal("bran").deeds.any({ d => d.action is .Rest { .. } })
+}
+
+test "nocleg odnawia wszystko, a zegar przesuwają sceny, które zapowiedziała cena" {
+    let sc = chapel_tale(true, [
+        night("mur", [], [.Tick { clock: "mur" }, .Set { fact: "noc" }])
+        // Rusza dopiero po pierwszej i widzi już odnowione świece.
+        night("glod", [.Fact { id: "noc" }, .Candles(3)], [.Tick { clock: "glod", by: 2 }])
+        night("nigdy", [.Fact { id: "zaraza" }], [.Tick { clock: "mur", by: 2 }])
+    ])
+    let (g, _) = fresh(sc, Setup { seed: 1 })
+    g.state.candles = 0
+    g.state.units[0].hp = 1
+    g.state.units[0].wounds = 3
+    g.state.units[1].slots = 0
+    let before = g.checksum()
+    let deed = resting(g)
+    assert deed.label == "Nocleg" && deed.action == .Rest(true) && deed.reason.is_empty() && g.checksum() == before
+    assert deed.price == "Rany znikną. Mur pęka: 1 z 3. Głód: 2 z 4."
+    let log = act_now(mut g, deed.action)
+    let v = g.view(.Party)
+    assert [c.value for c in v.clocks] == [1, 2] && v.candles == 3
+    assert someone(g, "bran").hp == 28 && someone(g, "bran").wounds == 0 && someone(g, "ilsa").slots == 2
+    assert lines(log) == ["Nocleg: Kaplica.", "bran odzyskuje 27 PW.", "Mur pęka: 1 z 3.", "Głód: 2 z 4."]
+    assert refusal(mut g, .Rest(false)).contains("nocleg")
+    // Pełny zegar już się nie przesunie, więc cena o nim milczy.
+    for _ in 0..2 { let _ = act_now(mut g, .Rest(true)) }
+    assert resting(g).price == "Rany znikną."
+    // Świec znalezionych ponad stan początkowy nocleg nie zabiera.
+    g.state.candles = 5
+    let _ = act_now(mut g, .Rest(true))
+    assert g.view(.Party).candles == 5
+}
+
+test "na poziomie Próba nocleg leczy jedną ranę i tyle mówi cena" {
+    let (g, _) = fresh(chapel_tale(true, [night("mur", [], [.Tick { clock: "mur" }])]), Setup { seed: 1, challenge: .Trial })
+    g.state.units[0].hp = 1
+    g.state.units[0].wounds = 2
+    assert resting(g).price == "Zniknie jedna rana. Mur pęka: 1 z 3."
+    let _ = act_now(mut g, .Rest(true))
+    assert someone(g, "bran").wounds == 1 && someone(g, "bran").hp == 25
+}
+
+test "cena noclegu zostaje na przycisku także w trakcie rozmowy" {
+    let chat = Scene { id: "start", on: .Start, nodes: [Node { id: "n", say: [] }] }
+    let (g, _) = fresh(chapel_tale(true, [move chat, night("mur", [], [.Tick { clock: "mur" }])]), Setup { seed: 1 })
+    assert resting(g).price == "Rany znikną. Mur pęka: 1 z 3." && resting(g).reason == "Najpierw dokończcie rozmowę."
+}
+
+/// Sala, w której wejście na `[3, 1]` powala całą drużynę.
+priv fn trap(in_chapel: bool, scenes: Vec<Scene>) -> Scenario {
+    let sc = chapel_tale(in_chapel, scenes)
+    sc.places[0].zones = [Zone { id: LINE, at: at(3, 3), size: at(1, 1) }]
+    sc.scenes.push(cue("pulapka", [.Hurt { amount: 99 }]))
+    sc
+}
+
+priv fn spring(mut g: Game) -> Vec<Record> { act_now(mut g, .Move { unit: "bran", to: at(3, 3) }) }
+
+test "po klęsce drużyna budzi się w ostatnim bezpiecznym miejscu, ranna i bez świecy" {
+    let sc = trap(false, [Scene { id: "start", on: .Start, effects: [.Travel { place: "kaplica" }, .Travel { place: "sala" }] }, says("wita", .Enter("kaplica"))])
+    let (g, _) = fresh(sc, Setup { seed: 1 })
+    g.state.units[0].wounds = 1
+    let log = spring(mut g)
+    let v = g.view(.Party)
+    assert v.place == "kaplica" && v.mode == .Explore && v.candles == 2
+    assert someone(g, "bran").hp == 1 && someone(g, "bran").wounds == 2 && someone(g, "ilsa").hp == 1 && someone(g, "ilsa").wounds == 1
+    assert someone(g, "bran").at == at(5, 3)
+    assert lines(log) == ["bran: 99 obr.", "bran pada i czeka na pomoc.", "ilsa: 99 obr.", "ilsa pada i czeka na pomoc.", "bran przeżywa z nową raną.", "ilsa przeżywa z nową raną.", "Przepada jedna świeca.", "Wchodzicie: Kaplica.", "Widać: stroz."]
+    // Bez świec nie ma czego stracić.
+    let (poor, _) = fresh(sc, Setup { seed: 1 })
+    poor.state.candles = 0
+    let _ = spring(mut poor)
+    assert poor.view(.Party).place == "kaplica" && poor.view(.Party).candles == 0
+}
+
+test "klęska w bezpiecznym miejscu też budzi drużynę przy jego wejściu, a wrogowie wracają na posterunki" {
+    let sc = trap(true, [])
+    // W ciemnej kaplicy duch zauważy drużynę dopiero wtedy, gdy podniesie go scena.
+    sc.places[0].dark = true
+    sc.places[0].units.push(foe("duch", .Skeleton, 10, 1, .Asleep))
+    sc.scenes[0].effects = [.Rouse("duch"), .Hurt { amount: 99 }]
+    let (g, _) = fresh(sc, Setup { seed: 1 })
+    g.state.units[g.state.find("duch") ?? 0].at = at(9, 6)
+    let log = spring(mut g)
+    assert g.view(.Party).place == "kaplica" && someone(g, "bran").at == at(5, 3) && someone(g, "bran").hp == 1 && someone(g, "bran").wounds == 1
+    assert log.any({ r => r.event == .Travelled("kaplica") }) && log.count({ r => r.event is .Raised { .. } }) == 2 && g.view(.Party).ending is .None
+    assert someone(g, "duch").at == at(10, 1) && someone(g, "duch").stance == .Watching && g.view(.Party).mode == .Explore
+}
+
+test "bez bezpiecznego miejsca klęska kończy opowieść" {
+    let (g, _) = fresh(trap(false, []), Setup { seed: 1 })
+    let log = spring(mut g)
+    let ending = g.view(.Party).ending ?? EndingView { id: "", title: "", lines: [] }
+    assert ending.id == "defeat" && ending.title == "Klęska" && lines(log).contains("Koniec: Klęska.")
+}
+
+test "scena klęski może skończyć opowieść albo zabrać drużynę sama, także na inne wejście tego samego miejsca" {
+    let (over, _) = fresh(trap(true, [Scene { id: "koniec", on: .PartyDown, effects: [.Finish("cisza")] }]), Setup { seed: 1 })
+    let _ = spring(mut over)
+    assert (over.view(.Party).ending ?? EndingView { id: "", title: "", lines: [] }).id == "cisza"
+    let (moved, _) = fresh(trap(true, [Scene { id: "ratunek", on: .PartyDown, effects: [.Travel { place: "kaplica", entry: "schody" }] }]), Setup { seed: 1 })
+    let _ = spring(mut moved)
+    // Zostaje świeca, bo o cenie zdecydowała scena.
+    assert someone(moved, "bran").at == at(10, 6) && moved.view(.Party).candles == 3 && someone(moved, "bran").wounds == 1
+}
+
+test "rozmowa rozpoczęta przez scenę klęski toczy się już po przebudzeniu" {
+    let wake = Scene { id: "przebudzenie", on: .PartyDown, effects: [.Tick { clock: "mur" }], nodes: [Node {
+        id: "n", say: [Line { who: "stroz", text: "Znalazłem was na schodach." }], choices: [Choice { text: "Dziękujemy.", then: Outcome {} }]
+    }] }
+    let sc = trap(false, [Scene { id: "start", on: .Start, effects: [.Travel { place: "kaplica" }, .Travel { place: "sala" }] }, move wake, says("wejscie", .Enter("kaplica"))])
+    let (g, _) = fresh(sc, Setup { seed: 1 })
+    g.state.played[2] = false
+    let _ = spring(mut g)
+    let v = g.view(.Party)
+    assert v.place == "kaplica" && v.mode == .Talk && v.clocks[0].value == 1
+    assert talking(g).with == "stroz" && talking(g).said[0].name == "stroz" && [c.text.clone() for c in talking(g).choices] == ["Dziękujemy."]
+    assert said(act_now(mut g, .Choose { choice: 0 })) == ["wejscie"]
+}
+
+test "przegrana walka prowadzi do kaplicy, a wróg zostaje na posterunku" {
+    let sc = chapel_tale(false, [Scene { id: "start", on: .Start, effects: [.Travel { place: "kaplica" }, .Travel { place: "sala" }] }])
+    sc.places[0].units = [foe("wrog", .SkeletonCaptain, 10, 6, .Alert)]
+    let woke: i32 = 0
+    for seed in 0..10u32 {
+        let (g, _) = fresh(sc, Setup { seed })
+        for _ in 0..60 {
+            if g.view(.Party).place == "kaplica" { break }
+            let _ = act_now(mut g, .EndTurn(g.view(.Director).current))
+        }
+        let v = g.view(.Party)
+        assert v.place == "kaplica" && v.mode == .Explore && v.candles == 2
+        let enemy = g.state.boards[0].away[0]
+        assert enemy.at == at(10, 6) && enemy.stance == .Watching
+        woke += 1
+    }
+    assert woke == 10
+}
+
+/// Gra, w której drużyna była już w kaplicy i wróciła do sali z pułapką.
+priv fn returned(scenes: Vec<Scene>) -> Game {
+    let all: Vec<Scene> = [Scene { id: "start", on: .Start, effects: [.Travel { place: "kaplica" }, .Travel { place: "sala" }] }]
+    for scene in scenes { all.push(scene.clone()) }
+    fresh(trap(false, all), Setup { seed: 1 }).0
+}
+
+priv fn asks(id: str, on: Moment) -> Scene {
+    Scene { id: id.clone(), on: on.clone(), again: true, nodes: [Node {
+        id: "n", effects: [.Set { fact: "wezel" }]
+        say: [Line { who: "stroz", text: "Jesteście w kaplicy.", needs: [.At("kaplica")] }, Line { who: "bran", text: "Żyję.", needs: [.With("bran")] }, Line { who: "wojt", text: "Nadal sala.", unless: [.At("kaplica")] }]
+    }] }
+}
+
+test "rozmowa po klęsce widzi świat po przebudzeniu, a zdarzenia idą po kolei" {
+    let g = returned([asks("przebudzenie", .PartyDown)])
+    let log = spring(mut g)
+    assert spoken(g) == ["Jesteście w kaplicy.", "Żyję."] && talking(g).with == "stroz"
+    let moved = log.find_index({ r => r.event is .Travelled(_) }) ?? 99
+    let opened = log.find_index({ r => r.event is .TalkStarted(_) }) ?? 0
+    assert moved < opened && log.count({ r => r.event is .TalkStarted(_) }) == 1
+    // To samo, gdy drużynę przeniosła sama scena.
+    let carried = asks("ratunek", .PartyDown)
+    carried.effects = [.Travel { place: "kaplica", entry: "schody" }]
+    let h = returned([move carried])
+    let _ = spring(mut h)
+    assert spoken(h) == ["Jesteście w kaplicy.", "Żyję."] && someone(h, "bran").at == at(10, 6)
+}
+
+test "bez bezpiecznego miejsca rozmowa ze sceny klęski się nie zaczyna" {
+    let (g, _) = fresh(trap(false, [asks("przebudzenie", .PartyDown)]), Setup { seed: 1 })
+    let log = spring(mut g)
+    assert g.view(.Party).mode == .Over && g.state.fact("wezel") == 0 && said(log).is_empty()
+    assert !log.any({ r => r.event is .TalkStarted(_) | .TalkEnded })
+}
+
+test "rozmowa czeka, gdy scena klęski przeniosła drużynę i znowu ją powaliła" {
+    let cruel = asks("przebudzenie", .PartyDown)
+    cruel.again = false
+    cruel.effects = [.Travel { place: "kaplica" }, .Hurt { amount: 99 }]
+    let g = returned([move cruel])
+    let log = spring(mut g)
+    assert g.view(.Party).mode == .Talk && someone(g, "bran").hp == 1 && someone(g, "bran").wounds == 2
+    let opened = log.find_index({ r => r.event is .TalkStarted(_) }) ?? 0
+    assert log[opened + 1].event is .Said { .. } && spoken(g) == ["Jesteście w kaplicy.", "Żyję."]
+    for i in opened..log.len() { assert !(log[i].event is .Raised { .. } | .Travelled(_)) }
+}
+
+test "klęska bez końca kończy opowieść, zamiast zostawić grę bez nikogo" {
+    let blow = Scene { id: "cios", on: .Enter("kaplica"), again: true, needs: [.Fact { id: "zle" }], effects: [.Hurt { amount: 99 }] }
+    for chat in [false, true] {
+        let once = asks("mowi", .PartyDown)
+        once.again = false
+        let g = returned(if chat { [blow.clone(), move once] } else { [blow.clone()] })
+        g.state.set_fact("zle", 1)
+        let _ = spring(mut g)
+        if chat { let _ = act_now(mut g, .Choose { choice: 0 }) }
+        assert g.view(.Party).mode == .Over && g.state.ending == "defeat"
+    }
+}
+
+test "cena noclegu liczy też zegary, które przesuną cele i klęska po nim" {
+    let sc = chapel_tale(true, [
+        night("noc", [], [.Set { fact: "noc" }]), Scene { id: "cel", on: .GoalDone("rano"), effects: [.Tick { clock: "mur" }] }
+        night("zly-sen", [.Fact { id: "zle" }], [.Hurt { amount: 99 }]), Scene { id: "kleska", on: .PartyDown, effects: [.Tick { clock: "glod", by: 3 }] }
+    ])
+    sc.goals = [Goal { id: "rano", text: "Dotrwajcie rana.", done: [.Fact { id: "noc" }] }, Goal { id: "dalej", text: "Idźcie." }]
+    for bad in [0i32, 1] {
+        let (g, _) = fresh(sc, Setup { seed: 1 })
+        g.state.set_fact("zle", bad)
+        let price = resting(g).price
+        assert price == (if bad == 1 { "Rany znikną. Mur pęka: 1 z 3. Głód: 3 z 4." } else { "Rany znikną. Mur pęka: 1 z 3." })
+        let _ = act_now(mut g, .Rest(true))
+        assert [c.value for c in g.view(.Party).clocks] == [1, bad * 3]
+    }
+}
+
+test "przy nasłuchującym nie ma też noclegu" {
+    let sc = chapel_tale(true, [])
+    sc.places[0].dark = true
+    sc.places[0].units.push(foe("duch", .Skeleton, 10, 6, .Wary))
+    let (g, _) = fresh(sc, Setup { seed: 1 })
+    assert someone(g, "duch").stance == .Wary && resting(g).reason == "Ktoś was szuka."
+    assert refusal(mut g, .Rest(true)) == "Ktoś was szuka."
+}
+
+test "zdrowy bohater po noclegu na poziomie Próba nie ma mniej niż zera ran" {
+    let (g, _) = fresh(chapel_tale(true, []), Setup { seed: 1, challenge: .Trial })
+    for _ in 0..2 { let _ = act_now(mut g, .Rest(true)) }
+    assert someone(g, "bran").wounds == 0 && someone(g, "bran").hp == 28 && someone(g, "bran").max_hp == 28
+}

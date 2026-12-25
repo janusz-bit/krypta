@@ -436,8 +436,9 @@ pub fn next_turn(w: World, mut p: Play) {
         p.emit(.RoundStarted(round), true, "Runda $round")
         // Chwila między rundami; pierwszą rundę otwiera czynność, która już się policzyła.
         let place = p.state.place
+        let since = p.log.len()
         if round > 1 { moment_passes(w, mut p) }
-        if !p.left(place) { trigger(w, mut p, .Round(round)) }
+        if !p.left(place) && !p.travelled(since) { trigger(w, mut p, .Round(round)) }
         return
     }
     let unit = battle.order[battle.turn]
@@ -457,8 +458,9 @@ priv fn begin_turn(w: World, mut p: Play, unit: u64) {
     let seen = u.seen
     p.emit(.TurnStarted(u.id.clone()), seen, "")
     let place = p.state.place
+    let since = p.log.len()
     land_threat(w, mut p, unit)
-    if !p.left(place) { burn(w, mut p, unit) }
+    if !p.cut_short(w, place, since) { burn(w, mut p, unit) }
 }
 
 /// Kończy trwającą turę.
@@ -535,26 +537,13 @@ priv fn regroup(w: World, mut p: Play) {
     look(w, mut p)
 }
 
-/// Wolne pole obok schodów, a gdy ich otoczenie jest zajęte, najbliższe wolne. Gdy schody odcięto, liczy się
-/// cała mapa, a na końcu nawet pole w ogniu: nikt nie może stanąć na kimś.
+/// Wolne pole obok schodów, a gdy ich otoczenie jest zajęte, najbliższe wolne.
 priv fn beside_stairs(w: World, s: State, stairs: Pos) -> Pos {
     for by in AROUND {
         let at = stairs.step(by)
         if can_step(w, s, stairs, at) && walkable(w, s, at) && !taken(s, at) { return at }
     }
-    if free_near(w, s, stairs) is .Some(at) { return at }
-    let g = w.grids[s.place]
-    for burning in [false, true] {
-        let best: Option<Pos> = .None
-        for i in 0..g.len() {
-            let at = g.pos(i)
-            if taken(s, at) || !(if burning { open_ground(w, s, at) } else { walkable(w, s, at) }) { continue }
-            if best is .Some(old) && old.dist(stairs) <= at.dist(stairs) { continue }
-            best = .Some(at)
-        }
-        if best is .Some(at) { return at }
-    }
-    stairs
+    nearest_free(w, s, stairs)
 }
 
 /// Kto leżałby na mapie sam, gdyby bohater wyszedł z niej z pola `from`. Dopóki stoi ktoś przytomny, jest

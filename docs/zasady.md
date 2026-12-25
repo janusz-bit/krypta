@@ -67,7 +67,7 @@ Hałas rzeczy powstaje na jej polu, a skrzyń tam, dokąd wjechały. Samotny pro
 - Kto wejdzie na płonące pole albo zacznie na nim turę, dostaje 1k6 od ognia. Nikt nie wchodzi w ogień z własnej woli; wpycha się tam innych. Kto już stoi w ogniu, może z niego wyjść. Kto nie ma własnej tury (poza walką każdy, w walce śpiący, nasłuchujący i postronny), płonie co chwilę, zanim ubędzie jej ogniowi.
 - Płonącej rzeczy nie da się użyć, a pola pod własnymi nogami podpalić ani pochodnią, ani pociskiem.
 
-**Chwila** to runda walki, a poza walką każda czynność oraz każde 6 kroków. Kroki liczy się osobno dla każdego bohatera i sumuje między ruchami, więc krótki ruch nie jest ani czynnością, ani darmowy. Rozmowa, podróż (także na inne wejście tego samego miejsca) i czynność, która zaczęła walkę, nie zużywają chwili. Gdy w jej trakcie zacznie się rozmowa albo podróż, reszta chwili przepada. Nie mija też, gdy nikt z drużyny już nie stoi.
+**Chwila** to runda walki, a poza walką każda czynność oraz każde 6 kroków. Kroki liczy się osobno dla każdego bohatera i sumuje między ruchami, więc krótki ruch nie jest ani czynnością, ani darmowy. Rozmowa, podróż (także na inne wejście tego samego miejsca) i czynność, która zaczęła walkę, nie zużywają chwili. Gdy w jej trakcie zacznie się rozmowa, podróż albo klęska, reszta chwili przepada. Nie zaczyna się też, gdy nikt z drużyny już nie stoi.
 
 ## 5. Eksploracja
 
@@ -79,7 +79,7 @@ Hałas rzeczy powstaje na jej polu, a skrzyń tam, dokąd wjechały. Samotny pro
 
 | Rzecz | Czasowniki |
 |---|---|
-| drzwi, skrzynia | otwórz, zamknij; z zamkiem: otwórz zamek (zwinność ≥ `lock`; koszt i porażka: hałas 4), wyważ (krzepa ≥ `lock`; zawsze hałas 8; koszt: 1k4 obrażeń); udana próba od razu otwiera |
+| drzwi, skrzynia | otwórz, zamknij; z zamkiem: otwórz zamek (zwinność ≥ `lock`; koszt i porażka: hałas 4), wyważ (krzepa ≥ `lock`; zawsze hałas 8, a po nim koszt: 1k4 obrażeń); udana próba od razu otwiera |
 | grobowiec | odsuń (krzepa ≥ `lock`, bez progu od razu; zawsze hałas 5) |
 | skrzynie, beczka | przepchnij o pole od siebie, jeśli jest wolne (hałas 5); oliwa i pajęczyna nie przeszkadzają, inne rzeczy tak |
 | znicz | zapal (z pochodnią albo jako Ilsa), zgaś |
@@ -87,7 +87,7 @@ Hałas rzeczy powstaje na jej polu, a skrzyń tam, dokąd wjechały. Samotny pro
 | dźwignia, ołtarz, inskrypcja | pociągnij, przeszukaj, przeczytaj |
 | schody | przejdź: cała drużyna zmienia miejsce, gdziekolwiek stoi reszta; w bezpiecznym miejscu z każdego pola |
 
-- Próba zamka i wyważania z porażką nie blokuje rzeczy, ale hałas zostaje. Udane użycie, także bez próby, uruchamia sceny `use`, a porażka nie. Przy schodach scena rusza przed odejściem; gdy zacznie rozmowę albo walkę, drużyna zostaje i schodów trzeba użyć jeszcze raz.
+- Próba zamka i wyważania z porażką nie blokuje rzeczy, ale hałas zostaje. Udane użycie, także bez próby, uruchamia sceny `use`, a porażka nie. Przy schodach scena rusza przed odejściem; gdy zacznie rozmowę, zacznie walkę albo ją zakończy, drużyna zostaje i schodów trzeba użyć jeszcze raz.
 - Gdy skrzynie blokuje coś albo ktoś, o kim drużyna nie wie, odmowy nie ma: robią hałas i stoją dalej. Tak samo drzwi, które nie dają się domknąć: hałas 2.
 - Po każdej chwili, także w walce, nasłuchujący idą do 3 pól ruchu w stronę hałasu. Kto po drodze zauważy drużynę, staje i walczy od swojej tury.
 - Atak albo czar na wroga, który nie walczy, to **zasadzka**: rozstrzyga się od razu, a dopiero potem zaczyna się walka. Bohater, który zaatakował, nie ma akcji w pierwszej turze.
@@ -136,13 +136,15 @@ Podpowiedź liczona z pola, na które bohater dopiero dojdzie, nie uwzględnia k
 
 **Odwrót.** W walce bohater obok schodów może wyjść; nie prowokuje to ataków. Leżący towarzysze obok niego wychodzą razem z nim. Ostatni przytomny na mapie nie wyjdzie, dopóki ktoś inny na niej leży: „Bran leży. Nikogo nie zostawicie.” Kto wyszedł, czeka za progiem i nie ma go na mapie. Gdy wyjdą wszyscy, idą razem tam, dokąd prowadzą schody ostatniego; miejsce zapamiętuje swój stan, a wrogowie wracają na posterunki. Gdy walka skończy się wcześniej, czekający wracają na pola obok schodów, a gdy te są zajęte albo odcięte, na najbliższe wolne. Gdy na mapie nie stoi już nikt, jest klęska całej drużyny, także tych zza progu.
 
-**Klęska.** Gdy nie ma przytomnego bohatera (inne istoty się nie liczą), uruchamiają się sceny `party_down`. Potem, jeśli scena sama nie przeniosła drużyny, budzi się ona w ostatnim bezpiecznym miejscu: każdy ma 1 PW i nową ranę, przepada jedna świeca, wrogowie tamtego miejsca wracają na posterunki. Bez bezpiecznego miejsca scenariusz kończy się zakończeniem `defeat`.
+**Klęska.** Gdy nie ma przytomnego bohatera (inne istoty się nie liczą), uruchamiają się sceny `party_down`. Jeśli żadna nie przeniosła drużyny ani nie skończyła opowieści, drużyna od razu budzi się przy wejściu do ostatniego bezpiecznego miejsca, także gdy właśnie w nim padła: każdy ma 1 PW i nową ranę, przepada jedna świeca, a wrogowie opuszczonego miejsca wracają na posterunki. Skutki sceny dzieją się od razu, a jej rozmowa zaczyna się dopiero po przebudzeniu i widzi już nowe miejsce. Bez bezpiecznego miejsca opowieść kończy się zakończeniem `defeat`, a rozmowy nie ma. Tak samo kończy się, gdy sceny powalają drużynę po każdym przebudzeniu.
 
 ## 7. Zapasy i odpoczynek
 
-- **Krótki postój** (poza walką, gdy nikt nie nasłuchuje): spala świecę, leczy połowę maksimum PW w górę i oddaje Ilsie komórkę.
-- **Nocleg** (bezpieczne miejsce): pełne PW, komórki i świece do stanu początkowego, rany znikają. Potem sceny `rested`; to one przesuwają zegar.
-- Na poziomie „Próba” nocleg leczy jedną ranę. Na poziomie „Opowieść” drużyna zaczyna z dwiema iskrami więcej.
+- **Krótki postój** (poza walką i poza bezpiecznym miejscem): spala świecę, leczy połowę maksimum PW w górę i oddaje Ilsie komórkę.
+- **Nocleg** (tylko w bezpiecznym miejscu): pełne PW, komórki i świece do stanu początkowego, rany znikają. Świec znalezionych ponad ten stan nie zabiera. Potem sceny `rested`; to one przesuwają zegar.
+- Powody odmowy: `Ktoś was szuka.` (w miejscu ktoś nasłuchuje; dotyczy też noclegu) i `Brak świec.`
+- **Cena jest znana przed odpoczynkiem:** `spala świecę` albo `Rany znikną. Mur pęka: 2 z 3.` Liczy ją cała noc przespana na kopii stanu: wymienia zegary, które przesuną sceny `rested` pasujące w tej chwili i to, co z nich wyniknie, czyli cele, następne sceny i klęska. Zmian z odpowiedzi w rozmowie po noclegu nie zapowiada.
+- Na poziomie „Próba” nocleg leczy jedną ranę, a cena mówi `Zniknie jedna rana.` Na poziomie „Opowieść” drużyna zaczyna z dwiema iskrami więcej.
 
 ## 8. Rozwój
 
@@ -153,12 +155,17 @@ Skutek `milestone` podnosi poziom drużyny (najwyżej 2). W bezpiecznym miejscu 
 Schemat danych: `core/content.blood`.
 
 - **Kiedy gra szuka scen.** Przy każdej chwili z `Moment` sprawdza sceny w kolejności z pliku. Scena rusza, gdy zgadza się moment, wszystkie `if` i żaden `unless`. Skutki `do` wykonują się od razu, a rozmowa (`nodes`) czeka, aż skończy się trwająca. Scena bez `again` rusza raz i jest oznaczana jako odegrana, zanim wykonają się jej skutki.
-- **`talk` i `use`** wybierają tylko pierwszą pasującą scenę. `topic` jest napisem na przycisku.
-- **Rozmowa** wstrzymuje turę i świat. Momenty, które nadejdą w jej trakcie, czekają w kolejce na jej koniec. Węzeł bez odpowiedzi czeka na `choose` z numerem 0, czyli „Dalej”, i przechodzi do `next` albo się kończy.
-- **Odpowiedzi** z niespełnionym warunkiem i polem `locked` widać z powodem, bez niego są ukryte. Numer odpowiedzi to miejsce na liście w pliku.
-- **Kto odpowiada:** bohater z `who`, wskazany w komendzie albo ten z najlepszą szansą.
-- **`stakes`** zapisują wspomnienia od razu po wyborze, bez względu na wynik próby.
-- **Kolejność skutków odpowiedzi:** wspomnienia, próba, kwestie, `do`, przejście do `next`.
+- **`talk` i `use`** wybierają tylko pierwszą pasującą scenę. `topic` jest napisem na przycisku: `Porozmawiaj: o bramie`, a bez niego stoi tam imię. Na liście jest jeden wpis na rozmówcę, którego drużyna zna i który ma pasującą scenę.
+- **Z kim i skąd.** Z obcym rozmawia się z sąsiedniego pola. W bezpiecznym miejscu rozmawia się z każdym i skądkolwiek, także z bohaterem, który sam zaczyna: tak działa rozmowa przy świecy. Gdzie indziej towarzysze nie mają na to czasu.
+- **Rozmowa** wstrzymuje turę i świat. Mówią w niej wszyscy przytomni bohaterowie na mapie, bez względu na odległość. Momenty, które nadejdą w jej trakcie, czekają w kolejce na jej koniec, a następna rozmowa zaczyna się przed nimi.
+- **Rozmówca** to osoba z momentu `talk`, a w innych scenach pierwsza istota spoza drużyny, która się odezwie. Głos bez postaci, np. `Narrator`, liczy się dopiero wtedy, gdy w węźle nie mówi żadna istota.
+- **Na ekranie** są kwestie ze skutku poprzedniej odpowiedzi i z bieżącego węzła, razem ze skutkami `say`. Stan trzyma je w `Talk`, więc odświeżona karta pokazuje to samo.
+- **Odpowiedzi** z niespełnionym warunkiem i polem `locked` widać z powodem, bez niego są ukryte. Odpowiedź z `who` widać też z powodem `Nie ma tu: Mira.` albo `Mira leży.` Numer odpowiedzi to miejsce na liście w pliku.
+- **`Dalej`** z numerem 0 to jedyna odpowiedź węzła, który nie ma odpowiedzi albo w którym żadnej nie da się teraz wybrać. Prowadzi do `next` węzła albo kończy rozmowę, więc nikt nie utknie.
+- **Kto odpowiada:** bohater z `who`, wskazany w komendzie albo ten z najlepszą szansą. Iskra bez próby to odmowa `Tu nie ma rzutu.`
+- **`stakes`** zapisują wspomnienia od razu po wyborze, bez względu na wynik próby. Dziennik mówi tylko `Bran to zapamięta.` To samo zdanie nie zapisuje się u bohatera drugi raz.
+- **Kolejność skutków odpowiedzi:** wspomnienia, próba, kwestie, `do`, przejście do `next`. Rachunek próby powstaje przed wspomnieniami: decyzja, która zraża Brana, odbierze jego pomoc dopiero w następnej próbie, bo inaczej podpowiedź by kłamała.
+- **`play`** uruchamia scenę na tych samych warunkach co moment (`if`, `unless`, raz bez `again`). Naraz rozgrywa się najwyżej 8 scen uruchomionych jedna z drugiej: głębiej `play` nic nie robi, a momenty czekają w kolejce. Sceny, które bez końca budzą się nawzajem albo wołają po wiele razy, po 500 krokach kolejki albo 1000 skutkach milkną do końca czynności, żeby ktoś doszedł do głosu. Skutki ponad limit przepadają, a momenty, które nie dotyczą miejsca, np. spełniony cel albo upadek bohatera, poczekają do następnej czynności. Klęska obudzi wtedy drużynę od razu, a jej sceny zagrają potem.
 - **Kolejność po czynności.** Gra robi po jednej rzeczy i za każdym razem zaczyna od początku listy:
   1. opowieść się skończyła: nic więcej się nie dzieje, a czekające momenty przepadają;
   2. trwa rozmowa: sprawdzają się tylko cele, a ich momenty idą na koniec kolejki;
@@ -166,17 +173,30 @@ Schemat danych: `core/content.blood`.
   4. ktoś czeka w kolejce: odgrywa się jeden, najstarszy moment;
   5. cele;
   6. początek albo koniec walki, dołączający, następna tura.
-- **Odłożony moment pamięta miejsce,** w którym nadszedł. `enter`, `zone`, `talk`, `use`, `battle_started`, `battle_won` i `round` przepadają, gdy drużyna jest już gdzie indziej. `start`, `down`, `rested`, `goal_done`, `clock` i `party_down` odgrywają się zawsze.
+- **Odłożony moment pamięta miejsce,** w którym nadszedł. `enter`, `zone`, `talk`, `use`, `battle_started`, `battle_won` i `round` przepadają, gdy drużyna jest już gdzie indziej. `start`, `down`, `rested`, `goal_done`, `clock` i `party_down` odgrywają się zawsze. Tak samo jest, gdy drużynę przeniesie jedna ze scen tego samego momentu: momenty miejsca nie szukają już następnych scen, a pozostałe szukają dalej.
 - **Rzeczy i podróż w skutkach.** `light`, `open` i `reveal` dotyczą bieżącego miejsca. `open` zdejmuje zamek na dobre, a drzwi, w których ktoś stoi, nie zamknie. `travel` kończy walkę bez zwycięstwa: leżący wstają z raną, wrogowie z opuszczonego miejsca wracają na posterunki, a poza tym zostaje ono takie, jakie było.
-- **Cele** sprawdzają się po każdej komendzie i na początku rundy, w pętli, aż nic się nie zmieni: spełniony cel może dodać następny. Bez `endings` scenariusz wygrywa się zakończeniem `victory`, gdy wszystkie cele są spełnione.
+- **Pozostałe skutki.**
+  - `tick` zatrzymuje zegar na `size` i na zerze; moment `clock` pada raz, w chwili zapełnienia.
+  - `spawn` nie doda do miejsca trzydziestej trzeciej żywej istoty spoza drużyny.
+  - `join` stawia bohatera obok drużyny, a gdy jest tam pełno, na najbliższym wolnym polu; w walce od razu daje mu inicjatywę. `leave` nie zabierze ostatniego bohatera z mapy.
+  - `hurt` z ujemną wartością leczy do maksimum i nie stawia leżących na nogi. `supply` nie schodzi poniżej zera, a iskier jest najwyżej 3.
+  - `milestone` działa najwyżej do poziomu 2. `add_goal` o znanym identyfikatorze nic nie robi, a `drop_goal` nie skreśla spełnionego celu.
+  - `stand_down` i `rouse` bez `unit` dotyczą wszystkich wrogów w miejscu; kto już odstąpił, rusza znów tylko wywołany wprost. `remove` nie dotyczy bohaterów.
+- **Warunek `down`:** bohater leży, a inna istota zginęła, poddała się albo znikła, także w innym miejscu. Kogo nigdy nie było, ten nie przegrał. `no_foes`: nikt w miejscu nie walczy ani nie nasłuchuje.
+- **Cele** sprawdzają się po każdej komendzie i na początku rundy, w pętli, aż nic się nie zmieni: spełniony cel może dodać następny.
+- **Zwycięstwo** `victory` pada samo tylko w scenariuszu bez `endings`: gdy jest co najmniej jeden cel, wszystkie są spełnione, a żadna rozmowa ani moment nie czeka.
 
 ## 10. Mistrz gry
 
-`direct` wykonuje skutki po kolei; błąd w jednym cofa wszystkie.
+`direct` wykonuje od 1 do 10 skutków po kolei; błąd w jednym cofa wszystkie. Każdy sprawdza się w stanie, który zostawiły poprzednie.
 
-- Wolno: `say` (do 400 znaków), `spawn`, `stand_down`, `rouse`, `add_goal`, `finish_goal`, `drop_goal`, `set`, `add`, `tick`, `supply` (świece i iskry od -1 do 2), `light`, `open`, `reveal`, `noise`, `play`.
+- Wolno: `say`, `spawn`, `stand_down`, `rouse`, `add_goal`, `finish_goal`, `drop_goal`, `set`, `add`, `tick`, `supply`, `light`, `open`, `reveal`, `noise`, `play`.
+- Granice: kwestia do 400 znaków, cel do 120 i 10 warunków, imię i nazwa istoty do 60, identyfikator 1-60 znaków a-z, 0-9 i `-`, wartość i zmiana faktu oraz zegara od -999 do 999, świece i iskry od -1 do 2, siła hałasu od 1 do 12.
+- Teksty nie mają znaków sterujących, końców wiersza ani znaków, które odwracają kierunek pisma.
+- Warunki w `add_goal` muszą się móc zdarzyć: `at_least` nie większe od `at_most`, runda i `times` od 1 do 50, świece od 0 do 20. Sprzecznych par warunków gra nie szuka: taki cel zdejmuje `drop_goal`. Cel z pustym `done` jest dozwolony i czeka na `finish_goal`.
+- Nieznana rzecz, strefa, scena, istota, zegar albo cel to odmowa, która wymienia, co można podać. To samo dotyczy warunków w `add_goal`. Cel, który już jest, i scena, która teraz nie ruszy, też są odmową: mistrz gry ma wiedzieć, że nic się nie stało.
 - Nie wolno: `finish`, `travel`, `hurt`, `ignite`, `remove`, `remember`, `milestone`, `join`, `leave`. Mistrz gry nie rozstrzyga za gracza.
-- `spawn` kosztuje `threat` z budżetu, wymaga wolnego pola poza wzrokiem drużyny, z którego da się do niej dojść, i identyfikatora, którego nie używa ani żadna istota, ani scenariusz.
+- `spawn` kosztuje `threat` z katalogu, wymaga wolnego pola poza wzrokiem drużyny, z którego da się do niej dojść (drzwi bez zamka nie przeszkadzają), i identyfikatora, którego nie używa żadna istota ani rzecz w żadnym miejscu, żaden cel ani scenariusz. Odmowa podaje najbliższe dobre pole. W jednym miejscu mieszczą się 32 żywe istoty spoza drużyny. Wrogiem może być tylko istota, która ma `threat`; postronny, także szkielet, nic nie kosztuje.
 - Ostatniego niespełnionego celu nie można usunąć.
 
 ## 11. Boty

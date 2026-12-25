@@ -27,7 +27,7 @@ pub fn Game.view(g: Game, perspective: Perspective) -> View {
         budget: if all { s.budget } else { 0 }
         enemies: s.enemies
         talk: match s.talk {
-            .Some(t) => .Some(TalkView { with: t.with.clone(), said: t.said.clone(), choices: [] })
+            .Some(t) => .Some(TalkView { with: t.with.clone(), said: t.said.clone(), choices: answers(w, s) })
             .None => .None
         }
         ending: ending_view(w, s)
@@ -196,14 +196,12 @@ priv fn hearsay(w: World, s: State, place: u64, all: bool) -> str {
 
 priv fn ending_view(w: World, s: State) -> Option<EndingView> {
     if s.ending.is_empty() { return .None }
-    let title = if s.ending == "defeat" { "Klęska" } else { "Zwycięstwo" }
     let lines: Vec<EpilogueLine> = []
     for e in w.scenario.endings {
         if e.id != s.ending { continue }
-        title = e.title.clone()
         for line in e.lines {
             if allows(w, s, line.needs, line.unless) { lines.push(EpilogueLine { hero: line.hero.clone(), text: line.text.clone() }) }
         }
     }
-    .Some(EndingView { id: s.ending.clone(), title: move title, lines: move lines })
+    .Some(EndingView { id: s.ending.clone(), title: ending_title(w, s.ending), lines: move lines })
 }

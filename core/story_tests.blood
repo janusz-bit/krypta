@@ -1,7 +1,5 @@
-/// Kolejność scen: momenty, rozmowa, cele, klęska i podróż.
-///
-/// Rozmowy i podróży nikt jeszcze nie umie zacząć, więc ustawia je test i woła `settle`, który
-/// biegnie po każdej komendzie.
+/// Opowieść: kolejność scen, warunki, skutki, rozmowy i cele. Kolejkę momentów testy ustawiają wprost
+/// i wołają `settle`, które biegnie po każdej komendzie; resztę grają komendami.
 namespace krypta.core
 
 /// Scena, która mówi, co się wydarzyło.
@@ -132,4 +130,664 @@ test "klęska ze środka kolejki nie czeka, aż odezwą się pozostałe sceny" {
     let waiting = p.state.due.len()
     trigger(w, mut p, .Rested)
     assert p.state.due.len() == waiting && !settle_step(w, mut p)
+}
+
+// --- Warunki i skutki ---------------------------------------------------------------
+
+const LINE: str = "strefa"
+
+/// Sala z Branem, Ilsą, wójtem i śpiącą kością. Podane sceny ruszają, gdy Bran wejdzie na `[3, 1]`.
+priv fn stage(scenes: Vec<Scene>) -> Scenario {
+    let mira = hero("mira", .Rogue)
+    mira.name = "Mira"
+    mira.present = false
+    let sc = two_places([foe("wojt", .Villager, 9, 1, .Watching), foe("kosc", .Skeleton, 10, 6, .Asleep)])
+    sc.heroes.push(move mira)
+    sc.places[0].zones = [Zone { id: LINE, at: at(3, 1), size: at(1, 1) }]
+    sc.clocks = [Clock { id: "mur", name: "Mur pęka", size: 3 }]
+    // Zakończenie wyłącza zwycięstwo po celach.
+    sc.endings = [Ending { id: "imiona", title: "Imiona", lines: [
+        Epilogue { text: "Bran pamięta.", hero: "bran", needs: [.Honoured { hero: "bran" }] }, Epilogue { text: "Wieś śpi.", unless: [.Fact { id: "x" }] }
+    ] }]
+    sc.scenes = scenes.clone()
+    sc
+}
+
+priv fn cue(id: str, effects: Vec<Effect>) -> Scene { Scene { id: id.clone(), on: .Zone(LINE), effects: effects.clone() } }
+
+/// Wejście na `[3, 1]`, od którego ruszają sceny.
+priv fn step_in(mut g: Game) -> Vec<Record> { act_now(mut g, .Move { unit: "bran", to: at(3, 1) }) }
+
+/// Gra po scenie z podanymi skutkami i to, co z nich wynikło.
+priv fn after(effects: Vec<Effect>) -> (Game, Vec<Record>) {
+    let (g, _) = fresh(stage([cue("proba", effects)]), Setup { seed: 3 })
+    let log = step_in(mut g)
+    (move g, move log)
+}
+
+/// Czy warunek zachodzi po podanych skutkach: pyta o to odpowiedź w rozmowie, która widać tylko wtedy.
+priv fn true_after(effects: Vec<Effect>, need: Cond) -> bool {
+    let scene = cue("proba", effects)
+    scene.nodes = [Node { id: "n", say: [], choices: [Choice { text: "tak", needs: [need.clone()], then: Outcome {} }, Choice { text: "nie", unless: [need.clone()], then: Outcome {} }] }]
+    let (g, _) = fresh(stage([move scene]), Setup { seed: 3 })
+    let _ = step_in(mut g)
+    let v = g.view(.Party)
+    let .Some(talk) = v.talk else { assert v.mode == .Talk; return false }
+    assert talk.choices.len() == 1 && talk.choices[0].text != "Dalej"
+    talk.choices[0].text == "tak"
+}
+
+priv fn lines(log: Vec<Record>) -> Vec<str> { [r.line.clone() for r in log if r.seen && !r.line.is_empty()] }
+
+test "warunki widzą fakty, zapasy, miejsce i cele" {
+    assert !true_after([], .Fact { id: "x" }) && true_after([.Set { fact: "x" }], .Fact { id: "x" })
+    assert true_after([.Set { fact: "x", value: 2 }, .Add { fact: "x", by: -4 }], .Fact { id: "x", at_least: .Some(-2), at_most: .Some(-2) })
+    assert !true_after([.Set { fact: "x", value: 2 }], .Fact { id: "x", at_most: .Some(1) })
+    assert true_after([], .Candles(3)) && !true_after([.Supply { candles: -1 }], .Candles(3))
+    assert true_after([], .At("sala")) && true_after([.Travel { place: "kaplica" }], .At("kaplica"))
+    let goal = Goal { id: "cel", text: "Cel" }
+    assert !true_after([.AddGoal(goal.clone())], .GoalDone("cel")) && true_after([.AddGoal(goal.clone()), .FinishGoal("cel")], .GoalDone("cel"))
+}
+
+test "warunki widzą istoty: kto padł, kto walczy, kto jest w drużynie i gdzie stoi" {
+    assert !true_after([], .Down("wojt")) && !true_after([], .Down("nikt"))
+    assert true_after([.Hurt { unit: "wojt", amount: 99 }], .Down("wojt"))
+    assert true_after([.Remove("wojt")], .Down("wojt")) && true_after([.StandDown("kosc")], .Down("kosc"))
+    // Pokonany w sali zostaje pokonany także wtedy, gdy drużyna jest już w kaplicy.
+    assert true_after([.StandDown("kosc"), .Travel { place: "kaplica" }], .Down("kosc"))
+    assert !true_after([], .Down("bran")) && true_after([.Hurt { unit: "ilsa", amount: 99 }], .Down("ilsa"))
+    assert true_after([], .NoFoes) && !true_after([.Rouse("kosc")], .NoFoes) && true_after([.Rouse("kosc"), .StandDown("kosc")], .NoFoes)
+    assert true_after([], .With("ilsa")) && !true_after([], .With("mira")) && true_after([.Join("mira")], .With("mira"))
+    assert !true_after([.Hurt { unit: "ilsa", amount: 99 }], .With("ilsa"))
+    // W strefie stoi sam Bran, a Ilsa obok. Leżącej już się nie liczy.
+    assert !true_after([], .PartyIn(LINE)) && true_after([.Hurt { unit: "ilsa", amount: 99 }], .PartyIn(LINE))
+    assert !true_after([.Hurt { unit: "ilsa", amount: 99 }], .PartyIn("nic"))
+}
+
+test "warunki widzą wspomnienia i rundę walki" {
+    let kept = Effect.Remember { hero: "bran", honoured: true, text: "Dotrzymaliście słowa." }
+    let broken = Effect.Remember { hero: "bran", honoured: false, text: "Skłamaliście." }
+    assert true_after([kept.clone()], .Honoured { hero: "bran" }) && !true_after([kept.clone()], .Wronged { hero: "bran" })
+    assert true_after([broken.clone()], .Wronged { hero: "bran" }) && !true_after([broken.clone()], .Honoured { hero: "bran" })
+    assert !true_after([kept.clone(), broken.clone()], .Honoured { hero: "bran", times: 2 }) && !true_after([kept], .Honoured { hero: "ilsa" })
+    assert !true_after([], .Round(1))
+    let sc = hall(OPEN, at(1, 1), [hero("bran", .Fighter)], [foe("wrog", .Skeleton, 10, 6, .Alert)])
+    let late = says("trzecia", .Round(3))
+    late.needs = [.Round(3)]
+    let early = says("za-wcześnie", .Round(2))
+    early.needs = [.Round(3)]
+    sc.scenes = [move late, move early]
+    let g = duel(sc, "bran")
+    let heard: Vec<str> = []
+    for _ in 0..8 {
+        if g.view(.Party).mode != .Battle || !heard.is_empty() { break }
+        heard = said(act_now(mut g, .EndTurn(g.view(.Director).current)))
+    }
+    assert heard == ["trzecia"]
+}
+
+test "zapasy nie schodzą poniżej zera, iskier jest najwyżej trzy, a dziennik mówi, ile naprawdę doszło" {
+    let (g, log) = after([.Supply { candles: -9, sparks: 9 }, .Supply { candles: 2, sparks: -1 }, .Supply { sparks: 0 }])
+    let v = g.view(.Party)
+    assert v.candles == 2 && v.sparks == 2
+    assert lines(log) == ["Zapasy: świece −3, iskry +2.", "Zapasy: świece +2, iskry −1."]
+}
+
+test "zegar zatrzymuje się na swoim rozmiarze, a jego scena rusza raz, w chwili zapełnienia" {
+    let full = says("pęka", .Clock("mur"))
+    full.again = true
+    let (g, _) = fresh(stage([cue("proba", [.Tick { clock: "mur", by: 2 }, .Tick { clock: "mur", by: 5 }, .Tick { clock: "mur" }, .Tick { clock: "nic" }]), move full]), Setup { seed: 3 })
+    let log = step_in(mut g)
+    assert lines(log) == ["Mur pęka: 2 z 3.", "Mur pęka: 3 z 3.", "Narrator: „pęka”"]
+    let clock = g.view(.Party).clocks[0]
+    assert clock.value == 3 && clock.size == 3
+    let (back, _) = after([.Tick { clock: "mur" }, .Tick { clock: "mur", by: -5 }])
+    assert back.view(.Party).clocks[0].value == 0
+}
+
+test "pamięć nie mówi, w którą stronę, i nie zapisuje tego samego zdania drugi raz" {
+    let vow = Effect.Remember { hero: "bran", honoured: false, text: "Skłamaliście." }
+    let (g, log) = after([vow.clone(), move vow, .Remember { hero: "nikt", honoured: true, text: "Nic." }, .Remember { hero: "bran", honoured: true, text: "Wróciliście." }])
+    assert lines(log) == ["bran to zapamięta.", "bran to zapamięta."]
+    assert [m.text.clone() for m in someone(g, "bran").memories] == ["Skłamaliście.", "Wróciliście."] && someone(g, "ilsa").memories.is_empty()
+}
+
+test "przybysz wchodzi do walki, usunięty znika, a wróg odstępuje i daje się znów poderwać" {
+    let (g, log) = after([.Spawn(foe("mag", .SkeletonMage, 6, 5, .Asleep)), .Remove("wojt")])
+    assert log.any({ r => r.event == .Risen("mag") && r.seen }) && someone(g, "mag").stance == .Alert && g.view(.Party).order.contains("mag")
+    assert log.any({ r => r.event == .Vanished("wojt") }) && !g.view(.Director).units.any({ u => u.id == "wojt" })
+    // Poderwany mag podniósłby alarm; po odstąpieniu nikt nie walczy.
+    let (calm, quiet) = after([.Rouse {}, .StandDown {}, .Rouse {}])
+    assert someone(calm, "kosc").stance == .Yielded && calm.view(.Party).mode == .Explore
+    assert lines(quiet).contains("kosc odstępuje od walki.")
+    assert someone(after([.StandDown {}, .Rouse("kosc")]).0, "kosc").stance == .Alert
+    // Bohatera ani drużyny te skutki nie ruszają.
+    assert someone(after([.Remove("ilsa"), .StandDown("ilsa")]).0, "ilsa").stance == .Alert
+}
+
+test "rana i leczenie: drużyna albo jedna istota, do maksimum i bez stawiania na nogi" {
+    let (g, log) = after([.Hurt { amount: 5 }, .Hurt { unit: "bran", amount: -2 }, .Hurt { unit: "ilsa", amount: -99 }])
+    assert someone(g, "bran").hp == 25 && someone(g, "ilsa").hp == 20
+    assert lines(log) == ["bran: 5 obr.", "ilsa: 5 obr.", "bran odzyskuje 2 PW.", "ilsa odzyskuje 5 PW."]
+    let (_, fall) = after([.Hurt { unit: "ilsa", amount: 99 }, .Hurt { unit: "ilsa", amount: -5 }])
+    // Leżącą stawia dopiero koniec zamieszania: z jednym PW i raną.
+    assert lines(fall) == ["ilsa: 99 obr.", "ilsa pada i czeka na pomoc.", "ilsa wstaje z raną."]
+}
+
+test "bohater dołącza obok drużyny, w walce od razu z inicjatywą, a ostatni nie może odejść" {
+    let (g, log) = after([.Join("mira"), .Join("mira"), .Leave("ilsa")])
+    assert someone(g, "mira").at.dist(at(3, 1)) == 1 && lines(log) == ["Mira dołącza do drużyny.", "ilsa odchodzi z drużyny."]
+    assert !g.view(.Party).units.any({ u => u.id == "ilsa" })
+    let (fight, _) = after([.Rouse("kosc"), .Join("mira")])
+    assert fight.view(.Party).order.contains("mira") && fight.view(.Party).mode == .Battle
+    let (alone, _) = after([.Leave("ilsa"), .Leave("bran")])
+    assert someone(alone, "bran").at == at(3, 1) && alone.view(.Party).mode == .Explore
+}
+
+test "kamień milowy działa najwyżej do drugiego poziomu" {
+    assert after([.Milestone]).0.view(.Party).level == 1
+    let (g, log) = after([.Milestone, .Milestone, .Milestone])
+    assert g.view(.Party).level == 2 && log.count({ r => r.event is .LevelReached(_) }) == 2
+    assert someone(g, "bran").talents.len() == 2
+}
+
+test "cele: nowy, spełniony, skreślony, a spełniony potrafi dodać następny" {
+    let first = Goal { id: "a", text: "Pierwszy", done: [.Fact { id: "x" }] }
+    let next = Scene { id: "dalej", on: .GoalDone("a"), effects: [.AddGoal(Goal { id: "b", text: "Drugi", done: [.Fact { id: "x" }] }), .AddGoal(Goal { id: "c", text: "Trzeci" })] }
+    let (g, _) = fresh(stage([cue("proba", [.AddGoal(first.clone()), .AddGoal(Goal { id: "a", text: "Inny" }), .Set { fact: "x" }]), move next]), Setup { seed: 3 })
+    assert lines(step_in(mut g)) == ["Nowy cel: Pierwszy", "Cel spełniony: Pierwszy", "Nowy cel: Drugi", "Nowy cel: Trzeci", "Cel spełniony: Drugi"]
+    assert [q.done for q in g.view(.Party).goals] == [true, true, false]
+    let (h, log) = after([.AddGoal(first.clone()), .DropGoal("a"), .DropGoal("nic"), .FinishGoal("nic")])
+    assert h.view(.Party).goals.is_empty() && lines(log) == ["Nowy cel: Pierwszy", "Cel już nieważny: Pierwszy"]
+}
+
+test "zakończenie zamyka opowieść, a epilog składa się z faktów" {
+    let (g, log) = after([.Remember { hero: "bran", honoured: true, text: "Słowo." }, .Finish("imiona"), .Say { who: "Narrator", text: "po końcu" }, .Finish("inne")])
+    assert said(log).is_empty() && lines(log)[1] == "Koniec: Imiona." && g.view(.Party).mode == .Over
+    let ending = g.view(.Party).ending ?? EndingView { id: "", title: "", lines: [] }
+    assert ending.title == "Imiona" && [l.text.clone() for l in ending.lines] == ["Bran pamięta.", "Wieś śpi."]
+    assert refusal(mut g, .Move { unit: "bran", to: at(1, 1) }) == "Opowieść już się skończyła."
+    let (h, _) = after([.Set { fact: "x" }, .Finish("imiona")])
+    assert (h.view(.Party).ending ?? ending).lines.is_empty()
+}
+
+test "bez zakończeń wygrywa się spełnieniem wszystkich celów, ale dopiero gdy scena nie doda następnego" {
+    let sc = stage([
+        cue("proba", [.Set { fact: "x" }])
+        Scene { id: "dalej", on: .GoalDone("a"), nodes: [Node { id: "n", say: [], effects: [.AddGoal(Goal { id: "b", text: "Drugi", done: [.Fact { id: "y" }] })] }] }
+        Scene { id: "ostatnia", on: .Zone("kat"), effects: [.Set { fact: "y" }] }
+    ])
+    sc.endings = []
+    sc.places[0].zones.push(Zone { id: "kat", at: at(5, 1), size: at(1, 1) })
+    let (idle, _) = fresh(sc, Setup { seed: 3 })
+    let _ = step_in(mut idle)
+    assert idle.view(.Party).mode == .Explore
+    sc.goals = [Goal { id: "a", text: "Pierwszy", done: [.Fact { id: "x" }] }]
+    let (g, _) = fresh(sc, Setup { seed: 3 })
+    let _ = step_in(mut g)
+    assert g.view(.Party).mode == .Talk
+    let _ = act_now(mut g, .Choose { choice: 0 })
+    assert g.view(.Party).mode == .Explore
+    let log = act_now(mut g, .Move { unit: "bran", to: at(5, 1) })
+    assert (g.view(.Party).ending ?? EndingView { id: "", title: "", lines: [] }).title == "Zwycięstwo" && lines(log).contains("Koniec: Zwycięstwo.")
+    // To samo z zakończeniem w pliku gra dalej: kończy ją tylko `finish`.
+    sc.endings = [Ending { id: "x", title: "X", lines: [] }]
+    let (h, _) = fresh(sc, Setup { seed: 3 })
+    let _ = step_in(mut h)
+    let _ = act_now(mut h, .Choose { choice: 0 })
+    let _ = act_now(mut h, .Move { unit: "bran", to: at(5, 1) })
+    assert h.view(.Party).mode == .Explore && h.view(.Party).goals.all { q => q.done }
+}
+
+test "play pyta o te same warunki co moment, a scena jednorazowa nie wraca nawet przy zagnieżdżeniu" {
+    let once = says("raz", .Rested)
+    once.effects.push(.Play("raz"))
+    let shut = says("zamknięta", .Rested)
+    shut.needs = [.Fact { id: "x" }]
+    let (g, _) = fresh(stage([cue("proba", [.Play("raz"), .Play("zamknięta"), .Set { fact: "x" }, .Play("zamknięta"), .Play("zamknięta"), .Play("nic")]), move once, move shut]), Setup { seed: 3 })
+    assert said(step_in(mut g)) == ["raz", "zamknięta"]
+}
+
+test "sceny, które budzą się nawzajem, nie zatrzymują gry" {
+    let echo = Scene { id: "echo", on: .Rested, again: true, effects: [.Add { fact: "echo" }, .Play("echo")] }
+    let (g, _) = fresh(stage([cue("proba", [.Play("echo")]), move echo]), Setup { seed: 3 })
+    let _ = step_in(mut g)
+    // Osiem scen naraz, razem z tą, która zaczęła.
+    assert g.state.fact("echo") == 7
+    let refill = Scene { id: "koło", on: .Clock("mur"), again: true, effects: [.Add { fact: "koło" }, .Tick { clock: "mur", by: -1 }, .Tick { clock: "mur" }] }
+    let (h, _) = fresh(stage([cue("proba", [.Tick { clock: "mur", by: 3 }]), move refill]), Setup { seed: 3 })
+    let _ = step_in(mut h)
+    assert h.state.fact("koło") > 8 && h.view(.Party).mode == .Explore
+}
+
+/// Osiem scen, z których każda cztery razy woła następną. Bez limitu ostatnia odegrałaby się 16 384 razy.
+priv fn cascade() -> Vec<Scene> {
+    let out: Vec<Scene> = []
+    for i in 1..9u64 {
+        let step = if i == 8 { Effect.Add { fact: "echo" } } else { Effect.Play("echo-${i + 1}") }
+        out.push(Scene { id: "echo-$i", on: .Zone("nigdzie"), again: true, effects: [step.clone() for _ in 0..4u64] })
+    }
+    out
+}
+
+test "sceny, które wołają się po kilka razy, nie mnożą się bez końca, a następna czynność ma swój limit" {
+    let scenes = cascade()
+    scenes.push(says("dalej", .Zone("strefa")))
+    let (g, _) = fresh(stage(scenes), Setup { seed: 3 })
+    let _ = run(mut g, .Direct([.Play("echo-1")]))
+    assert g.state.fact("echo") > 500 && g.state.fact("echo") < 1000 && g.view(.Party).mode == .Explore
+    // Symulacja gra kolejne komendy na tym samym `Play`.
+    let (w, p) = tale(scenes)
+    for command in [Command.Direct([.Play("echo-1")]), Command.Act(.Move { unit: "bran", to: at(3, 1) })] {
+        p.log.clear()
+        let _ = try { perform(w, mut p, command)?; true } catch { Refusal { why } => { assert why == ""; false } }
+    }
+    assert said(p.log) == ["dalej"]
+}
+
+test "gdy limit skutków skończy się w połowie, następna scena tego celu gra w kolejnej czynności" {
+    let scenes = cascade()
+    scenes.push(Scene { id: "burza", on: .GoalDone("cel"), effects: [.Play("echo-1")] })
+    scenes.push(says("cel", .GoalDone("cel")))
+    let sc = stage(scenes)
+    sc.goals = [Goal { id: "cel", text: "Cel", done: [.Fact { id: "zrobione" }] }]
+    let (g, _) = fresh(sc, Setup { seed: 3 })
+    assert said(run(mut g, .Direct([.Set { fact: "zrobione" }]))).is_empty()
+    assert said(act_now(mut g, .Torch { unit: "bran", lit: true })) == ["cel"]
+    assert g.state.due.is_empty()
+}
+
+test "po wyczerpaniu limitu sceny milczą także w turach botów, a upadek z tej czynności nie ginie" {
+    let sc = hall(OPEN, at(5, 3), [hero("bran", .Fighter), hero("ilsa", .Wizard)], [foe("kosc", .Skeleton, 6, 3, .Alert)])
+    sc.scenes = cascade()
+    sc.scenes.push(Scene { id: "burza", on: .Round(2), effects: [.Play("echo-1")] })
+    sc.scenes.push(says("upadek", .Down("ilsa")))
+    let late: u64 = 0
+    for seed in 0..60u32 {
+        let (g, _) = fresh(sc, Setup { seed })
+        // Kościej woli bić Ilsę, bo łatwiej ją trafić.
+        g.state.units[1].hp = 1
+        let fell = false
+        for _ in 0..12 {
+            if g.view(.Party).mode != .Battle { break }
+            let log = act_now(mut g, .EndTurn(g.view(.Director).current))
+            let heard = said(log).contains("upadek")
+            if fell { assert heard; late += 1; break }
+            fell = !g.state.units[1].up() && !heard
+            if heard { break }
+        }
+    }
+    assert late > 0
+}
+
+test "skutki po podróży należą do sceny, a upadek, który zabrał drużynę, oszczędza resztę" {
+    let sc = stage([cue("proba", [.Hurt { amount: 99 }, .Set { fact: "po" }]), Scene { id: "ratunek", on: .Down("bran"), effects: [.Travel { place: "kaplica" }] }])
+    let (g, _) = fresh(sc, Setup { seed: 3 })
+    let _ = step_in(mut g)
+    assert g.view(.Party).place == "kaplica" && someone(g, "bran").wounds == 1 && someone(g, "ilsa").hp == 20 && g.state.fact("po") == 1
+}
+
+// --- Rozmowa ----------------------------------------------------------------------
+
+/// Rozmowa z wójtem o bramie: przysięga z próbą słowa, wtrącenie Ilsy i odpowiedź tylko dla Miry.
+priv fn gate() -> Scene {
+    Scene {
+        id: "brama", on: .Talk("wojt"), topic: "o bramie", again: true
+        nodes: [
+            Node {
+                id: "start", say: [Line { who: "wojt", text: "Kto idzie?" }, Line { who: "ilsa", text: "Dałam słowo.", needs: [.With("ilsa")] }, Line { who: "Narrator", text: "Nikt.", unless: [.With("ilsa")] }]
+                choices: [
+                    Choice {
+                        text: "Przysięgam.", stakes: [Stake { hero: "bran", honoured: false, text: "Skłamaliście przy bramie." }]
+                        check: .Some(CheckSpec { skill: .Voice, dc: 12, factors: [Factor { text: "znacie hasło", by: 4, needs: [.Fact { id: "haslo" }] }, Factor { text: "noc", by: -1 }] })
+                        then: Outcome { say: [Line { who: "wojt", text: "Wchodźcie." }], effects: [.Set { fact: "udane" }, .Say { who: "Narrator", text: "Krata idzie w górę." }], next: "dalej" }
+                        cost: .Some(Outcome { effects: [.Set { fact: "koszt" }], next: "dalej" })
+                        failed: .Some(Outcome { say: [Line { who: "wojt", text: "Kłamiesz." }], effects: [.Set { fact: "porazka" }] })
+                    },
+                    Choice { text: "Wytrych.", who: "mira", then: Outcome {} }
+                    Choice { text: "Klucz.", needs: [.Fact { id: "klucz" }], locked: "Nie macie klucza.", then: Outcome {} }
+                    Choice { text: "Sekret.", needs: [.Fact { id: "sekret" }], then: Outcome {} }
+                    Choice { text: "Odejdźmy.", then: Outcome {} }
+                ]
+            }
+            Node { id: "dalej", say: [Line { who: "wojt", text: "Prosto." }], effects: [.Set { fact: "dalej" }], next: "koniec" }
+            Node { id: "koniec", say: [Line { who: "wojt", text: "Idźcie." }] }
+        ]
+    }
+}
+
+/// Bran stoi obok wójta i zaczyna rozmowę.
+priv fn at_the_gate(seed: u32, facts: Vec<str>, scenes: Vec<Scene>) -> Game {
+    let all = scenes.clone()
+    all.push(gate())
+    let (g, _) = fresh(stage(all), Setup { seed })
+    for id in facts { g.state.set_fact(id, 1) }
+    let _ = step_in(mut g)
+    let _ = act_now(mut g, .Move { unit: "bran", to: at(8, 1) })
+    let _ = act_now(mut g, .Talk { unit: "bran", to: "wojt" })
+    g
+}
+
+priv fn talking(g: Game) -> TalkView {
+    let v = g.view(.Party)
+    assert v.mode == .Talk
+    v.talk ?? TalkView { with: "", said: [], choices: [] }
+}
+
+priv fn spoken(g: Game) -> Vec<str> { [l.text.clone() for l in talking(g).said] }
+
+test "ekran rozmowy: kto mówi, kwestie, odpowiedzi z powodem i bez ukrytych" {
+    let g = at_the_gate(1, ["haslo"], [])
+    let t = talking(g)
+    assert t.with == "wojt" && spoken(g) == ["Kto idzie?", "Dałam słowo."] && t.said[1].name == "ilsa"
+    assert [c.index for c in t.choices] == [0, 1, 2, 4]
+    assert [c.locked.clone() for c in t.choices] == ["", "Nie ma tu: Mira.", "Nie macie klucza.", ""]
+    assert t.choices[0].stakes == [StakeView { hero: "bran", value: "" }]
+    // Ilsa ma w słowie +1, ale pomaga jej Bran; Branowi z +2 nie ma kto pomóc.
+    let previews = t.choices[0].previews
+    assert [p.who.clone() for p in previews] == ["ilsa", "bran"] && previews[0].need == 6 && previews[1].need == 7 && previews[0].chance > previews[1].chance
+    assert previews[1].skill == .Some(.Voice) && previews[1].cost_chance == 25 && [m.text.clone() for m in previews[1].modifiers] == ["znacie hasło", "noc"]
+    // Odświeżona karta i następne pytanie pokazują to samo.
+    assert talking(g) == t && t.choices[3].previews.is_empty()
+    let sc = stage([gate()])
+    sc.values = [Value { id: "przysiega", name: "przysięga" }]
+    sc.heroes[0].value = "przysiega"
+    let (h, _) = fresh(sc, Setup { seed: 1 })
+    let _ = act_now(mut h, .Move { unit: "bran", to: at(8, 1) })
+    let _ = act_now(mut h, .Talk { unit: "bran", to: "wojt" })
+    assert talking(h).choices[0].stakes == [StakeView { hero: "bran", value: "przysięga" }]
+}
+
+test "sukces, koszt i porażka tej samej odpowiedzi prowadzą gdzie indziej, a wspomnienie zostaje zawsze" {
+    let met: Vec<str> = []
+    for seed in 0..60u32 {
+        let g = at_the_gate(seed, [], [])
+        let shown = talking(g).choices[0].previews[0].clone()
+        let sparks = g.view(.Party).sparks
+        let log = act_now(mut g, .Choose { choice: 0 })
+        assert someone(g, "bran").memories.len() == 1
+        // Najpierw wspomnienie, potem kość, a rachunek jest ten z podpowiedzi, choć Bran ma już żal.
+        let memory = log.find_index({ r => r.event is .Remembered { .. } }) ?? 99
+        let check = log.find_index({ r => r.event is .Checked { .. } }) ?? 0
+        assert memory < check
+        let .Checked { roll, unit, what } = log[check].event else { assert false; return }
+        assert unit == shown.who && what == "odpowiada" && roll.total - roll.kept == roll.dc - shown.need
+        let told = std.text.join(spoken_or_gone(g), " ")
+        match roll.grade {
+            .Success | .Triumph => { assert told == "Wchodźcie. Krata idzie w górę. Prosto." && g.state.fact("udane") == 1 && g.state.fact("koszt") == 0 }
+            .Cost => { assert told == "Prosto." && g.state.fact("koszt") == 1 && g.state.fact("udane") == 0 }
+            .Failure => { assert told == "koniec" && said(log) == ["Kłamiesz."] && g.state.fact("porazka") == 1 && g.view(.Party).sparks == std.num.min(sparks + 1, 3) }
+        }
+        let name = match roll.grade { .Success | .Triumph => "sukces", .Cost => "koszt", .Failure => "porażka" }
+        if !met.contains(name) { met.push(name) }
+    }
+    assert met.len() == 3
+}
+
+test "bez pola cost zabraknięcie o włos to zwykła porażka, a podpowiedź nie obiecuje kosztu" {
+    let scene = gate()
+    scene.nodes[0].choices[0].cost = .None
+    let close: i32 = 0
+    for seed in 0..60u32 {
+        let (g, _) = fresh(stage([scene.clone()]), Setup { seed })
+        let _ = act_now(mut g, .Move { unit: "bran", to: at(8, 1) })
+        let _ = act_now(mut g, .Talk { unit: "bran", to: "wojt" })
+        assert talking(g).choices[0].previews.all({ p => p.cost_chance == 0 && p.spark_cost_chance == 0 })
+        for r in act_now(mut g, .Choose { choice: 0 }) {
+            let .Checked { roll, .. } = r.event else { continue }
+            if roll.kept == 1 || roll.total >= roll.dc || roll.total < roll.dc - 5 { continue }
+            close += 1
+            assert roll.grade == .Failure && g.state.fact("porazka") == 1 && g.state.fact("koszt") == 0
+        }
+    }
+    assert close > 5
+}
+
+priv fn spoken_or_gone(g: Game) -> Vec<str> { if g.view(.Party).mode == .Talk { spoken(g) } else { ["koniec"] } }
+
+test "decyzja, która zraża pomocnika, nie zmienia rachunku, który gracz widział" {
+    let scene = gate()
+    scene.nodes[0].choices[0].stakes = [Stake { hero: "bran", honoured: false, text: "Kłamstwo." }]
+    let (g, _) = fresh(stage([move scene]), Setup { seed: 2 })
+    let _ = act_now(mut g, .Move { unit: "bran", to: at(8, 1) })
+    let _ = act_now(mut g, .Move { unit: "ilsa", to: at(7, 1) })
+    let _ = act_now(mut g, .Talk { unit: "bran", to: "wojt" })
+    let ilsa = talking(g).choices[0].previews[0].clone()
+    assert ilsa.who == "ilsa" && ilsa.modifiers.any({ m => m.text == "bran pomaga" })
+    let log = act_now(mut g, .Choose { choice: 0, hero: "ilsa" })
+    let line = lines(log)
+    assert line[0] == "bran to zapamięta." && line[1].starts_with("ilsa odpowiada: ") && line[1].contains("bran pomaga +2")
+}
+
+test "porażka bez zapisanego skutku i nieznany węzeł kończą rozmowę, zamiast ją zatrzymać" {
+    let scene = gate()
+    scene.nodes[0].choices[0].check = .Some(CheckSpec { skill: .Voice, dc: 99 })
+    scene.nodes[0].choices[0].cost = .None
+    scene.nodes[0].choices[0].failed = .None
+    scene.nodes[0].choices[4].then.next = "nigdzie"
+    for choice in [0i32, 4] {
+        let ended = false
+        for seed in 0..3u32 {
+            let (g, _) = fresh(stage([scene.clone()]), Setup { seed })
+            let _ = act_now(mut g, .Move { unit: "bran", to: at(8, 1) })
+            let _ = act_now(mut g, .Talk { unit: "bran", to: "wojt" })
+            let log = act_now(mut g, .Choose { choice })
+            ended = ended || (g.view(.Party).mode == .Explore && log.any({ r => r.event is .TalkEnded }))
+        }
+        assert ended
+    }
+}
+
+test "odmowa odpowiedzi mówi dlaczego, a o ukrytej tyle, co o nieistniejącej" {
+    let g = at_the_gate(1, [], [])
+    assert refusal(mut g, .Choose { choice: 3 }).replace("3", "9") == refusal(mut g, .Choose { choice: 9 })
+    assert refusal(mut g, .Choose { choice: 9 }) == "Nie ma odpowiedzi 9. Są: 0, 4."
+    assert refusal(mut g, .Choose { choice: -1 }).starts_with("Nie ma odpowiedzi -1.")
+    assert refusal(mut g, .Choose { choice: 1 }) == "Nie ma tu: Mira." && refusal(mut g, .Choose { choice: 2 }) == "Nie macie klucza."
+    assert refusal(mut g, .Choose { choice: 4, spark: true }) == "Tu nie ma rzutu."
+    assert refusal(mut g, .Choose { choice: 0, hero: "mira" }) == "Nie ma tu: Mira." && refusal(mut g, .Choose { choice: 0, hero: "wojt" }) == "Nie ma tu: wojt."
+    g.state.sparks = 0
+    assert refusal(mut g, .Choose { choice: 0, spark: true }) == "Nie macie iskier."
+    assert refusal(mut g, .Move { unit: "bran", to: at(1, 1) }) == "Najpierw dokończcie rozmowę."
+    let (calm, _) = fresh(stage([]), Setup { seed: 1 })
+    assert refusal(mut calm, .Choose { choice: 0 }) == "Nikt teraz z wami nie rozmawia."
+}
+
+test "odpowiedź przypisana osobie daje tylko ona, a leżąca nie może" {
+    let g = at_the_gate(1, [], [cue("dolacza", [.Join("mira")])])
+    let choices = talking(g).choices
+    assert choices[1].locked.is_empty()
+    assert refusal(mut g, .Choose { choice: 1, hero: "bran" }) == "Tak odpowie tylko Mira."
+    g.state.units[2].hp = 0
+    assert talking(g).choices[1].locked == "Mira leży." && refusal(mut g, .Choose { choice: 1 }) == "Mira leży."
+}
+
+test "iskra w rozmowie to dwa rzuty" {
+    let g = at_the_gate(4, [], [])
+    let before = g.view(.Party).sparks
+    let log = act_now(mut g, .Choose { choice: 0, hero: "bran", spark: true })
+    let i = log.find_index({ r => r.event is .Checked { .. } }) ?? 0
+    assert log[i].event is .Checked { .. }
+    let .Checked { roll, .. } = log[i].event else { return }
+    assert roll.dice.len() == 2 && g.view(.Party).sparks == (if roll.grade == .Failure { before } else { before - 1 })
+}
+
+test "węzeł bez odpowiedzi czeka na Dalej, a potem idzie do next albo kończy" {
+    let scene = gate()
+    scene.nodes = [scene.nodes[1].clone(), scene.nodes[2].clone()]
+    let (g, _) = fresh(stage([move scene]), Setup { seed: 1 })
+    let _ = act_now(mut g, .Move { unit: "bran", to: at(8, 1) })
+    let _ = act_now(mut g, .Talk { unit: "bran", to: "wojt" })
+    assert talking(g).choices == [ChoiceView { index: 0, text: "Dalej", locked: "", stakes: [], previews: [] }] && g.state.fact("dalej") == 1
+    assert refusal(mut g, .Choose { choice: 1 }).contains("Dalej") && refusal(mut g, .Choose { choice: 0, spark: true }) == "Tu nie ma rzutu."
+    let _ = act_now(mut g, .Choose { choice: 0 })
+    assert spoken(g) == ["Idźcie."]
+    let log = act_now(mut g, .Choose { choice: 0 })
+    assert log.any({ r => r.event is .TalkEnded }) && g.view(.Party).mode == .Explore
+}
+
+test "gdy żadnej odpowiedzi nie da się wybrać, zostaje Dalej" {
+    let stuck = cue("impas", [])
+    stuck.nodes = [Node {
+        id: "n", say: [Line { who: "Narrator", text: "Cisza." }], next: "potem"
+        choices: [Choice { text: "Klucz.", needs: [.Fact { id: "klucz" }], locked: "Nie macie klucza.", then: Outcome {} }, Choice { text: "Mira.", who: "mira", then: Outcome {} }]
+    }, Node { id: "potem", say: [Line { who: "Narrator", text: "Potem." }] }]
+    let (g, _) = fresh(stage([move stuck]), Setup { seed: 1 })
+    let _ = step_in(mut g)
+    assert [c.text.clone() for c in talking(g).choices] == ["Dalej"]
+    let _ = act_now(mut g, .Choose { choice: 0 })
+    assert spoken(g) == ["Potem."]
+}
+
+test "rozmówcą sceny spoza rozmowy jest pierwsza osoba spoza drużyny, a głos bez postaci dopiero z braku innych" {
+    let said_by: Vec<(Vec<str>, str)> = [(["bran", "Narrator", "wojt"], "wojt"), (["bran", "Narrator"], "Narrator"), (["ilsa", "bran"], "ilsa")]
+    for row in said_by {
+        let scene = cue("glosy", [])
+        scene.nodes = [Node { id: "n", say: [Line { who: who.clone(), text: "…" } for who in row.0], next: "m" }, Node { id: "m", say: [Line { who: "wojt", text: "Ja." }] }]
+        let (g, _) = fresh(stage([move scene]), Setup { seed: 1 })
+        let _ = step_in(mut g)
+        assert talking(g).with == row.1
+        let _ = act_now(mut g, .Choose { choice: 0 })
+        // Bohater ustępuje pierwszemu, kto odezwie się spoza drużyny.
+        assert talking(g).with == (if row.1 == "ilsa" { "wojt" } else { row.1 })
+    }
+}
+
+test "druga rozmowa czeka na koniec pierwszej i wyprzedza odłożone momenty" {
+    let first = cue("pierwsza", [])
+    first.nodes = [Node { id: "n", say: [Line { who: "wojt", text: "Pierwsza." }], effects: [.Tick { clock: "mur", by: 3 }, .Say { who: "Narrator", text: "Trzask." }] }]
+    let second = cue("druga", [.Say { who: "Narrator", text: "Od razu." }])
+    second.nodes = [Node { id: "n", say: [Line { who: "wojt", text: "Druga." }] }]
+    let (g, _) = fresh(stage([move first, move second, says("zegar", .Clock("mur"))]), Setup { seed: 1 })
+    let log = step_in(mut g)
+    // Skutki drugiej sceny są natychmiastowe i widać je na ekranie trwającej rozmowy.
+    assert spoken(g) == ["Pierwsza.", "Trzask.", "Od razu."] && said(log) == spoken(g)
+    let _ = act_now(mut g, .Choose { choice: 0 })
+    assert spoken(g) == ["Druga."]
+    assert said(act_now(mut g, .Choose { choice: 0 })) == ["zegar"] && g.view(.Party).mode == .Explore
+}
+
+test "koniec opowieści w środku rozmowy zamyka ją razem z tym, co czekało" {
+    let last = cue("koniec", [])
+    last.nodes = [Node { id: "n", say: [], choices: [Choice { text: "Dość.", then: Outcome { effects: [.Finish("imiona"), .Set { fact: "x" }], next: "m" } }] }, Node { id: "m", say: [] }]
+    let other = cue("druga", [])
+    other.nodes = [Node { id: "n", say: [] }]
+    let (g, _) = fresh(stage([move last, move other]), Setup { seed: 1 })
+    let _ = step_in(mut g)
+    let log = act_now(mut g, .Choose { choice: 0 })
+    assert g.view(.Party).mode == .Over && g.view(.Party).talk is .None && g.state.fact("x") == 0
+    assert log[log.len() - 1].event == .Finished("imiona")
+    assert refusal(mut g, .Choose { choice: 0 }) == "Opowieść już się skończyła."
+}
+
+priv fn talks(g: Game, unit: str) -> Vec<Deed> { [d.clone() for d in g.legal(unit).deeds if d.action is .Talk { .. }] }
+
+test "z obcym rozmawia się z sąsiedniego pola, a podpowiedź mówi, gdzie stanąć" {
+    let silent = foe("maciej", .Villager, 1, 6, .Watching)
+    let sc = stage([gate()])
+    sc.places[0].units.push(move silent)
+    let (g, _) = fresh(sc, Setup { seed: 1 })
+    let deeds = talks(g, "bran")
+    assert deeds.len() == 1 && deeds[0].label == "Porozmawiaj: o bramie" && deeds[0].from == at(8, 1) && deeds[0].reason.is_empty()
+    assert refusal(mut g, deeds[0].action) == "Za daleko."
+    assert refusal(mut g, .Talk { unit: "bran", to: "maciej" }) == "Za daleko." && refusal(mut g, .Talk { unit: "bran", to: "ilsa" }).contains("bezpiecznym")
+    let _ = act_now(mut g, .Move { unit: "bran", to: deeds[0].from })
+    let steps = g.state.units[0].walked
+    let log = act_now(mut g, deeds[0].action)
+    assert log.any({ r => r.event == .TalkStarted("brama") }) && g.state.units[0].walked == steps
+    assert talks(g, "bran")[0].reason == "Najpierw dokończcie rozmowę."
+    let _ = act_now(mut g, .Choose { choice: 4 })
+    let _ = act_now(mut g, .Move { unit: "bran", to: at(2, 6) })
+    assert refusal(mut g, .Talk { unit: "bran", to: "maciej" }) == "maciej nie ma wam teraz nic do powiedzenia."
+    // Bez tematu na przycisku stoi imię, a do zamurowanego nie ma jak podejść.
+    let plain = gate()
+    plain.topic = ""
+    let walled = hall("############\n#...o......#\n#...o......#\n#...o......#\n############", at(1, 1), [hero("bran", .Fighter)], [foe("wojt", .Villager, 9, 1, .Watching)])
+    walled.scenes = [move plain]
+    let far = talks(fresh(walled, Setup { seed: 1 }).0, "bran")
+    assert far.len() == 1 && far[0].label == "Porozmawiaj: wojt" && far[0].reason == "Za daleko."
+}
+
+test "w bezpiecznym miejscu rozmawia się z każdym i skądkolwiek, z drugą sceną dopiero po pierwszej" {
+    let vigil = Scene { id: "swieca", on: .Talk("bran"), topic: "o rozkazie", nodes: [Node { id: "n", say: [Line { who: "bran", text: "Nie otworzyłem." }] }] }
+    let later = Scene { id: "potem", on: .Talk("bran"), effects: [.Say { who: "bran", text: "Dość." }] }
+    let priest = Scene { id: "stroz", on: .Talk("stroz"), effects: [.Say { who: "stroz", text: "Ciszej." }] }
+    let (g, _) = fresh(stage([Scene { id: "start", on: .Start, effects: [.Travel { place: "kaplica", entry: "schody" }] }, move vigil, move later, move priest]), Setup { seed: 1 })
+    let deeds = talks(g, "ilsa")
+    assert [d.label.clone() for d in deeds] == ["Porozmawiaj: o rozkazie", "Porozmawiaj: stroz"]
+    assert deeds.all({ d => d.from == someone(g, "ilsa").at && d.reason.is_empty() }) && talks(g, "bran")[0].action == .Talk { unit: "bran", to: "bran" }
+    assert said(act_now(mut g, talks(g, "bran")[0].action)) == ["Nie otworzyłem."] && talking(g).with == "bran"
+    let _ = act_now(mut g, .Choose { choice: 0 })
+    assert talks(g, "ilsa")[0].label == "Porozmawiaj: bran"
+    assert said(act_now(mut g, .Talk { unit: "ilsa", to: "bran" })) == ["Dość."] && said(act_now(mut g, .Talk { unit: "ilsa", to: "stroz" })) == ["Ciszej."]
+    assert talks(g, "ilsa").is_empty()
+}
+
+test "o rozmówcy, którego drużyna nie widzi, gra nie mówi" {
+    let sc = stage([gate()])
+    sc.places[0].dark = true
+    let (g, _) = fresh(sc, Setup { seed: 1 })
+    assert talks(g, "bran").is_empty() && refusal(mut g, .Talk { unit: "bran", to: "wojt" }).replace("wojt", "x") == refusal(mut g, .Talk { unit: "bran", to: "x" })
+}
+
+test "powalenie wszystkich w trakcie rozmowy nie zatrzymuje jej" {
+    let scene = cue("cios", [])
+    scene.nodes = [Node { id: "n", say: [], effects: [.Hurt { amount: 99 }], choices: [Choice { text: "Wstać.", then: Outcome {} }] }]
+    let (g, _) = fresh(stage([move scene]), Setup { seed: 1 })
+    let _ = step_in(mut g)
+    assert [c.text.clone() for c in talking(g).choices] == ["Dalej"]
+    let _ = act_now(mut g, .Choose { choice: 0 })
+    assert (g.view(.Party).ending ?? EndingView { id: "", title: "", lines: [] }).id == "defeat"
+}
+
+test "po podróży moment miejsca przestaje szukać scen, a moment opowieści szuka dalej" {
+    let away = Effect.Travel { place: "kaplica" }
+    let goal = Scene { id: "cel-a", on: .GoalDone("a"), effects: [away.clone()] }
+    let sc = stage([cue("proba", [.AddGoal(Goal { id: "a", text: "A" }), .FinishGoal("a")]), move goal, says("cel-b", .GoalDone("a"))])
+    let (g, _) = fresh(sc, Setup { seed: 3 })
+    assert said(step_in(mut g)) == ["cel-b"] && g.view(.Party).place == "kaplica"
+    let (h, _) = fresh(stage([cue("wyjscie", [move away]), says("strefa", .Zone(LINE))]), Setup { seed: 3 })
+    assert said(step_in(mut h)).is_empty()
+    // Po końcu opowieści nie szuka już żaden.
+    let last = Scene { id: "koniec", on: .GoalDone("a"), effects: [.Finish("imiona")] }
+    let (k, _) = fresh(stage([cue("proba", [.AddGoal(Goal { id: "a", text: "A" }), .FinishGoal("a")]), move last, says("po", .GoalDone("a"))]), Setup { seed: 3 })
+    assert said(step_in(mut k)).is_empty() && k.view(.Party).mode == .Over && k.state.played == [true, true, false]
+}
+
+test "przy równej szansie pierwszy jest ten, kto stoi wcześniej w drużynie" {
+    let scene = cue("proba", [.Travel { place: "kaplica" }])
+    // Zwinność: Ilsa +1, Bran 0. Okoliczność spycha obie szanse na dno, gdzie są równe.
+    scene.nodes = [Node { id: "n", say: [], choices: [Choice { text: "Skok.", check: .Some(CheckSpec { skill: .Agility, dc: 60 }), then: Outcome {} }, Choice { text: "Czekać.", then: Outcome {} }] }]
+    let (g, _) = fresh(stage([move scene]), Setup { seed: 1 })
+    let _ = step_in(mut g)
+    let previews = talking(g).choices[0].previews
+    assert previews[0].chance == previews[1].chance && [p.who.clone() for p in previews] == ["bran", "ilsa"]
+    // Nikogo nie wskazano, więc rzuca pierwszy.
+    let log = act_now(mut g, .Choose { choice: 0 })
+    assert log.any({ r => if r.event is .Checked { unit, .. } { unit == "bran" } else { false } })
+}
+
+test "odstępujący mag porzuca zapowiedź, a gracz to widzi" {
+    let sc = hall(OPEN, at(2, 3), [hero("bran", .Fighter), hero("ilsa", .Wizard)], [foe("mag", .SkeletonMage, 9, 3, .Alert)])
+    let g = duel(sc, "bran")
+    until(mut g, "mag")
+    let _ = act_now(mut g, .Cast { unit: "mag", at: at(2, 3) })
+    assert someone(g, "mag").threat is .Some(_)
+    let log = run(mut g, .Direct([.StandDown("mag")]))
+    assert someone(g, "mag").threat is .None && lines(log)[0] == "Zimny krąg przepada."
+    assert log.any({ r => if r.event is .Threatened { tiles, .. } { tiles.is_empty() && r.seen } else { false } })
+}
+
+test "odstąpienie i usunięcie sięgają też istot z innego miejsca" {
+    let (g, _) = after([.Travel { place: "kaplica" }, .StandDown("kosc"), .Remove("wojt"), .Travel { place: "sala" }])
+    assert someone(g, "kosc").stance == .Yielded && !g.view(.Director).units.any({ u => u.id == "wojt" })
+}
+
+test "spełnionego celu nie da się skreślić, a bohater z zerem PW dołącza na nogach" {
+    let (g, log) = after([.AddGoal(Goal { id: "a", text: "A" }), .FinishGoal("a"), .DropGoal("a")])
+    assert g.view(.Party).goals.len() == 1 && !log.any({ r => r.event is .GoalDropped(_) })
+    let (h, _) = fresh(stage([cue("proba", [.Join("mira")])]), Setup { seed: 3 })
+    h.state.units[2].hp = 0
+    let _ = step_in(mut h)
+    assert someone(h, "mira").hp == 1 && someone(h, "mira").wounds == 0
 }

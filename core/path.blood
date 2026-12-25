@@ -175,6 +175,24 @@ pub fn free_near(w: World, s: State, at: Pos) -> Option<Pos> {
     .None
 }
 
+/// Pole dla kogoś, kto musi gdzieś stanąć: najbliższe wolne. Gdy z `at` nie ma do niego drogi, liczy się cała
+/// mapa, a na końcu nawet pole w ogniu: nikt nie może stanąć na kimś.
+pub fn nearest_free(w: World, s: State, at: Pos) -> Pos {
+    if free_near(w, s, at) is .Some(p) { return p }
+    let g = w.grids[s.place]
+    for burning in [false, true] {
+        let best: Option<Pos> = .None
+        for i in 0..g.len() {
+            let p = g.pos(i)
+            if taken(s, p) || !(if burning { open_ground(w, s, p) } else { walkable(w, s, p) }) { continue }
+            if best is .Some(old) && old.dist(at) <= p.dist(at) { continue }
+            best = .Some(p)
+        }
+        if best is .Some(p) { return p }
+    }
+    at
+}
+
 /// Czy na polu da się stanąć, pomijając istoty.
 pub fn walkable(w: World, s: State, at: Pos) -> bool {
     open_ground(w, s, at) && s.boards[s.place].fire[w.grids[s.place].index(at)] == 0

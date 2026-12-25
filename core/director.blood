@@ -1,9 +1,238 @@
-/// Mistrz gry: skutki na żywo i ich granice.
-///
-/// Gniazdo: sygnatura jest ostateczna. Granice opisuje `docs/zasady.md` 10.
+/// Mistrz gry: skutki na żywo i ich granice (`docs/zasady.md` 10). Odmowa mówi, co podać zamiast tego.
 namespace krypta.core
 
+const MAX_EFFECTS: u64 = 10
+const MAX_SPEECH: u64 = 400
+const MAX_GOAL: u64 = 120
+/// Nazwa istoty i każdy identyfikator.
+const MAX_NAME: u64 = 60
+const MAX_FACT: i32 = 999
+/// Tyle rund i tyle wspomnień jednego rodzaju może wymagać cel.
+const MAX_TIMES: i32 = 50
+const MAX_CANDLES: i32 = 20
+/// Najgłośniejsza rzecz w zasadach to Roztrzaskanie.
+const MAX_LOUD: i32 = 12
+/// Tyle propozycji mieści się w odmowie.
+const MAX_LISTED: u64 = 12
+
 /// Wykonuje skutki po kolei. Błąd w jednym cofa wszystkie: silnik odrzuca wtedy całą kopię stanu.
-pub fn direct(_w: World, mut _p: Play, _effects: Vec<Effect>) fails { Refusal } {
-    fail Refusal { why: "Mistrz gry nie może jeszcze zmieniać świata." }
+pub fn direct(w: World, mut p: Play, effects: Vec<Effect>) fails { Refusal } {
+    if effects.is_empty() || effects.len() > MAX_EFFECTS { fail Refusal { why: "Podaj od 1 do $MAX_EFFECTS skutków." } }
+    for i in 0..effects.len() {
+        try {
+            if !p.state.ending.is_empty() { fail Refusal { why: "Poprzedni skutek kończy opowieść, więc musi być ostatni." } }
+            bestow(w, mut p, effects[i])?
+        } catch { Refusal { why } => fail Refusal { why: if effects.len() == 1 { why } else { "Skutek ${i + 1}: $why" } } }
+    }
+}
+
+/// Sprawdza skutek w stanie, który zostawiły poprzednie, i wykonuje go.
+priv fn bestow(w: World, mut p: Play, effect: Effect) fails { Refusal } {
+    let s = p.state
+    let things = s.boards[s.place].things
+    match effect {
+        .Say { who, text } => {
+            sized("Imię mówiącego", who, MAX_NAME)?
+            sized("Kwestia", text, MAX_SPEECH)?
+        }
+        .Set { fact, value } => {
+            identifier(fact)?
+            bounded("Wartość faktu", value, -MAX_FACT, MAX_FACT)?
+        }
+        .Add { fact, by } => {
+            identifier(fact)?
+            bounded("Zmiana faktu", by, -MAX_FACT, MAX_FACT)?
+            bounded("Wartość faktu po zmianie", s.fact(fact).saturating_add(by), -MAX_FACT, MAX_FACT)?
+        }
+        .Tick { clock, by } => {
+            listed_in("Nieznany zegar", clock, [c.id.clone() for c in w.scenario.clocks])?
+            bounded("Zmiana zegara", by, -MAX_FACT, MAX_FACT)?
+        }
+        .Supply { candles, sparks } => {
+            bounded("Zmiana świec", candles, -1, 2)?
+            bounded("Zmiana iskier", sparks, -1, 2)?
+        }
+        .Spawn { unit } => {
+            let threat = guest(w, s, unit)?
+            p.state.budget -= threat
+        }
+        .StandDown { unit } | .Rouse { unit } => {
+            if !unit.is_empty() { listed_in("Nieznany tu wróg", unit, [u.id.clone() for u in s.units if u.side == .Foes && u.up()])? }
+        }
+        .AddGoal { goal } => {
+            identifier(goal.id)?
+            if s.quests.any({ q => q.goal.id == goal.id }) { fail Refusal { why: "Cel `${goal.id}` już jest. Podaj inny identyfikator." } }
+            sized("Cel", goal.text, MAX_GOAL)?
+            if goal.done.len() > MAX_EFFECTS { fail Refusal { why: "Cel może mieć najwyżej $MAX_EFFECTS warunków." } }
+            for c in goal.done { knowable(w, s, c)? }
+        }
+        .FinishGoal { goal } => listed_in("Nie ma otwartego celu", goal, open_goals(s))?
+        .DropGoal { goal } => {
+            listed_in("Nie ma otwartego celu", goal, open_goals(s))?
+            if open_goals(s).len() == 1 { fail Refusal { why: "To ostatni niespełniony cel. Najpierw dodaj następny." } }
+        }
+        .Light { prop, .. } => listed_in("Nieznany tu znicz", prop, [t.id.clone() for t in things if !t.gone && t.kind == .Brazier])?
+        .Open { prop, open } => {
+            listed_in("Nieznane tu drzwi, skrzynia albo grobowiec", prop, [t.id.clone() for t in things if !t.gone && t.kind is .Door | .Chest | .Tomb])?
+            if !open && things.any({ t => t.id == prop && t.open && s.units.any({ u => u.stands() && u.at == t.at }) }) { fail Refusal { why: "W `$prop` ktoś stoi. Zamknij, gdy odejdzie." } }
+        }
+        .Reveal { prop } => listed_in("Nie ma tu ukrytej rzeczy", prop, [t.id.clone() for t in things if !t.gone && t.hidden > 0])?
+        .Noise { at, loud } => {
+            on_map(w, s, at)?
+            bounded("Siła hałasu", loud, 1, MAX_LOUD)?
+        }
+        .Play { scene } => {
+            listed_in("Nieznana scena", scene, [w.scenario.scenes[i].id.clone() for i in 0..w.scenario.scenes.len() if fits(w, s, i)])  catch { Refusal { why } => {
+                let known = w.scenario.scenes.any({ c => c.id == scene })
+                fail Refusal { why: if known { "Scena `$scene` nie może teraz ruszyć: już była albo jej warunki nie zachodzą." } else { why } }
+            } }
+        }
+        .Finish { .. } | .Travel { .. } | .Hurt { .. } | .Ignite { .. } | .Remove { .. } | .Remember { .. } | .Milestone | .Join { .. } | .Leave { .. } => {
+            fail Refusal { why: "Mistrz gry nie rozstrzyga za gracza. Wolno: say, spawn, stand_down, rouse, add_goal, finish_goal, drop_goal, set, add, tick, supply, light, open, reveal, noise, play." }
+        }
+    }
+    affect(w, mut p, effect)
+}
+
+// --- Granice ----------------------------------------------------------------------
+
+priv fn sized(what: str, text: str, most: u64) fails { Refusal } {
+    let n: u64 = 0
+    for c in text.chars() {
+        n += 1
+        if unprintable(c) { fail Refusal { why: "$what: bez znaków sterujących i końców wiersza." } }
+    }
+    if n == 0 || n > most || text.trim().is_empty() { fail Refusal { why: "$what: od 1 do $most znaków, a jest $n." } }
+}
+
+/// Znaki, które psują dziennik albo odwracają kierunek tekstu.
+priv fn unprintable(c: u32) -> bool {
+    c < 0x20 || (c >= 0x7f && c <= 0x9f) || (c >= 0x2028 && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069)
+}
+
+/// Tekst nie wraca w odmowie: mógłby być dowolnie długi.
+priv fn identifier(id: str) fails { Refusal } {
+    let good = id.len() >= 1 && id.len() <= MAX_NAME
+    for i in 0..id.len() {
+        let c = id.byte(i)
+        good = good && ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-')
+    }
+    if !good { fail Refusal { why: "Identyfikator to 1-$MAX_NAME znaków: małe litery a-z, cyfry i myślniki." } }
+}
+
+priv fn bounded(what: str, n: i32, low: i32, high: i32) fails { Refusal } {
+    if n < low || n > high { fail Refusal { why: "$what: od $low do $high, a jest $n." } }
+}
+
+priv fn listed_in(what: str, id: str, known: Vec<str>) fails { Refusal } {
+    if known.contains(id) { return }
+    identifier(id)?
+    if known.is_empty() { fail Refusal { why: "$what: `$id`. Teraz nie ma żadnych do wyboru." } }
+    let shown = ["`${known[i]}`" for i in 0..std.num.min(known.len(), MAX_LISTED)]
+    fail Refusal { why: "$what: `$id`. Do wyboru: ${std.text.join(shown, ", ")}${if known.len() > MAX_LISTED { " i inne" } else { "" }}." }
+}
+
+priv fn on_map(w: World, s: State, at: Pos) fails { Refusal } {
+    let g = w.grids[s.place]
+    if !g.contains(at) { fail Refusal { why: "Pole ${at.label()} jest poza mapą. Kolumny: 0-${g.w - 1}, wiersze: 0-${g.h - 1}." } }
+}
+
+priv fn open_goals(s: State) -> Vec<str> { [q.goal.id.clone() for q in s.quests if !q.done] }
+
+/// Czy warunek celu mówi o czymś, co istnieje i może się zdarzyć. Cel z literówką nigdy by się nie spełnił.
+/// Sprzecznych par warunków nie szuka: taki cel zdejmuje `drop_goal`.
+priv fn knowable(w: World, s: State, need: Cond) fails { Refusal } {
+    match need {
+        .Fact { id, at_least, at_most } => {
+            identifier(id)?
+            bounded("`at_least`", at_least ?? 0, -MAX_FACT, MAX_FACT)?
+            bounded("`at_most`", at_most ?? 0, -MAX_FACT, MAX_FACT)?
+            if (at_least ?? -MAX_FACT) > (at_most ?? MAX_FACT) { fail Refusal { why: "`at_least` nie może być większe od `at_most`." } }
+        }
+        .Down { unit } => listed_in("Nieznana istota", unit, everyone(s))?
+        .PartyIn { zone } => {
+            let zones: Vec<str> = []
+            for place in w.scenario.places { for z in place.zones { zones.push(z.id.clone()) } }
+            listed_in("Nieznana strefa", zone, zones)?
+        }
+        .With { hero } => listed_in("Nieznany bohater", hero, [h.id.clone() for h in w.scenario.heroes])?
+        .Honoured { hero, times } | .Wronged { hero, times } => {
+            listed_in("Nieznany bohater", hero, [h.id.clone() for h in w.scenario.heroes])?
+            bounded("`times`", times, 1, MAX_TIMES)?
+        }
+        .GoalDone { goal } => listed_in("Nieznany cel", goal, [q.goal.id.clone() for q in s.quests])?
+        .At { place } => listed_in("Nieznane miejsce", place, [there.id.clone() for there in w.scenario.places])?
+        .Round { at_least } => bounded("Runda", at_least, 1, MAX_TIMES)?
+        .Candles { at_least } => bounded("Liczba świec", at_least, 0, MAX_CANDLES)?
+        .NoFoes => {}
+    }
+}
+
+/// Istoty ze wszystkich miejsc, najpierw z bieżącego.
+priv fn everyone(s: State) -> Vec<str> {
+    let out = [u.id.clone() for u in s.units]
+    for board in s.boards { for u in board.away { out.push(u.id.clone()) } }
+    out
+}
+
+/// Czy przybysza można wpuścić. Zwraca, ile kosztuje.
+priv fn guest(w: World, s: State, spawn: Spawn) -> i32 fails { Refusal } {
+    identifier(spawn.id)?
+    if !spawn.name.is_empty() { sized("Nazwa istoty", spawn.name, MAX_NAME)? }
+    // Rzeczy ze znaków mapy, np. `drzwi-6-3`, i cele mistrza gry nie stoją w pliku.
+    let thing = s.boards.any { b => b.things.any({ t => t.id == spawn.id }) }
+    let goal = s.quests.any { q => q.goal.id == spawn.id }
+    if everyone(s).contains(spawn.id) || thing || goal || mentions(w.scenario, spawn.id) { fail Refusal { why: "Identyfikator `${spawn.id}` jest zajęty. Podaj inny." } }
+    let stats = spawn.kind.stats()
+    let side = spawn.side ?? stats.side
+    if side == .Party { fail Refusal { why: "Drużyna to tylko bohaterowie scenariusza. Podaj `side`: `foes` albo `others`." } }
+    if side == .Foes && stats.threat == 0 { fail Refusal { why: "Tylko szkielety mogą być dodanymi wrogami: `skeleton`, `skeleton_archer`, `skeleton_mage`, `skeleton_captain`." } }
+    let threat = if side == .Foes { stats.threat } else { 0 }
+    roomy(s)?
+    if threat > s.budget { fail Refusal { why: "To zagrożenie $threat, a w budżecie zostało ${s.budget}." } }
+    on_map(w, s, spawn.at)?
+    let near = approaches(w, s)
+    if !ambush_spot(w, s, near, spawn.at) {
+        let g = w.grids[s.place]
+        let best: Option<Pos> = .None
+        for i in 0..g.len() {
+            let at = g.pos(i)
+            if best is .Some(old) && old.dist_sq(spawn.at) <= at.dist_sq(spawn.at) { continue }
+            if ambush_spot(w, s, near, at) { best = .Some(at) }
+        }
+        let hint = match best { .Some(at) => "Najbliższe takie: ${at.label()}.", .None => "Teraz nie ma takiego." }
+        fail Refusal { why: "Pole ${spawn.at.label()} się nie nadaje: ma być wolne, poza wzrokiem drużyny i z drogą do niej. $hint" }
+    }
+    threat
+}
+
+/// Czy scenariusz używa gdzieś tego identyfikatora: w miejscu, skutku, warunku albo momencie. Pyta o zapis
+/// JSON, więc nie przeoczy żadnego pola, także dodanego później; najwyżej odmówi raz za dużo.
+priv fn mentions(scenario: Scenario, id: str) -> bool { std.json.encode(scenario).contains("\"$id\"") }
+
+/// Pola, z których da się dojść do kogoś z drużyny. Zamknięte drzwi bez zamka nie są przeszkodą.
+priv fn approaches(w: World, now: State) -> Vec<bool> {
+    let s = now.clone()
+    for t in mut s.boards[s.place].things { if t.shut() && t.lock == 0 { t.open = true } }
+    let g = w.grids[s.place]
+    let near = Vec.filled(g.len(), false)
+    let queue = [u.at for u in s.units if u.side == .Party && u.present]
+    for at in queue { near[g.index(at)] = true }
+    let next: u64 = 0
+    while next < queue.len() {
+        let at = queue[next]
+        next += 1
+        for by in AROUND {
+            let from = at.step(by)
+            if !g.contains(from) || near[g.index(from)] || !walkable(w, s, from) || !can_step(w, s, from, at) { continue }
+            near[g.index(from)] = true
+            queue.push(from)
+        }
+    }
+    near
+}
+
+/// Wolne pole poza wzrokiem drużyny, z którego da się do niej dojść.
+priv fn ambush_spot(w: World, s: State, near: Vec<bool>, at: Pos) -> bool {
+    near[w.grids[s.place].index(at)] && walkable(w, s, at) && !party_sees(w, s, at) && !s.units.any({ u => u.stands() && u.at == at })
 }

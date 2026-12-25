@@ -8,7 +8,18 @@ namespace krypta.core
 pub struct World { pub scenario: Scenario, pub grids: Vec<Grid> }
 
 /// Komenda w toku: zmieniany stan i zdarzenia, które z niej wynikły.
-pub struct Play { pub state: State, pub log: Vec<Record> = [] }
+pub struct Play {
+    pub state: State
+    pub log: Vec<Record> = []
+    /// Ile scen właśnie się rozgrywa, jedna uruchomiona z drugiej.
+    pub depth: u64 = 0
+    /// Drużyna leży po klęsce: rozmowy ze scen poczekają w `State.waiting`, aż się obudzi.
+    pub asleep: bool = false
+    /// Sceny zapętliły się i milczą do końca tej czynności.
+    pub muted: bool = false
+    /// Ile skutków scen wykonała już ta czynność.
+    pub spent: u64 = 0
+}
 
 pub struct Game { pub world: World, pub state: State }
 
@@ -16,6 +27,9 @@ const MAX_SPARKS: i32 = 3
 /// Tyle kroków kolejki wykonuje się najwyżej po jednej czynności. Zwykła walka mieści się w kilku;
 /// granica chroni stół przed scenariuszem, w którym sceny uruchamiają się nawzajem bez końca.
 const MAX_SETTLE: u64 = 500
+/// Tyle skutków scen wykona najwyżej jedna czynność razem z turami botów po niej. Sama głębokość nie
+/// wystarcza: osiem scen, z których każda dziesięć razy woła następną, to sto milionów skutków.
+pub const MAX_SPENT: u64 = 1000
 /// Tyle tur z rzędu rozegrają najwyżej boty. W zwykłej walce co rundę przychodzi kolej na bohatera.
 const MAX_BOT_TURNS: u64 = 200
 
@@ -34,11 +48,20 @@ pub fn Play.travelled(p: Play, since: u64) -> bool {
     false
 }
 
+/// Czy reszta tego, co właśnie dzieje się na mapie, przepada: drużyna odeszła albo padła, zaczęła się
+/// rozmowa albo skończyła opowieść. `place` i `since` pochodzą sprzed tego, co mogło uruchomić scenę.
+pub fn Play.cut_short(p: Play, w: World, place: u64, since: u64) -> bool {
+    p.left(place) || p.travelled(since) || p.state.talk is .Some(_) || !p.state.standing(w)
+}
+
 /// Szuka scen na moment, który właśnie nadszedł. W trakcie rozmowy albo za starszymi momentami
-/// czeka na swoją kolej w `State.due`, a po końcu opowieści już się nie liczy.
+/// czeka na swoją kolej w `State.due`, a po końcu opowieści już się nie liczy. Czeka też moment ze zbyt
+/// głęboko zagnieżdżonej sceny: dwie sceny, które budzą się nawzajem, nie zatrzymają gry.
 pub fn trigger(w: World, mut p: Play, move moment: Moment) {
-    if !p.state.ending.is_empty() { return }
-    if p.state.talk is .None && p.state.due.is_empty() { return happen(w, mut p, moment) }
+    // Gdy sceny milczą, przepada tylko to, co dotyczy miejsca. Spełniony cel albo upadek poczeka do następnej czynności.
+    if !p.state.ending.is_empty() || (p.muted && moment.local()) { return }
+    let idle = p.state.talk is .None && p.state.waiting.is_empty() && p.state.due.is_empty()
+    if idle && !p.muted && p.depth < MAX_NESTED { return happen(w, mut p, moment) }
     let place = p.state.place
     p.state.due.push(Due { moment: move moment, place })
 }
@@ -84,8 +107,8 @@ pub fn begin(w: World, setup: Setup) -> Play fails { Refusal } {
     look(w, mut p)
     let place = p.state.place
     trigger(w, mut p, .Start)
-    // Po podróży w pierwszej scenie wejście do nowego miejsca ma już za sobą.
-    if !p.left(place) { trigger(w, mut p, .Enter(w.scenario.places[place].id.clone())) }
+    // Po podróży w pierwszej scenie, także na inne wejście, drużyna ma je już za sobą.
+    if !p.left(place) && !p.travelled(0) { trigger(w, mut p, .Enter(w.scenario.places[place].id.clone())) }
     settle(w, mut p)
     run_bots(w, mut p)
     p
@@ -93,6 +116,9 @@ pub fn begin(w: World, setup: Setup) -> Play fails { Refusal } {
 
 /// Wykonuje komendę bez kopii: po odmowie `p` może być zmienione w połowie.
 pub fn perform(w: World, mut p: Play, command: Command) fails { Refusal } {
+    // Symulacja gra wiele komend na jednym `Play`, a każda ma własny limit skutków.
+    p.spent = 0
+    p.muted = false
     match command {
         .Act(action) => act(w, mut p, action)?
         .Direct(effects) => {
@@ -143,7 +169,7 @@ priv fn opening(w: World, setup: Setup) -> State {
 pub fn gather(w: World, mut s: State, who: Vec<bool>, door: Pos) {
     for i in 0..who.len() {
         if !who[i] { continue }
-        let at = free_near(w, s, door) ?? door
+        let at = nearest_free(w, s, door)
         s.units[i].at = at
         s.units[i].post = at
         s.units[i].present = true
@@ -167,11 +193,21 @@ pub fn Unit.spawn(spawn: Spawn, by: Controller) -> Unit {
     }
 }
 
+/// Tyle żywych istot spoza drużyny mieści jedno miejsce. Fala wrogów z zapętlonej sceny nie zatrzyma gry.
+const MAX_CROWD: u64 = 32
+
+/// Odmowa, gdy w miejscu nie ma już gdzie dodać istoty.
+pub fn roomy(s: State) fails { Refusal } {
+    if s.units.count({ u => u.side != .Party && u.up() }) < MAX_CROWD { return }
+    fail Refusal { why: "W jednym miejscu mieszczą się najwyżej $MAX_CROWD żywe istoty spoza drużyny." }
+}
+
 /// Wprowadza nową istotę w trakcie gry: na najbliższe wolne pole i pod wolnym identyfikatorem
 /// (`stroz`, `stroz-2`, `stroz-3`). Wróg od razu wie o drużynie, a do walki dopisze go silnik.
 /// Zwraca numer istoty.
 pub fn arrive(w: World, mut p: Play, spawn: Spawn) -> u64 fails { Refusal } {
     not_a_hero(spawn)?
+    roomy(p.state)?
     let .Some(at) = free_near(w, p.state, spawn.at) else { fail Refusal { why: "Obok pola ${spawn.at.label()} nie ma wolnego miejsca." } }
     let u = Unit.spawn(spawn, p.state.enemies)
     // Walczyć zaczyna dopiero na planszy: wtedy podnosi alarm.
@@ -261,10 +297,8 @@ priv fn act(w: World, mut p: Play, action: Action) fails { Refusal } {
         _ => deed(w, mut p, action)?
     }
     // Kroki liczą się osobno, co szósty, a rozmowa, podróż i czynność, która zaczęła walkę, nie zużywają chwili.
-    // Gdy nikt z drużyny nie stoi, zaraz przyjdzie klęska.
     let counts = !(action is .Move { .. } | .March { .. } | .Talk { .. })
-    let standing = p.state.units.any({ u => u.side == .Party && u.up() })
-    if counts && !fight && standing && !p.left(place) && !p.travelled(since) && p.state.talk is .None && !p.state.units.any({ u => u.fighting() }) { moment_passes(w, mut p) }
+    if counts && !fight && !p.cut_short(w, place, since) && !p.state.units.any({ u => u.fighting() }) { moment_passes(w, mut p) }
 }
 
 /// Czynność jednej istoty.
@@ -458,7 +492,21 @@ priv fn torch(w: World, mut p: Play, unit: u64, lit: bool) fails { Refusal } {
 
 /// Doprowadza stan do chwili, w której ktoś ma coś zrobić.
 priv fn settle(w: World, mut p: Play) {
-    for _ in 0..MAX_SETTLE { if !settle_step(w, mut p) { return } }
+    for _ in 0..MAX_SETTLE {
+        if p.muted { break }
+        if !settle_step(w, mut p) { return }
+    }
+    // Sceny powalają drużynę za każdym razem, gdy się budzi: bez nikogo na nogach nie byłoby już czym grać.
+    // Gdy skończył się tylko limit skutków, zwykła klęska obudzi ją już bez scen.
+    if !p.muted && p.state.talk is .None && !p.state.standing(w) { return conclude(w, mut p, DEFEAT) }
+    // Bez scen kolejka zawsze dochodzi do czyjejś czynności, więc walka nie zostanie między turami. Z czekających
+    // momentów zostają te spoza miejsca, każdy raz: zapętlony nie może rosnąć z czynności na czynność.
+    p.muted = true
+    let kept: Vec<Due> = []
+    for d in p.state.due { if !d.moment.local() && !kept.any({ k => k.moment == d.moment }) { kept.push(d.clone()) } }
+    p.state.due = move kept
+    for _ in 0..MAX_SETTLE { if !settle_step(w, mut p) { break } }
+    p.muted = p.spent >= MAX_SPENT
 }
 
 /// Robi jedną rzecz i zwraca `true` albo `false`, gdy czeka się już na czyjąś czynność. Po każdej
@@ -467,20 +515,19 @@ priv fn settle_step(w: World, mut p: Play) -> bool {
     if !p.state.ending.is_empty() { return false }
     // Rozmowa wstrzymuje turę i świat, ale odpowiedź mogła spełnić cel. Jego moment czeka w kolejce.
     if p.state.talk is .Some(_) { return check_goals(w, mut p) }
-    // Bohaterowie są zawsze na początku listy istot.
-    let standing = false
-    for i in 0..w.scenario.heroes.len() { standing = standing || p.state.units[i].up() }
-    if !standing {
+    if !p.state.standing(w) {
         defeat(w, mut p)
         return true
     }
-    if !p.state.due.is_empty() {
-        let next = p.state.due[0].clone()
-        p.state.due.drop_front(1)
-        if next.place == p.state.place || !next.moment.local() { happen(w, mut p, next.moment) }
-        return true
+    if !p.muted {
+        if !p.state.due.is_empty() {
+            let next = p.state.due[0].clone()
+            p.state.due.drop_front(1)
+            if next.place == p.state.place || !next.moment.local() { happen(w, mut p, next.moment) }
+            return true
+        }
+        if check_goals(w, mut p) { return true }
     }
-    if check_goals(w, mut p) { return true }
     let fighting = p.state.units.any({ u => u.fighting() })
     if p.state.battle is .None {
         if fighting {
