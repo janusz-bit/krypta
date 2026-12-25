@@ -314,6 +314,25 @@ step('check_mission nie zatrzymuje stołu, a save_mission odświeża menu', asyn
   console.log(`    200 gier w ${Date.now() - began} ms, w tym ${between} innych odpowiedzi (najwolniejsza ${slowest} ms)`);
 });
 
+step('duże kontrole naraz stoją w kolejce i nie zatrzymują strony', async () => {
+  const row = '.'.repeat(32);
+  const huge = scenario('ogrom');
+  huge.places = Array.from({ length: 12 }, (_, n) => ({ id: `p${n}`, name: 'P', map: Array(32).fill(row), entries: [{ id: 'a', at: [1, 1] }] }));
+  let left = 3, slowest = 0;
+  const checks = Array.from({ length: left }, () => tool('check_mission', { mission: huge }).finally(() => left--));
+  let last = Date.now();
+  while (left) {
+    await request({});
+    slowest = Math.max(slowest, Date.now() - last);
+    last = Date.now();
+    await sleep(2);
+  }
+  for (const answer of await Promise.all(checks)) assert.match(answer.text, /Rozegrane gry: 200/);
+  // Wszystkie trzy w jednym kawałku to kilka sekund; próg jest szeroki dla maszyny w CI.
+  assert.ok(slowest < 1500, `${slowest} ms`);
+  console.log(`    trzy kontrole 12 map 32×32: najdłuższa przerwa strony ${slowest} ms`);
+});
+
 step('10 kart: czas POST /ask i pamięć', async () => {
   const idle = rss();
   const cards = [];

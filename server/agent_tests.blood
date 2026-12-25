@@ -12,6 +12,19 @@ priv layer CountingNudge: Nudge, Wakes {
 
 priv fn mission(id: str) -> str { EXAMPLE.replace("\"id\": \"przyklad\"", "\"id\": \"$id\"") }
 
+/// Scenariusz o `places` miejscach, który przechodzi `review`, ale rdzeń nie zacznie z nim gry: ktoś
+/// spoza bohaterów stoi po stronie drużyny.
+priv fn refusing(id: str, places: u64) -> str {
+    let row = "\"........\""
+    let map = std.text.join([row.clone() for _ in 0..8], ",")
+    let rooms: Vec<str> = []
+    for i in 0..places {
+        let units = if i == 0 { ",\"units\":[{\"id\":\"obcy\",\"kind\":\"skeleton\",\"at\":[5,5],\"side\":\"party\"}]" } else { "" }
+        rooms.push("{\"id\":\"p$i\",\"name\":\"P\",\"map\":[$map],\"entries\":[{\"id\":\"a\",\"at\":[1,1]}]$units}")
+    }
+    "{\"id\":\"$id\",\"title\":\"T\",\"intro\":\"\",\"heroes\":[{\"id\":\"bran\",\"kind\":\"fighter\",\"name\":\"Bran\"}],\"places\":[${std.text.join(rooms, ",")}]}"
+}
+
 test "agent wita się i widzi narzędzia z P13 z polskimi opisami" {
     provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
         let lab = Lab.open()?
@@ -370,10 +383,67 @@ test "trzydzieste trzecie czekające wywołanie dostaje 429, a rozłączenie zwa
         let extra = lab.send(tool_call(32, "wait_for_change", "{}"))
         lab.turn()?
         assert lab.answer(extra).status == 429
+        // Ten scenariusz odmawia dopiero przy zaczynaniu gry, czyli po zbudowaniu map: 429 dowodzi, że do
+        // tego nie doszło.
+        let heavy = lab.send(tool_call(40, "check_mission", "{\"mission\":${refusing("a", 1)}}"))
+        lab.turn()?
+        assert lab.answer(heavy).status == 429
         lab.net.peers[waiting[0]].gone = true
         lab.turn()?
         let freed = lab.send(tool_call(33, "wait_for_change", "{}"))
         lab.turn()?
         assert lab.answer(freed).status == 200 && told(lab, freed) == Told {}
+    }
+}
+
+test "kontrola buduje po jednej mapie na krok, a między krokami stół obsługuje innych" {
+    provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
+        let lab = Lab.open()?
+        defer lab.close()
+        let checking = lab.send(tool_call(1, "check_mission", "{\"mission\":${refusing("a", 12)}}"))
+        // Obrót laboratorium to cztery kroki (tyle robi też `use_tool`). Dwanaście map i początek gry to
+        // trzynaście, więc po dwunastu nie ma jeszcze wyniku.
+        lab.turn()?
+        assert told(lab, checking) == Told {}
+        assert use_tool(mut lab, "get_state", "{}")?.text.contains("Nie ma rozpoczętej gry")
+        assert told(lab, checking) == Told {}
+        lab.turn()?
+        assert told(lab, checking) == Told {}
+        for _ in 0..2 { lab.turn()? }
+        let done = told(lab, checking)
+        assert !done.failed && done.text.contains("Scenariusz ma uwagi") && done.text.contains("`obcy` nie może grać po stronie drużyny")
+    }
+}
+
+test "kontrole idą po kolei, a rozłączenie pierwszej puszcza następną" {
+    provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
+        let lab = Lab.open()?
+        defer lab.close()
+        // Druga kontrola sama skończyłaby się w dwóch krokach.
+        let first = lab.send(tool_call(1, "check_mission", "{\"mission\":${refusing("a", 12)}}"))
+        let second = lab.send(tool_call(2, "check_mission", "{\"mission\":${refusing("b", 1)}}"))
+        for _ in 0..2 { lab.turn()? }
+        assert told(lab, first) == Told {} && told(lab, second) == Told {}
+        lab.net.peers[first].gone = true
+        for _ in 0..2 { lab.turn()? }
+        assert told(lab, second).text.contains("Scenariusz ma uwagi")
+        // Po zakończonej kontroli kolejka jest wolna dla następnych.
+        let third = lab.send(tool_call(3, "check_mission", "{\"mission\":${refusing("c", 1)}}"))
+        let fourth = lab.send(tool_call(4, "check_mission", "{\"mission\":${refusing("d", 1)}}"))
+        for _ in 0..3 { lab.turn()? }
+        assert told(lab, third).text.contains("Scenariusz ma uwagi") && told(lab, fourth).text.contains("Scenariusz ma uwagi")
+    }
+}
+
+test "agent, który nie odbiera wyniku kontroli, nie trzyma następnych w kolejce" {
+    provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
+        let lab = Lab.open()?
+        defer lab.close()
+        let deaf = lab.send(tool_call(1, "check_mission", "{\"mission\":${refusing("a", 1)}}"))
+        lab.net.peers[deaf].room = 0
+        let next = lab.send(tool_call(2, "check_mission", "{\"mission\":${refusing("b", 1)}}"))
+        for _ in 0..3 { lab.turn()? }
+        assert told(lab, deaf) == Told {}
+        assert told(lab, next).text.contains("Scenariusz ma uwagi")
     }
 }

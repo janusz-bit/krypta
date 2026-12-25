@@ -32,7 +32,15 @@ pub layer Nudge.Server(move handle: http.ServerHandle): Nudge {
 /// Otwarte wywołanie narzędzia. Sesja MCP idzie z nim, bo tylko ona umie na nie odpowiedzieć.
 struct Parked { session: mcp.Session, call: mcp.CallId, job: Job }
 
-struct Room { table: Table, parked: Map<u64, Parked> }
+struct Room {
+    table: Table
+    parked: Map<u64, Parked>
+    /// Kontrole scenariuszy w kolejności przyjścia. Posuwa się tylko pierwsza, więc dziesięć naraz nie
+    /// sumuje się w jedną długą przerwę, a w pamięci powstaje jeden świat.
+    checks: Vec<u64> = []
+    /// Pierwsza właśnie zeszła z kolejki, a następna mogłaby ruszyć jeszcze w tym samym obrocie.
+    handover: bool = false
+}
 
 priv fn furnish(move table: Table) -> std.sync.Shared<std.sync.Mutex<Room>> {
     std.sync.Shared.new_mutex<Room>(Room { table: move table, parked: Map.new() })
@@ -85,7 +93,10 @@ pub layer Web(move config: Config, move table: Table): http.Exchange needs { Dis
     }
 
     fn on_close(meta: http.RequestMeta, _reason: http.StreamCloseReason) {
-        std.sync.Shared.with_mutex(room, { mut r => let _ = r.parked.remove(meta.request_id) })
+        std.sync.Shared.with_mutex(room, { mut r =>
+            let _ = r.parked.remove(meta.request_id)
+            r.dequeue(meta.request_id)
+        })
     }
 }
 
@@ -330,6 +341,7 @@ priv fn agent(mut r: Room, config: Config, request: u64, version: str, body: [u8
                 .Answer(result) => { let _ = session.reply_tool(call.id, move result) }
                 .Later(job) => {
                     if r.parked.len() >= MAX_PARKED { return .Reply(http.Response.text(429, "Za dużo wywołań naraz.\n")) }
+                    if job is .Check { .. } { r.checks.push(request) }
                     r.parked.insert(request, Parked { session: move session, call: call.id, job: move job })
                     let head = http.ResponseHead.new(200)
                     head.headers.set("Content-Type", "application/json") ?? ()
@@ -345,17 +357,42 @@ priv fn agent(mut r: Room, config: Config, request: u64, version: str, body: [u8
     }
 }
 
+priv fn Room.dequeue(mut r: Room, request: u64) {
+    let .Some(at) = r.checks.find_index({ id => id == request }) else { return }
+    r.checks = [r.checks[i] for i in 0..r.checks.len() if i != at]
+    if at == 0 { r.handover = !r.checks.is_empty() }
+}
+
+/// Czy zadanie może w tym obrocie zrobić krok. Czekanie na zmianę zawsze, kontrola tylko pierwsza.
+priv fn may_step(mut r: Room, request: u64, job: Job) -> bool needs { Nudge } {
+    if !(job is .Check { .. }) { return true }
+    if r.checks[0] != request { return false }
+    if !r.handover { return true }
+    r.handover = false
+    Nudge.wake()
+    false
+}
+
 priv fn resume(mut r: Room, config: Config, request: u64, mut out: std.bytes.Bytes) -> http.PullStep needs { Disk, http.SseHub, Nudge, std.sys.Stdio, std.sys.Clock } {
     let .Some(parked) = r.parked.remove(request) else { return .Abort }
     let Parked { session, call, job } = move parked
+    if !may_step(mut r, request, job) {
+        r.parked.insert(request, Parked { session: move session, call, job: move job })
+        return .Wait
+    }
+    let checking = job is .Check { .. }
     match advance(move job, mut r.table, config.root) {
         .Answer(result) => {
             let _ = session.reply_tool(call, move result)
             out.push_bytes(frames(mut session).view_of())
+            if checking {
+                r.dequeue(request)
+                Nudge.wake()
+            }
             .Done
         }
         .Later(next) => {
-            if next is .Check { .. } { Nudge.wake() }
+            if checking { Nudge.wake() }
             r.parked.insert(request, Parked { session: move session, call, job: move next })
             .Wait
         }

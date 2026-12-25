@@ -23,8 +23,9 @@ priv fn inspect(scenario: krypta.core.Scenario) fails { krypta.core.Refusal } {
     if !notes.is_empty() { fail krypta.core.Refusal { why: std.text.join(notes, "\n") } }
 }
 
-/// Jedyne miejsce, w którym serwer buduje świat. Dopiero po kontroli bez uwag, bo za duża mapa
-/// zjadłaby całą pamięć, i tylko raz, bo wzrok pole × pole kosztuje.
+/// Świat dla gry, która rusza od razu. Buduje się dopiero po kontroli bez uwag, bo za duża mapa
+/// zjadłaby całą pamięć, i tylko raz, bo wzrok pole × pole kosztuje. Kontrola na prośbę agenta trzyma
+/// się tego samego, ale składa świat po mapie (`Stage` w `agent.blood`).
 pub fn world_of(move scenario: krypta.core.Scenario) -> krypta.core.World fails { krypta.core.Refusal } {
     inspect(scenario)?
     krypta.core.World.new(move scenario)
@@ -75,7 +76,7 @@ pub fn library_frame(root: str) -> str needs { Disk, std.sys.Stdio } {
 }
 
 /// Zapisuje sprawdzony scenariusz i od razu odświeża menu we wszystkich kartach. Świat jest dowodem,
-/// że przeszedł kontrolę: powstaje tylko w `world_of`.
+/// że przeszedł kontrolę: serwer buduje go tylko po uwagach, których nie ma.
 pub fn shelve(root: str, version: u64, world: krypta.core.World, overwrite: bool) -> str needs { Disk, http.SseHub, std.sys.Stdio } fails { krypta.core.Refusal } {
     let scenario = world.scenario
     let path = scenario_path(root, scenario.id)

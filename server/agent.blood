@@ -49,8 +49,16 @@ struct StartArgs { id: str, seed: Option<u32> = .None, challenge: krypta.core.Ch
 /// Zadanie, które czeka na swoją chwilę albo liczy się po kawałku.
 pub enum Job {
     Wait { since: u64, deadline_ns: u64, perspective: Eyes }
-    /// Próbne gry po jednej. `overwrite` jest u zadania, które po nich zapisuje scenariusz.
-    Check { world: krypta.core.World, report: krypta.core.Report, next: u32, overwrite: Option<bool> }
+    /// Kontrola scenariusza, który przeszedł `notes_on`. `overwrite` jest u zadania, które na końcu
+    /// zapisuje scenariusz.
+    Check { stage: Stage, overwrite: Option<bool> }
+}
+
+/// Etapy kontroli. Każdy krok to jedna najdroższa niepodzielna rzecz: mapa, początek gry albo gra.
+pub enum Stage {
+    Maps { scenario: krypta.core.Scenario, grids: Vec<krypta.core.Grid> }
+    Opening { world: krypta.core.World }
+    Games { world: krypta.core.World, report: krypta.core.Report, next: u32 }
 }
 
 pub enum Step { Answer(mcp.Tool.Result), Later(Job) }
@@ -157,20 +165,18 @@ pub fn run_tool(mut t: Table, root: str, call: mcp.Tool.Call) -> Step needs { Di
     }
 }
 
-/// Kontrola bez grania dzieje się od razu, a próbne gry dopiero, gdy jest czysta.
+/// Kontrola bez grania dzieje się od razu i jest tania. Reszta czeka, aż serwer przyjmie zadanie,
+/// więc przy pełnej kolejce odmowa niczego nie kosztuje.
 priv fn trial_games(move mission: krypta.core.Scenario, overwrite: Option<bool>) -> Step {
-    try {
-        let world = world_of(move mission)?
-        // Nie każdą odmowę przy zaczynaniu gry kontrola jeszcze przewiduje.
-        let _ = krypta.core.begin(world, krypta.core.Setup { seed: 0 })?
-        .Later(.Check { world: move world, report: krypta.core.Report {}, next: 0, overwrite })
-    } catch {
-        krypta.core.Refusal { why } => {
-            let list = "Scenariusz ma uwagi. Popraw je i sprawdź ponownie:\n- ${why.replace("\n", "\n- ")}"
-            // Dla zapisu to odmowa; dla samej kontroli zwykły wynik.
-            if overwrite is .Some(_) { refuse(list) } else { answer(move list) }
-        }
-    }
+    let notes = notes_on(mission)
+    if !notes.is_empty() { return rejected(std.text.join(notes, "\n"), overwrite) }
+    .Later(.Check { stage: .Maps { scenario: move mission, grids: [] }, overwrite })
+}
+
+priv fn rejected(why: str, overwrite: Option<bool>) -> Step {
+    let list = "Scenariusz ma uwagi. Popraw je i sprawdź ponownie:\n- ${why.replace("\n", "\n- ")}"
+    // Dla zapisu to odmowa; dla samej kontroli zwykły wynik.
+    if overwrite is .Some(_) { refuse(list) } else { answer(move list) }
 }
 
 /// Posuwa zadanie o jeden krok. `Later` oznacza, że jeszcze trwa.
@@ -180,14 +186,37 @@ pub fn advance(move job: Job, mut t: Table, root: str) -> Step needs { Disk, htt
             if t.version == since && std.sys.Clock.now() < deadline_ns { return .Later(.Wait { since, deadline_ns, perspective: eyes }) }
             answer(changes(t, since, eyes))
         }
-        .Check { world, report, next, overwrite } => {
+        .Check { stage, overwrite } => examine(move stage, t.version, root, overwrite)
+    }
+}
+
+priv fn examine(move stage: Stage, version: u64, root: str, overwrite: Option<bool>) -> Step needs { Disk, http.SseHub, std.sys.Stdio } {
+    match move stage {
+        .Maps { scenario, grids } => {
+            // Po mapie na krok: wzrok pole × pole to przy 32×32 około 100 ms.
+            grids.push(krypta.core.Grid.from_rows(scenario.places[grids.len()].map))
+            if grids.len() < scenario.places.len() { return .Later(.Check { stage: .Maps { scenario: move scenario, grids: move grids }, overwrite }) }
+            .Later(.Check { stage: .Opening { world: krypta.core.World { scenario: move scenario, grids: move grids } }, overwrite })
+        }
+        .Opening { world } => {
+            // Nie każdą odmowę przy zaczynaniu gry kontrola jeszcze przewiduje.
+            try {
+                let _ = krypta.core.begin(world, krypta.core.Setup { seed: 0 })?
+                .Later(.Check { stage: .Games { world: move world, report: krypta.core.Report {}, next: 0 }, overwrite })
+            } catch {
+                krypta.core.Refusal { why } => rejected(why, overwrite)
+            }
+        }
+        .Games { world, report, next } => {
             if next < krypta.core.GAMES { report.play(world, krypta.core.Setup { seed: next }) }
-            if next + 1 < krypta.core.GAMES { return .Later(.Check { world: move world, report: move report, next: next + 1, overwrite }) }
+            if next + 1 < krypta.core.GAMES {
+                return .Later(.Check { stage: .Games { world: move world, report: move report, next: next + 1 }, overwrite })
+            }
             let summary = report.text()
             match overwrite {
                 .None => answer("Bez uwag. $summary")
                 .Some(replace) => try {
-                    answer("${shelve(root, t.version, world, replace)?}\n$summary")
+                    answer("${shelve(root, version, world, replace)?}\n$summary")
                 } catch {
                     krypta.core.Refusal { why } => refuse(why)
                 }
