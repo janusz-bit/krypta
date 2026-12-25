@@ -1,0 +1,87 @@
+/// Co słychać. Próbki liczy synteza w tle, a tu zapada, który dźwięk, jak głośno i z której strony.
+namespace krypta.client
+
+struct Ears {
+    /// Gracz czegoś dotknął, więc przeglądarka pozwala grać.
+    open: bool = false
+    /// Ostatnio podane głośności pętli.
+    beds: Vec<f32> = []
+}
+
+/// Pierwszy gest gracza. Kolejność liczenia: przycisk, kroki, ciosy, tło tego miejsca, potem reszta.
+fn App.unmute(mut app: App) {
+    if app.ears.open { return }
+    app.ears.open = true
+    let queue: Vec<Tone> = [.Cue { cue: .Click, variant: 0 }]
+    for cue in [krypta.sound.Cue.StepStone, .Hit, .Miss, .DiceRoll, .DiceLand, .StepRubble] {
+        for variant in 0..krypta.sound.cue_variants(cue) { queue.push(.Cue { cue, variant }) }
+    }
+    let safe = if app.frame.view is .Some(v) { v.safe } else { false }
+    queue.push(.Bed(if safe { .Chapel } else { .Crypt }))
+    queue.push(.Bed(.Battle))
+    for cue in krypta.sound.all_cues() {
+        for variant in 0..krypta.sound.cue_variants(cue) {
+            let tone = Tone.Cue { cue, variant }
+            if !queue.contains(tone) { queue.push(tone) }
+        }
+    }
+    for bed in krypta.sound.all_beds() { if !queue.contains(.Bed(bed)) { queue.push(.Bed(bed)) } }
+    for sound in queue { app.acts.push(.Render { sound }) }
+    app.listen()
+}
+
+/// Głośność z ustawień: 0 to cisza, 4 całość. Każdy stopień to mniej więcej tyle samo dla ucha.
+fn loudness(level: i32) -> f32 {
+    match level { 0 => 0.0, 1 => 0.18, 2 => 0.4, 3 => 0.7, _ => 1.0 }
+}
+
+/// Gra efekt. Punkt na planszy daje lekką panoramę, a poza ekranem ścisza.
+fn App.sound(mut app: App, cue: krypta.sound.Cue, gain: f32, at: Option<krypta.core.Pos>) {
+    if !app.ears.open || (cue != .Click && !app.at_table()) { return }
+    let volume = gain * loudness(app.frame.desk.settings.volume)
+    let pan: f32 = 0.0
+    if at is .Some(p) {
+        if app.stage.project(p.x.to_f32(), p.y.to_f32(), 1.0) is .Some(spot) {
+            let side = spot.x / std.f32.max(app.screen.x, 1.0) * 2.0 - 1.0
+            pan = std.f32.clamp(side, -1.0, 1.0) * 0.6
+            if std.f32.abs(side) > 1.0 || spot.y < 0.0 || spot.y > app.screen.y { volume *= 0.5 }
+        } else {
+            volume *= 0.4
+        }
+    }
+    if volume <= 0.0 { return }
+    // Wariant losuje klient, a nie gra: ta sama rozgrywka może brzmieć inaczej.
+    let variant = (app.dice.die(krypta.sound.cue_variants(cue).to_i32()) - 1).to_u32()
+    app.acts.push(.Sound { cue, variant, gain: volume, pan })
+}
+
+/// Tło: kaplica, krypta albo walka, a do tego ogień, gdy jakiś widać na ekranie.
+fn App.listen(mut app: App) {
+    if !app.ears.open { return }
+    let want: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+    if app.at_table() && app.frame.view is .Some(v) {
+        let fight = v.mode == .Battle
+        if fight { want[2] = 1.0; want[1] = 0.35 } else if v.safe { want[0] = 1.0 } else { want[1] = 1.0 }
+        if app.burns(v) { want[3] = 0.8 }
+    }
+    let volume = loudness(app.frame.desk.settings.volume)
+    if app.ears.beds.is_empty() { app.ears.beds = [0.0, 0.0, 0.0, 0.0] }
+    let beds: [krypta.sound.Bed; 4] = [.Chapel, .Crypt, .Battle, .Fire]
+    for i in 0u64..4 {
+        let gain = want[i] * volume
+        if app.ears.beds[i] == gain { continue }
+        app.ears.beds[i] = gain
+        app.acts.push(.Bed { bed: beds[i], gain })
+    }
+}
+
+/// Czy na ekranie widać płomień: ogień na posadzce albo palący się znicz.
+priv fn App.burns(app: App, v: krypta.core.View) -> bool {
+    for at in v.fires { if app.on_screen(at) { return true } }
+    for t in v.things { if t.lit && t.kind == .Brazier && app.on_screen(t.at) { return true } }
+    false
+}
+
+fn App.on_screen(app: App, at: krypta.core.Pos) -> bool {
+    in_sight(app.stage.project(at.x.to_f32(), at.y.to_f32(), 0.0), [], app.screen.x, app.screen.y)
+}

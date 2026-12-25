@@ -1,0 +1,104 @@
+/// To, co wisi nad sceną przez chwilę: dymki z kwestiami i liczby nad głowami.
+namespace krypta.client
+
+/// Kwestie wypowiedziane poza rozmową, po jednej naraz. Idą własnym torem: gra czeka na nie tylko wtedy, gdy
+/// po nich w tej samej komendzie coś się jeszcze dzieje na planszy.
+struct Speech {
+    lines: Vec<krypta.core.Spoken> = []
+    age: f32 = 0.0
+    /// Ile kwestii już przebrzmiało od początku gry.
+    past: u64 = 0
+}
+
+/// Ile sekund stoi dymek: tyle, ile trwa spokojne przeczytanie.
+priv fn reading(line: krypta.core.Spoken) -> f32 {
+    let letters: u64 = 0
+    for _ in line.text.chars() { letters += 1 }
+    1.6 + letters.to_f32() * 0.048
+}
+
+priv fn Speech.next(mut s: Speech) {
+    s.lines.drop_front(1)
+    s.past += 1
+    s.age = 0.0
+}
+
+/// Gracz zamknął dymek.
+fn Speech.dismiss(mut s: Speech) { if !s.lines.is_empty() { s.next() } }
+
+/// Numer, po którym przebrzmi wszystko, co jest teraz w kolejce.
+fn Speech.end(s: Speech) -> u64 { s.past + s.lines.len() }
+
+fn Speech.clear(mut s: Speech) {
+    s.past += s.lines.len()
+    s.lines.clear()
+    s.age = 0.0
+}
+
+/// Upływ czasu dymków. Dymek, który czeka na kliknięcie, stoi tylko tam, gdzie widać jego przycisk: inaczej
+/// zatrzymałby grę na zawsze.
+fn App.talk_on(mut app: App, step: f32) {
+    if !app.speech.lines.is_empty() {
+        app.speech.age += step
+        let waits = app.frame.desk.settings.hold && app.bubbles()
+        if !waits && app.speech.age >= reading(app.speech.lines[0]) { app.speech.next() }
+    }
+    let now: Option<krypta.core.Spoken> = if app.speech.lines.is_empty() { .None } else { .Some(app.speech.lines[0].clone()) }
+    if now != app.frame.said {
+        app.frame.said = move now
+        app.dirty = true
+    }
+}
+
+/// Czy dymek jest teraz na stronie: przy stole, poza rozmową i przed końcem.
+priv fn App.bubbles(app: App) -> bool { app.at_table() && (if app.frame.view is .Some(v) { v.mode != .Talk && v.mode != .Over } else { false }) }
+
+/// Kwestie otwarcia nowej gry. Ich scena jest już na planszy, więc są tylko dymkami; te z trwającej rozmowy
+/// stoją na jej ekranie.
+fn App.recite(mut app: App, records: [krypta.core.Record]) {
+    let open: Option<u64> = .None
+    for i in 0..records.len() {
+        if records[i].event is .TalkStarted(_) { open = .Some(i) }
+        if records[i].event is .TalkEnded { open = .None }
+    }
+    for i in 0..records.len() {
+        if records[i].event is .Said { who, name, text } && records[i].seen && !(open is .Some(from) && i > from) {
+            app.speech.lines.push(krypta.core.Spoken { who: who.clone(), name: name.clone(), text: text.clone() })
+        }
+    }
+}
+
+// --- Liczby nad głowami -----------------------------------------------------------------
+
+/// Nad czym wisi liczba. Punkt zostaje ten sam, choćby istota zginęła albo zniknęła.
+struct Floater { float: krypta.hud.Float, x: f32, y: f32, high: f32, age: f32 = 0.0 }
+
+const FLOAT_SECONDS: f32 = 1.3
+
+/// Liczba albo słowo nad istotą.
+fn App.pop(mut app: App, unit: str, pop: krypta.hud.Pop) {
+    let .Some(i) = app.figures.find_index({ f => f.id == unit }) else { return }
+    let serial = if app.floats.is_empty() { 1u64 } else { app.floats[app.floats.len() - 1].float.serial + 1 }
+    // Druga liczba nad tą samą głową staje wyżej, zamiast zakryć pierwszą.
+    let crowd: f32 = 0.0
+    for f in app.floats { if f.x == app.figures[i].x && f.y == app.figures[i].y && f.age < 0.5 { crowd += 0.55 } }
+    app.floats.push(Floater { float: krypta.hud.Float { serial, pop: pop.clone() }, x: app.figures[i].x, y: app.figures[i].y, high: 3.1 + crowd })
+    app.dirty = true
+}
+
+/// Gdzie na ekranie stoi liczba i jak mocno ją widać. Przy mniejszym ruchu nie unosi się, tylko gaśnie.
+pub fn App.float_at(app: App, i: u64) -> (Option<krypta.stage.Spot>, f32) {
+    let f = app.floats[i]
+    let part = f.age / FLOAT_SECONDS
+    let rise: f32 = if app.is_calm() { 0.0 } else { 1.1 * (1.0 - (1.0 - part) * (1.0 - part)) }
+    (app.stage.project(f.x, f.y, f.high + rise), std.f32.clamp((1.0 - part) * 2.5, 0.0, 1.0))
+}
+
+/// Starzeje liczby i leżących pokonanych.
+fn App.age(mut app: App, step: f32) {
+    let before = app.floats.len()
+    for f in mut app.floats { f.age += step }
+    app.floats.retain { f => f.age < FLOAT_SECONDS }
+    if app.floats.len() != before { app.dirty = true }
+    app.bury(step)
+}

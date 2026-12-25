@@ -1,0 +1,116 @@
+/// Figurki na planszy: spis tego, co stoi na scenie, i wyrównanie go do widoku.
+namespace krypta.client
+
+struct Figure {
+    id: str
+    cast: krypta.stage.Cast
+    /// Położenie w polach, także w połowie kroku.
+    x: f32
+    y: f32
+    lying: bool = false
+    torch: bool = false
+    base: krypta.stage.Base
+}
+
+/// Pokonany leży jeszcze chwilę, a potem znika. Nie należy już do spisu figurek.
+struct Corpse { id: str, age: f32 = 0.0 }
+
+const LIES: f32 = 1.4
+const SINKS: f32 = 0.4
+
+priv fn base_of(u: krypta.core.UnitView) -> krypta.stage.Base {
+    match u.side { .Party => .Party, .Others => .Others, .Foes => if u.stance == .Yielded { .Others } else { .Foes } }
+}
+
+fn cell(p: krypta.core.Pos) -> krypta.stage.Cell { krypta.stage.Cell { x: p.x, y: p.y } }
+
+fn App.figure(app: App, id: str) -> Option<u64> { app.figures.find_index { f => f.id == id } }
+
+/// Stawia figurkę istoty z widoku. Wróg patrzy na najbliższego bohatera, reszta w stronę kamery.
+fn App.enter(mut app: App, u: krypta.core.UnitView, units: [krypta.core.UnitView], motion: krypta.stage.Motion) {
+    let x = u.at.x.to_f32()
+    let y = u.at.y.to_f32()
+    let turn: f32 = 0.0
+    let near: i32 = 1000
+    if u.side != .Party {
+        for other in units {
+            if other.side != .Party || other.at.dist(u.at) >= near { continue }
+            near = other.at.dist(u.at)
+            turn = krypta.stage.facing(x, y, cell(other.at))
+        }
+    }
+    let cast = cast_of(u.kind)
+    let lying = u.hp <= 0
+    app.stage.enter(u.id, cast, base_of(u), x, y, turn, if lying { .Death } else { motion })
+    app.stage.set_torch(u.id, u.torch)
+    app.corpses.retain { c => c.id != u.id }
+    app.figures.retain { f => f.id != u.id }
+    app.figures.push(Figure { id: u.id.clone(), cast, x, y, lying, torch: u.torch, base: base_of(u) })
+}
+
+fn App.remove(mut app: App, id: str) {
+    app.stage.leave(id)
+    app.figures.retain { f => f.id != id }
+}
+
+fn App.place(mut app: App, id: str, x: f32, y: f32) {
+    let .Some(i) = app.figure(id) else { return }
+    app.figures[i].x = x
+    app.figures[i].y = y
+    app.stage.move_to(id, x, y)
+}
+
+/// Figurki dokładnie takie jak w widoku. Tych, które już się zgadzają, nie rusza, więc nic nie zaczyna się od nowa.
+fn App.muster(mut app: App, units: [krypta.core.UnitView]) {
+    for id in [f.id.clone() for f in app.figures] { if !units.any({ u => u.id == id }) { app.remove(id) } }
+    for u in units {
+        let .Some(i) = app.figure(u.id) else { app.enter(u, units, .Idle); continue }
+        let lying = u.hp <= 0
+        if app.figures[i].cast != cast_of(u.kind) { app.enter(u, units, .Idle); continue }
+        if app.figures[i].x != u.at.x.to_f32() || app.figures[i].y != u.at.y.to_f32() { app.place(u.id, u.at.x.to_f32(), u.at.y.to_f32()) }
+        if app.figures[i].lying != lying { app.lay(u.id, lying) }
+        app.dress(u)
+    }
+}
+
+/// Kładzie figurkę albo stawia ją na nogi.
+fn App.lay(mut app: App, id: str, down: bool) {
+    let .Some(i) = app.figure(id) else { return }
+    app.figures[i].lying = down
+    app.stage.play(id, if down { .Death } else { .Idle }, 1.0)
+}
+
+/// Pochodnia i podstawka.
+fn App.dress(mut app: App, u: krypta.core.UnitView) {
+    let .Some(i) = app.figure(u.id) else { return }
+    if app.figures[i].torch != u.torch {
+        app.figures[i].torch = u.torch
+        app.stage.set_torch(u.id, u.torch)
+    }
+    if app.figures[i].base != base_of(u) {
+        app.figures[i].base = base_of(u)
+        app.stage.set_base(u.id, base_of(u))
+    }
+}
+
+/// Pokonany wypada ze spisu, a jego figurka leży jeszcze chwilę.
+fn App.fell(mut app: App, id: str) {
+    app.stage.play(id, .Death, 1.0)
+    app.stage.set_torch(id, false)
+    app.figures.retain { f => f.id != id }
+    app.corpses.push(Corpse { id: id.clone() })
+}
+
+fn App.bury(mut app: App, step: f32) {
+    for c in mut app.corpses { c.age += step }
+    for c in app.corpses.clone() {
+        if c.age >= LIES + SINKS { app.stage.leave(c.id) } else if c.age > LIES { app.stage.set_scale(c.id, 1.0 - (c.age - LIES) / SINKS) }
+    }
+    app.corpses.retain { c => c.age < LIES + SINKS }
+}
+
+/// Zabiera ciała od razu, np. po przeskoku.
+fn App.clear_corpses(mut app: App) {
+    for c in app.corpses.clone() { app.stage.leave(c.id) }
+    app.corpses.clear()
+}

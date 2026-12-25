@@ -1,0 +1,228 @@
+/// Nanosi pojedyncze zdarzenia na `Story.mid`, żeby w trakcie odtwarzania widać było stan z chwili zdarzenia.
+/// Czego zdarzenie nie mówi (np. rodzaju nowej istoty albo stanu drzwi), to bierze ze stanu po komendzie.
+namespace krypta.client
+
+/// Istota po komendzie, także taka, którą drużyna zdążyła zostawić w innym miejscu.
+priv fn later(after: krypta.core.State, id: str) -> Option<krypta.core.Unit> {
+    for u in after.units { if u.id == id { return .Some(u.clone()) } }
+    for board in after.boards { for u in board.away { if u.id == id { return .Some(u.clone()) } } }
+    .None
+}
+
+/// Numer istoty w `mid`. Tę, której tam jeszcze nie ma, dopisuje.
+fn Story.unit(mut s: Story, id: str, after: krypta.core.State) -> Option<u64> {
+    if s.mid.state.find(id) is .Some(i) { return .Some(i) }
+    let .Some(u) = later(after, id) else { return .None }
+    u.seen = false
+    s.mid.state.units.push(move u)
+    .Some(s.mid.state.units.len() - 1)
+}
+
+/// Gdzie bohater stoi tuż przed zdarzeniem `from`: tam, skąd zrobi następny krok, a bez kroku tam, gdzie zostanie.
+priv fn standing(records: [krypta.core.Record], from: u64, u: krypta.core.Unit) -> krypta.core.Pos {
+    for i in from..records.len() {
+        match records[i].event {
+            .Step { unit, from: at, .. } => if unit == u.id { return at }
+            // Dalej liczy się już inne miejsce.
+            .Travelled { .. } => break
+            _ => {}
+        }
+    }
+    u.at
+}
+
+/// Kto walczy, wychodzi z kolejki stanu po komendzie: numery istot są w obu stanach różne, więc idzie się po `id`.
+priv fn queue(s: krypta.core.State, after: krypta.core.State, unit: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    if after.battle is .Some(b) {
+        for i in b.order { if i < after.units.len() && s.find(after.units[i].id) is .Some(k) { out.push(k) } }
+    } else if s.battle is .Some(b) {
+        out = b.order.clone()
+    }
+    if s.find(unit) is .Some(k) && !out.contains(k) { out.push(k) }
+    out
+}
+
+/// Rzeczy pola albo jedna rzecz przyjmują stan po komendzie. Nieodkryta zostaje, jaka była.
+priv fn Story.renew(mut s: Story, after: krypta.core.State, id: str, at: Option<krypta.core.Pos>) {
+    let here = s.mid.state.place
+    let grid = s.game.world.grids[here]
+    for t in after.boards[here].things {
+        if t.hidden > 0 || !(t.id == id || at == .Some(t.at)) { continue }
+        for old in mut s.mid.state.boards[here].things { if old.id == t.id { old = t.clone() } }
+        s.mid.state.boards[here].explored[grid.index(t.at)] = true
+    }
+}
+
+/// Przenosi drużynę do miejsca `place`. `next` to numer pierwszego zdarzenia po podróży.
+priv fn Story.travel(mut s: Story, place: str, after: krypta.core.State, records: [krypta.core.Record], next: u64) {
+    let .Some(there) = s.game.world.scenario.places.find_index({ p => p.id == place }) else { return }
+    let party = s.game.world.scenario.heroes.len()
+    s.mid.state.place = there
+    s.mid.state.boards = after.boards.clone()
+    s.mid.state.battle = .None
+    s.mid.state.units.truncate(party)
+    for i in 0..party {
+        let u = after.units[i]
+        s.mid.state.units[i].calm()
+        s.mid.state.units[i].present = u.along()
+        s.mid.state.units[i].out = false
+        s.mid.state.units[i].at = standing(records, next, u)
+    }
+    // Istoty nowego miejsca pokazują dopiero następne zdarzenia.
+    let locals: Vec<krypta.core.Unit> = []
+    if after.place == there { for i in party..after.units.len() { locals.push(after.units[i].clone()) } }
+    for u in mut locals { u.seen = false }
+    s.mid.state.units.append_move(move locals)
+}
+
+/// Zmienia PW istoty, jeśli jest w widoku.
+fn Story.set_hp(mut s: Story, id: str, hp: i32) {
+    if s.mid.state.find(id) is .Some(i) { s.mid.state.units[i].hp = hp }
+}
+
+fn Story.set_at(mut s: Story, id: str, at: krypta.core.Pos) {
+    if s.mid.state.find(id) is .Some(i) { s.mid.state.units[i].at = at }
+}
+
+/// Zdarzenie numer `i` z `records` zmienia `mid`. Położenie po kroku i PW po ciosie nanosi odtwarzanie, bo
+/// widać je dopiero w trakcie animacji: tu są tylko zmiany, które dzieją się od razu.
+fn Story.shade(mut s: Story, records: [krypta.core.Record], i: u64, after: krypta.core.State) {
+    let here = s.mid.state.place
+    match records[i].event {
+        .BattleStarted => s.mid.state.battle = .Some(krypta.core.Battle { order: [], round: 0 })
+        .BattleWon | .TrailLost => {
+            s.mid.state.battle = .None
+            for u in mut s.mid.state.units { u.calm() }
+        }
+        .RoundStarted { round } => {
+            let order = queue(s.mid.state, after, "")
+            s.mid.state.battle = .Some(krypta.core.Battle { order: move order, round })
+        }
+        .TurnStarted { unit } => {
+            let _ = s.unit(unit, after)
+            let order = queue(s.mid.state, after, unit)
+            let round = if s.mid.state.battle is .Some(b) { b.round } else { 1 }
+            // W kolejce stoją tylko ci, o których wiadomo, że walczą.
+            for k in order { if s.mid.state.units[k].side == .Foes && s.mid.state.units[k].up() { s.mid.state.units[k].stance = .Alert } }
+            let me = s.mid.state.find(unit) ?? 0
+            let turn = order.find_index({ k => k == me }) ?? 0
+            s.mid.state.battle = .Some(krypta.core.Battle { order: move order, round, turn, acting: true })
+        }
+        .Spotted { unit, at, hp, .. } => {
+            let now = later(after, unit)
+            if s.unit(unit, after) is .Some(k) {
+                s.mid.state.units[k].seen = true
+                s.mid.state.units[k].present = true
+                s.mid.state.units[k].out = false
+                s.mid.state.units[k].at = at
+                s.mid.state.units[k].hp = hp
+                if now is .Some(u) && u.up() { s.mid.state.units[k].stance = u.stance }
+            }
+        }
+        .Vanished { unit } => {
+            if s.mid.state.find(unit) is .Some(k) {
+                if s.mid.state.units[k].side == .Party {
+                    s.mid.state.units[k].present = false
+                    s.mid.state.units[k].out = true
+                } else {
+                    s.mid.state.units[k].seen = false
+                }
+            }
+        }
+        .Joined { hero } => {
+            if s.mid.state.find(hero) is .Some(k) && later(after, hero) is .Some(u) {
+                s.mid.state.units[k].calm()
+                s.mid.state.units[k].present = true
+                s.mid.state.units[k].hp = std.num.max(s.mid.state.units[k].hp, 1)
+                s.mid.state.units[k].at = standing(records, i + 1, u)
+            }
+        }
+        .Left { hero } => {
+            if s.mid.state.find(hero) is .Some(k) {
+                s.mid.state.units[k].present = false
+                s.mid.state.units[k].out = false
+            }
+        }
+        .Travelled { place } => s.travel(place, after, records, i + 1)
+        .Threatened { unit, name, tiles } => s.threaten(unit, name, tiles, after)
+        .Helped { target, .. } => if s.mid.state.find(target) is .Some(k) { s.mid.state.units[k].helped = true }
+        .Read { target, .. } => if s.mid.state.find(target) is .Some(k) { s.mid.state.units[k].read = true }
+        .Sensed { unit, stance } => if s.mid.state.find(unit) is .Some(k) { s.mid.state.units[k].stance = stance }
+        .Rigged { at, .. } => s.mid.state.boards[here].wires = [at]
+        .Tripped { at, .. } => s.mid.state.boards[here].wires.retain { wire => wire != at }
+        .Snapped { at } => s.mid.state.boards[here].wires.retain { wire => wire != at }
+        .TorchChanged { unit, lit } => if s.mid.state.find(unit) is .Some(k) { s.mid.state.units[k].torch = lit }
+        .ThingChanged { thing } => s.renew(after, thing, .None)
+        .FireSpread { at } => {
+            s.mid.state.boards[here].fire[s.game.world.grids[here].index(at)] = 1
+            s.renew(after, "", .Some(at))
+        }
+        .FireDied { at } => {
+            s.mid.state.boards[here].fire[s.game.world.grids[here].index(at)] = 0
+            s.renew(after, "", .Some(at))
+        }
+        .Burned { unit, hp, .. } => s.set_hp(unit, hp)
+        .Hurt { unit, hp, .. } => s.set_hp(unit, hp)
+        .Healed { unit, hp } => s.set_hp(unit, hp)
+        .Downed { unit } => s.set_hp(unit, 0)
+        .Raised { unit, .. } => if s.mid.state.find(unit) is .Some(k) {
+            s.mid.state.units[k].hp = 1
+            s.mid.state.units[k].wounds += 1
+        }
+        .Rested { long } => if long {
+            for k in 0..s.game.world.scenario.heroes.len() { s.mid.state.units[k].wounds = after.units[k].wounds }
+        }
+        .TalkEnded => s.mid.state.talk = .None
+        // Ruch, ciosy i czary nanosi odtwarzanie, a resztę pasek pokazuje dopiero po komendzie.
+        .Step { .. } | .Attacked { .. } | .Cast { .. } | .Shoved { .. } | .Charged { .. } | .Launched { .. } | .Risen { .. } | .Dashed { .. }
+        | .Guarded { .. } | .Commanded { .. } | .Held { .. } | .Echoed { .. } | .Slipped { .. } | .Checked { .. } | .Noise { .. } | .Said { .. }
+        | .TalkStarted { .. } | .Remembered { .. } | .GoalAdded { .. } | .GoalDone { .. } | .GoalDropped { .. } | .ClockTicked { .. }
+        | .Supplied { .. } | .LevelReached { .. } | .Learned { .. } | .Controlled { .. } | .Finished { .. } => {}
+    }
+}
+
+/// Zapowiedź i jej koniec. Sprawca, którego drużyna nie widzi, ma w zdarzeniu puste `id`, więc poznaje się go
+/// po polach, a przy odwołaniu po tym, że po komendzie nic już nie zapowiada.
+priv fn Story.threaten(mut s: Story, unit: str, name: str, tiles: Vec<krypta.core.Pos>, after: krypta.core.State) {
+    let author = unit.clone()
+    if author.is_empty() && !tiles.is_empty() {
+        for u in after.units {
+            if !(u.threat is .Some(t) && t.tiles == tiles) { continue }
+            // Dwóch magów może wybrać ten sam krąg: drugi raz mówi o nim ten, który jeszcze milczy.
+            if s.mid.state.find(u.id) is .Some(k) && live(s.mid.state.units[k]) { continue }
+            author = u.id.clone()
+        }
+    }
+    if author.is_empty() && tiles.is_empty() {
+        for u in s.mid.state.units {
+            if u.seen || !live(u) { continue }
+            if later(after, u.id) is .Some(now) && live(now) { continue }
+            author = u.id.clone()
+        }
+    }
+    // Bez sprawcy, bo krąg spadł w tej samej komendzie, nie ma czego zapowiadać: zaraz pokaże to czar.
+    let .Some(k) = s.unit(author, after) else { return }
+    let dice = krypta.core.Dice { count: 0, sides: 6 }
+    s.mid.state.units[k].threat = if tiles.is_empty() { .None } else { .Some(krypta.core.Threat { name: name.clone(), tiles: tiles.clone(), dice }) }
+    if !tiles.is_empty() { s.mid.state.units[k].stance = .Alert }
+}
+
+priv fn live(u: krypta.core.Unit) -> bool { if u.threat is .Some(t) { !t.tiles.is_empty() } else { false } }
+
+/// Zapowiedziany krąg spadł na pola o środku `at`. Gdy zdarzenie nie zdradza sprawcy, a w to samo miejsce
+/// celuje kilku magów, spadł krąg tego, który po komendzie nic już nie zapowiada.
+fn Story.land(mut s: Story, unit: str, at: krypta.core.Pos, after: krypta.core.State) {
+    let found: Option<u64> = .None
+    for i in 0..s.mid.state.units.len() {
+        let u = s.mid.state.units[i]
+        if !unit.is_empty() {
+            if u.id == unit { found = .Some(i) }
+            continue
+        }
+        if u.seen || !(u.threat is .Some(t) && !t.tiles.is_empty() && t.tiles[0] == at) { continue }
+        let still = if later(after, u.id) is .Some(now) { live(now) } else { false }
+        if found is .None || !still { found = .Some(i) }
+    }
+    if found is .Some(i) { s.mid.state.units[i].threat = .None }
+}

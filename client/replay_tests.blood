@@ -1,0 +1,124 @@
+/// Odtwarzanie na losowych grach: zdarzenia same prowadzą obraz dokładnie do stanu po komendzie.
+namespace krypta.client
+
+/// Czym obraz z samych zdarzeń różni się od stanu po komendzie. Pusty tekst to zgodność.
+priv fn drift(mut app: App) -> str {
+    let shades = app.story[0].glance()
+    let mid = app.story[0].view()
+    let kept = app.story[0].mid.state.clone()
+    let after = app.reel.queue[0].after.clone()
+    app.story[0].mid = krypta.core.Play { state: after }
+    let real = app.story[0].glance()
+    let end = app.story[0].view()
+    app.story[0].mid = krypta.core.Play { state: kept.clone() }
+    // Tura kogoś, kogo drużyna wtedy nie widziała, zaczyna się bez zdarzenia.
+    let told = app.reel.queue[0].records.any { r => if r.event is .TurnStarted(unit) { unit == end.current } else { false } }
+    if mid.place != end.place || (told && mid.current != end.current) || mid.round != end.round { return "miejsce albo tura: ${mid.place} ${mid.current} ${mid.round} i ${end.place} ${end.current} ${end.round}" }
+    let a = [who(u) for u in mid.units]
+    let b = [who(u) for u in end.units]
+    a.sort()
+    b.sort()
+    if a != b { return "istoty: ${[x.clone() for x in a if !b.contains(x)]} i ${[x.clone() for x in b if !a.contains(x)]}" }
+    let figures = ["${f.id} ${f.x} ${f.y} ${f.lying}" for f in app.figures]
+    let wanted = ["${u.id} ${u.at.x.to_f32()} ${u.at.y.to_f32()} ${u.hp <= 0}" for u in end.units]
+    figures.sort()
+    wanted.sort()
+    if figures != wanted { return "figurki: $figures i $wanted" }
+    if mid.wires != end.wires { return "linki: ${mid.wires} i ${end.wires}" }
+    for i in 0..app.reel.queue[0].records.len() {
+        let at: Option<(krypta.core.Pos, bool)> = match app.reel.queue[0].records[i].event { .FireSpread(p) => .Some((p, true)), .FireDied(p) => .Some((p, false)), _ => .None }
+        let .Some(fire) = at else { continue }
+        // Ostatnie zdarzenie pola, o ile drużyna nie zmieniła potem miejsca.
+        let later = false
+        for k in i + 1..app.reel.queue[0].records.len() {
+            match app.reel.queue[0].records[k].event { .FireSpread(p) if p == fire.0 => later = true, .FireDied(p) if p == fire.0 => later = true, .Travelled(_) => later = true, _ => {} }
+        }
+        if !later && mid.fires.contains(fire.0) && !fire.1 { return "ogień nie zgasł na ${fire.0.label()}" }
+        if !later && !mid.fires.contains(fire.0) && fire.1 && end.fires.contains(fire.0) { return "ogień nie zajął ${fire.0.label()}" }
+    }
+    // Kroki idą na ekranie równo, a w rdzeniu po kolei, więc obraz może jeszcze nie znać pola, które ktoś minął
+    // wzrokiem w połowie. Nie wolno mu znać więcej ani widzieć czego innego.
+    let grid = app.story[0].game.world.grids[app.story[0].mid.state.place]
+    // Co zmieniło się poza wzrokiem drużyny, o tym nie ma zdarzenia: widok mówi o tym dopiero po komendzie.
+    for i in 0..end.things.len() {
+        let t = end.things[i]
+        if real[grid.index(t.at)] != .Visible { continue }
+        let found = mid.things.find_index { x => x.id == t.id }
+        let .Some(k) = found else { return "brak rzeczy ${t.id}" }
+        if mid.things[k].lit != t.lit || mid.things[k].open != t.open || mid.things[k].at != t.at || mid.things[k].locked != t.locked { return "rzecz ${t.id}" }
+    }
+    for t in mid.things { if !t.flammable && real[grid.index(t.at)] == .Visible && !end.things.any({ x => x.id == t.id }) { return "rzecz ${t.id} powinna zniknąć" } }
+    // Znicz albo ogień, który zmienił się poza wzrokiem, świeci na ekranie po staremu do końca komendy.
+    for i in 0..kept.boards[kept.place].things.len() {
+        let old = kept.boards[kept.place].things[i]
+        let new = app.reel.queue[0].after.boards[kept.place].things[i]
+        if (old.lit && !old.gone) != (new.lit && !new.gone) { return "" }
+    }
+    let here = kept.place
+    for i in 0..shades.len() { if (kept.boards[here].fire[i] > 0) != (app.reel.queue[0].after.boards[here].fire[i] > 0) { return "" } }
+    for i in 0..shades.len() {
+        if (shades[i] == .Visible) != (real[i] == .Visible) || (real[i] == .Unknown && shades[i] != .Unknown) { return "mgła na ${grid.pos(i).label()}: ${shades[i]} i ${real[i]}" }
+    }
+    ""
+}
+
+priv fn who(u: krypta.core.UnitView) -> str { "${u.id} ${u.at.label()} ${u.hp}/${u.max_hp} pochodnia:${u.torch} zapowiedź:${u.threat is .Some(_)}" }
+
+/// Odtwarza wszystko, co czeka, przeskakując w czasie, i sprawdza zgodność tuż przed końcem każdej komendy.
+priv fn play_through(mut r: Rig, mut checked: u64) -> str {
+    while r.app.reel.busy() {
+        if move std.mem.take(mut r.app.reel.beat) is .Some(beat) {
+            r.app.speech.clear()
+            let before = beat.age
+            beat.age = 1000.0
+            r.app.progress(mut beat, before)
+            // Wystrzał dopiero wtedy mówi, kiedy pocisk doleci.
+            beat.age = 2000.0
+            r.app.progress(mut beat, 1000.0)
+            r.app.conclude(beat)
+            continue
+        }
+        if r.app.reel.next >= r.app.reel.queue[0].records.len() {
+            let found = drift(mut r.app)
+            if !found.is_empty() { return found }
+            checked += 1
+        }
+        r.app.begin()
+        r.obey()
+    }
+    ""
+}
+
+priv fn wander(scenario: krypta.core.Scenario, seed: u32, commands: u32, mut checked: u64) -> str {
+    let r = Rig.new([scenario.clone()], true)
+    r.boot()
+    r.start(scenario.id, krypta.core.Setup { seed })
+    r.deliver()
+    r.settle()
+    let mind = krypta.core.Mind.new(r.server.story[0].game.world, seed)
+    let dice = krypta.core.Rng.new(seed)
+    for _ in 0..commands {
+        let command = any_command(r.server.story[0].game, mut mind, mut dice)
+        if r.play(command) is .Refused(_) { continue }
+        r.deliver()
+        let wrong = play_through(mut r, mut checked)
+        if !wrong.is_empty() { return "ziarno $seed, $command: $wrong" }
+        if r.shown() != r.served() || r.app.wire.phase != .Live { return "ziarno $seed, $command: rozjazd ze stołem" }
+        if !r.server.story[0].game.state.ending.is_empty() { break }
+    }
+    ""
+}
+
+test "zdarzenia same prowadzą figurki, PW, mgłę i rzeczy do stanu po komendzie: opowieść ze wszystkim" (seed: u64) {
+    let checked: u64 = 0
+    for i in 0..4u32 { assert wander(zoo(), seed.to_u32() * 10 + i, 60, mut checked) == "" }
+    assert checked > 60
+}
+
+test "zdarzenia same prowadzą figurki, PW, mgłę i rzeczy do stanu po komendzie: misja" (seed: u64) {
+    provide { std.sys.Host } {
+        let checked: u64 = 0
+        for i in 0..3u32 { assert wander(mission()?, seed.to_u32() * 10 + i, 60, mut checked) == "" }
+        assert checked > 30
+    }
+}

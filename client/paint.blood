@@ -1,0 +1,316 @@
+/// Z widoku na scenę i na stronę: plansza, mgła, obszary, kursor, HTML i znaczniki.
+namespace krypta.client
+
+priv fn tile_of(t: krypta.core.Tile) -> krypta.stage.Tile { match t { .Wall => .Wall, .Floor => .Floor, .Rubble => .Rubble } }
+
+/// Rzeczy widoku jako rzeczy sceny. Schody w głąb i w górę rozróżnia mapa zejścia.
+priv fn props(v: krypta.core.View, things: [krypta.core.Thing]) -> Vec<krypta.stage.Thing> {
+    let depth = -1
+    for s in v.stops { if s.here { depth = s.depth } }
+    let out: Vec<krypta.stage.Thing> = []
+    for t in v.things {
+        let kind: krypta.stage.Prop = match t.kind {
+            .Crates => .Crates, .Barrel => .Barrel, .Oil => .Oil, .Web => .Web, .Door => .Door, .Brazier => .Brazier, .Chest => .Chest
+            .Tomb => .Tomb, .Lever => .Lever, .Altar => .Altar, .Inscription => .Inscription
+            .Stairs => {
+                let to = if things.find_index({ x => x.id == t.id }) is .Some(i) { things[i].to.clone() } else { "" }
+                if v.stops.any({ s => s.place == to && s.depth < depth }) { .StairsUp } else { .StairsDown }
+            }
+        }
+        out.push(krypta.stage.Thing { kind, at: cell(t.at), lit: t.lit, open: t.open, burning: t.burning })
+    }
+    for at in v.wires { out.push(krypta.stage.Thing { kind: .Rope, at: cell(at) }) }
+    out
+}
+
+/// Liczy widok od nowa i przenosi go na planszę. Figurki rusza osobno `muster` albo odtwarzanie.
+fn App.look(mut app: App) {
+    app.moved = false
+    app.dim = false
+    app.dirty = true
+    if app.story.is_empty() { return }
+    // Mgła idzie przed widokiem, bo od niej zależy, które rzeczy drużyna zna.
+    let shades = app.story[0].glance()
+    let v = app.story[0].view()
+    let place = app.story[0].mid.state.place
+    let tiles = [tile_of(t) for t in app.story[0].looks()]
+    let things = props(v, app.story[0].mid.state.boards[place].things)
+    if app.placed != .Some(place) {
+        let grid = app.story[0].game.world.grids[place]
+        app.stage.open(krypta.stage.Board { w: grid.w, h: grid.h, tiles: move tiles, dark: v.dark }, things)
+        app.placed = .Some(place)
+        app.figures.clear()
+        app.corpses.clear()
+    } else {
+        app.stage.retile(tiles)
+    }
+    app.stage.set_things(things, [cell(at) for at in v.fires])
+    app.stage.set_fog([match s { .Unknown => 0u8, .Remembered => 1u8, .Visible => 2u8 } for s in shades])
+    app.stage.set_light([if lit { 255u8 } else { 0u8 } for lit in app.story[0].lit()])
+    app.show(move v)
+}
+
+/// Nowy widok dla paska i napisów. Czynności sprzed komendy pasują do niego tylko, dopóki trwa ta sama tura.
+priv fn App.show(mut app: App, move v: krypta.core.View) {
+    let same = if app.scene.view is .Some(old) { old.mode == v.mode && old.current == v.current && old.place == v.place } else { false }
+    app.frame.legal = if same { app.scene.legal.clone() } else { [] }
+    app.frame.view = .Some(move v)
+}
+
+/// Raz na klatkę: widok po ostatnich zdarzeniach, obszary i HTML.
+fn App.refresh(mut app: App) {
+    if app.dim { app.look() } else if app.moved {
+        app.moved = false
+        app.dirty = true
+        if !app.story.is_empty() { let v = app.story[0].view(); app.show(move v) }
+    }
+    if !app.dirty { return }
+    app.dirty = false
+    if app.frame.view is .Some(v) { for u in v.units.clone() { app.dress(u) } }
+    app.mark()
+    if app.ready { app.publish() }
+}
+
+// --- Obszary -------------------------------------------------------------------------------
+
+/// Zasięgi, droga, cele i kręgi z tego, co gracz trzyma w ręku i na co patrzy.
+priv fn App.mark(mut app: App) {
+    let kinds: [krypta.stage.Region; 9] = [.Move, .Range, .Danger, .Area, .Friend, .Path, .Threat, .Burning, .Flammable]
+    let cells: Vec<Vec<krypta.stage.Cell>> = []
+    for _ in kinds { cells.push([]) }
+    let noise: Option<(krypta.stage.Cell, f32)> = .None
+    let rings: Vec<(krypta.stage.Cell, f32)> = []
+    let cursor: Option<krypta.stage.Cell> = .None
+    let heard: Vec<str> = []
+    if app.frame.view is .Some(v) && app.at_table() && v.mode != .Over {
+        for u in v.units {
+            if u.threat is .Some(t) { for at in t.tiles { cells[6].push(cell(at)) } }
+            if v.dark && u.torch && u.side == .Party { rings.push((cell(u.at), 5.0)) }
+        }
+        for t in v.threats { for at in t.tiles { cells[6].push(cell(at)) } }
+        for at in v.fires { cells[7].push(cell(at)) }
+        if !app.reel.busy() && app.frame.desk.screen is .Table { play: held } && v.mode != .Talk {
+            let play = krypta.desk.in_turn(v, held)
+            for id in krypta.desk.kindling(v, app.frame.legal, play) { if v.things.find_index({ t => t.id == id }) is .Some(i) { cells[8].push(cell(v.things[i].at)) } }
+            app.aim(v, play, mut cells)
+            if app.earshot(v, play) is .Some(ring) {
+                noise = .Some((cell(ring.0), ring.1.to_f32()))
+                heard = app.story[0].game.hearers(ring.0, ring.1)
+            }
+            if app.keys && play.cursor is .Some(at) { cursor = .Some(cell(at)) }
+        }
+        if !app.reel.busy() {
+            app.stage.set_acting(if v.mode == .Battle { v.current.clone() } else if app.frame.desk.screen is .Table { play } { play.leader.clone() } else { "" })
+        }
+    }
+    for i in 0..kinds.len() { app.stage.mark(kinds[i], cells[i]) }
+    app.stage.set_noise(noise)
+    app.stage.set_torch_rings(rings)
+    app.stage.set_cursor(cursor)
+    app.frame.heard = move heard
+}
+
+/// Obszary jednej ręki: ruch w walce, pola narzędzia, wrogowie w zasięgu, droga i obszar czaru.
+priv fn App.aim(app: App, v: krypta.core.View, play: krypta.desk.Play, mut cells: Vec<Vec<krypta.stage.Cell>>) {
+    let g = app.story[0].game
+    if app.frame.desk.heading(app.scene) is .Some(way) {
+        let path = g.path(way.0, way.1)
+        for i in 1..std.num.max(path.len(), 1) { cells[5].push(cell(path[i])) }
+    }
+    if play.aim is .Glance { action } && action is .Cast { unit, at } {
+        for spot in g.blast(unit, at) {
+            cells[3].push(cell(spot))
+            if v.units.any({ u => u.side == .Party && u.at == spot }) { cells[4].push(cell(spot)) }
+        }
+    }
+    let .Some(li) = krypta.desk.hand(v, app.frame.legal, play.leader) else { return }
+    let l = app.frame.legal[li]
+    if play.tool is .Some(tool) {
+        match tool {
+            .Cast => for at in l.aims { cells[1].push(cell(at)) }
+            .Throw => for at in app.scene.throws { cells[1].push(cell(at)) }
+            .Trick { talent: .Tripwire } => for at in app.scene.snares { cells[1].push(cell(at)) }
+            _ => {}
+        }
+    } else if v.mode == .Battle {
+        for m in l.moves { cells[0].push(cell(m.to)) }
+    }
+    if play.tool.is_none() && v.mode != .Battle { return }
+    for d in l.deeds {
+        if !d.reason.is_empty() { continue }
+        let fits = if play.tool is .Some(tool) { krypta.desk.fits(tool, d.action) } else { d.action is .Attack { .. } }
+        if !fits { continue }
+        let target = krypta.desk.aimed_unit(d.action)
+        let .Some(i) = v.units.find_index({ u => u.id == target }) else { continue }
+        // Pomoc nie jest zagrożeniem, więc towarzysz dostaje inny wzór.
+        let at = cell(v.units[i].at)
+        let kind = if v.units[i].side == .Party { 1u64 } else { 2u64 }
+        if !cells[kind].contains(at) { cells[kind].push(at) }
+    }
+}
+
+/// Krąg hałasu poza walką: kamyk, którym gracz celuje, krok na wskazane pole albo krok z miejsca, gdy obok
+/// ktoś śpi lub czuwa.
+priv fn App.earshot(app: App, v: krypta.core.View, play: krypta.desk.Play) -> Option<(krypta.core.Pos, i32)> {
+    if v.mode != .Explore || v.safe { return .None }
+    let g = app.story[0].game
+    let together = play.formation == .Together
+    if play.aim is .Glance { action } {
+        match action {
+            .Throw { at, .. } => return .Some((at, 5))
+            .Move { unit, to } | .March { unit, to } => {
+                let loud = g.step_noise(unit, to, together)
+                return if loud > 0 { .Some((to, loud)) } else { .None }
+            }
+            _ => {}
+        }
+    }
+    if !v.units.any({ u => u.side == .Foes && u.stance is .Asleep | .Watching | .Wary }) { return .None }
+    let .Some(i) = v.units.find_index({ u => u.id == play.leader }) else { return .None }
+    let loud = g.step_noise(play.leader, v.units[i].at, together)
+    if loud > 0 { .Some((v.units[i].at, loud)) } else { .None }
+}
+
+// --- HTML ----------------------------------------------------------------------------------
+
+/// Obszary, których treść się zmieniła, i znaczniki strony.
+priv fn App.publish(mut app: App) {
+    let reading = if app.frame.desk.screen is .Table { play } { play.panel is .Some(.Journal { .. }) } else { false }
+    app.frame.log = if reading { app.journal() } else { [] }
+    let regions = krypta.hud.regions(app.frame)
+    regions.push(krypta.hud.Region { id: "floats", html: krypta.hud.floats([f.float.clone() for f in app.floats]) })
+    if app.html.is_empty() { app.html = ["" for _ in regions] }
+    let changed = false
+    let marks = krypta.hud.marks(app.frame)
+    // Znaczniki idą pierwsze, bo od nich zależy układ obszarów.
+    for i in 0..marks.len() {
+        if i < app.marks.len() && app.marks[i] == marks[i] { continue }
+        changed = true
+        app.acts.push(.Mark { name: marks[i].name.clone(), value: marks[i].value.clone() })
+    }
+    app.marks = move marks
+    for i in 0..regions.len() {
+        if app.html[i] == regions[i].html { continue }
+        changed = true
+        app.html[i] = regions[i].html.clone()
+        app.acts.push(.Html { id: regions[i].id.clone(), html: regions[i].html.clone() })
+    }
+    app.tags = krypta.hud.tags(app.frame)
+    if changed { app.sizes.clear() }
+}
+
+/// Czy strona ma zmierzyć napisy i zasłony: po każdej zmianie treści i rozmiaru.
+pub fn App.unmeasured(app: App) -> bool { app.ready && app.sizes.is_empty() }
+
+/// Ile napisów i liczb trzeba zmierzyć.
+pub fn App.label_count(app: App) -> u64 { app.tags.len() }
+
+pub fn App.float_count(app: App) -> u64 { app.floats.len() }
+
+/// Pomiar strony: szerokość i wysokość każdego napisu, każdej liczby, a potem brzegi zasłon.
+pub fn App.measured(mut app: App, numbers: [f32]) {
+    app.sizes.clear()
+    app.walls.clear()
+    let k = (app.tags.len() + app.floats.len()) * 2
+    for i in 0..k / 2 { app.sizes.push(if i * 2 + 1 < numbers.len() { krypta.stage.Spot { x: numbers[i * 2], y: numbers[i * 2 + 1] } } else { krypta.stage.Spot { x: 0.0, y: 0.0 } }) }
+    // Pusty pomiar też jest pomiarem.
+    if app.sizes.is_empty() { app.sizes.push(krypta.stage.Spot { x: 0.0, y: 0.0 }) }
+    while k + 3 < numbers.len() {
+        app.walls.push(Rect { left: numbers[k], top: numbers[k + 1], right: numbers[k + 2], bottom: numbers[k + 3] })
+        k += 4
+    }
+    let covered = if app.at_table() { cover(app.walls, app.screen.x, app.screen.y) } else { krypta.stage.Spot { x: 0.0, y: 0.0 } }
+    app.stage.camera.set_cover(covered.x, covered.y)
+}
+
+/// Miejsca napisów w tej klatce, w kolejności elementów `labels`.
+pub fn App.label_places(app: App) -> Vec<Option<krypta.stage.Spot>> {
+    let list: Vec<Sticker> = []
+    for i in 0..app.tags.len() {
+        let over = match app.tags[i].anchor {
+            .Unit { id } => app.stage.head(id)
+            .Thing { id } => {
+                let at: Option<krypta.stage.Spot> = .None
+                if app.frame.view is .Some(v) && v.things.find_index({ t => t.id == id }) is .Some(k) {
+                    at = app.stage.project(v.things[k].at.x.to_f32(), v.things[k].at.y.to_f32(), 1.6)
+                }
+                at
+            }
+            .Tile { at } => app.stage.project(at.x.to_f32(), at.y.to_f32(), 0.3)
+        }
+        let size = if i < app.sizes.len() { app.sizes[i] } else { krypta.stage.Spot { x: 0.0, y: 0.0 } }
+        list.push(Sticker { width: size.x, height: size.y, over, weight: app.tags[i].weight })
+    }
+    arrange(list, app.walls, app.screen.x, app.screen.y)
+}
+
+// --- Wejście z planszy -------------------------------------------------------------------------
+
+pub fn App.resize(mut app: App, width: f32, height: f32, ratio: f32) {
+    app.screen = krypta.stage.Spot { x: std.f32.max(width, 1.0), y: std.f32.max(height, 1.0) }
+    app.stage.resize(width, height, ratio)
+    app.sizes.clear()
+}
+
+/// Wskaźnik na planszy. Obrót i przesuwanie robi scena, a stół dowiaduje się o wskazaniach i kliknięciach.
+pub fn App.touch(mut app: App, phase: krypta.stage.Phase, id: i32, x: f32, y: f32, button: u32, finger: bool) {
+    let target = app.stage.camera.target
+    let touch = app.stage.touch(phase, id, x, y, button, finger)
+    if app.stage.camera.target.x != target.x || app.stage.camera.target.z != target.z { app.loose = true }
+    if !app.ready { return }
+    match touch {
+        .Hover { .. } => {
+            app.keys = false
+            app.feed(.Hover { at: app.pick(x, y) })
+        }
+        .Tap { button: 0, .. } => {
+            app.keys = false
+            app.feed(.Press { at: app.pick(x, y), pointer: if finger { .Touch } else { .Mouse } })
+        }
+        .Tap { .. } | .Nothing => {}
+    }
+}
+
+/// Mysz zjechała z planszy.
+pub fn App.leave(mut app: App) { if app.ready { app.feed(.Hover {}) } }
+
+priv fn App.pick(app: App, x: f32, y: f32) -> Option<krypta.core.Pos> {
+    if app.story.is_empty() { return .None }
+    let .Some(c) = app.stage.pick(x, y) else { return .None }
+    .Some(krypta.core.Pos { x: c.x, y: c.y })
+}
+
+/// Co stało się z klawiszem i gdzie był wtedy fokus.
+@derive(Copy, Eq, Show)
+pub struct Stroke {
+    pub down: bool
+    /// Powtórka przytrzymanego klawisza.
+    pub repeat: bool = false
+    /// Fokus stoi na przycisku.
+    pub button: bool = false
+}
+
+/// Klawisz. Zwraca `true`, gdy gra go wzięła i przeglądarka nie ma już nic z nim robić.
+pub fn App.key(mut app: App, code: str, stroke: Stroke) -> bool {
+    let repeat = stroke.repeat
+    let button = stroke.button
+    if !stroke.down {
+        let _ = app.stage.key(code, false)
+        return false
+    }
+    // Przytrzymany Enter klikałby przycisk raz za razem, a Spacja nie znaczy w grze nic.
+    if code == "Space" || (button && repeat && code is "Enter" | "NumpadEnter") { return true }
+    let free = app.ready && app.at_table() && krypta.hud.uncovered(app.frame)
+    if free && app.stage.key(code, true) {
+        if code is "KeyW" | "KeyS" | "KeyA" | "KeyD" { app.loose = true }
+        return true
+    }
+    let .Some(key) = krypta.desk.Key.from_code(code) else { return false }
+    if !app.ready { return false }
+    let arrow = key is .Left | .Right | .Up | .Down
+    // Poza planszą strzałki przewijają stronę, a Enter na przycisku naciska go przeglądarka.
+    if (arrow && !free) || (button && key == .Enter) { return false }
+    if arrow { app.keys = true }
+    app.feed(.Key { key, focus: if button { .Button } else { .Page }, repeat })
+    true
+}

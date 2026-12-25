@@ -1,0 +1,54 @@
+/// Modele i obrazki: najpierw to, co widać w pierwszym miejscu, reszta w tle.
+namespace krypta.client
+
+const CASTS: [krypta.stage.Cast; 8] = [.Fighter, .Wizard, .Rogue, .Villager, .Skeleton, .SkeletonArcher, .SkeletonMage, .SkeletonCaptain]
+
+struct Files {
+    /// Wiadomo już, czy jest serwer i czy jest gra: bez tego przycisk „Kontynuuj” doskakiwałby po chwili.
+    met: bool = false
+    asked: Vec<str> = []
+    here: Vec<str> = []
+}
+
+/// Wszystkie szkielety mają wspólny obrazek.
+priv fn picture(cast: krypta.stage.Cast) -> str {
+    match cast { .SkeletonArcher | .SkeletonMage | .SkeletonCaptain => "skeleton", _ => cast.file() }
+}
+
+priv fn Files.ask(mut f: Files, model: str, picture: str) -> Option<Act> {
+    if f.asked.contains(model) { return .None }
+    f.asked.push(model.clone())
+    .Some(.Load { names: "assets/models/$picture.png assets/models/$model.kmod" })
+}
+
+fn Files.arrived(mut f: Files, name: str) { f.here.push(name.replace(".kmod", "")) }
+
+/// Pliku nie ma. Gra idzie bez tej figurki, a zapyta o nią znowu, gdy będzie jej potrzebować.
+fn Files.lost(mut f: Files, name: str) {
+    for cast in CASTS { if name.ends_with("/${cast.file()}.kmod") || name.ends_with("/${picture(cast)}.png") { f.asked.retain { x => x != cast.file() } } }
+}
+
+/// Wygląd istoty.
+fn cast_of(kind: krypta.core.Kind) -> krypta.stage.Cast {
+    match kind {
+        .Fighter => .Fighter, .Wizard => .Wizard, .Rogue => .Rogue, .Villager => .Villager, .Skeleton => .Skeleton
+        .SkeletonArcher => .SkeletonArcher, .SkeletonMage => .SkeletonMage, .SkeletonCaptain => .SkeletonCaptain
+    }
+}
+
+/// Prosi o brakujące pliki i chowa ekran wczytywania, gdy są już te, bez których nie ma czego pokazać.
+fn App.fetch(mut app: App) {
+    // Drużyna jest na ekranie w każdej misji, więc jej modele idą od razu.
+    let wanted: Vec<krypta.stage.Cast> = [.Fighter, .Wizard, .Rogue]
+    for f in app.figures { if !wanted.contains(f.cast) { wanted.push(f.cast) } }
+    if app.files.ask("board", "board") is .Some(act) { app.acts.push(act) }
+    for cast in wanted { if app.files.ask(cast.file(), picture(cast)) is .Some(act) { app.acts.push(act) } }
+    if !app.ready {
+        if !app.files.met || !app.files.here.contains("board") || wanted.any({ c => !app.files.here.contains(c.file()) }) { return }
+        app.ready = true
+        app.dirty = true
+        app.acts.push(.Ready)
+        return
+    }
+    for cast in CASTS { if app.files.ask(cast.file(), picture(cast)) is .Some(act) { app.acts.push(act) } }
+}

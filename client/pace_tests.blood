@@ -1,0 +1,270 @@
+/// Tempo: kto na co czeka, co idzie równo i co przepada przy zaległościach.
+namespace krypta.client
+
+/// Ile sekund odtwarza się to, co jest w kolejce, klatkami po `dt`.
+priv fn lasts(mut r: Rig, dt: f32) -> f32 {
+    let time: f32 = 0.0
+    while r.app.reel.busy() && time < 60.0 {
+        r.tick(dt)
+        time += dt
+    }
+    time
+}
+
+priv fn step(unit: str, from: krypta.core.Pos, to: krypta.core.Pos) -> krypta.core.Event { .Step { unit: unit.clone(), from, to } }
+
+priv fn corridor() -> Vec<krypta.core.Event> {
+    let out: Vec<krypta.core.Event> = []
+    for i in 0..8i32 {
+        out.push(step("bran", at(1 + i, 7), at(2 + i, 7)))
+        out.push(.Noise { at: at(2 + i, 7), loud: 3 })
+        out.push(step("ilsa", at(i, 7), at(1 + i, 7)))
+        out.push(step("mira", at(i, 6), at(1 + i, 6)))
+    }
+    out
+}
+
+test "towarzysze idą równo z prowadzącym, a marsz nie staje na polach i nie zależy od liczby klatek" {
+    for dt in [0.004f32, 0.016, 0.05, 0.1] {
+        let r = seated(1)
+        r.show(corridor())
+        let last: f32 = 0.0
+        let time: f32 = 0.0
+        let slow: u32 = 0
+        while r.app.reel.busy() {
+            r.tick(dt)
+            time += dt
+            let .Some(b) = r.app.figure("bran") else { assert false; return }
+            let .Some(m) = r.app.figure("mira") else { assert false; return }
+            if r.app.reel.busy() {
+                // Mira jest zawsze o to samo pole za Branem, w każdej klatce.
+                assert std.f32.abs(r.app.figures[b].x - r.app.figures[m].x - 1.0) < 0.001
+                if last > 1.0 && r.app.figures[b].x - last < dt / STEP * 0.99 { slow += 1 }
+                last = r.app.figures[b].x
+            }
+        }
+        assert slow == 0
+        // Osiem pól prosto, bez przerw między nimi.
+        assert "$dt ${std.f32.abs(time - 8.0 * STEP) <= dt * 1.5 + 0.01}" == "$dt true"
+    }
+}
+
+test "tempo 2× skraca wszystko o połowę" {
+    let r = seated(1)
+    r.show(corridor())
+    let single = lasts(mut r, 0.01)
+    r.app.frame.desk.settings.pace = .Double
+    r.show(corridor())
+    let double = lasts(mut r, 0.01)
+    assert std.f32.abs(single - 2.0 * double) < 0.05
+}
+
+test "po długiej klatce nic nie przepada: nadwyżka przechodzi na następne zdarzenia" {
+    let r = seated(1)
+    r.show([.TurnStarted { unit: "bran" }, .TurnStarted { unit: "ilsa" }, .TurnStarted { unit: "mira" }])
+    // 3 razy 0,28 s.
+    assert std.f32.abs(lasts(mut r, 0.1) - 0.9) < 0.01
+}
+
+test "ponad 80 zaległych zdarzeń: przeskok do końca bez dymków, dźwięków i figurek z połowy" {
+    let r = seated(3)
+    r.play(.Direct { effects: [.Say { who: "bran", text: "Stać!" }, .Play { scene: "mowa-i-gosc" }] })
+    r.run(0.3)
+    assert r.app.reel.busy() && r.app.frame.said.is_some()
+    r.sounds.clear()
+    let sent: u32 = 0
+    while r.app.reel.busy() && sent < 200 {
+        r.play(.Direct { effects: [.Say { who: "Narrator", text: "Wiersz $sent." }] })
+        r.deliver()
+        sent += 1
+    }
+    assert sent > 60 && sent <= 81 && r.app.speech.lines.is_empty()
+    r.tick(0.01)
+    assert r.shown() == r.served() && r.agrees() == "" && r.sounds.is_empty() && r.app.floats.is_empty() && r.app.corpses.is_empty()
+    r.click("tool-journal")
+    r.tick(0.01)
+    // Dziennik ma wszystko, także to, czego nie było widać.
+    for line in ["Bran: „Stać!”", "Narrator: „Wiersz 0.”", "Narrator: „Wiersz 60.”"] { assert r.part("sheet").contains(line) }
+}
+
+test "długa własna komenda nie jest zaległością" {
+    let r = seated(1)
+    let long = corridor()
+    for _ in 0..4 { long.append_move(corridor()) }
+    r.show(long)
+    r.tick(0.01)
+    assert long.len() > 100 && r.app.reel.busy()
+}
+
+// --- Kość -------------------------------------------------------------------------------------
+
+/// Nowa gra, w której drużyna stoi przy skrzyni z zamkiem.
+priv fn begun_at_chest() -> Rig {
+    let place = zoo()
+    place.places[0].entries[0].at = at(9, 1)
+    let r = Rig.new([place], true)
+    r.boot()
+    r.click("start-new")
+    r.settle()
+    r
+}
+
+test "własny rzut: kość toczy się na karcie, dopiero potem widać skutek, a stół dostaje Table na końcu" {
+    let r = begun_at_chest()
+    r.click("aim-use-unlock-skrzynia")
+    r.tick(0.02)
+    r.sounds.clear()
+    r.click("card-roll")
+    r.tick(0.02)
+    r.tick(0.02)
+    assert "${r.part("card").contains("Kość się toczy.")} ${r.sounds}" == "true [Cue.Click, Cue.DiceRoll]"
+    r.run(0.4)
+    assert r.part("card").contains("Kość się toczy.") && !r.sounds.contains(.DiceLand)
+    r.run(0.4)
+    assert r.part("card").contains("card-result") && r.sounds.contains(.DiceLand) && r.app.reel.busy()
+    r.settle()
+    assert r.part("card").contains("card-result") && r.agrees() == "" && r.app.frame.desk.sent.is_none()
+}
+
+test "cudzy rzut nie czeka na kartę" {
+    let r = begun_at_chest()
+    r.sounds.clear()
+    let near = ""
+    for u in r.app.story[0].game.view(.Party).units { if u.side == .Party && u.at.dist(at(10, 1)) == 1 { near = u.id.clone() } }
+    assert r.play(.Act(.Use { unit: near, thing: "skrzynia", verb: .Unlock })) is .Done(_)
+    r.tick(0.02)
+    r.tick(0.02)
+    assert !r.sounds.contains(.DiceRoll) && r.sounds.contains(.DiceLand) && r.part("card").is_empty()
+}
+
+// --- Dymki ------------------------------------------------------------------------------------
+
+test "kwestia na końcu komendy jest dymkiem, ale nie trzyma gracza; w środku czeka na nią reszta" {
+    let r = seated(3)
+    r.play(.Direct { effects: [.Play { scene: "mowa" }] })
+    r.run(0.15)
+    assert !r.app.reel.busy() && r.part("bubble").contains("Coś skrzypi.")
+    r.run(2.5)
+    assert r.part("bubble").contains("Słyszę.")
+    r.settle()
+    assert r.part("bubble").is_empty()
+    r.play(.Direct { effects: [.Play { scene: "mowa-i-gosc" }] })
+    r.run(0.5)
+    assert r.app.reel.busy() && r.part("bubble").contains("Ziemia drży.") && r.app.figure("gosc").is_none()
+    r.settle()
+    assert r.agrees() == ""
+}
+
+test "dymek, który czeka na kliknięcie, znika po Dalej, a poza stołem niczego nie zatrzymuje" {
+    let r = seated(3)
+    r.app.frame.desk.settings.hold = true
+    r.play(.Direct { effects: [.Play { scene: "mowa-i-gosc" }] })
+    r.run(12.0)
+    assert r.app.reel.busy() && r.part("bubble").contains("Ziemia drży.")
+    r.click("bubble-next")
+    r.run(2.5)
+    assert r.part("bubble").contains("Uwaga!") && !r.app.reel.busy()
+    r.click("bubble-next")
+    r.settle()
+    assert r.part("bubble").is_empty()
+    r.play(.Direct { effects: [.Play { scene: "mowa-i-gosc" }] })
+    r.click("tool-menu")
+    r.tick(0.02)
+    r.click("menu-home")
+    r.settle()
+    assert !r.app.reel.busy()
+}
+
+test "ostatnia odpowiedź w rozmowie zamyka ją od razu, a jej skutek stoi w dymku" {
+    let r = seated(3)
+    r.play(.Direct { effects: [.Play { scene: "pytanie" }] })
+    r.settle()
+    assert r.part("talk").contains("Kto idzie?") && r.part("bubble").is_empty()
+    r.click("choice-0")
+    r.run(0.2)
+    // Rozmowa trwa, więc odpowiedź jest na jej ekranie, a nie w dymku.
+    assert r.part("talk").contains("To dobrze.") && r.app.speech.lines.is_empty()
+    r.settle()
+    r.click("choice-0")
+    r.run(0.2)
+    assert r.part("talk").is_empty() && r.part("bubble").contains("Bywajcie.")
+}
+
+test "kwestie otwarcia nowej gry są dymkami na gotowej planszy" {
+    provide { std.sys.Host } {
+        let r = Rig.new([mission()?], true)
+        r.boot()
+        r.click("start-new")
+        r.run(0.3)
+        assert r.part("bubble").contains("Krata. Zamek stary") && r.agrees() == "" && r.app.frame.desk.sent.is_none()
+    }
+}
+
+// --- Kamera, dźwięk i klawisze -------------------------------------------------------------------
+
+test "kamera idzie za działającym, dopóki gracz jej nie przesunie, a nowa tura ją oddaje" {
+    let r = seated(1)
+    r.show([.TurnStarted { unit: "bran" }])
+    r.tick(0.01)
+    assert r.app.stage.camera.goal.is_some() && !r.app.loose
+    r.settle()
+    r.app.touch(.Down, 1, 500.0, 500.0, 2, false)
+    r.app.touch(.Move, 1, 560.0, 500.0, 2, false)
+    r.app.touch(.Up, 1, 560.0, 500.0, 2, false)
+    assert r.app.loose
+    let x = r.app.stage.camera.target.x
+    r.show([step("bran", at(2, 7), at(3, 7)), step("bran", at(3, 7), at(4, 7))])
+    r.settle()
+    assert r.app.stage.camera.target.x == x
+    // Sam obrót nie przesuwa kamery.
+    r.show([.TurnStarted { unit: "ilsa" }])
+    r.settle()
+    r.app.touch(.Down, 1, 500.0, 500.0, 0, false)
+    r.app.touch(.Move, 1, 560.0, 500.0, 0, false)
+    r.app.touch(.Up, 1, 560.0, 500.0, 0, false)
+    assert !r.app.loose
+}
+
+test "głośność zero to cisza, a bez gestu gracza nie słychać nic" {
+    let r = Rig.new([zoo()], true)
+    r.app.tell("shown", "")
+    r.settle()
+    r.click("start-new")
+    r.settle()
+    assert r.sounds.is_empty() && r.beds.len() == 0
+    r.app.tell("gesture", "")
+    r.click("act-torch")
+    r.settle()
+    assert r.sounds.contains(.Click) && r.sounds.contains(.Ignite) && r.beds.lookup("bed_crypt") == .Some(loudness(3))
+    r.app.frame.desk.settings.volume = 0
+    r.sounds.clear()
+    r.click("act-torch")
+    r.settle()
+    assert r.sounds.is_empty() && r.beds.lookup("bed_crypt") == .Some(0.0)
+}
+
+test "tło: kaplica, krypta i walka" {
+    let r = seated(1)
+    r.run(0.5)
+    assert (r.beds.lookup("bed_crypt") ?? 0.0) > 0.0 && (r.beds.lookup("bed_chapel") ?? 0.0) == 0.0
+    r.play(.Direct { effects: [.Play { scene: "dwa-razy" }] })
+    r.settle()
+    r.run(0.5)
+    assert (r.beds.lookup("bed_chapel") ?? 0.0) > 0.0 && (r.beds.lookup("bed_crypt") ?? 0.0) == 0.0
+    let fight = seated(1)
+    fight.play(.Direct { effects: [.Play { scene: "kapitan" }] })
+    fight.settle()
+    fight.run(0.5)
+    assert fight.app.frame.view is .Some(v) && v.mode == .Battle && (fight.beds.lookup("bed_battle") ?? 0.0) > 0.0
+}
+
+test "klawisze: przytrzymany Enter i Spacja nie naciskają przycisku, a strzałki przewijają arkusz" {
+    let r = begun(true)
+    let press = Stroke { down: true }
+    assert r.app.key("Enter", Stroke { down: true, repeat: true, button: true }) && !r.app.key("Enter", Stroke { down: true, button: true })
+    assert r.app.key("Space", Stroke { down: true, button: true }) && r.app.key("KeyW", press) && r.app.loose
+    assert !r.app.key("KeyW", Stroke { down: false }) && r.app.key("ArrowDown", press) && !r.app.key("KeyZ", press) && !r.app.key("Tab", press)
+    r.click("tool-journal")
+    r.tick(0.02)
+    assert !r.app.key("ArrowDown", press) && !r.app.key("KeyW", press) && r.app.key("Escape", press)
+}

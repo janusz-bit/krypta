@@ -30,6 +30,12 @@ pub const REGIONS: [str; 15] = [
 /// Czy widać planszę z figurkami, którym należą się napisy: nie w rozmowie, nie w kaplicy i nie na końcu.
 priv fn field(v: krypta.core.View) -> bool { v.mode != .Talk && v.mode != .Over && !krypta.desk.camping(v) }
 
+/// Czy plansza jest na wierzchu i słucha klawiatury: przy stole, bez arkusza, rozmowy i ekranu końca.
+pub fn uncovered(f: Frame) -> bool {
+    let .Some(v) = f.view else { return false }
+    f.desk.screen is .Table { .. } && open_key(f).is_none() && v.mode is .Explore | .Battle
+}
+
 /// Obszar przy stole; poza stołem i bez widoku wszystkie są puste.
 priv fn table(f: Frame, id: str) -> str {
     let .Table { play: held } = f.desk.screen else { return "" }
