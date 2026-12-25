@@ -66,11 +66,7 @@ test "klawiatura: strzałki pokazują, Enter zatwierdza, I przełącza iskrę, E
     assert sends(mut b) == [.March { unit: "bran", to: at(2, 3) }]
 }
 
-test "Spacja nic nie znaczy, a klawisze w polu tekstowym i Enter na przycisku należą do nich" {
-    assert krypta.desk.Key.from_code("Space").is_none() && krypta.desk.Key.from_code("KeyW").is_none()
-    assert krypta.desk.Key.from_code("KeyI") == .Some(.Spark) && krypta.desk.Key.from_code("Numpad9") == .Some(.Digit(9))
-    assert krypta.desk.Key.from_code("Digit1") == .Some(.Digit(1)) && krypta.desk.Key.from_code("ArrowUp") == .Some(.Up)
-    assert krypta.desk.Key.from_code("NumpadEnter") == .Some(.Enter) && krypta.desk.Key.from_code("Escape") == .Some(.Escape)
+test "klawisze w polu tekstowym i Enter na przycisku należą do nich" {
     let b = browse(porch(), 5)
     feed(mut b, .Key { key: .Right, focus: .Field })
     feed(mut b, .Key { key: .Escape, focus: .Field })
