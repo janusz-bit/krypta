@@ -386,19 +386,3 @@ test "klęskę liczy się po bohaterach, a boty bez gracza nie zapętlają gry" 
     perform(g.world, mut helper, .Act(.EndTurn("bran")))?
     assert helper.state.ending == "defeat"
 }
-
-test "moment, który nadejdzie w trakcie rozmowy, czeka na jej koniec, a po końcu opowieści przepada" {
-    let (g, _) = fresh(hall(OPEN, at(1, 1), [hero("bran", .Fighter)], []), Setup { seed: 1 })
-    let p = Play { state: g.state.clone() }
-    p.state.talk = .Some(Talk { scene: 0, node: 0 })
-    trigger(g.world, mut p, .Rested)
-    settle(g.world, mut p)
-    assert p.state.due == [Moment.Rested]
-    p.state.talk = .None
-    settle(g.world, mut p)
-    assert p.state.due.is_empty()
-    p.state.talk = .Some(Talk { scene: 0, node: 0 })
-    p.state.ending = "koniec"
-    trigger(g.world, mut p, .Rested)
-    assert p.state.due.is_empty()
-}

@@ -1,22 +1,55 @@
 /// Opowieść: warunki, skutki, sceny, rozmowy i cele.
 ///
-/// Gniazdo: sygnatury są ostateczne, a silnik woła je we właściwej kolejności. Treść dojdzie
-/// razem z regułami z `docs/zasady.md` 9.
+/// Gniazdo: sygnatury są ostateczne, a silnik woła je we właściwej kolejności. Działają sceny na
+/// moment, warunek `fact`, skutki `say` i `set` oraz spełnianie celów. Rozmowy (`nodes`), pozostałe
+/// warunki i skutki dojdą razem z regułami z `docs/zasady.md` 9.
 namespace krypta.core
 
+/// Czy zachodzi warunek. Nieobsłużony jeszcze warunek nie zachodzi.
+priv fn met(s: State, need: Cond) -> bool {
+    match need {
+        .Fact { id, at_least, at_most } => {
+            let value = s.fact(id)
+            if at_least is .None && at_most is .None { value != 0 } else { value >= (at_least ?? value) && value <= (at_most ?? value) }
+        }
+        _ => false
+    }
+}
+
 /// Czy zachodzą wszystkie warunki.
-pub fn holds(_w: World, _s: State, needs: Vec<Cond>) -> bool { needs.is_empty() }
+pub fn holds(_w: World, s: State, needs: Vec<Cond>) -> bool { needs.all { c => met(s, c) } }
 
 /// Czy coś jest dostępne: zachodzą wszystkie `needs` i żaden z `unless`.
-pub fn allows(w: World, s: State, needs: Vec<Cond>, unless: Vec<Cond>) -> bool { holds(w, s, needs) && unless.is_empty() }
+pub fn allows(w: World, s: State, needs: Vec<Cond>, unless: Vec<Cond>) -> bool { holds(w, s, needs) && !unless.any({ c => met(s, c) }) }
 
 /// Wykonuje jeden skutek.
-pub fn affect(_w: World, mut _p: Play, _effect: Effect) {}
+pub fn affect(_w: World, mut p: Play, effect: Effect) {
+    match effect {
+        .Say { who, text } => {
+            let name = match p.state.find(who) { .Some(i) => p.state.units[i].name.clone(), .None => who.clone() }
+            let line = "$name: „$text”"
+            p.emit(.Said { who: who.clone(), name: move name, text: text.clone() }, true, move line)
+        }
+        .Set { fact, value } => p.state.set_fact(fact, value)
+        _ => {}
+    }
+}
 
 /// Szuka scen na podany moment i rozgrywa je. Reszta rdzenia woła to przez `trigger`, który czeka
 /// na koniec rozmowy.
 /// Scena może zmienić wszystko, łącznie z miejscem, więc po powrocie nie wolno ufać starym numerom.
-pub fn happen(_w: World, mut _p: Play, _moment: Moment) {}
+pub fn happen(w: World, mut p: Play, moment: Moment) {
+    let place = p.state.place
+    for i in 0..w.scenario.scenes.len() {
+        let scene = w.scenario.scenes[i]
+        if scene.on != moment || (p.state.played[i] && !scene.again) || !allows(w, p.state, scene.needs, scene.unless) { continue }
+        // Przed skutkami, bo mogą uruchomić ten sam moment.
+        p.state.played[i] = true
+        for effect in scene.effects { if p.state.ending.is_empty() { affect(w, mut p, effect) } }
+        // Skutki po podróży należą do tej sceny, ale następnych scen moment już tu nie szuka.
+        if p.left(place) || moment is .Talk(_) | .Use(_) { return }
+    }
+}
 
 /// Zaczyna rozmowę z istotą. O kimś, kogo drużyna nie widzi, odmowa mówi to samo, co o nieistniejącym.
 pub fn talk(_w: World, mut _p: Play, _unit: u64, _to: str) fails { Refusal } {
@@ -29,7 +62,20 @@ pub fn choose(_w: World, mut _p: Play, _choice: i32, _hero: str, _spark: bool) f
 }
 
 /// Sprawdza cele i zakończenia. Zwraca `true`, gdy coś się zmieniło; silnik pyta, aż przestanie.
-pub fn check_goals(_w: World, mut _p: Play) -> bool { false }
+/// Cel bez warunków czeka na skutek `finish_goal`.
+pub fn check_goals(w: World, mut p: Play) -> bool {
+    for i in 0..p.state.quests.len() {
+        let quest = p.state.quests[i]
+        if quest.done || quest.goal.done.is_empty() || !holds(w, p.state, quest.goal.done) { continue }
+        let id = quest.goal.id.clone()
+        let line = "Cel spełniony: ${quest.goal.text}"
+        p.state.quests[i].done = true
+        p.emit(.GoalDone(id.clone()), true, move line)
+        trigger(w, mut p, .GoalDone(move id))
+        return true
+    }
+    false
+}
 
 /// Rozmowy, które istota może teraz zacząć, gotowe do `Legal`: jeden wpis na rozmówcę, z tematem
 /// sceny w napisie, np. „Porozmawiaj: o odźwiernym”.

@@ -141,11 +141,19 @@ Schemat danych: `core/content.blood`.
 
 - **Kiedy gra szuka scen.** Przy każdej chwili z `Moment` sprawdza sceny w kolejności z pliku. Scena rusza, gdy zgadza się moment, wszystkie `if` i żaden `unless`. Skutki `do` wykonują się od razu, a rozmowa (`nodes`) czeka, aż skończy się trwająca. Scena bez `again` rusza raz i jest oznaczana jako odegrana, zanim wykonają się jej skutki.
 - **`talk` i `use`** wybierają tylko pierwszą pasującą scenę. `topic` jest napisem na przycisku.
-- **Rozmowa** wstrzymuje turę i świat. Momenty, które nadejdą w jej trakcie, czekają w kolejce na jej koniec; po końcu opowieści przepadają. Węzeł bez odpowiedzi czeka na `choose` z numerem 0, czyli „Dalej”, i przechodzi do `next` albo się kończy.
+- **Rozmowa** wstrzymuje turę i świat. Momenty, które nadejdą w jej trakcie, czekają w kolejce na jej koniec. Węzeł bez odpowiedzi czeka na `choose` z numerem 0, czyli „Dalej”, i przechodzi do `next` albo się kończy.
 - **Odpowiedzi** z niespełnionym warunkiem i polem `locked` widać z powodem, bez niego są ukryte. Numer odpowiedzi to miejsce na liście w pliku.
 - **Kto odpowiada:** bohater z `who`, wskazany w komendzie albo ten z najlepszą szansą.
 - **`stakes`** zapisują wspomnienia od razu po wyborze, bez względu na wynik próby.
 - **Kolejność skutków odpowiedzi:** wspomnienia, próba, kwestie, `do`, przejście do `next`.
+- **Kolejność po czynności.** Gra robi po jednej rzeczy i za każdym razem zaczyna od początku listy:
+  1. opowieść się skończyła: nic więcej się nie dzieje, a czekające momenty przepadają;
+  2. trwa rozmowa: sprawdzają się tylko cele, a ich momenty idą na koniec kolejki;
+  3. nikt z drużyny nie stoi: klęska;
+  4. ktoś czeka w kolejce: odgrywa się jeden, najstarszy moment;
+  5. cele;
+  6. początek albo koniec walki, dołączający, następna tura.
+- **Odłożony moment pamięta miejsce,** w którym nadszedł. `enter`, `zone`, `talk`, `use`, `battle_started`, `battle_won` i `round` przepadają, gdy drużyna jest już gdzie indziej. `start`, `down`, `rested`, `goal_done`, `clock` i `party_down` odgrywają się zawsze.
 - **Cele** sprawdzają się po każdej komendzie i na początku rundy, w pętli, aż nic się nie zmieni: spełniony cel może dodać następny. Bez `endings` scenariusz wygrywa się zakończeniem `victory`, gdy wszystkie cele są spełnione.
 
 ## 10. Mistrz gry

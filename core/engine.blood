@@ -28,11 +28,13 @@ pub fn Play.emit(mut p: Play, move event: Event, seen: bool, move line: str) {
 /// trzeba o to zapytać: w nowym miejscu numery istot i rzeczy znaczą co innego.
 pub fn Play.left(p: Play, place: u64) -> bool { p.state.place != place || !p.state.ending.is_empty() }
 
-/// Szuka scen na moment, który właśnie nadszedł. Rozmowa wstrzymuje wszystko, więc w jej trakcie
-/// moment czeka w `State.due`, a po końcu opowieści już się nie liczy.
+/// Szuka scen na moment, który właśnie nadszedł. W trakcie rozmowy albo za starszymi momentami
+/// czeka na swoją kolej w `State.due`, a po końcu opowieści już się nie liczy.
 pub fn trigger(w: World, mut p: Play, move moment: Moment) {
     if !p.state.ending.is_empty() { return }
-    if p.state.talk is .Some(_) { p.state.due.push(move moment) } else { happen(w, mut p, moment) }
+    if p.state.talk is .None && p.state.due.is_empty() { return happen(w, mut p, moment) }
+    let place = p.state.place
+    p.state.due.push(Due { moment: move moment, place })
 }
 
 /// Skrót stanu. Równy skrót u klienta i serwera oznacza zgodny stan.
@@ -434,50 +436,54 @@ priv fn torch(w: World, mut p: Play, unit: u64, lit: bool) fails { Refusal } {
 
 // --- Kolejność po czynności -------------------------------------------------------
 
-/// Doprowadza stan do chwili, w której ktoś ma coś zrobić: cele, klęska, początek i koniec walki,
-/// dołączający, następna tura. Po każdym kroku zaczyna od nowa, bo sceny mogły zmienić wszystko.
+/// Doprowadza stan do chwili, w której ktoś ma coś zrobić.
 priv fn settle(w: World, mut p: Play) {
-    for _ in 0..MAX_SETTLE {
-        if !p.state.ending.is_empty() { return }
-        if check_goals(w, mut p) { continue }
-        // Rozmowa wstrzymuje turę i świat.
-        if p.state.talk is .Some(_) { return }
-        // Momenty, które nadeszły w trakcie rozmowy, mają swoją kolej zaraz po niej.
-        // Gdy pierwsza scena znowu zacznie rozmowę, reszta wraca do kolejki.
-        if !p.state.due.is_empty() {
-            for moment in move std.mem.take(mut p.state.due) { trigger(w, mut p, move moment) }
-            continue
-        }
-        // Bohaterowie są zawsze na początku listy istot.
-        let standing = false
-        for i in 0..w.scenario.heroes.len() { standing = standing || p.state.units[i].up() }
-        if !standing {
-            defeat(w, mut p)
-            continue
-        }
-        let fighting = p.state.units.any({ u => u.fighting() })
-        if p.state.battle is .None {
-            if fighting {
-                start_battle(w, mut p)
-                continue
-            }
-            if raise_fallen(w, mut p) { continue }
-            // Zasadzka, po której nikt nie walczy, nie zostawia bohatera bez akcji.
-            for u in mut p.state.units { if u.side == .Party { u.action = true } }
-            return
-        }
-        if !fighting {
-            end_battle(w, mut p)
-            continue
-        }
-        if enlist(mut p) { continue }
-        let .Some(unit) = p.state.current() else {
-            next_turn(w, mut p)
-            continue
-        }
-        if p.state.units[unit].up() && ready(p.state.units[unit]) { return }
-        end_turn(mut p)
+    for _ in 0..MAX_SETTLE { if !settle_step(w, mut p) { return } }
+}
+
+/// Robi jedną rzecz i zwraca `true` albo `false`, gdy czeka się już na czyjąś czynność. Po każdej
+/// zaczyna się od nowa, bo scena mogła zmienić wszystko. Kolejność jest częścią zasad (rozdz. 9).
+priv fn settle_step(w: World, mut p: Play) -> bool {
+    if !p.state.ending.is_empty() { return false }
+    // Rozmowa wstrzymuje turę i świat, ale odpowiedź mogła spełnić cel. Jego moment czeka w kolejce.
+    if p.state.talk is .Some(_) { return check_goals(w, mut p) }
+    // Bohaterowie są zawsze na początku listy istot.
+    let standing = false
+    for i in 0..w.scenario.heroes.len() { standing = standing || p.state.units[i].up() }
+    if !standing {
+        defeat(w, mut p)
+        return true
     }
+    if !p.state.due.is_empty() {
+        let next = p.state.due[0].clone()
+        p.state.due.drop_front(1)
+        if next.place == p.state.place || !next.moment.local() { happen(w, mut p, next.moment) }
+        return true
+    }
+    if check_goals(w, mut p) { return true }
+    let fighting = p.state.units.any({ u => u.fighting() })
+    if p.state.battle is .None {
+        if fighting {
+            start_battle(w, mut p)
+            return true
+        }
+        if raise_fallen(w, mut p) { return true }
+        // Zasadzka, po której nikt nie walczy, nie zostawia bohatera bez akcji.
+        for u in mut p.state.units { if u.side == .Party { u.action = true } }
+        return false
+    }
+    if !fighting {
+        end_battle(w, mut p)
+        return true
+    }
+    if enlist(mut p) { return true }
+    let .Some(unit) = p.state.current() else {
+        next_turn(w, mut p)
+        return true
+    }
+    if p.state.units[unit].up() && ready(p.state.units[unit]) { return false }
+    end_turn(mut p)
+    true
 }
 
 /// Rozgrywa tury botów, aż przyjdzie kolej na kogoś, kim gra człowiek albo agent.

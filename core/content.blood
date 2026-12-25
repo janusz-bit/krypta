@@ -235,6 +235,14 @@ pub enum Moment {
     PartyDown
 }
 
+/// Czy moment dotyczy miejsca, w którym nadszedł. Taki przepada, gdy drużyna zdąży stamtąd odejść.
+pub fn Moment.local(m: Moment) -> bool {
+    match m {
+        .Enter(_) | .Zone(_) | .Talk(_) | .Use(_) | .BattleStarted(_) | .BattleWon(_) | .Round(_) => true
+        .Start | .Down(_) | .Rested | .GoalDone(_) | .Clock(_) | .PartyDown => false
+    }
+}
+
 @derive(std.Json, Eq, Show)
 @std.Json(deny_unknown_fields)
 pub struct Line {

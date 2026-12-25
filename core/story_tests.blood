@@ -1,0 +1,133 @@
+/// Kolejność scen: momenty, rozmowa, cele, klęska i podróż.
+///
+/// Rozmowy i podróży nikt jeszcze nie umie zacząć, więc ustawia je test i woła `settle`, który
+/// biegnie po każdej komendzie.
+namespace krypta.core
+
+/// Scena, która mówi, co się wydarzyło.
+priv fn says(text: str, on: Moment) -> Scene {
+    Scene { id: text.clone(), on: on.clone(), effects: [.Say { who: "Narrator", text: text.clone() }] }
+}
+
+/// Dwa miejsca, jeden bohater i podane sceny. Gra stoi w pierwszym miejscu.
+priv fn tale(scenes: Vec<Scene>) -> (World, Play) {
+    let sc = hall(OPEN, at(1, 1), [hero("bran", .Fighter)], [])
+    let next = sc.places[0].clone()
+    next.id = "obok"
+    sc.places.push(move next)
+    sc.places[0].zones = [Zone { id: "strefa", at: at(3, 1), size: at(1, 6) }]
+    sc.scenes = scenes.clone()
+    sc.goals = [Goal { id: "cel", text: "Cel", done: [.Fact { id: "zrobione" }] }]
+    let w = World.new(move sc)
+    let p = begin(w, Setup { seed: 1 }) catch { Refusal { why } => { assert why == ""; Play { state: fresh(w.scenario, Setup { seed: 1 }).0.state.clone() } } }
+    p.log.clear()
+    (move w, move p)
+}
+
+priv fn said(log: Vec<Record>) -> Vec<str> {
+    let out: Vec<str> = []
+    for r in log { if r.event is .Said { text, .. } { out.push(text.clone()) } }
+    out
+}
+
+priv fn chat() -> Option<Talk> { .Some(Talk { scene: 0, node: 0 }) }
+
+test "sceny ruszają w kolejności zdarzeń: początek, wejście, walka, runda, śmierć, koniec walki" {
+    let sc = hall(OPEN, at(5, 3), [hero("bran", .Fighter)], [foe("wrog", .Skeleton, 5, 2, .Alert)])
+    sc.scenes = [
+        says("koniec", .BattleWon("sala")), says("smierc", .Down("wrog")), says("runda", .Round(1)), says("walka", .BattleStarted("sala"))
+        says("wejscie", .Enter("sala")), says("poczatek", .Start), says("obok", .Enter("obok"))
+    ]
+    let g = duel(sc, "bran")
+    g.state.units[1].hp = 1
+    let all: Vec<str> = []
+    for _ in 0..40 {
+        if g.view(.Party).mode != .Battle { break }
+        let now = g.view(.Director).current
+        if now == "bran" { for text in said(act_now(mut g, .Attack { unit: "bran", attack: "longsword", target: "wrog" })) { all.push(text.clone()) } }
+        if g.view(.Party).mode == .Battle { let _ = act_now(mut g, .EndTurn(move now)) }
+    }
+    assert all == ["smierc", "koniec"]
+    for seed in 0..5u32 {
+        let (_, opening) = fresh(sc, Setup { seed })
+        let texts = said(opening)
+        assert texts.len() >= 4 && [texts[i].clone() for i in 0..4u64] == ["poczatek", "wejscie", "walka", "runda"]
+    }
+}
+
+test "scena rusza raz, chyba że ma again, a warunki decydują o niej w chwili momentu" {
+    let once = says("raz", .Zone("strefa"))
+    let often = says("zawsze", .Zone("strefa"))
+    often.again = true
+    let shut = says("po-fakcie", .Zone("strefa"))
+    shut.needs = [.Fact { id: "x", at_least: .Some(2) }]
+    let gone = says("przed-faktem", .Zone("strefa"))
+    gone.unless = [.Fact { id: "x" }]
+    gone.again = true
+    let sc = hall(OPEN, at(1, 1), [hero("bran", .Fighter)], [])
+    sc.places[0].zones = [Zone { id: "strefa", at: at(3, 1), size: at(1, 6) }]
+    sc.scenes = [move once, move often, move shut, move gone]
+    let (g, _) = fresh(sc, Setup { seed: 1 })
+    assert said(act_now(mut g, .Move { unit: "bran", to: at(5, 1) })) == ["raz", "zawsze", "przed-faktem"]
+    g.state.set_fact("x", 2)
+    assert said(act_now(mut g, .Move { unit: "bran", to: at(1, 1) })) == ["zawsze", "po-fakcie"]
+}
+
+test "momenty z czasu rozmowy odgrywają się po niej w kolejności nadejścia, przed celem spełnionym odpowiedzią" {
+    let (w, p) = tale([says("cel", .GoalDone("cel")), says("strefa", .Zone("strefa")), says("smierc", .Down("x"))])
+    p.state.talk = chat()
+    trigger(w, mut p, .Zone("strefa"))
+    p.state.set_fact("zrobione", 1)
+    settle(w, mut p)
+    // Cel liczy się od razu, ale jego scena czeka za strefą.
+    assert p.state.quests[0].done && said(p.log).is_empty() && p.state.due.len() == 2
+    p.state.talk = .None
+    trigger(w, mut p, .Down("x"))
+    settle(w, mut p)
+    assert said(p.log) == ["strefa", "cel", "smierc"] && p.state.due.is_empty()
+}
+
+test "cel spełniony ostatnią odpowiedzią nie wyprzedza starszych momentów" {
+    let (w, p) = tale([says("cel", .GoalDone("cel")), says("strefa", .Zone("strefa"))])
+    p.state.talk = chat()
+    trigger(w, mut p, .Zone("strefa"))
+    p.state.talk = .None
+    p.state.set_fact("zrobione", 1)
+    settle(w, mut p)
+    assert said(p.log) == ["strefa", "cel"]
+}
+
+test "podróż ze środka kolejki zostawia za sobą momenty starego miejsca, a inne zachowuje" {
+    let (w, p) = tale([
+        says("strefa", .Zone("strefa")), says("smierc", .Down("x")), says("wejscie", .Enter("sala")), says("walka", .BattleWon("sala"))
+        says("runda", .Round(2)), says("rzecz", .Use("x")), says("rozmowa", .Talk("x")), says("nocleg", .Rested), says("zegar", .Clock("x"))
+        says("nowe", .Enter("obok"))
+    ])
+    p.state.talk = chat()
+    let moments: Vec<Moment> = [.Zone("strefa"), .Down("x"), .Enter("sala"), .BattleWon("sala"), .Round(2), .Use("x"), .Talk("x"), .Rested, .Clock("x")]
+    for m in moments { trigger(w, mut p, m.clone()) }
+    p.state.talk = .None
+    // Pierwsza scena z kolejki przenosi drużynę.
+    assert settle_step(w, mut p) && said(p.log) == ["strefa"]
+    p.state.place = 1
+    trigger(w, mut p, .Enter("obok"))
+    settle(w, mut p)
+    assert said(p.log) == ["strefa", "smierc", "nocleg", "zegar", "nowe"] && p.state.due.is_empty()
+}
+
+test "klęska ze środka kolejki nie czeka, aż odezwą się pozostałe sceny" {
+    let (w, p) = tale([says("strefa", .Zone("strefa")), says("smierc", .Down("x"))])
+    p.state.talk = chat()
+    trigger(w, mut p, .Zone("strefa"))
+    trigger(w, mut p, .Down("x"))
+    p.state.talk = .None
+    // Pierwsza scena z kolejki powala całą drużynę.
+    assert settle_step(w, mut p)
+    p.state.units[0].hp = 0
+    settle(w, mut p)
+    assert said(p.log) == ["strefa"] && p.state.ending == "defeat" && p.log[p.log.len() - 1].event is .Finished(_)
+    // Po końcu opowieści nic już nie nadchodzi.
+    let waiting = p.state.due.len()
+    trigger(w, mut p, .Rested)
+    assert p.state.due.len() == waiting && !settle_step(w, mut p)
+}

@@ -128,6 +128,10 @@ pub struct Memory { pub hero: str, pub honoured: bool, pub text: str }
 @derive(Eq, Show, bind.Pack)
 pub struct Quest { pub goal: Goal, pub done: bool = false }
 
+/// Moment odłożony na później i numer miejsca, w którym nadszedł.
+@derive(Eq, Show, bind.Pack)
+pub struct Due { pub moment: Moment, pub place: u64 }
+
 @derive(Eq, Show, bind.Pack)
 pub struct State {
     pub rng: Rng
@@ -151,8 +155,8 @@ pub struct State {
     pub played: Vec<bool> = []
     /// Rozmowy czekające, aż skończy się bieżąca.
     pub waiting: Vec<u64> = []
-    /// Momenty, które nadeszły w trakcie rozmowy. Silnik szuka ich scen, gdy rozmowa się skończy.
-    pub due: Vec<Moment> = []
+    /// Momenty czekające na swoją kolej, od najstarszego. Odkłada je `trigger`, a odgrywa silnik po jednym.
+    pub due: Vec<Due> = []
     pub candles: i32 = 0
     pub sparks: i32 = 0
     pub level: i32 = 0
