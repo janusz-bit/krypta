@@ -88,15 +88,13 @@ test "bot nie zmienia zdania, gdy zmienia się coś, czego drużyna nie widział
     assert changed > 100 && unmapped > 50
 }
 
-test "gra odrzuca botowi najwyżej naukę talentu" {
+test "gra nie odrzuca botowi niczego" {
     for seed in 0..30u32 {
         let t = Table.of(wild_tale(seed + 300), seed)
         for _ in 0..60 {
             if !t.play.state.ending.is_empty() { break }
             let action = t.next()
-            let why = t.make(action)
-            // Dopóki nie ma talentów, `learn` zawsze odmawia.
-            assert why == "" || "$action $why" == "$action Nie da się jeszcze wybierać talentów."
+            assert "$action ${t.make(action)}" == "$action "
         }
     }
 }
@@ -139,7 +137,7 @@ test "bot bije rannego, a czar rzuca tam, gdzie nie ma swoich" {
     mage.state.units[1].at = at(8, 4)
     let crowd = table_at(mage)
     let .Cast { at: careful, .. } = crowd.next() else { assert false; return }
-    assert mage.blast(spot).contains(at(8, 4)) && !mage.blast(careful).contains(at(8, 4)) && mage.blast(careful).contains(at(9, 5))
+    assert mage.blast("ilsa", spot).contains(at(8, 4)) && !mage.blast("ilsa", careful).contains(at(8, 4)) && mage.blast("ilsa", careful).contains(at(9, 5))
 }
 
 test "bot schodzi z zapowiedzianych pól i z ognia" {

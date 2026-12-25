@@ -161,7 +161,6 @@ priv fn goal_path(g: Grid, ways: Reach, goals: Vec<Pos>) -> Vec<u64> {
 const FAIR_CHANCE: i32 = 35
 /// Tyle razy bot idzie przez poznane, ale nieodwiedzone pola, zanim opuści miejsce.
 const STROLLS: i32 = 2
-const NEVER: i32 = 99
 
 /// Ile razy bot coś zrobił i przy jakiej wiedzy drużyny nic to nie dało.
 @derive(Copy)
@@ -306,8 +305,8 @@ pub fn party_command(w: World, s: State, mut mind: Mind) -> Command {
     if s.talk is .Some(t) { return .Act(reply(w, s, t, mut mind)) }
     if s.current() is .Some(unit) {
         mind.plan = .None
-        // Rozkaz, który nic nie dał, kończy turę, więc walka nie stanie w miejscu.
-        let action = if mind.idle { Action.EndTurn(s.units[unit].id.clone()) } else { fight(w, s, unit, mut mind) }
+        // Czynność, która nic nie dała, kończy turę, więc walka nie stanie w miejscu.
+        let action = if mind.idle { Action.EndTurn(s.units[unit].id.clone()) } else { battle_turn(w, s, unit, mut mind) }
         mind.note(blend(s.place, 7))
         return .Act(move action)
     }
@@ -356,7 +355,7 @@ priv fn omens(s: State) -> Vec<Pos> {
     out
 }
 
-priv fn fight(w: World, s: State, unit: u64, mut mind: Mind) -> Action {
+priv fn battle_turn(w: World, s: State, unit: u64, mut mind: Mind) -> Action {
     let me = s.units[unit]
     let g = w.grids[s.place]
     let board = s.boards[s.place]

@@ -33,7 +33,7 @@ pub fn Game.describe(g: Game, perspective: Perspective) -> str {
     let v = g.view(perspective)
     let marks = marks_of(v.units)
     let page = Page {}
-    page.add("", heading(v), 700)
+    page.add("", headline(v), 700)
     page.add("", g.chart(v, marks, perspective), 2300)
     page.add("Istoty:", unit_rows(v, marks), 5200)
     page.add("Rzeczy:", g.thing_rows(v), 2600)
@@ -44,7 +44,7 @@ pub fn Game.describe(g: Game, perspective: Perspective) -> str {
     page.text
 }
 
-priv fn heading(v: View) -> Vec<str> {
+priv fn headline(v: View) -> Vec<str> {
     let light = if v.dark { "ciemno" } else { "jasno" }
     let out: Vec<str> = ["${v.title}: ${v.place_name} ($light${if v.safe { ", bezpiecznie" } else { "" }})"]
     out.push(match v.mode {
@@ -367,7 +367,7 @@ priv fn Game.offer(g: Game, v: View, perspective: Perspective, id: str, mut offe
             .Cast { .. } => {
                 let .Some(at) = best_aim(g, v, me, aims) else { continue }
                 action = .Cast { unit: id.clone(), at }
-                words.push(" na ${at.label()} (${caught_words(g, v, at)}); inne pola: ${spans(aims)}")
+                words.push(" na ${at.label()} (${caught_words(g, v, id, at)}); inne pola: ${spans(aims)}")
             }
             .Throw { .. } => {
                 let spots = [at for at in g.throws(id) if at != me.at && g.looks(at, perspective) != .Wall]
@@ -427,15 +427,15 @@ priv fn best_aim(g: Game, v: View, me: UnitView, aims: Vec<Pos>) -> Option<Pos> 
             if u.at.dist_sq(at) > SHATTER.radius * SHATTER.radius || u.side == .Others || u.hp <= 0 { continue }
             score += if u.side == me.side { -3 } else if u.stance == .Yielded { 0 } else { 2 }
         }
-        if score <= top || (me.kind != .SkeletonMage && !g.blast(at).any({ p => v.units.any { u => u.at == p && u.side != me.side } })) { continue }
+        if score <= top || (me.kind != .SkeletonMage && !g.blast(me.id, at).any({ p => v.units.any { u => u.at == p && u.side != me.side } })) { continue }
         top = score
         best = .Some(at)
     }
     if best is .None && me.kind == .SkeletonMage && !aims.is_empty() { .Some(aims[0]) } else { best }
 }
 
-priv fn caught_words(g: Game, v: View, at: Pos) -> str {
-    let area = g.blast(at)
+priv fn caught_words(g: Game, v: View, unit: str, at: Pos) -> str {
+    let area = g.blast(unit, at)
     let names = [u.name.clone() for u in v.units if u.hp > 0 && area.contains(u.at)]
     if names.is_empty() { "nikogo nie obejmie" } else { "obejmie: ${std.text.join(names, ", ")}" }
 }

@@ -49,13 +49,14 @@ Typy są gotowe i stanowią kontrakt: `content`, `command`, `state`, `view`, `ta
 | `path` | zasięg, drogi i jedyny sposób chodzenia | `reach(w, s, unit, budget) -> Reach`, `Reach.stops`, `walk` |
 | `attempt` | próby poza walką: rachunek, pomoc towarzysza, rzut, iskra za porażkę | `attempt_odds`, `attempt` |
 | `battle` | inicjatywa, tury, ciosy, czar, pomoc, odpychanie, zapowiedzi, powalenie, odwrót, zgubiony trop | `attack_odds`, `strike`, `cast`, `hurt`, `shove`, `next_turn`, `withdraw` |
-| `field` | marsz, chwila, hałas, nasłuchujący | `march`, `moment_passes`, `noise`, `Game.hearers(g, at, loud)`, `Game.step_noise(g, at, together)`, `Game.throws(g, unit)` |
+| `field` | marsz, chwila, hałas, nasłuchujący | `march`, `moment_passes`, `noise`, `Game.hearers(g, at, loud)`, `Game.step_noise(g, unit, at, together)`, `Game.throws(g, unit)` |
+| `talents` | dwanaście talentów: czynności z celem i reguły, które pozostałe moduły wołają w swoich miejscach | `trick`, `tricks`, `Game.snares(g, unit)`, `intent` |
 | `things` | czasowniki rzeczy, ogień, schody i podróż | `verbs`, `use_thing`, `ignite`, `burn`, `set_lit`, `set_open`, `reveal`, `travel` |
 | `story` | warunki, skutki, sceny, rozmowy, cele, zegary, zakończenia | `holds`, `affect`, `happen(w, mut p, moment)`, `choose` |
 | `camp` | postój, nocleg, talenty, klęska | `rest`, `learn`, `defeat` |
 | `director` | skutki mistrza gry i ich granice | `direct` |
 | `bot` | wrogowie i drużyna w symulacji | `foe_action(w, s, unit)`, `Mind.new(w, seed)`, `party_command(w, s, mut mind)` |
-| `legal`, `sheet` | czynności z rachunkiem, widok | `Game.legal(g, unit)`, `Game.path(g, unit, to)`, `Game.view(g, perspective)`, `Game.looks(g, at, perspective)`: jak wygląda pole |
+| `legal`, `sheet` | czynności z rachunkiem, widok | `Game.legal(g, unit)`, `Game.path(g, unit, to)`, `Game.blast(g, unit, at)`, `Game.view(g, perspective)`, `Game.looks(g, at, perspective)`: jak wygląda pole |
 | `text` | opis dla agentów i dziennik | `Game.describe(g, perspective)`, `summarize(records)` |
 | `review` | granice i nazwy w scenariuszu | `review(scenario) -> Vec<str>`, `playable(scenario)`, `only_notes(notes)` |
 | `outlook` | co jest osiągalne, zapętlenia, koniec opowieści; woła je `review` | `survey` |
@@ -65,7 +66,7 @@ Funkcje rdzenia dostają świat do odczytu i komendę w toku do zmiany: `fn stri
 
 Cztery pułapki, o których silnik nie przypomni:
 
-- Każde `hurt` i `trigger` może uruchomić scenę, a ta przenieść drużynę. Zapamiętaj miejsce i zaraz potem zapytaj `p.left(place)`: w nowym miejscu numery istot i rzeczy znaczą co innego.
+- Każde `hurt` i `trigger` może uruchomić scenę, a ta przenieść drużynę, także na inne wejście tego samego miejsca. Zapamiętaj miejsce i długość dziennika, a zaraz potem zapytaj `p.left(place)` i `p.travelled(since)`: po podróży reszta czynności przepada, a w nowym miejscu numery istot i rzeczy znaczą co innego.
 - Scen szuka się przez `trigger`, nigdy wprost przez `happen`: w trakcie rozmowy moment ma poczekać w `State.due`.
 - Krok ma opis `Bran idzie na [4, 7].`, więc dziennik składa się z `summarize`, a nie wprost z `Record.line`: z ciągu kroków jednej istoty zostaje ostatni.
 - Istoty nie usuwa się z listy w trakcie walki, bo kolejka trzyma numery. Służy do tego `present: false`. Podróż zeruje `battle`.

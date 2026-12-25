@@ -206,6 +206,26 @@ priv fn crypt(rng: Rng, dark: bool) -> Scenario {
 
 priv fn pick(mut dice: Rng, n: u64) -> u64 { (dice.die(n.to_i32()) - 1).to_u64() }
 
+/// Daje każdemu bohaterowi po losowym talencie z każdego progu, czasem żadnego.
+priv fn gift(mut g: Game, seed: u64) {
+    let dice = Rng.new(seed.to_u32() + 7777)
+    g.state.level = 2
+    for i in 0..g.world.scenario.heroes.len() {
+        for tier in 1..3i32 {
+            let .Some(pair) = g.state.units[i].kind.talents(tier) else { continue }
+            let roll = dice.die(5)
+            if roll < 5 { g.state.units[i].talents.push(pair[(roll % 2).to_u64()]) }
+        }
+    }
+}
+
+/// Krypta, w której dolne miejsce bywa bezpieczne: tam wybiera się talenty.
+priv fn gifted_crypt(dice: Rng, seed: u64) -> Scenario {
+    let sc = crypt(dice, seed % 2 == 0)
+    sc.places[1].safe = seed % 3 == 0
+    sc
+}
+
 /// Losowa czynność z tych, które podpowiada gra.
 priv fn offered(g: Game, mut dice: Rng) -> Action {
     let v = g.view(.Party)
@@ -213,7 +233,11 @@ priv fn offered(g: Game, mut dice: Rng) -> Action {
     let unit = if v.mode == .Battle { v.current.clone() } else { party[pick(mut dice, party.len())].clone() }
     let legal = g.legal(unit)
     let here = [d.action.clone() for d in legal.deeds if d.reason.is_empty() && !(d.action is .Cast { .. } | .March { .. }) && d.from == someone(g, unit).at]
-    let roll = dice.die(12)
+    let roll = dice.die(13)
+    if roll == 13 && legal.deeds.any({ d => d.action is .Trick { talent, .. } && talent == .Tripwire && d.reason.is_empty() }) {
+        let spots = g.snares(unit)
+        return .Trick { unit, talent: .Tripwire, at: .Some(spots[pick(mut dice, spots.len())]) }
+    }
     if roll <= 4 && !legal.moves.is_empty() {
         let to = legal.moves[pick(mut dice, legal.moves.len())].to
         return if v.mode == .Explore && roll <= 2 { .March { unit, to } } else { .Move { unit, to } }
@@ -234,6 +258,7 @@ priv fn offered(g: Game, mut dice: Rng) -> Action {
 priv fn assert_sane(g: Game) {
     let all = g.view(.Director)
     let party = g.view(.Party)
+    assert all.wires.len() <= 1 && g.state.units.all({ u => !u.rooted || u.movement == 0 })
     for i in 0..all.units.len() {
         let u = all.units[i]
         assert u.hp >= 0 && u.hp <= u.max_hp && u.movement >= 0
@@ -269,7 +294,8 @@ priv fn assert_discreet(log: Vec<Record>, mut met: Vec<str>) {
 
 test "losowe komendy: odmowa nie zmienia skrótu, a podpowiedziane czynności zawsze się udają" (seed: u64) {
     let dice = Rng.new(seed.to_u32() + 100)
-    let (g, opening) = fresh(crypt(dice, seed % 2 == 0), Setup { seed: seed.to_u32() })
+    let (g, opening) = fresh(gifted_crypt(dice, seed), Setup { seed: seed.to_u32() })
+    gift(mut g, seed)
     let met: Vec<str> = []
     assert_discreet(opening, mut met)
     let refused: u64 = 0
@@ -284,7 +310,8 @@ test "losowe komendy: odmowa nie zmienia skrótu, a podpowiedziane czynności za
             let whom = names[pick(mut dice, names.len())].clone()
             let to = at(dice.die(20) - 3, dice.die(16) - 3)
             let thing = things[pick(mut dice, things.len())].clone()
-            let wild: Action = match dice.die(12) {
+            let talent = g.state.units[pick(mut dice, 3)].kind.talents(dice.die(2)).map({ move pair => pair[0] }) ?? .Tripwire
+            let wild: Action = match dice.die(14) {
                 1 | 2 => .Move { unit: who, to }
                 3 | 4 => .Attack { unit: who, attack: keys[pick(mut dice, keys.len())].clone(), target: whom, spark: dice.die(2) == 1 }
                 5 => .Cast { unit: who, at: to }
@@ -294,6 +321,9 @@ test "losowe komendy: odmowa nie zmienia skrótu, a podpowiedziane czynności za
                 9 => .Throw { unit: who, at: to }
                 10 => .Use { unit: who, thing, verb: verbs[pick(mut dice, verbs.len())], spark: dice.die(2) == 1 }
                 11 => .Attack { unit: who, attack: keys[pick(mut dice, keys.len())].clone(), target: thing }
+                12 => .Trick { unit: who, talent: if dice.die(2) == 1 { .Command } else { talent }, target: whom, spark: dice.die(3) == 1 }
+                13 => .Trick { unit: who, talent: if dice.die(2) == 1 { .Tripwire } else { .BoneReader }, target: whom, at: .Some(to), spark: dice.die(3) == 1 }
+                14 => .Learn { hero: who, talent }
                 _ => .Torch { unit: who, lit: dice.die(2) == 1 }
             }
             let before = g.checksum()
@@ -328,8 +358,22 @@ priv fn assert_honest(g: Game, id: str, d: Deed) {
     let p = Play { state: g.state.clone() }
     let why = try { perform(g.world, mut p, .Act(d.action.clone()))?; "" } catch { Refusal { why } => why }
     assert "${d.label}: $why" == "${d.label}: "
+    // Rozkaz wykonuje towarzysz, więc to jego rzut stoi w podpowiedzi.
+    let roller = match d.preview { .Some(sheet) => sheet.who.clone(), .None => id.clone() }
+    // Cios z podpowiedzi: krytyk i szarża wychodzą tak, jak zapowiadała.
+    if d.action is .Attack { target, .. } && g.state.find(target) is .Some(_) && d.preview is .Some(sheet) {
+        let charged = p.log.any({ r => r.event is .Charged { .. } })
+        let warned = sheet.warnings.contains("Trafienie odepchnie cel.")
+        for r in p.log {
+            if r.event is .Attacked { unit, roll, crit, damage, hp, reaction, .. } && unit == roller && !reaction {
+                assert "$crit" == "${damage > 0 && (roll.kept == 20 || sheet.crit == sheet.chance)}"
+                if damage > 0 && hp > 0 { assert "${d.label} $charged" == "${d.label} $warned" }
+                if damage == 0 { assert !charged }
+            }
+        }
+    }
     // Szansa: rzut miał ten sam próg, a bez próby nie było go wcale.
-    match own_roll(p.log, id) {
+    match own_roll(p.log, roller) {
         .Some(roll) => {
             let need = std.num.clamp(roll.dc - (roll.total - roll.kept), 2, 20)
             assert d.preview is .Some(sheet) && sheet.need == need && sheet.chance == (21 - need) * 5
@@ -358,7 +402,8 @@ priv fn assert_honest(g: Game, id: str, d: Deed) {
 
 test "każda podpowiedź na bieżącym polu mówi prawdę: szansa, kto usłyszy i brak odmowy" (seed: u64) {
     let dice = Rng.new(seed.to_u32() + 500)
-    let (g, _) = fresh(crypt(dice, seed % 2 == 0), Setup { seed: seed.to_u32() })
+    let (g, _) = fresh(gifted_crypt(dice, seed), Setup { seed: seed.to_u32() })
+    gift(mut g, seed)
     let compared: u64 = 0
     for _ in 0..60 {
         let v = g.view(.Party)
@@ -376,6 +421,32 @@ test "każda podpowiedź na bieżącym polu mówi prawdę: szansa, kto usłyszy 
         let _ = act_now(mut g, action)
     }
     assert compared > 20
+}
+
+test "bohaterowie z losowymi talentami używają ich w losowej grze, a gra nigdy nie staje" {
+    let used: [i32; 6] = [0, 0, 0, 0, 0, 0]
+    for seed in 0..120u64 {
+        let dice = Rng.new(seed.to_u32() + 300)
+        let (g, _) = fresh(gifted_crypt(dice, seed), Setup { seed: seed.to_u32() })
+        gift(mut g, seed)
+        for _ in 0..150 {
+            if g.view(.Party).mode == .Over { break }
+            let action = offered(g, mut dice)
+            for r in act_now(mut g, action) {
+                match r.event {
+                    .Commanded { .. } => used[0] += 1
+                    .Read { .. } => used[1] += 1
+                    .Rigged { .. } => used[2] += 1
+                    .Slipped(_) => used[3] += 1
+                    .Echoed(_) => used[4] += 1
+                    .Learned { .. } => used[5] += 1
+                    _ => {}
+                }
+            }
+            assert_sane(g)
+        }
+    }
+    assert used[0] > 0 && used[1] > 0 && used[2] > 0 && used[3] > 0 && used[4] > 0 && used[5] > 0
 }
 
 test "losowe podpowiedzi prowadzą przez schody, ogień, zamki, odwrót i zgubiony trop, a gra nigdy nie staje" {

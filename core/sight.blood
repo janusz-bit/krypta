@@ -68,8 +68,9 @@ pub fn lit_after(w: World, s: State, shut: Vec<Pos>, unit: u64, from: Pos, at: P
 }
 
 /// Czy któreś z oczu widzi pole: w linii wzroku, w świetle albo z bliska.
-priv fn eyes_see(g: Grid, shut: Vec<Pos>, lit: Vec<bool>, eyes: Vec<Pos>, at: Pos) -> bool {
-    let bright = lit[g.index(at)]
+priv fn eyes_see(g: Grid, shut: Vec<Pos>, lit: Vec<bool>, eyes: Vec<Pos>, at: Pos) -> bool { any_sees(g, shut, lit[g.index(at)], eyes, at) }
+
+priv fn any_sees(g: Grid, shut: Vec<Pos>, bright: bool, eyes: Vec<Pos>, at: Pos) -> bool {
     for eye in eyes {
         if (bright || eye.dist(at) <= NEAR) && g.sees_past(shut, eye, at) { return true }
     }
@@ -83,6 +84,11 @@ priv fn eyes(s: State, side: Side) -> Vec<Pos> {
 
 pub fn party_sees(w: World, s: State, at: Pos) -> bool {
     eyes_see(w.grids[s.place], s.shut_doors(), s.boards[s.place].lit, eyes(s, .Party), at)
+}
+
+/// Czy strona znałaby istotę stojącą na `from`, razem ze światłem jej pochodni.
+pub fn spotted_from(w: World, s: State, shut: Vec<Pos>, side: Side, unit: u64, from: Pos) -> bool {
+    any_sees(w.grids[s.place], shut, lit_after(w, s, shut, unit, from, from), eyes(s, side), from)
 }
 
 /// Które istoty strona zna teraz: swoje i te, które widzi. Boty, drogi i rachunki nie wiedzą nic więcej.

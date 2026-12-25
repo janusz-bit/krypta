@@ -28,7 +28,11 @@ priv fn Edge.text(e: Edge) -> str {
 
 /// Które okoliczności zachodzą. Z tej samej listy powstaje rzut, podpowiedź i wybór bota.
 @derive(Copy, Eq)
-pub struct Edges { priv on: [bool; 9] }
+pub struct Edges {
+    priv on: [bool; 9]
+    /// Każde trafienie jest krytyczne (Z cienia).
+    pub sure: bool
+}
 
 /// Pomoc towarzysza jako okoliczność rzutu, który nie jest ciosem.
 pub fn helped_edge() -> Modifier { Modifier { text: Edge.Helped.text(), by: Edge.Helped.by() } }
@@ -47,6 +51,10 @@ pub fn Edges.sum(e: Edges) -> i32 {
 pub fn Edges.modifiers(e: Edges) -> Vec<Modifier> {
     [Modifier { text: EDGES[i].text(), by: EDGES[i].by() } for i in 0..9u64 if e.on[i]]
 }
+
+/// Czy od wpisu `since` scena zabrała drużynę, także na inne wejście tego samego miejsca, albo skończyła
+/// opowieść. Reszta ciosu albo czaru wtedy przepada: wrogowie wrócili już na posterunki.
+priv fn Play.moved_on(p: Play, place: u64, since: u64) -> bool { p.left(place) || p.travelled(since) }
 
 /// Cios do rozpatrzenia: kto, skąd, kogo i czym.
 @derive(Copy)
@@ -87,7 +95,7 @@ pub fn edges(w: World, s: State, shut: Vec<Pos>, aware: Vec<bool>, aim: Aim) -> 
         ranged && covered(w, s, shut, aim.from, target.at)
         shielded
     ]
-    Edges { on }
+    Edges { on, sure: from_shadow(w, s, shut, aim) }
 }
 
 /// Czy na linii strzału stoją skrzynie albo beczka.
@@ -112,7 +120,10 @@ priv fn sneaks(u: Unit, all: Edges) -> bool { u.kind == .Rogue && (all.has(.Surp
 
 /// Średnie obrażenia ciosu z wrażliwością celu.
 pub fn expected_damage(u: Unit, target: Unit, attack: Attack, all: Edges) -> i32 {
-    let base = attack.dice.average() + if sneaks(u, all) { SNEAK.average() } else { 0 }
+    let times: i32 = if all.sure { 2 } else { 1 }
+    let dice = Dice { count: attack.dice.count * times, sides: attack.dice.sides, bonus: attack.dice.bonus }
+    let extra = Dice { count: SNEAK.count * times, sides: SNEAK.sides }
+    let base = dice.average() + if sneaks(u, all) { extra.average() } else { 0 }
     if target.kind.stats().vulnerable == .Some(attack.damage) { base * 2 } else { base }
 }
 
@@ -120,15 +131,16 @@ pub fn expected_damage(u: Unit, target: Unit, attack: Attack, all: Edges) -> i32
 @derive(Copy, Eq)
 pub enum Swing { Plain, Spark, Reaction }
 
-/// Rozstrzyga cios.
-pub fn strike(w: World, mut p: Play, unit: u64, target: u64, attack: Attack, swing: Swing) {
+/// Rozstrzyga cios i mówi, czy trafił. Cios poza okazyjnym może przyjąć ktoś z Zasłoną.
+pub fn strike(w: World, mut p: Play, unit: u64, aimed: u64, attack: Attack, swing: Swing) -> bool {
+    let target = if swing == .Reaction { aimed } else { take_blow(w, mut p, unit, aimed) }
     let aim = Aim { unit, from: p.state.units[unit].at, target, attack }
     let all = edges(w, p.state, p.state.shut_doors(), known(w, p.state, p.state.units[unit].side), aim)
     let odds = Odds { bonus: attack.bonus, dc: p.state.units[target].kind.stats().ac, modifiers: all.modifiers(), cost: false }
     if swing == .Spark { p.state.sparks -= 1 }
     p.state.units[unit].helped = false
     let roll = odds.roll(mut p.state.rng, swing == .Spark)
-    let crit = roll.grade == .Triumph
+    let crit = roll.grade == .Triumph || (all.sure && roll.grade == .Success)
     let damage: i32 = 0
     if crit || roll.grade == .Success {
         let times: i32 = if crit { 2 } else { 1 }
@@ -147,16 +159,47 @@ pub fn strike(w: World, mut p: Play, unit: u64, target: u64, attack: Attack, swi
     let loud = if attack.ranged { SHOT_NOISE } else { MELEE_NOISE }
     let from = me.at
     let place = p.state.place
+    let since = p.log.len()
     let event = Event.Attacked {
         unit: if seen { me.tag() } else { me.id.clone() }, target: foe.id.clone(), attack: attack.id, reaction: swing == .Reaction
         roll: move roll, crit, damage, hp: std.num.max(foe.hp - damage, 0)
     }
     p.emit(move event, seen, move line)
     hurt(w, mut p, target, damage)
-    if p.left(place) { return }
+    if p.moved_on(place, since) { return damage > 0 }
+    // Okazyjny atak i rozkaz padają w cudzej turze, więc ani Szarża, ani Znikam ich nie liczą.
+    if damage > 0 && charges(p.state, unit, attack, 0) { charge(w, mut p, unit, target) }
+    if p.moved_on(place, since) { return damage > 0 }
+    slip(mut p, unit)
     // Pudło też zdradza, że ktoś atakuje.
     rouse(w, mut p, target)
     noise(w, mut p, from, loud)
+    damage > 0
+}
+
+/// Zasłaniający wydaje reakcję i przyjmuje cios na siebie.
+priv fn take_blow(w: World, mut p: Play, unit: u64, aimed: u64) -> u64 {
+    let .Some(guard) = shield(w, p.state, unit, aimed) else { return aimed }
+    p.state.units[guard].reaction = false
+    let me = p.state.units[guard]
+    let friend = p.state.units[aimed]
+    let event = Event.Guarded { unit: me.id.clone(), target: friend.id.clone() }
+    let line = "${me.name} zasłania: ${friend.name}."
+    p.emit(move event, true, move line)
+    guard
+}
+
+/// Szarża spycha przytomny cel stojący obok, tak jak udane odepchnięcie.
+priv fn charge(w: World, mut p: Play, unit: u64, target: u64) {
+    let me = p.state.units[unit]
+    let foe = p.state.units[target]
+    if !foe.up() || me.at.dist(foe.at) != 1 { return }
+    let room = behind(w, p.state, unit, target)
+    let line = "${me.name} spycha: ${foe.name}${if room is .None { ", nie ma dokąd, traci reakcję" } else { "" }}."
+    let event = Event.Charged { unit: me.id.clone(), target: foe.id.clone(), to: room ?? foe.at }
+    let seen = me.seen || foe.seen
+    p.emit(move event, seen, move line)
+    push(w, mut p, target, room)
 }
 
 /// Okoliczności w wierszu dziennika, np. „ (osaczony +2, ciemno −4)”. Zero mówi tylko, dlaczego ktoś nie pomaga.
@@ -212,25 +255,28 @@ pub fn cast(w: World, mut p: Play, unit: u64, spell: Spell, at: Pos) {
     let place = p.state.place
     let g = w.grids[p.state.place]
     let shut = p.state.shut_doors()
-    let inside = [i for i in 0..p.state.units.len() if p.state.units[i].up() && in_blast(g, shut, spell, at, p.state.units[i].at)]
+    let inside = [i for i in 0..p.state.units.len() if p.state.units[i].up() && in_blast(g, shut, spell, at, p.state.units[i].at) && !spares(p.state, unit, i)]
     let broken: Vec<u64> = []
     let things = p.state.boards[p.state.place].things
     for i in 0..things.len() {
         if !things[i].gone && things[i].kind is .Crates | .Barrel | .Brazier | .Door && in_blast(g, shut, spell, at, things[i].at) { broken.push(i) }
     }
-    blast(w, mut p, unit, "Roztrzaskanie", at, inside, spell.dice, spell.dc)
-    if p.left(place) { return }
+    let echoes = p.state.units[unit].knows(.Echo)
+    let since = p.log.len()
+    blast(w, mut p, unit, "Roztrzaskanie", at, inside, spell.dice, spell.dc, echoes)
+    if p.moved_on(place, since) { return }
     for i in broken { smash(w, mut p, i) }
     look(w, mut p)
     noise(w, mut p, at, spell.loud)
 }
 
 /// Obrażenia obszarowe: obrona na krzepę zmniejsza je o połowę.
-priv fn blast(w: World, mut p: Play, unit: u64, name: str, at: Pos, inside: Vec<u64>, dice: Dice, dc: i32) {
+priv fn blast(w: World, mut p: Play, unit: u64, name: str, at: Pos, inside: Vec<u64>, dice: Dice, dc: i32, echoes: bool) {
     let rolled = p.state.rng.dice(dice.count, dice.sides) + dice.bonus
     let open: Vec<Hit> = []
     let hidden: Vec<Hit> = []
     let owed: Vec<i32> = []
+    let failed: Vec<u64> = []
     for i in inside {
         let u = p.state.units[i]
         let save = Odds { bonus: u.kind.stats().skills.might, dc, modifiers: [], cost: false }.roll(mut p.state.rng, false)
@@ -238,6 +284,7 @@ priv fn blast(w: World, mut p: Play, unit: u64, name: str, at: Pos, inside: Vec<
         let damage = if saved { rolled / 2 } else { rolled }
         let hit = Hit { unit: u.id.clone(), save: save.total, saved, damage, hp: std.num.max(u.hp - damage, 0) }
         owed.push(damage)
+        if !saved { failed.push(i) }
         if u.seen { open.push(move hit) } else { hidden.push(move hit) }
     }
     let line = blast_line(p.state, name, open)
@@ -248,7 +295,12 @@ priv fn blast(w: World, mut p: Play, unit: u64, name: str, at: Pos, inside: Vec<
     }
     p.emit(.Cast { unit: p.state.units[unit].tag(), at, hits: move open }, true, move line)
     let place = p.state.place
-    for i in 0..inside.len() { if !p.left(place) { hurt(w, mut p, inside[i], owed[i]) } }
+    let since = p.log.len()
+    for i in 0..inside.len() { if !p.moved_on(place, since) { hurt(w, mut p, inside[i], owed[i]) } }
+    // Poza walką, której nikt nie zacznie, nie ma następnej tury.
+    if !echoes || p.moved_on(place, since) || (p.state.battle is .None && !p.state.units.any({ u => u.fighting() })) { return }
+    // Postronny nie ma tur, więc nie ma czego mu zabierać.
+    for i in failed { if p.state.units[i].up() && ready(p.state.units[i]) { echo(mut p, i) } }
 }
 
 priv fn blast_line(s: State, name: str, hits: Vec<Hit>) -> str {
@@ -278,24 +330,40 @@ pub fn shove(w: World, mut p: Play, unit: u64, target: u64, spark: bool) {
     let won = roll.grade is .Success | .Triumph
     let me = p.state.units[unit]
     let foe = p.state.units[target]
-    let from = foe.at
-    let back = Pos { x: 2 * from.x - me.at.x, y: 2 * from.y - me.at.y }
-    let free = can_step(w, p.state, from, back) && !p.state.units.any({ u => u.stands() && u.at == back })
-    let to = if won && free { back } else { from }
-    let result = if !won { "nieudane" } else if free { "udane" } else { "nie ma dokąd, traci reakcję" }
+    let room = behind(w, p.state, unit, target)
+    let to = if won { room ?? foe.at } else { foe.at }
+    let result = if !won { "nieudane" } else if room is .Some(_) { "udane" } else { "nie ma dokąd, traci reakcję" }
     let line = "${me.name} odpycha: ${foe.name}, ${roll.total} przeciw ${roll.dc}${listed(odds.modifiers)}, $result"
     let seen = me.seen || foe.seen
     p.emit(.Shoved { unit: me.id.clone(), target: foe.id.clone(), roll: move roll, to }, seen, move line)
-    if won { break_threat(mut p, target) }
-    if won && !free { p.state.units[target].reaction = false }
-    if to != from {
+    if won { push(w, mut p, target, room) } else { rouse(w, mut p, target) }
+}
+
+/// Wolne pole za celem, patrząc od odpychającego.
+priv fn behind(w: World, s: State, unit: u64, target: u64) -> Option<Pos> {
+    let from = s.units[target].at
+    let me = s.units[unit].at
+    let back = Pos { x: 2 * from.x - me.x, y: 2 * from.y - me.y }
+    if can_step(w, s, from, back) && !s.units.any({ u => u.stands() && u.at == back }) { .Some(back) } else { .None }
+}
+
+/// Przesuwa cel o pole. Gdy nie ma dokąd, cel zostaje i traci reakcję.
+priv fn push(w: World, mut p: Play, target: u64, room: Option<Pos>) {
+    break_threat(mut p, target)
+    if room is .Some(to) {
+        let from = p.state.units[target].at
+        let since = p.log.len()
         p.state.units[target].at = to
+        // Zepchnięty nie idzie we własnej turze, więc linka zabiera mu ruch z następnej.
+        if trip(mut p, target) { p.state.units[target].stalled = true }
         let place = p.state.place
         burn(w, mut p, target)
-        if p.left(place) { return }
+        if p.moved_on(place, since) { return }
         look(w, mut p)
         enter_zones(w, mut p, target, from)
-        if p.left(place) { return }
+        if p.moved_on(place, since) { return }
+    } else {
+        p.state.units[target].reaction = false
     }
     rouse(w, mut p, target)
 }
@@ -380,7 +448,7 @@ priv fn land_threat(w: World, mut p: Play, unit: u64) {
     p.state.units[unit].threat = .Some(Threat { name: COLD_NAME, tiles: [], dice: COLD_DICE })
     if cold.tiles.is_empty() { return }
     let inside = [i for i in 0..p.state.units.len() if p.state.units[i].up() && cold.tiles.contains(p.state.units[i].at)]
-    blast(w, mut p, unit, cold.name, cold.tiles[0], inside, cold.dice, COLD_DC)
+    blast(w, mut p, unit, cold.name, cold.tiles[0], inside, cold.dice, COLD_DC, false)
 }
 
 /// Zaczyna walkę: inicjatywa w kolejności listy istot, a pierwszą rundę otwiera `next_turn`.
@@ -388,7 +456,8 @@ pub fn start_battle(w: World, mut p: Play) {
     p.state.battle = .Some(Battle { order: [], round: 0 })
     for u in mut p.state.units {
         u.walked = 0
-        u.reaction = true
+        // Echo z zasadzki trwa do pierwszej tury.
+        u.reaction = !u.stalled
     }
     p.emit(.BattleStarted, true, "Zaczyna się walka.")
     let first = p.state.units.find_index { u => u.fighting() }
@@ -445,13 +514,21 @@ pub fn next_turn(w: World, mut p: Play) {
     if p.state.units[unit].up() && ready(p.state.units[unit]) { begin_turn(w, mut p, unit) } else { pass_turn(mut p) }
 }
 
+/// Świeży ruch i reakcja na początek tury. Po Echu i po Lince ruchu nie ma.
+pub fn refresh(mut p: Play, unit: u64) {
+    let stuck = p.state.units[unit].stalled
+    let speed = p.state.units[unit].kind.stats().speed
+    p.state.units[unit].movement = if stuck { 0 } else { speed }
+    p.state.units[unit].rooted = stuck
+    p.state.units[unit].stalled = false
+    p.state.units[unit].walked = 0
+    p.state.units[unit].reaction = true
+}
+
 priv fn begin_turn(w: World, mut p: Play, unit: u64) {
     let first = p.state.battle is .Some(b) && b.round == 1
     if p.state.battle is .Some(b) { p.state.battle = .Some(Battle { order: b.order.clone(), turn: b.turn, round: b.round, acting: true, sighted: b.sighted }) }
-    let speed = p.state.units[unit].kind.stats().speed
-    p.state.units[unit].movement = speed
-    p.state.units[unit].walked = 0
-    p.state.units[unit].reaction = true
+    refresh(mut p, unit)
     // Akcję wydaną na zasadzkę odzyskuje się dopiero w drugiej rundzie.
     if !first || p.state.units[unit].side != .Party { p.state.units[unit].action = true }
     let u = p.state.units[unit]
@@ -467,6 +544,7 @@ priv fn begin_turn(w: World, mut p: Play, unit: u64) {
 pub fn end_turn(mut p: Play) {
     let .Some(unit) = p.state.current() else { return }
     p.state.units[unit].movement = 0
+    p.state.units[unit].rooted = false
     p.state.units[unit].action = false
     // Zapowiedź, która spadła w tej turze, przestaje blokować następną.
     if p.state.units[unit].threat is .Some(t) && t.tiles.is_empty() { p.state.units[unit].threat = .None }
@@ -485,6 +563,8 @@ pub fn Unit.calm(mut u: Unit) {
     u.threat = .None
     u.movement = 0
     u.walked = 0
+    u.stalled = false
+    u.rooted = false
     u.reaction = true
     u.action = u.side == .Party
 }

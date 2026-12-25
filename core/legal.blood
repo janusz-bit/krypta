@@ -14,14 +14,17 @@ pub fn Game.path(g: Game, unit: str, to: Pos) -> Vec<Pos> {
     out
 }
 
-/// Pola, które obejmie Roztrzaskanie rzucone na `at`. Nieznanych pól nie zdradza.
-pub fn Game.blast(g: Game, at: Pos) -> Vec<Pos> {
+/// Pola, na których Roztrzaskanie tej istoty rzucone na `at` kogoś albo coś dosięgnie. Nieznanych pól nie
+/// zdradza, a z Kształtem czaru nie ma tu pól, na których stoją albo leżą bohaterowie.
+pub fn Game.blast(g: Game, unit: str, at: Pos) -> Vec<Pos> {
     let s = g.state
     let grid = g.world.grids[s.place]
     let shut = s.shut_doors()
+    let .Some(u) = s.find(unit) else { return [] }
     if !grid.contains(at) || shut.contains(at) { return [] }
     let explored = s.boards[s.place].explored
-    [grid.pos(i) for i in 0..grid.len() if explored[i] && grid.tile(grid.pos(i)) != .Wall && in_blast(grid, shut, SHATTER, at, grid.pos(i))]
+    let spared = [s.units[i].at for i in 0..s.units.len() if s.units[i].stands() && spares(s, u, i)]
+    [grid.pos(i) for i in 0..grid.len() if explored[i] && grid.tile(grid.pos(i)) != .Wall && !spared.contains(grid.pos(i)) && in_blast(grid, shut, SHATTER, at, grid.pos(i))]
 }
 
 /// Wszystko, co może teraz zrobić istota. Niedostępna czynność zostaje na liście z powodem, także gdy to
@@ -101,6 +104,19 @@ pub fn preview(who: str, odds: Odds) -> Preview {
     }
 }
 
+/// Rachunek ciosu z szansą na trafienie krytyczne: sama naturalna 20, a z cienia każde trafienie.
+pub fn blow_preview(w: World, s: State, aim: Aim) -> Preview {
+    let shut = s.shut_doors()
+    let aware = known(w, s, s.units[aim.unit].side)
+    let all = edges(w, s, shut, aware, aim)
+    let sheet = preview(s.units[aim.unit].id, attack_odds(w, s, aim))
+    sheet.damage = expected_damage(s.units[aim.unit], s.units[aim.target], aim.attack, all)
+    let natural = Odds { bonus: 0, dc: 20, modifiers: [], cost: false }
+    sheet.crit = if all.sure { sheet.chance } else { natural.chance(false) }
+    sheet.spark_crit = if all.sure { sheet.spark_chance } else { natural.chance(true) }
+    sheet
+}
+
 /// Każdy atak na każdego znanego przeciwnika, z najtańszego pola, z którego sięga.
 priv fn attacks(w: World, s: State, u: u64, ways: Reach, mut deeds: Vec<Deed>) {
     let g = w.grids[s.place]
@@ -127,9 +143,11 @@ priv fn attacks(w: World, s: State, u: u64, ways: Reach, mut deeds: Vec<Deed>) {
                 deeds.push(Deed { action: move action, label, from: me.at, reason: if !me.action { spent(me) } else { "Za daleko." } })
                 continue
             }
-            let aim = Aim { unit: u, from: spot.from, target: t, attack }
-            let sheet = preview(me.id, attack_odds(w, s, aim))
-            sheet.damage = expected_damage(me, target, attack, edges(w, s, shut, aware, aim))
+            // Zasłona: rachunek liczy się dla tego, kto przyjmie cios. O niewidzianym zasłaniającym podpowiedź milczy.
+            let guard = match shield(w, s, u, t) { .Some(i) if aware[i] => i, _ => t }
+            let sheet = blow_preview(w, s, Aim { unit: u, from: spot.from, target: guard, attack })
+            if guard != t { sheet.warnings.push("Zasłoni: ${s.units[guard].name}.") }
+            if charges(s, u, attack, ways.path(g.index(spot.from)).len().to_i32()) { sheet.warnings.push("Trafienie odepchnie cel.") }
             if spot.provokes > 0 { sheet.warnings.push("Okazyjne ataki po drodze: ${spot.provokes}.") }
             if !fight { sheet.warnings.push("Zacznie się walka.") }
             deeds.push(Deed { action: move action, label, from: spot.from, reason: if !me.action { spent(me) } else { "" }, preview: .Some(move sheet) })
@@ -165,7 +183,7 @@ priv fn teamwork(w: World, s: State, u: u64, ways: Reach, mut deeds: Vec<Deed>) 
     let g = w.grids[s.place]
     let me = s.units[u]
     let tired = if me.action { "" } else { spent(me) }
-    deeds.push(Deed { action: .Dash(me.id.clone()), label: "Sprint", from: me.at, reason: tired.clone() })
+    deeds.push(Deed { action: .Dash(me.id.clone()), label: "Sprint", from: me.at, reason: if tired.is_empty() { pinned(me) } else { tired.clone() } })
     let aware = known(w, s, me.side)
     for t in 0..s.units.len() {
         let other = s.units[t]

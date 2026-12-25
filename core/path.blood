@@ -88,7 +88,7 @@ priv fn ground(w: World, s: State, unit: u64, aware: Vec<bool>) -> Ground {
 
 /// Przeciwnicy, którzy wykonaliby okazyjny atak, gdyby `unit` wyszedł z ich zasięgu.
 priv fn reactors(s: State, unit: u64, aware: Vec<bool>) -> Vec<u64> {
-    if s.battle is .None { return [] }
+    if s.battle is .None || s.units[unit].knows(.LightFeet) { return [] }
     [i for i in 0..s.units.len() if aware[i] && s.units[i].reaction && s.units[i].up() && ready(s.units[i]) && hostile(s.units[i], s.units[unit])]
 }
 
@@ -221,34 +221,44 @@ pub fn open_corner(w: World, s: State, from: Pos, to: Pos) -> bool {
     g.tile(one) != .Wall && g.tile(two) != .Wall && !s.boards[s.place].things.any({ t => (t.at == one || t.at == two) && t.jams() })
 }
 
-/// Prowadzi istotę wyznaczoną drogą. Każdy krok po kolei: drzwi, kolizja, okazyjne ataki, przesunięcie, ogień,
-/// światło i wzrok, hałas, strefy, przerwanie. `loud` to siła kroku na gołej podłodze. 0 oznacza ciszę: tak
-/// idzie wróg i bohater za prowadzącym, którego kroki nie odmierzają też chwil. Zwraca `false`, gdy coś
-/// przerwało drogę.
-pub fn walk(w: World, mut p: Play, unit: u64, tiles: Vec<Pos>, loud: i32) -> bool {
+/// Prowadzi istotę wyznaczoną drogą. Każdy krok po kolei: drzwi, kolizja, okazyjne ataki, przesunięcie, linka,
+/// ogień, światło i wzrok, hałas, strefy, przerwanie. `loud` to siła kroku na gołej podłodze, 0 oznacza ciszę.
+/// `led` to bohater za prowadzącym: jego kroki nie odmierzają chwil. Zwraca `false`, gdy coś przerwało drogę.
+pub fn walk(w: World, mut p: Play, unit: u64, tiles: Vec<Pos>, loud: i32, led: bool) -> bool {
     if tiles.is_empty() { return true }
     let place = p.state.place
     let party = p.state.units[unit].side == .Party
     let fight = p.state.battle is .Some(_)
-    let led = party && loud == 0
     let start = p.log.len()
     let calm = !p.state.units[unit].fighting()
-    // Ostatnie pole, na którym można stanąć, i ruch, który tam zostawał.
+    // Ostatnie pole, na którym można stanąć, a przy nim zostały ruch i przebyte pola.
     let safe = p.state.units[unit].at
     let left = p.state.units[unit].movement
+    let strode = p.state.units[unit].walked
     let halt = false
+    // Nie przejdą i Linka zabierają też niewydany ruch.
+    let stopped = false
     for to in tiles {
         let from = p.state.units[unit].at
         let since = p.log.len()
         if !open_way(w, mut p, unit, to) { halt = true; break }
         let toll = enter_cost(w, p.state, unit, from, to)
         if toll == 0 || (fight && toll > p.state.units[unit].movement) { break }
-        provoke(w, mut p, unit, from, to)
+        let held = provoke(w, mut p, unit, from, to)
         if gone(p.state, unit, place) || p.travelled(start) || p.state.talk is .Some(_) { break }
+        if held {
+            halt = true
+            stopped = true
+            break
+        }
         p.state.units[unit].at = to
         if !led { p.state.units[unit].walked += 1 }
         if fight { p.state.units[unit].movement -= toll }
         stepped(w, mut p, unit, from, to)
+        if trip(mut p, unit) {
+            halt = true
+            stopped = true
+        }
         burn(w, mut p, unit)
         if p.left(place) || p.travelled(start) { break }
         look(w, mut p)
@@ -262,12 +272,14 @@ pub fn walk(w: World, mut p: Play, unit: u64, tiles: Vec<Pos>, loud: i32) -> boo
         let free = alone(p.state, unit)
         if free {
             safe = to
-            left = p.state.units[unit].movement
+            left = if stopped { 0 } else { p.state.units[unit].movement }
+            strode = p.state.units[unit].walked
         }
         // Rozmowa wstrzymuje wszystko od razu, a nowy wróg i początek walki dopiero tam, gdzie da się stanąć.
         // Nasłuchujący, który zauważył drużynę, też już nie idzie: walczy od swojej tury.
         halt = halt || (party && met_foe(p, since)) || (calm && p.state.units[unit].fighting()) || (!fight && p.state.units.any({ u => u.fighting() }))
-        if p.state.talk is .Some(_) || (halt && free) { break }
+        // Nie przejdą i Linka kończą ruch od razu, choćby na cudzym polu.
+        if stopped || p.state.talk is .Some(_) || (halt && free) { break }
     }
     // Scena przestawiła wszystkich na inne wejście: tam kończy się droga i nie ma do czego wracać.
     if p.travelled(start) { return false }
@@ -276,7 +288,8 @@ pub fn walk(w: World, mut p: Play, unit: u64, tiles: Vec<Pos>, loud: i32) -> boo
     // Nikt nie kończy ruchu na cudzym polu: wraca i odzyskuje ruch wydany po drodze.
     let from = p.state.units[unit].at
     p.state.units[unit].at = safe
-    if p.state.units[unit].up() { p.state.units[unit].movement = left }
+    p.state.units[unit].walked = strode
+    if p.state.units[unit].up() { p.state.units[unit].movement = if stopped { 0 } else { left } }
     stepped(w, mut p, unit, from, safe)
     look(w, mut p)
     false
@@ -332,21 +345,26 @@ priv fn alone(s: State, unit: u64) -> bool {
     true
 }
 
-/// Okazyjne ataki na istotę, która wychodzi z zasięgu.
-priv fn provoke(w: World, mut p: Play, unit: u64, from: Pos, to: Pos) {
+/// Okazyjne ataki na istotę, która wychodzi z zasięgu. Zwraca `true`, gdy któryś ją zatrzymał.
+priv fn provoke(w: World, mut p: Play, unit: u64, from: Pos, to: Pos) -> bool {
     let all = Vec.filled(p.state.units.len(), true)
     let place = p.state.place
     for foe in reactors(p.state, unit, all) {
-        if gone(p.state, unit, place) || p.state.talk is .Some(_) { return }
+        if gone(p.state, unit, place) || p.state.talk is .Some(_) { return false }
         let u = p.state.units[foe]
         if u.at.dist(from) != 1 || u.at.dist(to) <= 1 { continue }
+        let holds = u.knows(.Hold)
         for attack in u.kind.stats().attacks {
             if attack.ranged { continue }
             p.state.units[foe].reaction = false
-            strike(w, mut p, foe, unit, attack, .Reaction)
+            if strike(w, mut p, foe, unit, attack, .Reaction) && holds && !gone(p.state, unit, place) {
+                hold(mut p, unit)
+                return true
+            }
             break
         }
     }
+    false
 }
 
 /// Krok widać, gdy drużyna widziała idącego i widzi pole, na które wszedł.
