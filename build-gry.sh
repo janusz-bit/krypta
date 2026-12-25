@@ -5,14 +5,28 @@
 set -eu
 cd "$(dirname "$0")"
 scenarios=${1:-scenarios}
-out=${2:-dist}
+target=${2:-dist}
+target=${target%/}
+# Budowanie idzie obok i zastępuje poprzednie dopiero, gdy się uda: błąd w połowie nie zostawia zepsutej strony.
+out="$target.budowa"
+
+missing=''
+for tool in blood wasm-opt gzip cksum; do command -v "$tool" > /dev/null || missing="$missing $tool"; done
+if [ -n "$missing" ]; then
+  echo "Brakuje:$missing. Uruchom w powłoce projektu: nix-shell --run './build-gry.sh'" >&2
+  exit 1
+fi
 
 size() { wc -c < "$1" | tr -d ' '; }
 # Skrót treści w nazwie: przeglądarka nie zmiesza starego modułu z nowym skryptem.
 stamp() { cksum < "$1" | tr ' ' '-' ; }
 
+trap 'rm -rf "$out"' EXIT
 rm -rf "$out"
 mkdir -p "$out/assets/models"
+
+# Najpierw scenariusze: błąd w nich widać od razu, a nie po złożeniu modułu.
+blood run krypta.client.shelf.main -- "$scenarios" "$out/scenarios"
 
 # Owijka clanga z nixpkgs dokłada flagi, których WASM nie zna; pusta lista je wyłącza.
 NIX_HARDENING_ENABLE='' blood build krypta.client.web --emit cdylib --target wasm32-unknown-unknown --opt s -o "$out/surowy.wasm"
@@ -29,7 +43,6 @@ for model in assets/models/*.kmod; do
   picture="${model%.kmod}.png"
   if [ -f "$picture" ]; then cp "$picture" "$out/assets/models/"; fi
 done
-blood run krypta.client.shelf.main -- "$scenarios" "$out/scenarios"
 # Serwer gry przejmuje ten adres. Bez niego zwykły plik mówi stronie, że gra jest lokalna, i nie ma błędu 404.
 echo 'Bez serwera.' > "$out/events"
 
@@ -63,3 +76,6 @@ for name in board fighter wizard rogue; do
 done
 echo "pierwsza scena: $scene B po gzip"
 echo "strona:         $(($(size "$out/index.html.gz") + $(size "$out/$style.gz") + $(size "$out/$host.gz"))) B po gzip"
+
+rm -rf "$target"
+mv "$out" "$target"

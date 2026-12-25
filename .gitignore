@@ -1,5 +1,6 @@
 /target
 /.blood
 /dist
+/dist.budowa
 node_modules
 /saves
