@@ -268,6 +268,7 @@ Sprawdza je `review`, zanim ktokolwiek zbuduje świat: poza nimi rdzeń zjada ca
 - `hidden` mają tylko drzwi, skrzynia, grobowiec, schody, dźwignia, ołtarz i inskrypcja. Skrzynie, beczka, oliwa, pajęczyna i znicz działają same z siebie (płoną, zasłaniają, świecą), więc ukryte zdradzałyby się skutkiem.
 - Identyfikatory i nazwy faktów, także w warunkach, jak w rozdz. 10; istoty i bohaterowie nie powtarzają się w całym scenariuszu, a wejścia, strefy i rzeczy w jednym miejscu. Rzecz nie ma identyfikatora istoty, a `spawn` nie bierze identyfikatora bohatera ani rzeczy.
 - Próg próby 5-20, okoliczność od -20 do 20, siła hałasu 1-12, runda i `times` 1-50.
+- `stand_down` i `rouse` wskazujące kogoś, kto nie jest wrogiem, dostają uwagę: silnik go pomija.
 - Każde miejsce ma wejście. Wejścia, rzeczy, istoty i całe strefy leżą na mapie, nie na ścianie, a istoty i rzeczy każda na swoim polu; wejście może być na schodach. Pola w skutkach `spawn`, `ignite` i `noise` (także w rozmowach) leżą na mapie miejsca, w którym rusza scena, a gdy nie wynika ono z jej momentu, na którejkolwiek.
 - Próba ma `fail`, a z każdego węzła rozmowy da się dojść do jej końca.
 - Sceny bez warunków nie wołają się w kółko (także przez `play` w rozmowie, w której nie ma innej odpowiedzi), nie przenoszą drużyny tam i z powrotem, nie przekraczają limitu skutków i nie zamykają schodów rozmową, która wraca za każdym razem. Pętle z warunkami i takie, w których każda z kilku odpowiedzi prowadzi do tego samego `play`, wychodzą dopiero w próbnych grach.

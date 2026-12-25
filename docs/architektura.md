@@ -60,6 +60,7 @@ Typy są gotowe i stanowią kontrakt: `content`, `command`, `state`, `view`, `ta
 | `text` | opis dla agentów i dziennik | `Game.describe(g, perspective)`, `summarize(records)` |
 | `review` | granice i nazwy w scenariuszu | `review(scenario) -> Vec<str>`, `playable(scenario)`, `only_notes(notes)` |
 | `outlook` | co jest osiągalne, zapętlenia, koniec opowieści; woła je `review` | `survey` |
+| `described` | opis języka scenariuszy wyprowadzony z typów | `@derive(Described)`, `Book.game()`, `Book.find`, `Book.reachable` |
 | `sim` | gry botów i raport | `Report.play(mut r, world, setup)` po jednej grze albo `Rehearsal.new` i `advance(world, most)` po kilka komend, a na końcu `Report.add`; `Report.text`, `Report.winnable`, `replay(world, setup)` |
 
 Funkcje rdzenia dostają świat do odczytu i komendę w toku do zmiany: `fn strike(w: World, mut p: Play, …)`. `Game.apply` pracuje na kopii stanu i podmienia ją po sukcesie.
@@ -70,6 +71,22 @@ Cztery pułapki, o których silnik nie przypomni:
 - Scen szuka się przez `trigger`, nigdy wprost przez `happen`: w trakcie rozmowy moment ma poczekać w `State.due`.
 - Krok ma opis `Bran idzie na [4, 7].`, więc dziennik składa się z `summarize`, a nie wprost z `Record.line`: z ciągu kroków jednej istoty zostaje ostatni.
 - Istoty nie usuwa się z listy w trakcie walki, bo kolejka trzyma numery. Służy do tego `present: false`. Podróż zeruje `battle`.
+
+## Opis języka scenariuszy
+
+Jedynym źródłem są typy (`content`, `command`, `talents`). Każdy, który da się napisać w scenariuszu, komendzie albo `Setup`, ma `@derive(Described)`, a `Book.game()` zbiera z nich księgę: typ, wariant i pole z opisem z komentarza `///`, klucz JSON, rodzaj (tekst, liczba, tak/nie, pole mapy albo inny typ), czy to lista, czy jest wymagane, wartość domyślną i to, co mówią atrybuty `@Described`:
+
+| Atrybut | Co znaczy |
+|---|---|
+| `rename` | klucz JSON inny niż nazwa pola; powtarza `@std.Json(rename:)`, bo tamtych atrybutów wyprowadzenie nie widzi |
+| `refers` | na którą listę wskazuje identyfikator (`krypta.core.Refers`); literówkę odrzuca kompilator |
+| `min`, `max` | granice liczby, te same co w `review` |
+| `most` | najwięcej znaków tekstu albo elementów listy, jak w `review` |
+| `default` | domyślna wartość wyliczenia jako napis; bez niej takie pole nie skompiluje się |
+
+Komentarze nad typami czyta autor scenariusza, więc mówią o grze, a nie o kodzie. `core/described_tests.blood` chodzi po księdze, więc nowy typ, wariant i pole obejmuje sam: każdy ma opis, lista pól i wariantów zgadza się ze źródłem i z JSON-em, `refers`, `min`, `max` i `most` pilnuje `review`. Z księgi powstają `mission_guide`, pole `action` w `act` i listy wartości w schematach narzędzi. Liczby w przewodniku to `catalog` i stałe rdzenia.
+
+Nowy wariant bez komentarza wywraca test. Do przewodnika i schematów trafia bez niczyjej pomocy.
 
 ## Scena, stół i pasek
 
@@ -120,7 +137,7 @@ Typy wiadomości: `core/protocol.blood`. Wzorce do przeniesienia, sprawdzone na 
 
 **Stół.** Jeden na program. `version` na starcie to 1 i rośnie o 1 z każdą zmianą; po restarcie z zapisu to 2 plus liczba komend. Karta dostaje `library`, a gdy gra trwa, także `table`; `id` zdarzenia SSE to wersja. `save_mission` wysyła wszystkim nowe `library`.
 
-**Narzędzia.** `get_state {perspective?}`, `act {action, perspective?}`, `direct {effects}`, `control {who, by}`, `wait_for_change {since?, timeout_seconds?, perspective?}`, `list_missions`, `mission_guide`, `check_mission {mission}`, `save_mission {mission, overwrite?}`, `start_mission {id, seed?, challenge?}`. Odpowiedź po czynności to jej wiersze dziennika, `Wersja N, widok: party.` (albo `director`) i `Game.describe`. `perspective` to domyślnie `party`; `act` bez niej patrzy jak `director`, gdy trwa tura wroga, którym gra agent, a `direct` zawsze. `since` bez wartości to wersja bieżąca, a numer większy od niej (sprzed restartu) kończy czekanie od razu. `timeout_seconds` mieści się w 1-50, domyślnie 30. `check_mission` i `save_mission` błędy z samej kontroli oddają od razu, a gdy ich nie ma, rozgrywają `GAMES` gier i dołączają uwagi do raportu. `save_mission` bez `overwrite` odmawia zajętego id przed próbnymi grami, a po nich, gdy żadna gra nie skończyła się inaczej niż klęską albo utknięciem.
+**Narzędzia.** `get_state {perspective?}`, `act {action, perspective?}`, `direct {effects}`, `control {who, by}`, `wait_for_change {since?, timeout_seconds?, perspective?}`, `list_missions`, `mission_guide {topic?}`, `check_mission {mission}`, `save_mission {mission, overwrite?}`, `start_mission {id, seed?, challenge?}`. Odpowiedź po czynności to jej wiersze dziennika, `Wersja N, widok: party.` (albo `director`) i `Game.describe`. `perspective` to domyślnie `party`; `act` bez niej patrzy jak `director`, gdy trwa tura wroga, którym gra agent, a `direct` zawsze. `since` bez wartości to wersja bieżąca, a numer większy od niej (sprzed restartu) kończy czekanie od razu. `timeout_seconds` mieści się w 1-50, domyślnie 30. `check_mission` i `save_mission` błędy z samej kontroli oddają od razu, a gdy ich nie ma, rozgrywają `GAMES` gier i dołączają uwagi do raportu. `mission_guide` bez `topic` daje format scenariusza, przykład i listę tematów (do 16 000 znaków), a z nim `scenario`, `catalog`, `rules` albo `example` (katalog i zasady do 8 000). `save_mission` bez `overwrite` odmawia zajętego id przed próbnymi grami, a po nich, gdy żadna gra nie skończyła się inaczej niż klęską albo utknięciem.
 
 **Opis dla agenta** (`Game.describe`) ma stałą kolejność: miejsce i tura, mapa z legendą, istoty, rzeczy, cele i zapasy, sprawy mistrza gry, rozmowa, czynności. Czynność to jeden wiersz zakończony JSON-em do pola `action`, który zadziała od razu: gdy najpierw trzeba dojść, jest to ruch. Wyjątkiem jest odmowa, która zdradza coś nowego, np. schody w kaplicy, które płoną poza wzrokiem drużyny: opis nie może o tym uprzedzić. Poza walką tę samą czynność różnych bohaterów reprezentuje ten, komu pójdzie najlepiej, a gdy któregoś prowadzi agent, widać tylko jego bohaterów. Linki widzi drużyna i mistrz gry. Gdy wrogami gra agent, widok mistrza gry nie mówi o nich nic i nie podaje czynności bohaterów, którymi agent nie gra. Typowa walka to 2500-4000 znaków. Całość ma najwyżej 20 000 bajtów. Każda część ma własny limit i mówi, ile wierszy pominęła, a czynności dostają miejsce pierwsze, bo bez nich nie da się grać.
 
