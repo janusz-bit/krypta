@@ -28,6 +28,10 @@ const SCENARIO_GUIDE: str = """
     chest, tomb, lever, altar, inscription, stairs.
     zones: {id, at, size}.
 
+    Granice: mapa od 8 do 32 pól w każdą stronę; 1-12 miejsc, 1-4 bohaterów; w miejscu do 16 istot i 64 rzeczy
+    (razem ze znakami mapy `o % + *`); do 200 scen; candles 0-20, sparks 0-3, director_budget 0-50; lock i hidden
+    0-30; zegar size 2-12. Wejścia, rzeczy, istoty i strefy leżą na mapie, a pola w spawn, ignite i noise to 0-31.
+
     scenes: {id, on, if?, unless?, again?, topic?, do?, nodes?}. on: {type:start}, {type:enter,place}, {type:zone,zone},
     {type:talk,unit}, {type:use,prop}, {type:down,unit}, {type:battle_started,place}, {type:battle_won,place},
     {type:round,round}, {type:rested}, {type:goal_done,goal}, {type:clock,clock}, {type:party_down}.

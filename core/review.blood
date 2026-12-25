@@ -1,8 +1,19 @@
 /// Kontrola scenariusza: wszystko, co da się stwierdzić bez grania.
 ///
-/// Gniazdo: sygnatura jest ostateczna. Na razie wyłapuje tylko to, przez co rdzeń nie umiałby
-/// zacząć gry; resztę reguł (P3 w `docs/parytet.md`) opisuje pozycja o kontroli scenariuszy.
+/// Rdzeń ufa tym granicom i ich nie sprawdza: mapa spoza nich kosztuje gigabajty albo wywraca grę,
+/// a zbyt duża liczba kończy się przepełnieniem. Dlatego `World.new` wolno zbudować dopiero po
+/// kontroli bez uwag. Reszta reguł z P3 (`docs/parytet.md`) należy do pozycji o kontroli scenariuszy.
 namespace krypta.core
+
+const MIN_SIDE: u64 = 8
+const MAX_SIDE: u64 = 32
+const MAX_PLACES: u64 = 12
+const MAX_HEROES: u64 = 4
+const MAX_UNITS: u64 = 16
+const MAX_THINGS: u64 = 64
+const MAX_SCENES: u64 = 200
+/// Najdalsze pole, jakie w ogóle istnieje: skutki nie mówią, w którym miejscu zadziałają.
+const FARTHEST: i32 = 31
 
 /// Uwagi dla autora, każda z nazwą miejsca, sceny albo osoby, której dotyczy. Pusta lista znaczy,
 /// że scenariusz można zagrać.
@@ -10,12 +21,108 @@ pub fn review(scenario: Scenario) -> Vec<str> {
     let out: Vec<str> = []
     if scenario.heroes.is_empty() { out.push("Scenariusz nie ma żadnego bohatera.") }
     if scenario.places.is_empty() { out.push("Scenariusz nie ma żadnego miejsca.") }
-    for place in scenario.places {
-        let width = if place.map.is_empty() { 0u64 } else { place.map[0].len() }
-        if width == 0 { out.push("Miejsce `${place.id}` nie ma mapy.") }
-        for row in place.map {
-            if row.len() != width { out.push("Miejsce `${place.id}`: wiersze mapy mają różną długość."); break }
+    let places = scenario.places.len()
+    if places > MAX_PLACES { out.push("Scenariusz ma $places miejsc, a może mieć od 1 do $MAX_PLACES.") }
+    let heroes = scenario.heroes.len()
+    if heroes > MAX_HEROES { out.push("Scenariusz ma $heroes bohaterów, a może mieć od 1 do $MAX_HEROES.") }
+    let scenes = scenario.scenes.len()
+    if scenes > MAX_SCENES { out.push("Scenariusz ma $scenes scen, a może mieć najwyżej $MAX_SCENES.") }
+    within_range(mut out, "Scenariusz", "candles", scenario.candles, 0, 20)
+    within_range(mut out, "Scenariusz", "sparks", scenario.sparks, 0, 3)
+    within_range(mut out, "Scenariusz", "director_budget", scenario.director_budget, 0, 50)
+    for clock in scenario.clocks { within_range(mut out, "Zegar `${clock.id}`", "size", clock.size, 2, 12) }
+    for place in scenario.places { review_place(place, mut out) }
+    for scene in scenario.scenes { review_scene(scene, mut out) }
+    out
+}
+
+priv fn within_range(mut out: Vec<str>, owner: str, field: str, value: i32, low: i32, high: i32) {
+    if value < low || value > high { out.push("$owner: pole `$field` ma wartość $value, a może od $low do $high.") }
+}
+
+priv fn review_place(place: Place, mut out: Vec<str>) {
+    let here = "Miejsce `${place.id}`"
+    let width = if place.map.is_empty() { 0u64 } else { place.map[0].len() }
+    if width == 0 { out.push("$here nie ma mapy.") }
+    for row in place.map {
+        if row.len() != width { out.push("$here: wiersze mapy mają różną długość."); break }
+    }
+    let height = place.map.len()
+    if width > 0 && (width < MIN_SIDE || width > MAX_SIDE || height < MIN_SIDE || height > MAX_SIDE) {
+        out.push("$here: mapa ma $width na $height pól, a musi mieć od $MIN_SIDE do $MAX_SIDE w każdą stronę.")
+    }
+    let units = place.units.len()
+    if units > MAX_UNITS { out.push("$here: $units istot, a może być najwyżej $MAX_UNITS.") }
+    let things = place.props.len() + marked(place.map)
+    if things > MAX_THINGS { out.push("$here: $things rzeczy (z listy i ze znaków mapy), a może być najwyżej $MAX_THINGS.") }
+    for prop in place.props {
+        let what = "$here, rzecz `${prop.id}`"
+        within_range(mut out, what, "lock", prop.lock, 0, 30)
+        within_range(mut out, what, "hidden", prop.hidden, 0, 30)
+    }
+    // Bez mapy każde pole leżałoby poza nią.
+    if width == 0 { return }
+    let right = width.to_i64()
+    let bottom = height.to_i64()
+    for entry in place.entries { on_map(mut out, here, "wejście", entry.id, entry.at, right, bottom) }
+    for prop in place.props { on_map(mut out, here, "rzecz", prop.id, prop.at, right, bottom) }
+    for unit in place.units { on_map(mut out, here, "istota", unit.id, unit.at, right, bottom) }
+    for zone in place.zones {
+        let x = zone.at.x.to_i64()
+        let y = zone.at.y.to_i64()
+        let across = zone.size.x.to_i64()
+        let down = zone.size.y.to_i64()
+        if x < 0 || y < 0 || across < 1 || down < 1 || x + across > right || y + down > bottom {
+            out.push("$here: strefa `${zone.id}` od pola ${zone.at.label()} o rozmiarze ${zone.size.label()} nie mieści się na mapie.")
         }
     }
-    out
+}
+
+/// Rzeczy, które powstają ze znaków mapy (tak jak w `World.board`).
+priv fn marked(map: Vec<str>) -> u64 {
+    let n: u64 = 0
+    for row in map {
+        for x in 0..row.len() {
+            if row.byte(x) is 'o' | '%' | '+' | '*' { n += 1 }
+        }
+    }
+    n
+}
+
+priv fn on_map(mut out: Vec<str>, here: str, what: str, id: str, at: Pos, right: i64, bottom: i64) {
+    let x = at.x.to_i64()
+    let y = at.y.to_i64()
+    if x < 0 || y < 0 || x >= right || y >= bottom { out.push("$here: $what `$id` na polu ${at.label()}, poza mapą.") }
+}
+
+priv fn review_scene(scene: Scene, mut out: Vec<str>) {
+    let name = "Scena `${scene.id}`"
+    aimed(scene.effects, name, mut out)
+    for node in scene.nodes {
+        let inside = "$name, węzeł `${node.id}`"
+        aimed(node.effects, inside, mut out)
+        for choice in node.choices {
+            aimed(choice.then.effects, inside, mut out)
+            if choice.cost is .Some(cost) { aimed(cost.effects, inside, mut out) }
+            if choice.failed is .Some(failed) { aimed(failed.effects, inside, mut out) }
+        }
+    }
+}
+
+/// Skutki, które wskazują pole.
+priv fn aimed(effects: Vec<Effect>, name: str, mut out: Vec<str>) {
+    for effect in effects {
+        match effect {
+            .Spawn { unit } => bounded(mut out, name, "spawn", unit.at)
+            .Ignite { at } => bounded(mut out, name, "ignite", at)
+            .Noise { at, .. } => bounded(mut out, name, "noise", at)
+            _ => {}
+        }
+    }
+}
+
+priv fn bounded(mut out: Vec<str>, name: str, effect: str, at: Pos) {
+    if at.x < 0 || at.x > FARTHEST || at.y < 0 || at.y > FARTHEST {
+        out.push("$name: skutek `$effect` ma pole ${at.label()}, a pola mają numery od 0 do $FARTHEST.")
+    }
 }

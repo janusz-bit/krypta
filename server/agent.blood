@@ -158,13 +158,18 @@ pub fn run_tool(mut t: Table, root: str, call: mcp.Tool.Call) -> Step needs { Di
 
 /// Kontrola bez grania dzieje się od razu, a próbne gry dopiero, gdy jest czysta.
 priv fn trial_games(move mission: krypta.core.Scenario, overwrite: Option<bool>) -> Step {
-    let notes = problems(mission)
-    if !notes.is_empty() {
-        let list = "Scenariusz ma uwagi. Popraw je i sprawdź ponownie:\n- ${std.text.join(notes, "\n- ")}"
-        // Dla zapisu to odmowa; dla samej kontroli zwykły wynik.
-        return if overwrite is .Some(_) { refuse(list) } else { answer(move list) }
+    try {
+        let world = world_of(move mission)?
+        // Nie każdą odmowę przy zaczynaniu gry kontrola jeszcze przewiduje.
+        let _ = krypta.core.begin(world, krypta.core.Setup { seed: 0 })?
+        .Later(.Check { world: move world, report: krypta.core.Report {}, next: 0, overwrite })
+    } catch {
+        krypta.core.Refusal { why } => {
+            let list = "Scenariusz ma uwagi. Popraw je i sprawdź ponownie:\n- ${why.replace("\n", "\n- ")}"
+            // Dla zapisu to odmowa; dla samej kontroli zwykły wynik.
+            if overwrite is .Some(_) { refuse(list) } else { answer(move list) }
+        }
     }
-    .Later(.Check { world: krypta.core.World.new(move mission), report: krypta.core.Report {}, next: 0, overwrite })
 }
 
 /// Posuwa zadanie o jeden krok. `Later` oznacza, że jeszcze trwa.
@@ -181,7 +186,7 @@ pub fn advance(move job: Job, mut t: Table, root: str) -> Step needs { Disk, htt
             match overwrite {
                 .None => answer("Bez uwag. $summary")
                 .Some(replace) => try {
-                    answer("${shelve(root, t.version, world.scenario, replace)?}\n$summary")
+                    answer("${shelve(root, t.version, world, replace)?}\n$summary")
                 } catch {
                     krypta.core.Refusal { why } => refuse(why)
                 }

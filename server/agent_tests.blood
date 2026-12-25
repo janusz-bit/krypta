@@ -29,7 +29,7 @@ test "agent wita się i widzi narzędzia z P13 z polskimi opisami" {
 
 test "przewodnik daje przykład, który przechodzi kontrolę i da się w niego zagrać" {
     let example: krypta.core.Scenario = std.json.decode(EXAMPLE)?
-    assert problems(example) == []
+    assert notes_on(example) == []
     provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
         let lab = Lab.open()?
         defer lab.close()
@@ -218,7 +218,7 @@ test "lista scenariuszy bierze tylko pliki .json, a uszkodzony nie ukrywa pozost
 /// Sala, w której szkielet stoi obok Brana i od razu zaczyna się walka. Ziarno 0 zaczyna Branem.
 priv fn brawl(by: krypta.core.Controller) -> Table {
     let place = krypta.core.Place {
-        id: "sala", name: "Sala", map: ["########", "#......#", "#......#", "#......#", "########"]
+        id: "sala", name: "Sala", map: ["########", "#......#", "#......#", "#......#", "#......#", "#......#", "#......#", "########"]
         entries: [krypta.core.Entry { id: "a", at: krypta.core.Pos { x: 2, y: 2 } }]
         units: [krypta.core.Spawn { id: "kosc", kind: .Skeleton, at: krypta.core.Pos { x: 4, y: 2 }, stance: .Alert }]
     }
@@ -265,4 +265,32 @@ test "drużyna nie dostaje w dzienniku tego, czego nie widziała" {
     ]
     assert scene(t, .Party, records).contains("jawne") && !scene(t, .Party, records).contains("ukryte")
     assert scene(t, .Director, records).contains("ukryte")
+}
+
+/// Scenariusz z przewodnika z jedną zmianą, w jednym wierszu.
+priv fn spoiled(id: str, from: str, to: str) -> str { mission(id).replace(from, to).replace("\n", " ") }
+
+test "za duża mapa i liczby spoza zakresu wracają z uwagą, zanim rdzeń zbuduje świat" {
+    provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
+        let lab = Lab.open()?
+        defer lab.close()
+        let row = ""
+        for _ in 0..150 { row.push(".") }
+        let rows = std.text.join(["\"$row\"" for _ in 0..150], ",")
+        let huge = "{\"id\":\"duza\",\"title\":\"D\",\"intro\":\"\",\"heroes\":[{\"id\":\"bran\",\"kind\":\"fighter\",\"name\":\"Bran\"}],\"places\":[{\"id\":\"hala\",\"name\":\"H\",\"map\":[$rows],\"entries\":[{\"id\":\"a\",\"at\":[1,1]}]}]}"
+        let wide = use_tool(mut lab, "check_mission", "{\"mission\":$huge}")?
+        assert wide.text.contains("mapa ma 150 na 150 pól")
+        let rich = spoiled("iskry", "\"title\"", "\"sparks\": 2147483647, \"title\"")
+        for tool in ["check_mission", "save_mission"] {
+            let got = use_tool(mut lab, tool, "{\"mission\":$rich}")?
+            assert got.text.contains("pole `sparks` ma wartość 2147483647")
+        }
+        put("scenarios/iskry.json", rich)
+        let began = use_tool(mut lab, "start_mission", r#"{"id":"iskry","challenge":"story"}"#)?
+        assert began.failed && began.text.contains("`sparks`")
+        let reply = asked(mut lab, r#"{"type":"start","scenario":"iskry","setup":{"seed":1,"challenge":"story"}}"#)?
+        let .Refused(why) = reply else { assert false; return }
+        assert why.contains("`sparks`")
+        assert use_tool(mut lab, "list_missions", "{}")?.text.contains("Nie ma jeszcze scenariuszy")
+    }
 }
