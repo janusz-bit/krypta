@@ -1,25 +1,236 @@
-/// Eksploracja: marsz drużyny, chwila świata i hałas.
-///
-/// Gniazdo: sygnatury są ostateczne, a silnik woła je we właściwej kolejności. Treść dojdzie
-/// razem z regułami z `docs/zasady.md` 3 i 5.
+/// Eksploracja: marsz drużyny, hałas, chwila świata i nasłuchujący (`docs/zasady.md` 3 i 5).
 namespace krypta.core
 
-/// Marsz drużyny za jednym bohaterem. Prowadzący idzie przez `walk` z siłą kroku 3.
-pub fn march(_w: World, mut _p: Play, _unit: u64, _to: Pos) fails { Refusal } {
-    fail Refusal { why: "Drużyna nie umie jeszcze iść razem. Prowadź bohaterów osobno." }
+pub const STEP_NOISE: i32 = 1
+const PARTY_NOISE: i32 = 3
+const RUBBLE_NOISE: i32 = 2
+const STONE_NOISE: i32 = 5
+const STONE_RANGE: i32 = 8
+/// Tyle siły zabiera hałasowi ściana albo zamknięte drzwi.
+const MUFFLE: i32 = 3
+/// Tyle ruchu ma nasłuchujący w jednej chwili.
+const PROWL: i32 = 3
+
+// --- Hałas ----------------------------------------------------------------------
+
+pub fn rubble_noise(w: World, s: State, at: Pos) -> i32 { if w.grids[s.place].tile(at) == .Rubble { RUBBLE_NOISE } else { 0 } }
+
+/// Siła kroku na gołej podłodze. Razem idzie co najmniej dwoje przytomnych: samotny prowadzący stąpa cicho.
+priv fn pace(s: State, together: bool) -> i32 {
+    if together && s.units.count({ u => u.side == .Party && u.up() }) > 1 { PARTY_NOISE } else { STEP_NOISE }
+}
+
+/// Kogo dosięgnie hałas. Walczącego, poddanego i postronnego nie obchodzi.
+priv fn hearers(w: World, s: State, at: Pos, loud: i32) -> Vec<u64> {
+    let g = w.grids[s.place]
+    let shut = s.shut_doors()
+    let out: Vec<u64> = []
+    for i in 0..s.units.len() {
+        let u = s.units[i]
+        if !u.up() || u.side != .Foes || !(u.stance is .Asleep | .Watching | .Wary) || u.at.dist(at) > loud { continue }
+        if u.at.dist(at) + (if g.sees_past(shut, at, u.at) { 0 } else { MUFFLE }) <= loud { out.push(i) }
+    }
+    out
+}
+
+/// Wrogowie, których drużyna widzi i którzy usłyszą hałas: identyfikatory do podpisu `usłyszy`. O reszcie
+/// podpowiedź milczy, choć i oni usłyszą.
+pub fn Game.hearers(g: Game, at: Pos, loud: i32) -> Vec<str> {
+    let s = g.state
+    if !g.world.grids[s.place].contains(at) { return [] }
+    [s.units[i].id.clone() for i in hearers(g.world, s, at, loud) if s.units[i].seen]
+}
+
+/// Siła kroku na pole: drużyny razem albo jednego bohatera. Z niej jest krąg hałasu.
+pub fn Game.step_noise(g: Game, at: Pos, together: bool) -> i32 { pace(g.state, together) + rubble_noise(g.world, g.state, at) }
+
+/// Ostrzeżenie „Usłyszy: Strażnik, Łucznik.”. Bez znanych słuchaczy lista jest pusta.
+pub fn overheard(w: World, s: State, at: Pos, loud: i32) -> Vec<str> {
+    let names = [s.units[i].name.clone() for i in hearers(w, s, at, loud) if s.units[i].seen]
+    if names.is_empty() { [] } else { ["Usłyszy: ${std.text.join(names, ", ")}."] }
+}
+
+/// Hałas o sile `loud` na polu `at`. Kto go usłyszy, zaczyna nasłuchiwać.
+pub fn noise(w: World, mut p: Play, at: Pos, loud: i32) { clatter(w, mut p, at, loud, .None, party_sees(w, p.state, at)) }
+
+/// Hałas, który robi wróg: innych zwabi, ale samego sprawcy nie odciągnie od celu.
+pub fn foe_noise(w: World, mut p: Play, by: u64, at: Pos, loud: i32) { clatter(w, mut p, at, loud, .Some(by), party_sees(w, p.state, at)) }
+
+priv fn clatter(w: World, mut p: Play, at: Pos, loud: i32, by: Option<u64>, seen: bool) {
+    p.emit(.Noise { at, loud }, seen, "")
+    let woken = false
+    for i in hearers(w, p.state, at, loud) {
+        if by == .Some(i) { continue }
+        p.state.units[i].lure = .Some(at)
+        if p.state.units[i].stance == .Wary { continue }
+        turn_to(mut p, i, .Wary, "nasłuchuje")
+        woken = true
+    }
+    // Śpiący dopiero teraz otwiera oczy, a drużyna może stać tuż przed nim.
+    if woken { let _ = look(w, mut p) }
+}
+
+/// Wróg zaczyna albo przestaje nasłuchiwać.
+priv fn turn_to(mut p: Play, foe: u64, stance: Stance, what: str) {
+    p.state.units[foe].stance = stance
+    p.state.units[foe].remember()
+    let u = p.state.units[foe]
+    let event = Event.Sensed { unit: u.id.clone(), stance }
+    let line = "${u.name} $what."
+    let seen = u.seen
+    p.emit(move event, seen, move line)
 }
 
 /// Kamyk rzucony na pole: hałas 5.
-pub fn throw_stone(_w: World, mut _p: Play, _unit: u64, _at: Pos) fails { Refusal } {
-    fail Refusal { why: "Nie da się jeszcze rzucać kamyków." }
+pub fn throw_stone(w: World, mut p: Play, unit: u64, at: Pos) fails { Refusal } {
+    let me = p.state.units[unit]
+    if me.side != .Party { fail Refusal { why: "Kamyki rzucają tylko bohaterowie." } }
+    if p.state.battle is .Some(_) { can_act(p.state, unit)? }
+    if !w.grids[p.state.place].contains(at) { fail Refusal { why: "Pole ${at.label()} jest poza mapą." } }
+    if me.at.dist(at) > STONE_RANGE { fail Refusal { why: "Za daleko." } }
+    if !can_throw(w, p.state, unit, at) { fail Refusal { why: "Nie widać stąd pola ${at.label()}." } }
+    let event = Event.Launched { unit: me.id.clone(), attack: .None, at }
+    let line = "${me.name} rzuca kamyk na ${at.label()}."
+    if p.state.battle is .Some(_) { p.state.units[unit].action = false }
+    p.emit(move event, true, move line)
+    clatter(w, mut p, at, STONE_NOISE, .None, true)
 }
+
+/// Kamyk doleci na poznane pole w linii wzroku, także ciemne.
+priv fn can_throw(w: World, s: State, unit: u64, at: Pos) -> bool {
+    let g = w.grids[s.place]
+    s.units[unit].at.dist(at) <= STONE_RANGE && g.tile(at) != .Wall && s.boards[s.place].explored[g.index(at)] && sees(w, s, s.units[unit].at, at)
+}
+
+/// Pola, na które bohater dorzuci kamyk. Wpis w `Legal` jest jeden, a pole wybiera się stąd.
+pub fn Game.throws(g: Game, unit: str) -> Vec<Pos> {
+    let grid = g.world.grids[g.state.place]
+    let .Some(u) = g.state.find(unit) else { return [] }
+    if g.state.units[u].side != .Party || !g.state.units[u].up() { return [] }
+    [grid.pos(i) for i in 0..grid.len() if can_throw(g.world, g.state, u, grid.pos(i))]
+}
+
+// --- Marsz ----------------------------------------------------------------------
+
+/// Marsz drużyny za jednym bohaterem. Po każdym kroku prowadzącego reszta dochodzi za nim, więc cokolwiek
+/// przerwie drogę, zastanie wszystkich razem. Hałas robi i chwilę odmierza tylko prowadzący.
+pub fn march(w: World, mut p: Play, unit: u64, to: Pos) fails { Refusal } {
+    let way = route(w, p.state, unit, to)?
+    let next: u64 = 0
+    while next < way.len() {
+        // Przez pole towarzysza przechodzi się jednym ciągiem, bo nie wolno na nim stanąć.
+        let leg: Vec<Pos> = [way[next]]
+        next += 1
+        while next < way.len() && taken(p.state, leg[leg.len() - 1]) {
+            leg.push(way[next])
+            next += 1
+        }
+        if !walk(w, mut p, unit, leg, pace(p.state, true)) { return }
+        for i in followers(w, p.state, unit) { if !follow(w, mut p, i, unit, .Some(to)) { return } }
+    }
+    // Kto został z tyłu, dochodzi do końca.
+    for i in followers(w, p.state, unit) { if !follow(w, mut p, i, unit, .None) { return } }
+}
+
+priv fn taken(s: State, at: Pos) -> bool { s.units.any { u => u.stands() && u.at == at } }
+
+/// Przytomni towarzysze od najbliższego prowadzącemu: on idzie pierwszy i zwalnia pole następnemu.
+priv fn followers(w: World, s: State, leader: u64) -> Vec<u64> {
+    let g = w.grids[s.place]
+    let lead = reach(w, s, leader, ANY_DISTANCE)
+    let out = [i for i in 0..w.scenario.heroes.len() if i != leader && s.units[i].up()]
+    out.sort_by { a, b => lead.cost[g.index(s.units[a].at)].cmp(lead.cost[g.index(s.units[b].at)]) }
+    out
+}
+
+/// Towarzysz podchodzi do prowadzącego i staje na wolnym polu, z którego jest do niego najbliżej. Nie
+/// wyprzedza go, więc w korytarzu zostaje z tyłu. `goal` to koniec marszu: dopóki prowadzący tam idzie,
+/// towarzysz robi jeden krok i nie staje na tym polu. Zwraca `false`, gdy coś zatrzymało całą drużynę.
+priv fn follow(w: World, mut p: Play, unit: u64, leader: u64, goal: Option<Pos>) -> bool {
+    let g = w.grids[p.state.place]
+    let from = p.state.units[unit].at
+    let head = p.state.units[leader].at
+    if !p.state.units[unit].up() || (from.dist(head) == 1 && can_step(w, p.state, from, head)) { return true }
+    let lead = reach(w, p.state, leader, ANY_DISTANCE)
+    let ways = reach(w, p.state, unit, ANY_DISTANCE)
+    let best = g.index(from)
+    // Na własnym polu nikt mu nie zawadza, więc liczy się ono jak wolne.
+    let near = if lead.cost[best] == UNREACHED { UNREACHED } else { lead.cost[best] - SQUEEZE + g.tile(from).cost() }
+    let far: i32 = 0
+    for i in 0..g.len() {
+        if !ways.stops(i) || lead.cost[i] == UNREACHED || goal == .Some(g.pos(i)) { continue }
+        if lead.cost[i] > near || (lead.cost[i] == near && ways.cost[i] >= far) || ways.path(i).contains(g.index(head)) { continue }
+        best = i
+        near = lead.cost[i]
+        far = ways.cost[i]
+    }
+    let leg: Vec<Pos> = []
+    for i in ways.path(best) {
+        leg.push(g.pos(i))
+        if goal is .Some(end) && ways.stops(i) && g.pos(i) != end { break }
+    }
+    walk(w, mut p, unit, leg, 0)
+}
+
+// --- Chwila ---------------------------------------------------------------------
 
 /// Mija chwila: ogień się rozchodzi, a nasłuchujący idą w stronę hałasu. Silnik woła ją po każdej
 /// czynności poza walką, co 6 kroków bohatera i na początku każdej rundy oprócz pierwszej.
-pub fn moment_passes(_w: World, mut _p: Play) {}
+pub fn moment_passes(w: World, mut p: Play) {
+    let place = p.state.place
+    fire_spreads(w, mut p)
+    for i in 0..p.state.units.len() {
+        // Rozmowa wstrzymuje świat, a w nowym miejscu numery znaczą co innego.
+        if p.left(place) || p.state.talk is .Some(_) { return }
+        if p.state.units[i].up() && p.state.units[i].side == .Foes && p.state.units[i].stance == .Wary { prowl(w, mut p, i) }
+    }
+}
 
-/// Hałas o sile `loud` na polu `at`. Kto go usłyszy, zaczyna nasłuchiwać.
-pub fn noise(_w: World, mut _p: Play, _at: Pos, _loud: i32) {}
+/// Nasłuchujący idzie tam, skąd dobiegł hałas, a bez celu na swój posterunek. Gdy nie da się podejść
+/// bliżej, czeka jedną chwilę i wraca, a na posterunku znowu czuwa.
+priv fn prowl(w: World, mut p: Play, foe: u64) {
+    let place = p.state.place
+    let g = w.grids[place]
+    let start = p.state.units[foe].at
+    let target = p.state.units[foe].lure ?? p.state.units[foe].post
+    let ways = reach(w, p.state, foe, ANY_DISTANCE)
+    let best = g.index(start)
+    for i in 0..g.len() {
+        if !ways.stops(i) { continue }
+        let a = g.pos(i).dist(target)
+        let b = g.pos(best).dist(target)
+        if a < b || (a == b && ways.cost[i] < ways.cost[best]) { best = i }
+    }
+    let fight = p.state.battle is .Some(_)
+    if fight { p.state.units[foe].movement = PROWL }
+    let leg: Vec<Pos> = []
+    for i in ways.path(best) {
+        if ways.cost[i] > PROWL { break }
+        leg.push(g.pos(i))
+        if !ways.stops(i) { continue }
+        if !walk(w, mut p, foe, leg, 0) { break }
+        leg.clear()
+    }
+    if p.left(place) { return }
+    if fight { p.state.units[foe].movement = 0 }
+    // Po drodze mógł zauważyć drużynę albo usłyszeć coś nowego.
+    if p.state.units[foe].stance != .Wary { return }
+    let at = p.state.units[foe].at
+    if p.state.units[foe].lure is .Some(_) {
+        if at == start { p.state.units[foe].lure = .None }
+    } else if at == start || at == g.pos(best) { turn_to(mut p, foe, .Watching, "znowu czuwa") }
+}
 
-/// Marsz i kamyk z rachunkiem ostrzeżeń, gotowe do `Legal`. Kamyk ma jeden wpis, tak jak czar.
-pub fn errands(_w: World, _s: State, _unit: u64) -> Vec<Deed> { [] }
+// --- Czynności ------------------------------------------------------------------
+
+/// Marsz i kamyk, gotowe do `Legal`. Mają po jednym wpisie, tak jak czar: pole marszu wybiera się z `moves`,
+/// a pole kamyka z `Game.throws`. Kto usłyszy, zależy od pola, więc mówi to `Game.hearers`.
+pub fn errands(_w: World, s: State, unit: u64) -> Vec<Deed> {
+    let me = s.units[unit]
+    if me.side != .Party { return [] }
+    let out: Vec<Deed> = []
+    let fight = s.battle is .Some(_)
+    if !fight { out.push(Deed { action: .March { unit: me.id.clone(), to: me.at }, label: "Razem", from: me.at }) }
+    out.push(Deed { action: .Throw { unit: me.id.clone(), at: me.at }, label: "Rzuć kamyk", from: me.at, reason: if fight && !me.action { spent(me) } else { "" } })
+    out
+}

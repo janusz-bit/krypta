@@ -152,7 +152,7 @@ test "o kimś i czymś nieznanym odmowa mówi to samo, co o nieistniejącym" {
 test "czynności bez reguł odmawiają zrozumiale" {
     let (g, _) = fresh(hall(OPEN, at(1, 1), [hero("bran", .Fighter)], []), Setup { seed: 1 })
     let wrong: Vec<Action> = [
-        .March { unit: "bran", to: at(3, 3) }, .Throw { unit: "bran", at: at(3, 3) }, .Use { unit: "bran", thing: "x", verb: .Open }
+        .Use { unit: "bran", thing: "x", verb: .Open }
         .Talk { unit: "bran", to: "ilsa" }, .Choose { choice: 0 }, .Rest(true), .Learn { hero: "bran", talent: .Guard }
         .Trick { unit: "bran", talent: .Command }, .EndTurn("bran"), .Dash("bran")
     ]
@@ -201,7 +201,7 @@ priv fn offered(g: Game, mut dice: Rng) -> Action {
     let party = [u.id.clone() for u in v.units if u.side == .Party]
     let unit = if v.mode == .Battle { v.current.clone() } else { party[pick(mut dice, party.len())].clone() }
     let legal = g.legal(unit)
-    let here = [d.action.clone() for d in legal.deeds if d.reason.is_empty() && !(d.action is .Cast { .. }) && d.from == someone(g, unit).at]
+    let here = [d.action.clone() for d in legal.deeds if d.reason.is_empty() && !(d.action is .Cast { .. } | .March { .. }) && d.from == someone(g, unit).at]
     let roll = dice.die(10)
     if roll <= 4 && !legal.moves.is_empty() { return .Move { unit, to: legal.moves[pick(mut dice, legal.moves.len())].to } }
     if roll == 5 && !legal.aims.is_empty() { return .Cast { unit, at: legal.aims[pick(mut dice, legal.aims.len())] } }
@@ -341,7 +341,8 @@ test "krok po kroku: najpierw okazyjny atak, potem przesunięcie, na końcu wzro
     let g = duel(hall("############\n#...#......#\n#...#......#\n#...#......#\n#...#......#\n#...#......#\n#..........#\n############", at(3, 6), [hero("bran", .Fighter)], move foes), "bran")
     let log = act_now(mut g, .Move { unit: "bran", to: at(8, 6) })
     let kinds: Vec<str> = []
-    for r in log { kinds.push(match r.event { .Attacked { .. } => "cios", .Step { .. } => "krok", .Spotted { .. } => "widać", _ => "inne" }) }
+    // Kroku słychać już tam, gdzie się skończył, więc hałas stoi za każdym z osobna.
+    for r in log { if !(r.event is .Noise { .. }) { kinds.push(match r.event { .Attacked { .. } => "cios", .Step { .. } => "krok", .Spotted { .. } => "widać", _ => "inne" }) } }
     assert kinds[0] == "cios" && kinds[1] == "krok" && kinds[kinds.len() - 1] == "widać" && kinds[kinds.len() - 2] == "krok"
 }
 
@@ -372,8 +373,10 @@ test "istota nie może grać po stronie drużyny, ani wprost, ani z rodzaju" {
 }
 
 test "klęskę liczy się po bohaterach, a boty bez gracza nie zapętlają gry" {
-    let g = duel(hall("########\n#..##..#\n########", at(1, 1), [hero("bran", .Fighter)], [foe("wrog", .SkeletonCaptain, 6, 1, .Alert)]), "bran")
-    // Dwaj wrogowie przez mur nigdy się nie spotkają, a stan bez gracza ustawia test.
+    let sc = hall("########\n#......#\n########", at(1, 1), [hero("bran", .SkeletonCaptain)], [foe("wrog", .SkeletonCaptain, 6, 1, .Alert)])
+    sc.places[0].props = [PropSpec { id: "skrzynia", kind: .Chest, at: at(3, 1) }]
+    let g = duel(sc, "bran")
+    // Dwaj bez broni miotanej widzą się przez skrzynię, ale nigdy nie sięgną, a stan bez gracza ustawia test.
     let _ = run(mut g, .Control { who: "enemies", by: .Bot })
     let endless = Play { state: g.state.clone() }
     endless.state.units[0].by = .Bot

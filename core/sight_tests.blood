@@ -44,7 +44,9 @@ test "zobaczenie wroga przerywa ruch, a przed spotkaniem nikt o nim nie wie" {
     assert opening.is_empty() && strangers(g).is_empty() && g.view(.Director).units.len() == 2
     assert !std.text.show(g.view(.Party)).contains("kosc") && !std.text.show(g.legal("bran")).contains("kosc")
     let log = act_now(mut g, .Move { unit: "bran", to: at(10, 6) })
-    assert log[log.len() - 1].event is .Spotted { unit, .. } && unit == "kosc"
+    let seen = log.find_index({ r => r.event is .Spotted { unit, .. } && unit == "kosc" }) ?? 0
+    assert seen > 0
+    for i in seen..log.len() { assert !(log[i].event is .Step { .. }) }
     let bran = someone(g, "bran").at
     assert bran != at(10, 6) && strangers(g) == ["kosc"] && g.view(.Party).mode == .Explore
 }
@@ -61,7 +63,7 @@ test "niewykorzystany ruch zostaje po przerwaniu w walce" {
 test "czuwający zauważa w świetle z daleka, w ciemności dopiero z dwóch pól, a śpiący nigdy" {
     let (bright, _) = fresh(hall(OPEN, at(1, 1), [hero("bran", .Fighter)], [foe("straz", .Skeleton, 10, 1, .Watching)]), Setup { seed: 1 })
     assert someone(bright, "straz").stance == .Alert && bright.view(.Party).mode == .Battle
-    let (sleeping, _) = fresh(hall(OPEN, at(1, 1), [hero("bran", .Fighter)], [foe("straz", .Skeleton, 3, 1, .Asleep)]), Setup { seed: 1 })
+    let (sleeping, _) = fresh(hall(OPEN, at(1, 1), [hero("bran", .Fighter)], [foe("straz", .Skeleton, 4, 1, .Asleep)]), Setup { seed: 1 })
     let _ = act_now(mut sleeping, .Move { unit: "bran", to: at(2, 1) })
     assert someone(sleeping, "straz").stance == .Asleep && sleeping.view(.Party).mode == .Explore
     let g = dark_hall(OPEN, at(1, 1), [hero("bran", .Fighter)], [foe("straz", .SkeletonCaptain, 10, 1, .Watching)])
@@ -81,16 +83,17 @@ test "pochodnia zdradza bohatera czuwającemu w ciemności" {
 }
 
 test "alarm idzie łańcuchem po pięć pól w linii wzroku i budzi śpiących" {
-    let map = "####################\n#..................#\n#..........#.......#\n#..........#.......#\n####################"
+    let map = "####################\n#..................#\n#..........#.......#\n#..........#.......#\n####################\n#..................#\n####################"
     let foes: Vec<Spawn> = [
         foe("pierwszy", .SkeletonCaptain, 8, 1, .Watching), foe("drugi", .SkeletonCaptain, 13, 1, .Asleep), foe("trzeci", .SkeletonCaptain, 18, 1, .Asleep)
-        foe("sam", .SkeletonCaptain, 1, 3, .Asleep)
+        foe("sam", .SkeletonCaptain, 1, 5, .Asleep)
     ]
     let (g, _) = fresh(hall(map, at(3, 1), [hero("bran", .Fighter)], move foes), Setup { seed: 1 })
     assert [someone(g, id).stance for id in ["pierwszy", "drugi", "trzeci", "sam"]] == [.Alert, .Alert, .Alert, .Asleep]
     let walled: Vec<Spawn> = [foe("pierwszy", .SkeletonCaptain, 10, 2, .Watching), foe("za-murem", .SkeletonCaptain, 12, 2, .Asleep)]
     let (h, _) = fresh(hall(map, at(3, 1), [hero("bran", .Fighter)], move walled), Setup { seed: 1 })
-    assert someone(h, "pierwszy").stance == .Alert && someone(h, "za-murem").stance == .Asleep
+    // Za murem alarmu nie widać, ale hałas walki słychać.
+    assert someone(h, "pierwszy").stance == .Alert && someone(h, "za-murem").stance == .Wary
 }
 
 test "strażnik na widoku rusza do walki na oczach drużyny, a przybysz podnosi alarm" {

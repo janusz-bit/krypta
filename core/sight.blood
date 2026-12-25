@@ -168,6 +168,8 @@ pub fn look(w: World, mut p: Play) -> bool {
         } else {
             let event = Event.Vanished { unit: u.id.clone() }
             p.emit(move event, true, "")
+            // Kto odszedł na oczach drużyny, tego już tu nie ma.
+            if !p.state.units[i].present { p.state.units[i].recalled = .None }
         }
         p.state.units[i].seen = visible
     }
@@ -176,6 +178,7 @@ pub fn look(w: World, mut p: Play) -> bool {
         if notices(g, shut, p.state, party, i) { rouse(w, mut p, i) }
     }
     track(w, mut p)
+    for u in mut p.state.units { u.remember() }
     revealed
 }
 
@@ -196,6 +199,7 @@ priv fn track(w: World, mut p: Play) {
     for i in 0..p.state.units.len() {
         if sure[i] && p.state.units[i].side == .Party && p.state.units[i].up() { found.push(p.state.units[i].at) }
     }
+    if !found.is_empty() { sighted(mut p) }
     for u in mut p.state.units {
         if !u.fighting() { continue }
         if found.is_empty() {
@@ -206,4 +210,11 @@ priv fn track(w: World, mut p: Play) {
         for at in found { if u.at.dist(at) < u.at.dist(best) { best = at } }
         u.lure = .Some(best)
     }
+}
+
+/// Walczący widzą drużynę w tej rundzie, więc liczenie rund bez jej widoku zaczyna się od nowa.
+priv fn sighted(mut p: Play) {
+    let .Some(b) = p.state.battle.clone() else { return }
+    b.sighted = b.round
+    p.state.battle = .Some(move b)
 }

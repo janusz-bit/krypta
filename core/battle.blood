@@ -4,6 +4,8 @@ namespace krypta.core
 const BATTLE_NOISE: i32 = 8
 const MELEE_NOISE: i32 = 6
 const SHOT_NOISE: i32 = 3
+/// Tyle pełnych rund bez widoku drużyny i wrogowie przestają walczyć.
+const TRAIL_ROUNDS: i32 = 2
 /// Kości ciosu Miry.
 const SNEAK: Dice = Dice { count: 2, sides: 6 }
 
@@ -391,7 +393,10 @@ pub fn start_battle(w: World, mut p: Play) {
     p.emit(.BattleStarted, true, "Zaczyna się walka.")
     let first = p.state.units.find_index { u => u.fighting() }
     let _ = enlist(mut p)
-    if first is .Some(i) { noise(w, mut p, p.state.units[i].at, BATTLE_NOISE) }
+    if first is .Some(i) {
+        let at = p.state.units[i].at
+        noise(w, mut p, at, BATTLE_NOISE)
+    }
     trigger(w, mut p, .BattleStarted(w.scenario.places[p.state.place].id.clone()))
 }
 
@@ -425,7 +430,9 @@ pub fn next_turn(w: World, mut p: Play) {
     let .Some(battle) = p.state.battle else { return }
     if battle.round == 0 || battle.turn >= battle.order.len() {
         let round = battle.round + 1
-        p.state.battle = .Some(Battle { order: battle.order.clone(), turn: 0, round })
+        let sighted = if caught_sight(w, p.state) { round } else { battle.sighted }
+        if round - sighted > TRAIL_ROUNDS { return lose_trail(w, mut p) }
+        p.state.battle = .Some(Battle { order: battle.order.clone(), turn: 0, round, sighted })
         p.emit(.RoundStarted(round), true, "Runda $round")
         // Chwila między rundami; pierwszą rundę otwiera czynność, która już się policzyła.
         let place = p.state.place
@@ -439,7 +446,7 @@ pub fn next_turn(w: World, mut p: Play) {
 
 priv fn begin_turn(w: World, mut p: Play, unit: u64) {
     let first = p.state.battle is .Some(b) && b.round == 1
-    if p.state.battle is .Some(b) { p.state.battle = .Some(Battle { order: b.order.clone(), turn: b.turn, round: b.round, acting: true }) }
+    if p.state.battle is .Some(b) { p.state.battle = .Some(Battle { order: b.order.clone(), turn: b.turn, round: b.round, acting: true, sighted: b.sighted }) }
     let speed = p.state.units[unit].kind.stats().speed
     p.state.units[unit].movement = speed
     p.state.units[unit].walked = 0
@@ -466,7 +473,7 @@ pub fn end_turn(mut p: Play) {
 
 priv fn pass_turn(mut p: Play) {
     let .Some(b) = p.state.battle else { return }
-    p.state.battle = .Some(Battle { order: b.order.clone(), turn: b.turn + 1, round: b.round })
+    p.state.battle = .Some(Battle { order: b.order.clone(), turn: b.turn + 1, round: b.round, sighted: b.sighted })
 }
 
 /// Znosi wszystko, co trwa tylko w walce: pomoc, rozpoznanie, zapowiedź, ruch i reakcję.
@@ -485,6 +492,79 @@ pub fn end_battle(w: World, mut p: Play) {
     p.state.battle = .None
     for u in mut p.state.units { u.calm() }
     p.emit(.BattleWon, true, "Koniec walki.")
-    let _ = raise_fallen(w, mut p)
+    regroup(w, mut p)
     trigger(w, mut p, .BattleWon(w.scenario.places[p.state.place].id.clone()))
+}
+
+/// Czy walczący wrogowie widzą teraz kogoś przytomnego z drużyny.
+priv fn caught_sight(w: World, s: State) -> bool {
+    let aware = known(w, s, .Foes)
+    for i in 0..s.units.len() { if aware[i] && s.units[i].side == .Party && s.units[i].up() { return true } }
+    false
+}
+
+/// Wrogowie zgubili drużynę: to nie zwycięstwo. Szukają jej tam, gdzie ją ostatnio widzieli, a gdy nikogo nie
+/// zastaną, wracają na posterunki (`prowl`).
+priv fn lose_trail(w: World, mut p: Play) {
+    p.state.battle = .None
+    for u in mut p.state.units {
+        if u.fighting() {
+            u.stance = .Wary
+            u.lure = .Some(u.lure ?? u.at)
+        }
+        u.calm()
+    }
+    p.emit(.TrailLost, true, "Zgubili wasz trop.")
+    regroup(w, mut p)
+}
+
+/// Po walce drużyna jest znowu razem: kto czekał za progiem, wraca na pola obok schodów, a leżący wstają.
+priv fn regroup(w: World, mut p: Play) {
+    for i in 0..w.scenario.heroes.len() {
+        if !p.state.units[i].out { continue }
+        let at = free_near(w, p.state, p.state.units[i].at) ?? p.state.units[i].at
+        p.state.units[i].at = at
+        p.state.units[i].out = false
+        p.state.units[i].present = true
+        let u = p.state.units[i]
+        let event = Event.Spotted { unit: u.id.clone(), kind: u.kind, side: u.side, name: u.name.clone(), at: u.at, hp: u.hp }
+        let line = "Wraca: ${u.name}."
+        p.emit(move event, true, move line)
+    }
+    let _ = raise_fallen(w, mut p)
+    let _ = look(w, mut p)
+}
+
+/// Kto leżałby na mapie sam, gdyby bohater wyszedł z niej z pola `from`. Dopóki stoi ktoś przytomny, jest
+/// komu pomóc, a leżącego obok wynosi się ze sobą.
+pub fn left_behind(w: World, s: State, unit: u64, from: Pos) -> Option<u64> {
+    let alone: Option<u64> = .None
+    for i in 0..w.scenario.heroes.len() {
+        if i == unit { continue }
+        if s.units[i].up() { return .None }
+        if s.units[i].fallen() && s.units[i].at.dist(from) > 1 && alone is .None { alone = .Some(i) }
+    }
+    alone
+}
+
+/// Odwrót: bohater schodzi z mapy razem z leżącymi obok i czeka za progiem. Gdy nie ma już na niej nikogo
+/// z drużyny, wszyscy idą dalej tam, dokąd prowadzą te schody.
+pub fn withdraw(w: World, mut p: Play, unit: u64, to: str, entry: str) {
+    let from = p.state.units[unit].at
+    let party = w.scenario.heroes.len()
+    let leaving: Vec<u64> = [unit]
+    for i in 0..party { if i != unit && p.state.units[i].fallen() && p.state.units[i].at.dist(from) <= 1 { leaving.push(i) } }
+    for i in leaving {
+        let u = p.state.units[i]
+        let event = Event.Vanished { unit: u.id.clone() }
+        let line = if i == unit { "${u.name} wychodzi." } else { "Za próg trafia też ${u.name}." }
+        p.state.units[i].present = false
+        p.state.units[i].out = true
+        // Gdy walka skończy się wcześniej, wyniesiony wraca razem z tym, kto go wyniósł.
+        p.state.units[i].at = from
+        p.emit(move event, true, move line)
+    }
+    let empty = true
+    for i in 0..party { empty = empty && !p.state.units[i].present }
+    if empty { let _ = travel(w, mut p, to, entry) } else { let _ = look(w, mut p) }
 }

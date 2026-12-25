@@ -54,7 +54,7 @@ test "droga prowadzi tylko przez poznane pola, a mapa ma koszty zgodne z drogami
 test "poza walką ruch nie ma limitu i idzie jeden bohater" {
     let (g, _) = fresh(hall(OPEN, at(1, 1), [hero("bran", .Fighter), hero("ilsa", .Wizard)], []), Setup { seed: 1 })
     let log = act_now(mut g, .Move { unit: "ilsa", to: at(10, 6) })
-    assert someone(g, "ilsa").at == at(10, 6) && someone(g, "bran").at == at(1, 1) && log.len() == 8
+    assert someone(g, "ilsa").at == at(10, 6) && someone(g, "bran").at == at(1, 1) && log.count({ r => r.event is .Step { .. } }) == 8
 }
 
 test "niewidziany wróg na drodze zatrzymuje, zamiast zdradzić się odmową" {
