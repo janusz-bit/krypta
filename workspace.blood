@@ -2,5 +2,5 @@
 /// bo Blood przed 1.0 zmienia się bez zgodności wstecz.
 Workspace {
     toolchain: "0.0.22"
-    members: ["core", "models", "tools", "stage", "stage/web", "stage/preview"]
+    members: ["core", "models", "stage", "stage/web", "stage/preview", "desk", "hud", "hud/preview", "tools"]
 }

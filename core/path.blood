@@ -240,7 +240,8 @@ priv fn gone(s: State, unit: u64, place: u64) -> bool { !s.ending.is_empty() || 
 /// Prawdziwy koszt kroku, razem z tym, czego idący nie widział przy planowaniu; 0 oznacza przeszkodę.
 priv fn enter_cost(w: World, s: State, unit: u64, from: Pos, to: Pos) -> i32 {
     let g = w.grids[s.place]
-    if !can_step(w, s, from, to) || s.boards[s.place].fire[g.index(to)] > 0 { return 0 }
+    // Scena mogła w tym czasie przestawić idącego na inne wejście tego samego miejsca.
+    if from.dist(to) != 1 || !can_step(w, s, from, to) || s.boards[s.place].fire[g.index(to)] > 0 { return 0 }
     for i in 0..s.units.len() {
         let other = s.units[i]
         if i == unit || other.at != to || !other.stands() { continue }

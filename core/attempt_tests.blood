@@ -1,0 +1,120 @@
+/// Próby poza walką: kto pomaga, kto odmawia i co kosztuje porażka.
+namespace krypta.core
+
+/// Mira przy zamku, Bran dwa pola dalej, Ilsa na drugim końcu sali.
+priv fn at_the_lock() -> (World, Play) {
+    let (g, _) = fresh(hall(OPEN, at(2, 2), [hero("bran", .Fighter), hero("ilsa", .Wizard), hero("mira", .Rogue)], [foe("kosc", .Skeleton, 10, 6, .Asleep)]), Setup { seed: 5 })
+    let Game { world, state } = move g
+    let p = Play { state: move state }
+    p.state.units[0].at = at(4, 2)
+    p.state.units[1].at = at(10, 2)
+    p.state.units[2].at = at(2, 2)
+    (move world, move p)
+}
+
+priv fn remember(mut p: Play, id: str, honoured: bool, text: str) {
+    p.state.memories.push(Memory { hero: id.clone(), honoured, text: text.clone() })
+}
+
+priv fn texts(o: Odds) -> str { std.text.join([m.text.clone() for m in o.modifiers], "; ") }
+
+test "pomaga najlepszy z bliskich, a nie każdy" {
+    let (w, p) = at_the_lock()
+    // Miry nikt nie przebije w zwinności, a Bran i Ilsa nie umieją dość, żeby pomóc.
+    let lock = attempt_odds(w, p.state, 2, .Agility, 14, [], true)
+    assert lock.bonus == 5 && lock.total() == 5 && lock.modifiers.is_empty()
+    let heave = attempt_odds(w, p.state, 2, .Might, 14, [], true)
+    assert heave.total() == 2 && texts(heave) == "bran pomaga"
+    // Ilsa zna się na inskrypcjach, ale stoi za daleko.
+    assert attempt_odds(w, p.state, 2, .Lore, 14, [], true).modifiers.is_empty()
+    p.state.units[1].at = at(8, 2)
+    assert texts(attempt_odds(w, p.state, 2, .Lore, 14, [], true)) == "ilsa pomaga"
+    p.state.units[1].hp = 0
+    assert attempt_odds(w, p.state, 2, .Lore, 14, [], true).modifiers.is_empty()
+}
+
+test "w bezpiecznym miejscu odległość nie ma znaczenia" {
+    let (w, p) = at_the_lock()
+    w.scenario.places[0].safe = true
+    assert texts(attempt_odds(w, p.state, 2, .Lore, 14, [], true)) == "ilsa pomaga"
+}
+
+test "kto pamięta złamane słowo, nie pomaga i mówi dlaczego" {
+    let (w, p) = at_the_lock()
+    remember(mut p, "bran", false, "Złamaliście słowo dane Odźwiernemu.")
+    let heave = attempt_odds(w, p.state, 2, .Might, 14, [], true)
+    assert heave.total() == 0 && texts(heave) == "bran nie pomaga: Złamaliście słowo dane Odźwiernemu."
+    // Tyle samo dobrych wspomnień wystarcza, żeby pomógł znowu.
+    remember(mut p, "bran", true, "Dotrzymaliście warty.")
+    assert texts(attempt_odds(w, p.state, 2, .Might, 14, [], true)) == "bran pomaga"
+}
+
+test "obrażonego zastępuje następny, a uraza bez znaczenia milczy" {
+    let (w, p) = at_the_lock()
+    p.state.units[1].at = at(4, 3)
+    // Czujność: Mira +3, Ilsa +2, Bran +1. Rzuca Bran.
+    remember(mut p, "mira", false, "Wydaliście ją wójtowi.")
+    assert texts(attempt_odds(w, p.state, 0, .Wits, 12, [], true)) == "ilsa pomaga; mira nie pomaga: Wydaliście ją wójtowi."
+    // Słowo, rzuca Ilsa: Mira +3 i tak pomogłaby lepiej niż obrażony Bran +2, więc Bran nic nie odbiera.
+    let (w2, q) = at_the_lock()
+    q.state.units[1].at = at(4, 3)
+    remember(mut q, "bran", false, "Złamaliście słowo dane Odźwiernemu.")
+    assert texts(attempt_odds(w2, q.state, 1, .Voice, 12, [], true)) == "mira pomaga"
+}
+
+test "okoliczności sytuacji i pomoc z walki wchodzą do tego samego rachunku" {
+    let (w, p) = at_the_lock()
+    p.state.units[2].helped = true
+    let o = attempt_odds(w, p.state, 2, .Agility, 14, [Modifier { text: "wytrychy", by: 2 }, Modifier { text: "zardzewiały", by: -2 }], false)
+    assert o.total() == 9 && texts(o) == "wytrychy; zardzewiały; pomoc" && !o.cost
+    let _ = attempt(mut p, 2, "otwiera zamek", o, false)
+    assert !p.state.units[2].helped
+}
+
+test "rzut zgadza się z podpowiedzią, a dziennik mówi dlaczego" {
+    let (w, p) = at_the_lock()
+    let o = attempt_odds(w, p.state, 2, .Might, 14, [], true)
+    let shown = attempt_preview("mira", .Might, o)
+    assert shown.skill == .Some(.Might) && shown.need == 12 && shown.chance == 45 && shown.cost_chance == 25
+    let twin = p.state.rng
+    let expected = o.roll(mut twin, false)
+    let grade = attempt(mut p, 2, "wyważa kratę", o, false)
+    assert grade == expected.grade && p.state.rng == twin
+    assert p.log[0].line.starts_with("mira wyważa kratę: ${expected.total} na próg 14 (bran pomaga +2), ") && p.log[0].seen
+}
+
+test "porażka poza walką daje iskrę, ale nie ponad trzy i nie w walce" {
+    let (w, p) = at_the_lock()
+    let hopeless = attempt_odds(w, p.state, 2, .Agility, 40, [], false)
+    let sure = attempt_odds(w, p.state, 2, .Agility, -40, [], false)
+    p.state.sparks = 1
+    let lost: i32 = 0
+    for _ in 0..40 {
+        let before = p.state.sparks
+        if attempt(mut p, 2, "próbuje", hopeless, false) == .Failure {
+            lost += 1
+            assert p.state.sparks == std.num.min(before + 1, 3)
+        } else { assert p.state.sparks == before }
+    }
+    assert lost > 30 && p.state.sparks == 3
+    p.state.sparks = 0
+    p.state.battle = .Some(Battle { order: [2] })
+    for _ in 0..10 { let _ = attempt(mut p, 2, "próbuje", hopeless, false) }
+    assert p.state.sparks == 0
+    p.state.battle = .None
+    for _ in 0..10 {
+        let before = p.state.sparks
+        let grade = attempt(mut p, 2, "próbuje", sure, false)
+        assert p.state.sparks == (if grade == .Failure { std.num.min(before + 1, 3) } else { before })
+    }
+}
+
+test "wydana iskra znika i daje dwa rzuty" {
+    let (w, p) = at_the_lock()
+    p.state.sparks = 2
+    let o = attempt_odds(w, p.state, 2, .Agility, 14, [], true)
+    let _ = attempt(mut p, 2, "otwiera zamek", o, true)
+    let .Checked { roll, .. } = p.log[0].event else { assert false; return }
+    assert roll.dice.len() == 2 && roll.kept == std.num.max(roll.dice[0], roll.dice[1])
+    assert p.state.sparks == (if roll.grade == .Failure { 2 } else { 1 })
+}

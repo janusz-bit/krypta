@@ -1,0 +1,293 @@
+/// Góra ekranu i to, co wisi nad sceną: miejsce, narzędzia, inicjatywa, etykiety figurek, lista celów.
+namespace krypta.hud
+
+/// Miejsce, pierwszy niespełniony cel i jawne zegary.
+priv fn place(v: krypta.core.View) -> str {
+    let h = Html {}
+    h.open_id("p", "place-line", "place-line")
+    h.raw("<b id=\"place-name\">")
+    h.text(v.place_name)
+    h.raw("</b>")
+    for g in v.goals {
+        if g.done { continue }
+        h.raw("<span id=\"place-goal\"> · ")
+        h.text(g.text)
+        h.raw("</span>")
+        break
+    }
+    h.close("p")
+    for c in v.clocks {
+        h.open_id("p", "clock-${slug(c.id)}", "clock")
+        h.raw("<span class=\"pips\" aria-hidden=\"true\">")
+        for i in 0..c.size { h.raw(if i < c.value { "<i class=\"pip on\"></i>" } else { "<i class=\"pip\"></i>" }) }
+        h.raw("</span>")
+        h.el("span", "clock-text", "${c.name} ${c.value}/${c.size}")
+        h.close("p")
+    }
+    h.finish()
+}
+
+priv fn tools() -> str {
+    let h = Html {}
+    h.button(Button { id: "tool-journal", label: "Dziennik", decision: .Show { panel: .Journal { tab: .Events } }, class: "btn tool", icon: "log" })
+    h.button(Button { id: "tool-menu", label: "Menu", decision: .Show { panel: .Menu }, class: "btn tool", icon: "settings" })
+    h.finish()
+}
+
+/// Kolejka inicjatywy. Stronę i stan mówi także tekst dla czytnika.
+priv fn order(v: krypta.core.View) -> str {
+    if v.mode != .Battle { return "" }
+    let h = Html {}
+    h.open_id("p", "order-round", "round")
+    h.text("Runda ${v.round}")
+    h.close("p")
+    h.raw("<ol id=\"order-list\" class=\"order\" aria-label=\"Kolejność\">")
+    for id in v.order {
+        let .Some(i) = unit_at(v, id) else { continue }
+        let u = v.units[i]
+        let now = u.id == v.current
+        let class = "turn ${side_key(u.side)}${if now { " now" } else { "" }}${if fallen(u) { " down" } else { "" }}"
+        h.open_id("li", "order-${slug(u.id)}", class)
+        if now { h.raw("<i class=\"flame\" aria-hidden=\"true\"></i>") }
+        h.niche(u.kind, u.side, u.name, "")
+        h.health(u.hp, u.max_hp)
+        let said = "${u.name}, ${side_word(u.side)}, ${u.hp} z ${u.max_hp} PW${if fallen(u) { ", leży" } else { "" }}${if now { ", teraz" } else { "" }}"
+        h.unseen(said)
+        h.close("li")
+    }
+    h.raw("</ol>")
+    h.finish()
+}
+
+/// Zmiana tury dla czytnika ekranu; obszar ma `role="status"`.
+priv fn turn(v: krypta.core.View) -> str {
+    if v.mode != .Battle { return "" }
+    let .Some(i) = unit_at(v, v.current) else { return "" }
+    let h = Html {}
+    h.open_id("p", "turn-text", "")
+    h.text("Teraz tura: ${v.units[i].name}.")
+    h.close("p")
+    h.finish()
+}
+
+priv fn tip(f: Frame) -> str {
+    let text = match f.desk.tip {
+        .Quiet => ""
+        .Teach { hint } => hint_text(hint, f.desk.pointer)
+        .Say { text } => text.clone()
+    }
+    if text.is_empty() { return "" }
+    let h = Html {}
+    h.open_id("p", "tip-text", "tip-text")
+    h.text(text)
+    h.close("p")
+    h.finish()
+}
+
+priv fn alert(f: Frame) -> str {
+    if f.desk.link == .Up { return "" }
+    let h = Html {}
+    h.open_id("p", "alert-text", "alert-text")
+    h.text(LOST)
+    h.close("p")
+    h.finish()
+}
+
+/// Czynność, której szansę pokazuje etykieta nad celem: wskazana na karcie albo pasująca do narzędzia.
+priv fn odds_over(f: Frame, v: krypta.core.View, play: krypta.desk.Play, target: str) -> Option<i32> {
+    if carded(play) is .Some(trial) {
+        let a = trial.action()
+        if aimed_unit(a) != target { return .None }
+        if preview_of(f, v, a) is .Some(p) { return .Some(chance(p, sparked(a))) }
+        return .None
+    }
+    if play.tool is .Some(tool) {
+        if hand(f, v, play) is .Some(li) {
+            for d in f.legal[li].deeds {
+                if !fits(tool, d.action) || aimed_unit(d.action) != target || !d.reason.is_empty() { continue }
+                if d.preview is .Some(p) { return .Some(p.chance) }
+            }
+        }
+    }
+    .None
+}
+
+/// Promile ekranu jako procent z jedną cyfrą po przecinku.
+priv fn share(n: i32) -> str { "${n / 10}.${n % 10}%" }
+
+/// Styl położenia etykiety; nic dla punktu za kamerą albo poza ekranem, bo etykieta nie może wisieć bez figurki.
+priv fn placed(s: Spot) -> Option<str> {
+    let .Some(at) = s.at else { return .None }
+    if at.x < 0 || at.x > 1000 || at.y < 0 || at.y > 1000 { return .None }
+    .Some("--x:${share(at.x)};--y:${share(at.y)}")
+}
+
+/// Etykiety nad figurkami: imię, PW i stan słowem. Położenie podaje scena.
+priv fn labels(f: Frame, v: krypta.core.View, play: krypta.desk.Play) -> str {
+    let h = Html {}
+    for s in f.spots {
+        let .Some(i) = unit_at(v, s.id) else { continue }
+        let .Some(style) = placed(s) else { continue }
+        let u = v.units[i]
+        h.raw("<div")
+        h.attr("id", "label-${slug(u.id)}")
+        h.attr("class", "over ${side_key(u.side)}")
+        h.attr("style", style)
+        h.raw(">")
+        h.el("b", "over-name", u.name)
+        h.el("span", "over-hp", "${std.num.max(u.hp, 0)}/${u.max_hp}")
+        if fallen(u) {
+            h.el("span", "over-tag", "leży")
+        } else if u.side == .Party && v.dark {
+            h.open("span", "over-state")
+            h.icon(if u.lit { "flame" } else { "hood" })
+            h.text(if u.lit { "w świetle" } else { "w cieniu" })
+            h.close("span")
+        } else if !stance_word(u.stance).is_empty() {
+            h.open("span", "over-state")
+            h.icon(stance_icon(u.stance))
+            h.text(stance_word(u.stance))
+            h.close("span")
+        }
+        if f.heard.contains(u.id) { h.el("span", "over-hear", "usłyszy") }
+        if u.threat is .Some(t) { h.el("span", "over-threat", t.name) }
+        if odds_over(f, v, play, u.id) is .Some(n) { h.el("b", "over-odds", "$n%") }
+        h.raw("</div>")
+    }
+    // Rzecz dostaje podpis tylko wtedy, gdy jest o czym mówić: zajmie się od ognia albo jest celem próby.
+    for s in f.thing_spots {
+        let .Some(i) = thing_at(v, s.id) else { continue }
+        let .Some(style) = placed(s) else { continue }
+        let burns = f.kindling.contains(s.id)
+        let odds = thing_odds(f, v, play, s.id)
+        if !burns && odds.is_none() { continue }
+        h.raw("<div")
+        h.attr("id", "label-thing-${slug(s.id)}")
+        h.attr("class", "over thing")
+        h.attr("style", style)
+        h.raw(">")
+        h.el("b", "over-name", v.things[i].name)
+        if burns { h.el("span", "over-hear", "zapali się") }
+        if odds is .Some(n) { h.el("b", "over-odds", "$n%") }
+        h.raw("</div>")
+    }
+    h.finish()
+}
+
+/// Szansa nad rzeczą, na której otwarta jest karta próby.
+priv fn thing_odds(f: Frame, v: krypta.core.View, play: krypta.desk.Play, thing: str) -> Option<i32> {
+    let .Some(trial) = carded(play) else { return .None }
+    let a = trial.action()
+    if a is .Use { thing: aimed, .. } && aimed == thing {
+        if preview_of(f, v, a) is .Some(p) { return .Some(chance(p, sparked(a))) }
+    }
+    .None
+}
+
+/// Czy czynność ma cel, który da się wskazać z listy: istotę albo rzecz.
+priv fn listed(a: krypta.core.Action) -> bool {
+    a is .Use { .. } || !aimed_unit(a).is_empty()
+}
+
+/// Ranga chętnego do tej samej czynności: dostępny przed niedostępnym, większa szansa przed mniejszą,
+/// a przy remisie prowadzący.
+priv fn rank(d: krypta.core.Deed, leader: str) -> i32 {
+    if !d.reason.is_empty() { return -1 }
+    let lead = if actor(d.action) == leader { 1 } else { 0 }
+    if d.preview is .Some(p) { p.chance * 2 + lead } else { lead }
+}
+
+/// Najlepszy chętny do czynności takiej jak `a`: numer ręki i czynności w `f.legal`.
+priv fn best(f: Frame, a: krypta.core.Action, leader: str) -> Option<(u64, u64)> {
+    let found: Option<(u64, u64)> = .None
+    let top = -2
+    for li in 0..f.legal.len() {
+        for di in 0..f.legal[li].deeds.len() {
+            let d = f.legal[li].deeds[di]
+            if !alike(d.action, a) { continue }
+            let r = rank(d, leader)
+            if r > top {
+                top = r
+                found = .Some((li, di))
+            }
+        }
+    }
+    found
+}
+
+priv fn target_id(a: krypta.core.Action) -> str {
+    match a {
+        .Attack { attack, target, .. } => "aim-attack-${slug(attack)}-${slug(target)}"
+        .Shove { target, .. } => "aim-shove-${slug(target)}"
+        .Help { target, .. } => "aim-help-${slug(target)}"
+        .Trick { talent, target, .. } => "aim-trick-${key(talent)}-${slug(target)}"
+        .Talk { to, .. } => "aim-talk-${slug(to)}"
+        .Use { thing, verb, .. } => "aim-use-${key(verb)}-${slug(thing)}"
+        _ => "aim"
+    }
+}
+
+/// Nazwa celu dla czytnika: „Długi miecz: Szkielet łucznik, 6 pól, 65%”.
+priv fn target_name(v: krypta.core.View, d: krypta.core.Deed) -> str {
+    let out = match d.action {
+        .Attack { unit, attack, target, .. } => "${attack_name(v, unit, attack)}: ${krypta.desk.name_of(v, target)}${away(v, unit, target)}"
+        .Shove { unit, target, .. } => "Odepchnij: ${krypta.desk.name_of(v, target)}${away(v, unit, target)}"
+        .Help { unit, target, .. } => "${help_word(v, target)}: ${krypta.desk.name_of(v, target)}${away(v, unit, target)}"
+        .Trick { talent, target, .. } => "${talent.text().name}: ${krypta.desk.name_of(v, target)}"
+        .Use { thing, verb, .. } => "${verb_name(verb)}: ${if thing_at(v, thing) is .Some(i) { v.things[i].name.clone() } else { thing.clone() }}"
+        _ => d.label.clone()
+    }
+    if d.preview is .Some(p) { out.push(", ${p.chance}%") }
+    out
+}
+
+/// Nazwa ataku na przycisk.
+priv fn attack_name(v: krypta.core.View, unit: str, attack: str) -> str { capital(krypta.desk.attack_word(v, unit, attack)) }
+
+priv fn help_word(v: krypta.core.View, target: str) -> str {
+    if unit_at(v, target) is .Some(i) && fallen(v.units[i]) { "Podnieś" } else { "Pomóż" }
+}
+
+/// Odległość między dwiema istotami słowami, z przecinkiem na początku; pusta, gdy którejś nie widać.
+priv fn away(v: krypta.core.View, from: str, to: str) -> str {
+    if unit_at(v, from) is .Some(a) {
+        if unit_at(v, to) is .Some(b) { return ", ${fields(v.units[a].at.dist(v.units[b].at))}" }
+    }
+    ""
+}
+
+/// Odległość od wykonawcy do celu czynności; nieznany cel idzie na koniec.
+priv fn reach(v: krypta.core.View, a: krypta.core.Action) -> i32 {
+    let .Some(from) = unit_at(v, actor(a)) else { return 999 }
+    if a is .Use { thing, .. } {
+        if thing_at(v, thing) is .Some(t) { return v.units[from].at.dist(v.things[t].at) }
+        return 999
+    }
+    if unit_at(v, aimed_unit(a)) is .Some(to) { v.units[from].at.dist(v.units[to].at) } else { 999 }
+}
+
+@derive(Copy)
+priv struct Listed { rank: i32, hand: u64, deed: u64 }
+
+/// Lista celów dla klawiatury i czytnika: prawdziwe przyciski, ukryte wizualnie, od najbliższego.
+/// Każda czynność z celem występuje raz, u tego, kto zrobi ją najlepiej.
+priv fn targets(f: Frame, v: krypta.core.View, play: krypta.desk.Play) -> str {
+    let list: Vec<Listed> = []
+    for li in 0..f.legal.len() {
+        for di in 0..f.legal[li].deeds.len() {
+            let d = f.legal[li].deeds[di]
+            if !listed(d.action) { continue }
+            if play.tool is .Some(tool) && !fits(tool, d.action) { continue }
+            if best(f, d.action, play.leader) is .Some(pick) && (pick.0 != li || pick.1 != di) { continue }
+            // Przy równej odległości zostaje kolejność z rdzenia.
+            list.push(Listed { rank: reach(v, d.action) * 1000 + list.len().to_i32(), hand: li, deed: di })
+        }
+    }
+    list.sort_by { a, b => a.rank.cmp(b.rank) }
+    let h = Html {}
+    for item in list {
+        let d = f.legal[item.hand].deeds[item.deed]
+        h.button(Button { id: target_id(d.action), label: target_name(v, d), decision: decide(d), class: "sr", why: d.reason.clone() })
+    }
+    h.finish()
+}
