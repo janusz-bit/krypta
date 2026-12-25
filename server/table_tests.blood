@@ -26,7 +26,7 @@ test "po restarcie stół wraca z tą samą rozgrywką, a stary numer wersji nie
             assert std.json.encode(session.clone()) == before
             // Przed restartem stół miał wersję 5: z takim numerem odpowiedź przychodzi od razu.
             let stale = told_after_restart(mut lab, "{\"since\":5}")?
-            assert stale.text.contains("od nowa") && stale.text.contains("Wersja 3.")
+            assert stale.text.contains("od nowa") && stale.text.contains("Wersja 3, widok: party.")
             assert asked(mut lab, torch("ilsa", true))? == .Done { version: 4 }
         }
     }

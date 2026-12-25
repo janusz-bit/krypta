@@ -70,7 +70,8 @@ priv fn scene(t: Table, eyes: Eyes, records: Vec<krypta.core.Record>) -> str {
     let shown = [r.clone() for r in records if r.seen || eyes is .Director]
     let out: str = ""
     for line in krypta.core.summarize(shown) { out.push("$line\n") }
-    out.push("Wersja ${t.version}.\n")
+    let whose = match eyes { .Party => "party", .Director => "director" }
+    out.push("Wersja ${t.version}, widok: $whose.\n")
     out.push(g.describe(perspective(eyes)))
     out
 }

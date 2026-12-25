@@ -125,3 +125,30 @@ test "karta, która przestała czytać, jest odcinana, a pozostałe grają dalej
         assert http.SseHub.subscriber_count(CARDS) == 1
     }
 }
+
+/// Numery `id` kolejnych zdarzeń, które karta dostała.
+priv fn ids_of(lab: Lab, i: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    for line in lab.answer(i).body.lines() {
+        if line.starts_with("id: ") { out.push(line[4..].clone()) }
+    }
+    out
+}
+
+test "id każdego zdarzenia to wersja stołu, przy dołączaniu i przy zmianie" {
+    provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
+        shelve_example()
+        let lab = Lab.open()?
+        defer lab.close()
+        let early = card(mut lab)?
+        assert ids_of(lab, early) == ["1"]
+        let _ = asked(mut lab, START)?
+        let _ = asked(mut lab, torch("bran", true))?
+        assert ids_of(lab, early) == ["1", "2", "3"]
+        let late = card(mut lab)?
+        // Powitanie to menu i cała rozgrywka, oba z bieżącą wersją.
+        assert ids_of(lab, late) == ["3", "3"]
+        let _ = asked(mut lab, torch("ilsa", true))?
+        assert ids_of(lab, late) == ["3", "3", "4"]
+    }
+}

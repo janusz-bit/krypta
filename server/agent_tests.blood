@@ -44,7 +44,7 @@ test "odpowiedź po czynności opisuje dokładnie jej skutki, także gdy dwie pr
         let lab = Lab.open()?
         defer lab.close()
         let opening = use_tool(mut lab, "start_mission", r#"{"id":"przyklad","seed":7}"#)?
-        assert !opening.failed && opening.text.contains("Znicz kopci") && opening.text.contains("Wersja 2.")
+        assert !opening.failed && opening.text.contains("Znicz kopci") && opening.text.contains("Wersja 2, widok: party.")
         let bran = lab.send(tool_call(1, "act", r#"{"action":{"type":"torch","unit":"bran","lit":true}}"#))
         let ilsa = lab.send(tool_call(2, "act", r#"{"action":{"type":"torch","unit":"ilsa","lit":true}}"#))
         lab.turn()?
@@ -82,9 +82,9 @@ test "wait_for_change zwraca od razu, gdy stół jest dalej albo numer jest z pr
         let _ = use_tool(mut lab, "start_mission", r#"{"id":"przyklad"}"#)?
         let _ = use_tool(mut lab, "act", r#"{"action":{"type":"torch","unit":"bran","lit":true}}"#)?
         let behind = use_tool(mut lab, "wait_for_change", r#"{"since":2}"#)?
-        assert behind.text.contains("Bran zapala") && behind.text.contains("Wersja 3.") && !behind.text.contains("Znicz kopci")
+        assert behind.text.contains("Bran zapala") && behind.text.contains("Wersja 3, widok: party.") && !behind.text.contains("Znicz kopci")
         let further = use_tool(mut lab, "wait_for_change", r#"{"since":900}"#)?
-        assert further.text.contains("od nowa") && further.text.contains("Wersja 3.") && further.text.contains("Spiżarnia")
+        assert further.text.contains("od nowa") && further.text.contains("Wersja 3, widok: party.") && further.text.contains("Spiżarnia")
     }
 }
 
@@ -97,11 +97,11 @@ test "wait_for_change czeka na cudzy ruch i nie zajmuje serwera" {
         let waiting = lab.send(tool_call(9, "wait_for_change", "{}"))
         lab.turn()?
         assert told(lab, waiting) == Told {}
-        assert use_tool(mut lab, "get_state", "{}")?.text.contains("Wersja 2.")
+        assert use_tool(mut lab, "get_state", "{}")?.text.contains("Wersja 2, widok: party.")
         assert told(lab, waiting) == Told {}
         assert asked(mut lab, torch("ilsa", true))? == .Done { version: 3 }
         let news = told(lab, waiting)
-        assert !news.failed && news.text.contains("Ilsa zapala") && news.text.contains("Wersja 3.")
+        assert !news.failed && news.text.contains("Ilsa zapala") && news.text.contains("Wersja 3, widok: party.")
     }
 }
 
@@ -307,5 +307,71 @@ test "powitanie pomija tylko treść, która sama niesie wersję w _meta" {
                 assert "$version ${got.body.contains("Nie ma rozpoczętej gry")}" == "$version true"
             }
         }
+    }
+}
+
+/// Sala z walką na półce: szkielet stoi obok Brana i od razu rusza.
+const BRAWL: str = """
+    {"id":"bitka","title":"Bitka","intro":"","heroes":[{"id":"bran","kind":"fighter","name":"Bran"}],"places":[{"id":"sala","name":"Sala","map":["########","#......#","#......#","#......#","#......#","#......#","#......#","########"],"entries":[{"id":"a","at":[2,2]}],"units":[{"id":"kosc","kind":"skeleton","at":[4,2],"stance":"alert"}]}]}
+    """
+
+test "perspective w act i control decyduje, czyimi oczami jest odpowiedź" {
+    provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
+        put("scenarios/bitka.json", BRAWL)
+        let lab = Lab.open()?
+        defer lab.close()
+        // Ziarno 0 zaczyna Branem, więc jego tura czeka na człowieka albo agenta.
+        let began = use_tool(mut lab, "start_mission", r#"{"id":"bitka","seed":0}"#)?
+        assert began.text.contains("widok: party.")
+        assert use_tool(mut lab, "control", r#"{"who":"bran","by":"agent"}"#)?.text.contains("widok: party.")
+        assert use_tool(mut lab, "control", r#"{"who":"enemies","by":"player"}"#)?.text.contains("widok: party.")
+        assert use_tool(mut lab, "control", r#"{"who":"enemies","by":"agent"}"#)?.text.contains("widok: director.")
+        let asked_for = use_tool(mut lab, "act", r#"{"action":{"type":"torch","unit":"bran","lit":true},"perspective":"director"}"#)?
+        assert !asked_for.failed && asked_for.text.contains("widok: director.")
+        assert use_tool(mut lab, "act", r#"{"action":{"type":"torch","unit":"bran","lit":false}}"#)?.text.contains("widok: party.")
+        assert use_tool(mut lab, "get_state", "{}")?.text.contains("widok: party.")
+        assert use_tool(mut lab, "get_state", r#"{"perspective":"director"}"#)?.text.contains("widok: director.")
+        assert use_tool(mut lab, "wait_for_change", r#"{"since":1,"perspective":"director"}"#)?.text.contains("widok: director.")
+        assert !use_tool(mut lab, "act", r#"{"action":{"type":"end_turn","unit":"bran"}}"#)?.failed
+        // Teraz tura szkieletu, którym gra agent: bez prośby widzi wszystko, a na prośbę tylko tyle, co drużyna.
+        let foe = use_tool(mut lab, "act", r#"{"action":{"type":"torch","unit":"kosc","lit":true},"perspective":"party"}"#)?
+        assert foe.failed
+        let passed = use_tool(mut lab, "act", r#"{"action":{"type":"end_turn","unit":"kosc"}}"#)?
+        assert !passed.failed && passed.text.contains("widok: director.")
+    }
+}
+
+test "challenge i seed z start_mission trafiają do rozgrywki" {
+    provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
+        shelve_example()
+        let lab = Lab.open()?
+        defer lab.close()
+        for level in ["story", "trial", "journey"] {
+            assert !use_tool(mut lab, "start_mission", "{\"id\":\"przyklad\",\"seed\":41,\"challenge\":\"$level\"}")?.failed
+            assert slurp("saves/stol.json").contains("\"setup\":{\"seed\":41,\"challenge\":\"$level\"}")
+        }
+        assert !use_tool(mut lab, "start_mission", r#"{"id":"przyklad","seed":5}"#)?.failed
+        assert slurp("saves/stol.json").contains("\"setup\":{\"seed\":5,\"challenge\":\"journey\"}")
+    }
+}
+
+test "trzydzieste trzecie czekające wywołanie dostaje 429, a rozłączenie zwalnia miejsce" {
+    provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
+        let lab = Lab.open()?
+        defer lab.close()
+        let waiting: Vec<u64> = []
+        for i in 0..32u64 {
+            waiting.push(lab.send(tool_call(i, "wait_for_change", "{}")))
+            lab.turn()?
+        }
+        for i in waiting { assert lab.answer(i).status == 200 && told(lab, i) == Told {} }
+        let extra = lab.send(tool_call(32, "wait_for_change", "{}"))
+        lab.turn()?
+        assert lab.answer(extra).status == 429
+        lab.net.peers[waiting[0]].gone = true
+        lab.turn()?
+        let freed = lab.send(tool_call(33, "wait_for_change", "{}"))
+        lab.turn()?
+        assert lab.answer(freed).status == 200 && told(lab, freed) == Told {}
     }
 }

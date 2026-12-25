@@ -73,7 +73,7 @@ test "każdy zły Host i każdy zły Origin dostaje 403 na każdej ścieżce" {
         let lab = Lab.open()?
         defer lab.close()
         let hosts = ["127.0.0.1:8787", "localhost:8787", "127.0.0.1:8788", "localhost", "evil.test:8787", "127.0.0.1.evil.test:8787", ""]
-        let origins = ["", "same", "http://localhost:3000", "http://evil.test", "https://127.0.0.1:8787", "http://127.0.0.1:87870", "null"]
+        let origins = ["", "same", "http://localhost:8787", "http://127.0.0.1:8787", "http://localhost:3000", "http://evil.test", "https://127.0.0.1:8787", "http://127.0.0.1:87870", "null"]
         let json = "Content-Type: application/json\r\nContent-Length: 2\r\n"
         for (line, extra) in [("GET /", ""), ("GET /events", ""), ("GET /mcp", ""), ("POST /ask", json.clone()), ("POST /mcp", json.clone())] {
             for host in hosts {
@@ -83,7 +83,7 @@ test "każdy zły Host i każdy zły Origin dostaje 403 na każdej ścieżce" {
                     let got = status_of(mut lab, "${headers(line, host, sent, extra)}$body")?
                     let good_host = host == "127.0.0.1:8787" || host == "localhost:8787"
                     // Bez `Origin` przeglądarka czyta własną stronę, a agent woła `/mcp`.
-                    let good_origin = origin == "same" || (origin.is_empty() && line != "POST /ask")
+                    let good_origin = origin == "same" || sent == "http://$host" || (origin.is_empty() && line != "POST /ask")
                     // Żądanie bez `Host` odrzuca już sam parser HTTP/1.1.
                     let refused_early = host.is_empty() && got == 400
                     assert "$line $host $sent: ${good_host && good_origin}" == "$line $host $sent: ${got != 403 && !refused_early}"
@@ -93,6 +93,7 @@ test "każdy zły Host i każdy zły Origin dostaje 403 na każdej ścieżce" {
         assert status_of(mut lab, headers("GET /events", "127.0.0.1:8787", "", "Sec-Fetch-Site: cross-site\r\n"))? == 403
         assert status_of(mut lab, headers("GET /events", "127.0.0.1:8787", "", "Sec-Fetch-Site: same-site\r\n"))? == 403
         assert status_of(mut lab, headers("GET /events", "127.0.0.1:8787", "", "Sec-Fetch-Site: same-origin\r\n"))? == 200
+        assert status_of(mut lab, headers("GET /events", "127.0.0.1:8787", "", "Sec-Fetch-Site: none\r\n"))? == 200
         assert status_of(mut lab, headers("GET /", "127.0.0.1:8787", "", "Sec-Fetch-Site: cross-site\r\n"))? == 200
     }
 }
@@ -311,5 +312,33 @@ test "stron HTML nie da się osadzić w cudzej ramce" {
             assert got.status == 200
             for line in guard { assert got.head.contains(line) }
         }
+    }
+}
+
+test "pięć sekund ciszy w środku żądania kończy je odpowiedzią 408" {
+    provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
+        let lab = Lab.open()?
+        defer lab.close()
+        let quiet = lab.send("GET / HTTP/1.1\r\nHost: 127.0.0.1:87")
+        lab.turn()?
+        lab.ms += 4_900
+        lab.turn()?
+        assert lab.answer(quiet).status == 0
+        lab.ms += 200
+        lab.turn()?
+        assert lab.answer(quiet).status == 408
+        // Sączone po kawałku ma za to 15 sekund na całość.
+        let drip = lab.send("GET / HTTP/1.1\r\n")
+        lab.turn()?
+        for piece in ["Ho", "st: ", "127"] {
+            lab.ms += 4_000
+            lab.net.peers[drip].inbox.push_bytes(piece)
+            lab.turn()?
+            assert lab.answer(drip).status == 0
+        }
+        lab.ms += 3_100
+        lab.net.peers[drip].inbox.push_bytes(".0.0")
+        lab.turn()?
+        assert lab.answer(drip).status == 408
     }
 }
