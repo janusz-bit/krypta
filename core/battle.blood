@@ -447,7 +447,7 @@ pub fn start_battle(w: World, mut p: Play) {
     for u in mut p.state.units {
         u.walked = 0
         // Echo z zasadzki trwa do pierwszej tury.
-        u.reaction = !u.echoed
+        u.reaction = !u.stalled
     }
     p.emit(.BattleStarted, true, "Zaczyna się walka.")
     let first = p.state.units.find_index { u => u.fighting() }
@@ -504,16 +504,21 @@ pub fn next_turn(w: World, mut p: Play) {
     if p.state.units[unit].up() && ready(p.state.units[unit]) { begin_turn(w, mut p, unit) } else { pass_turn(mut p) }
 }
 
-priv fn begin_turn(w: World, mut p: Play, unit: u64) {
-    let first = p.state.battle is .Some(b) && b.round == 1
-    if p.state.battle is .Some(b) { p.state.battle = .Some(Battle { order: b.order.clone(), turn: b.turn, round: b.round, acting: true, sighted: b.sighted }) }
-    let stuck = p.state.units[unit].echoed
+/// Świeży ruch i reakcja na początek tury. Po Echu i po Lince ruchu nie ma.
+pub fn refresh(mut p: Play, unit: u64) {
+    let stuck = p.state.units[unit].stalled
     let speed = p.state.units[unit].kind.stats().speed
     p.state.units[unit].movement = if stuck { 0 } else { speed }
     p.state.units[unit].rooted = stuck
-    p.state.units[unit].echoed = false
+    p.state.units[unit].stalled = false
     p.state.units[unit].walked = 0
     p.state.units[unit].reaction = true
+}
+
+priv fn begin_turn(w: World, mut p: Play, unit: u64) {
+    let first = p.state.battle is .Some(b) && b.round == 1
+    if p.state.battle is .Some(b) { p.state.battle = .Some(Battle { order: b.order.clone(), turn: b.turn, round: b.round, acting: true, sighted: b.sighted }) }
+    refresh(mut p, unit)
     // Akcję wydaną na zasadzkę odzyskuje się dopiero w drugiej rundzie.
     if !first || p.state.units[unit].side != .Party { p.state.units[unit].action = true }
     let u = p.state.units[unit]
@@ -548,7 +553,7 @@ pub fn Unit.calm(mut u: Unit) {
     u.threat = .None
     u.movement = 0
     u.walked = 0
-    u.echoed = false
+    u.stalled = false
     u.rooted = false
     u.reaction = true
     u.action = u.side == .Party

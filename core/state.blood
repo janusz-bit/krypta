@@ -38,8 +38,8 @@ pub struct Unit {
     pub read: bool = false
     /// Pola przebyte w tej turze, a poza walką od jej końca: co szóste to jedna chwila.
     pub walked: i32 = 0
-    /// Echo: w następnej turze istota się nie ruszy.
-    pub echoed: bool = false
+    /// Po Echu albo po wepchnięciu na linkę: w następnej turze istota się nie ruszy.
+    pub stalled: bool = false
     /// W tej turze istota już się nie ruszy, także po sprincie.
     pub rooted: bool = false
     pub talents: Vec<Talent> = []

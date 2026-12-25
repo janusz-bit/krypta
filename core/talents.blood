@@ -216,56 +216,97 @@ priv fn readings(w: World, s: State, unit: u64, mut out: Vec<Deed>) {
     }
 }
 
-/// Co rozpoznany wróg zrobiłby, gdyby teraz zaczynała się jego tura: ta sama decyzja, którą podejmie bot.
+// --- Zamiar -----------------------------------------------------------------------
+
+/// Granica na wypadek, gdyby tura bota się nie kończyła. Każda czynność zużywa ruch albo akcję.
+const INTENT_STEPS: u64 = 16
+
+/// Co rozpoznany wróg zrobiłby, gdyby nic się do jego tury nie zmieniło: jego prawdziwa tura rozegrana na kopii
+/// stanu aż do pierwszego ciosu, zapowiedzi albo końca. Żaden rzut nie wpływa na tekst, bo zamiar zdradzałby
+/// kości: cios nie pada, krąg nie spada, a okazyjny atak tylko zużywa reakcję. Linek wróg nie widzi.
 pub fn intent(w: World, s: State, foe: u64) -> str {
-    // Śpiący i czuwający nie mają tury, a nasłuchujący tylko idzie za hałasem.
-    if !s.units[foe].fighting() { return if s.units[foe].up() && s.units[foe].stance == .Wary { "szuka was" } else { "" } }
-    let then = s.clone()
-    let u = then.units[foe].clone()
-    if then.current() != .Some(foe) {
-        then.units[foe].movement = if u.echoed { 0 } else { u.kind.stats().speed }
-        then.units[foe].rooted = u.echoed
-        then.units[foe].action = true
+    let u = s.units[foe]
+    // Śpiący i czuwający nie ruszą się wcale, a nasłuchujący idzie za hałasem na początku rundy.
+    if !u.up() || !(u.stance is .Alert | .Wary) { return "" }
+    let p = Play { state: s.clone() }
+    let here = p.state.place
+    p.state.boards[here].wires = []
+    if u.stance == .Wary {
+        unopposed_prowl(w, mut p, foe)
+        return if strode(p, u.id) { "szuka was" } else { "czeka" }
+    }
+    if p.state.current() != .Some(foe) {
+        refresh(mut p, foe)
+        p.state.units[foe].action = true
         // Zapowiedź spadnie na początku tury i zablokuje następną.
-        if u.threat is .Some(t) && !t.tiles.is_empty() { then.units[foe].threat = .Some(Threat { name: COLD_NAME, tiles: [], dice: COLD_DICE }) }
+        if p.state.units[foe].threat is .Some(t) && !t.tiles.is_empty() { p.state.units[foe].threat = .Some(Threat { name: COLD_NAME, tiles: [], dice: COLD_DICE }) }
     }
-    let first = foe_action(w, then, foe)
-    if strike_intent(then, foe, first) is .Some(line) { return line }
-    let moving = false
-    match first {
-        .Move { to, .. } => {
-            moving = true
-            let ways = reach(w, then, foe, then.units[foe].movement)
-            then.units[foe].movement -= ways.cost[w.grids[then.place].index(to)]
-            then.units[foe].at = to
-            if strike_intent(then, foe, foe_action(w, then, foe)) is .Some(line) { return line }
+    for _ in 0..INTENT_STEPS {
+        let before = p.state.units[foe].clone()
+        match foe_action(w, p.state, foe) {
+            .Cast { .. } => return "zapowie: $COLD_NAME"
+            .Attack { attack, target, .. } => {
+                let ranged = u.kind.stats().attacks.any { a => a.ranged && a.id.key() == attack }
+                return "${if ranged { "strzeli" } else { "uderzy" }}: ${p.state.units[p.state.find(target) ?? foe].name}"
+            }
+            .Move { to, .. } => unopposed_walk(w, mut p, foe, to)
+            .Dash(_) => {
+                if p.state.units[foe].rooted { break }
+                p.state.units[foe].action = false
+                p.state.units[foe].movement += u.kind.stats().speed
+            }
+            _ => break
         }
-        .Dash(_) => moving = !then.units[foe].rooted
-        _ => {}
+        let now = p.state.units[foe].clone()
+        // Tak jak w turze bota: czynność, która niczego nie zmieniła, kończy turę.
+        if !now.up() || (now.at == before.at && now.movement == before.movement && now.action == before.action) { break }
     }
-    let aware = known(w, then, .Foes)
-    let at = then.units[foe].at
-    let near: Option<u64> = .None
-    for i in 0..then.units.len() {
-        if !aware[i] || !then.units[i].up() || !hostile(then.units[i], then.units[foe]) { continue }
-        if near is .Some(old) && then.units[old].at.dist(at) <= then.units[i].at.dist(at) { continue }
-        near = .Some(i)
-    }
-    let .Some(i) = near else { return "szuka was" }
-    if moving { "podejdzie: ${then.units[i].name}" } else { "czeka" }
+    if !strode(p, u.id) { return "czeka" }
+    heading(w, p.state, foe)
 }
 
-/// Cios albo zapowiedź słowami.
-priv fn strike_intent(s: State, foe: u64, action: Action) -> Option<str> {
-    match action {
-        .Cast { .. } => .Some("zapowie: $COLD_NAME")
-        .Attack { attack, target, .. } => {
-            let .Some(t) = s.find(target) else { return .None }
-            let ranged = s.units[foe].kind.stats().attacks.any { a => a.ranged && a.id.key() == attack }
-            .Some("${if ranged { "strzeli" } else { "uderzy" }}: ${s.units[t].name}")
+/// Czy w rozegranej na kopii turze istota zrobiła choć krok, także taki, po którym wróciła.
+priv fn strode(p: Play, id: str) -> bool { p.log.any { r => r.event is .Step { unit, .. } && unit == id } }
+
+/// Do kogo wróg idzie: ten, przy którym leży koniec jego drogi.
+priv fn heading(w: World, s: State, foe: u64) -> str {
+    let prey = targets(w, s, foe)
+    if prey.is_empty() { return "szuka was" }
+    let g = w.grids[s.place]
+    let way = goal_path(g, reach(w, s, foe, ANY_DISTANCE), goals(s, foe, prey))
+    let end = if way.is_empty() { s.units[foe].at } else { g.pos(way[way.len() - 1]) }
+    let near = prey[0]
+    for i in prey { if s.units[i].at.dist(end) < s.units[near].at.dist(end) { near = i } }
+    "podejdzie: ${s.units[near].name}"
+}
+
+/// Ruch bota bez okazyjnych ataków, bo to rzuty. Reakcje, które by na nie poszły, i tak przepadają: od nich
+/// bot liczy dalsze drogi.
+priv fn unopposed_walk(w: World, mut p: Play, foe: u64, to: Pos) {
+    let tiles = try { route(w, p.state, foe, to)? } catch { Refusal { .. } => return }
+    let ready = disarm(mut p)
+    let since = p.log.len()
+    let _ = walk(w, mut p, foe, tiles, 0, false)
+    for i in 0..ready.len() {
+        if !ready[i] || p.state.units[i].side != .Party { continue }
+        let at = p.state.units[i].at
+        p.state.units[i].reaction = true
+        for k in since..p.log.len() {
+            if p.log[k].event is .Step { from, to: next, .. } && at.dist(from) == 1 && at.dist(next) > 1 { p.state.units[i].reaction = false }
         }
-        _ => .None
     }
+}
+
+priv fn unopposed_prowl(w: World, mut p: Play, foe: u64) {
+    let _ = disarm(mut p)
+    prowl(w, mut p, foe)
+}
+
+/// Zabiera drużynie reakcje i zwraca, kto je miał.
+priv fn disarm(mut p: Play) -> Vec<bool> {
+    let ready = [u.reaction for u in p.state.units]
+    for u in mut p.state.units { if u.side == .Party { u.reaction = false } }
+    ready
 }
 
 // --- Linka ------------------------------------------------------------------------
@@ -385,7 +426,7 @@ pub fn spares(s: State, caster: u64, other: u64) -> bool { s.units[caster].knows
 /// Echo: traci reakcję do początku swojej następnej tury i ma w niej ruch 0.
 pub fn echo(mut p: Play, unit: u64) {
     p.state.units[unit].reaction = false
-    p.state.units[unit].echoed = true
+    p.state.units[unit].stalled = true
     let u = p.state.units[unit]
     let event = Event.Echoed { unit: u.tag() }
     let line = "Echo: ${u.name} nie ruszy się w następnej turze."
