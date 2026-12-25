@@ -167,3 +167,24 @@ test "przycisk niedostępny mówi powód w wierszu wskazówki" {
     feed(mut b, .Tick { ms: 1 })
     assert !shown(b, "tip").contains(why)
 }
+
+test "włączona iskra trzyma kartę: mysz jej nie podmienia" {
+    let b = browse(porch(), 5)
+    hover(mut b, gate())
+    click(mut b, "card-spark", .Some(.Mouse))
+    hover(mut b, at(2, 4))
+    assert shown(b, "card").contains("Krata") && shown(b, "card").contains("Dwa rzuty")
+}
+
+test "drugie dotknięcie w cel z listy zatwierdza, choć samo pole prowadziłoby dalej" {
+    let b = browse(porch(), 5)
+    click(mut b, "form-apart", .Some(.Touch))
+    tap(mut b, unit_pos(b, "ilsa"))
+    let oil = thing_pos(b, "oliwa-5-2")
+    click(mut b, "aim-attack-fire_bolt-oliwa-5-2", .Some(.Touch))
+    assert shown(b, "card").contains("Ilsa atakuje") && shown(b, "card").contains("Oliwa") && shown(b, "card").contains(">Podpal<")
+    take(mut b)
+    tap(mut b, oil)
+    let got = sends(mut b)
+    assert got.len() == 1 && got[0] == .Attack { unit: "ilsa", attack: "fire_bolt", target: "oliwa-5-2" }
+}

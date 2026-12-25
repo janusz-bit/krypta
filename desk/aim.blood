@@ -413,13 +413,14 @@ priv fn target_pos(v: krypta.core.View, a: krypta.core.Action) -> Option<krypta.
 priv fn spark(mut d: Desk, mut p: Play, s: Scene, mut out: Vec<Order>) {
     let .Some(v) = s.view else { return }
     if d.sent.is_some() { return }
-    let .Pointed { trial, held, .. } = p.aim.clone() else { return }
+    let .Pointed { trial, .. } = p.aim.clone() else { return }
     let a = trial.action()
     if !takes_spark(a) || !rolls(v, s, trial) { return }
     let on = !sparked(a)
     if on && v.sparks <= 0 { return }
     let .Some(next) = Trial.from_action(with_spark(a, on)) else { return }
-    p.aim = .Pointed { trial: move next, held }
+    // Gracz coś na karcie wybrał, więc mysz już jej nie podmienia.
+    p.aim = .Pointed { trial: move next, held: true }
     if on { learn(mut d, .Spark, mut out) }
 }
 
