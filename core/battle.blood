@@ -141,12 +141,14 @@ pub fn strike(w: World, mut p: Play, unit: u64, target: u64, attack: Attack, swi
     let seen = me.seen || foe.seen
     let loud = if attack.ranged { SHOT_NOISE } else { MELEE_NOISE }
     let from = me.at
+    let place = p.state.place
     let event = Event.Attacked {
         unit: if seen { me.tag() } else { me.id.clone() }, target: foe.id.clone(), attack: attack.id, reaction: swing == .Reaction
         roll: move roll, crit, damage, hp: std.num.max(foe.hp - damage, 0)
     }
     p.emit(move event, seen, move line)
     hurt(w, mut p, target, damage)
+    if p.left(place) { return }
     // Pudło też zdradza, że ktoś atakuje.
     rouse(w, mut p, target)
     noise(w, mut p, from, loud)
@@ -201,6 +203,7 @@ pub fn in_blast(g: Grid, shut: Vec<Pos>, spell: Spell, at: Pos, p: Pos) -> bool 
 
 /// Roztrzaskanie: jeden rzut obrażeń, potem obrony w kolejności listy istot.
 pub fn cast(w: World, mut p: Play, unit: u64, spell: Spell, at: Pos) {
+    let place = p.state.place
     let g = w.grids[p.state.place]
     let shut = p.state.shut_doors()
     let inside = [i for i in 0..p.state.units.len() if p.state.units[i].up() && in_blast(g, shut, spell, at, p.state.units[i].at)]
@@ -210,6 +213,7 @@ pub fn cast(w: World, mut p: Play, unit: u64, spell: Spell, at: Pos) {
         if !things[i].gone && things[i].kind is .Crates | .Barrel | .Brazier | .Door && in_blast(g, shut, spell, at, things[i].at) { broken.push(i) }
     }
     blast(w, mut p, unit, "Roztrzaskanie", at, inside, spell.dice, spell.dc)
+    if p.left(place) { return }
     for i in broken { smash(w, mut p, i) }
     let _ = look(w, mut p)
     noise(w, mut p, at, spell.loud)
@@ -237,7 +241,8 @@ priv fn blast(w: World, mut p: Play, unit: u64, name: str, at: Pos, inside: Vec<
         p.emit(.Cast { unit: p.state.units[unit].id.clone(), at, hits: move hidden }, false, move rest)
     }
     p.emit(.Cast { unit: p.state.units[unit].tag(), at, hits: move open }, true, move line)
-    for i in 0..inside.len() { hurt(w, mut p, inside[i], owed[i]) }
+    let place = p.state.place
+    for i in 0..inside.len() { if !p.left(place) { hurt(w, mut p, inside[i], owed[i]) } }
 }
 
 priv fn blast_line(s: State, name: str, hits: Vec<Hit>) -> str {
@@ -279,9 +284,12 @@ pub fn shove(w: World, mut p: Play, unit: u64, target: u64, spark: bool) {
     if won && !free { p.state.units[target].reaction = false }
     if to != from {
         p.state.units[target].at = to
+        let place = p.state.place
         burn(w, mut p, target)
+        if p.left(place) { return }
         let _ = look(w, mut p)
         enter_zones(w, mut p, target, from)
+        if p.left(place) { return }
     }
     rouse(w, mut p, target)
 }
@@ -435,11 +443,12 @@ priv fn begin_turn(w: World, mut p: Play, unit: u64) {
     let u = p.state.units[unit]
     let seen = u.seen
     p.emit(.TurnStarted(u.id.clone()), seen, "")
+    let place = p.state.place
     land_threat(w, mut p, unit)
-    burn(w, mut p, unit)
+    if !p.left(place) { burn(w, mut p, unit) }
 }
 
-/// Kończy turę istoty, której kolej trwa.
+/// Kończy trwającą turę.
 pub fn end_turn(mut p: Play) {
     let .Some(unit) = p.state.current() else { return }
     p.state.units[unit].movement = 0

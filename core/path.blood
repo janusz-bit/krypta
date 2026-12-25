@@ -110,7 +110,7 @@ pub fn reach(w: World, s: State, unit: u64, budget: i32) -> Reach {
         let level = std.mem.take(mut buckets[(now % 3).to_u64()])
         idle = if level.is_empty() { idle + 1 } else { 0 }
         for i in level {
-            // Pole trafia do kubełka ponownie, gdy znajdzie się droga bezpieczniejsza; liczy się raz.
+            // Pole mogło tu trafić z droższą drogą, zanim znalazła się tańsza.
             if cost[i] != now { continue }
             let p = g.pos(i)
             for by in AROUND {
@@ -204,6 +204,7 @@ pub fn walk(w: World, mut p: Play, unit: u64, tiles: Vec<Pos>, loud: i32) {
         if fight { p.state.units[unit].movement -= toll }
         stepped(w, mut p, unit, from, to)
         burn(w, mut p, unit)
+        if p.left(place) { break }
         if look(w, mut p) && party { halt = true }
         if loud > 0 { noise(w, mut p, to, if w.grids[place].tile(to) == .Rubble { loud + 2 } else { loud }) }
         enter_zones(w, mut p, unit, from)
@@ -252,9 +253,11 @@ priv fn alone(s: State, unit: u64) -> bool {
 /// Okazyjne ataki na istotę, która wychodzi z zasięgu.
 priv fn provoke(w: World, mut p: Play, unit: u64, from: Pos, to: Pos) {
     let all = Vec.filled(p.state.units.len(), true)
+    let place = p.state.place
     for foe in reactors(p.state, unit, all) {
+        if gone(p.state, unit, place) { return }
         let u = p.state.units[foe]
-        if u.at.dist(from) != 1 || u.at.dist(to) <= 1 || !p.state.units[unit].up() { continue }
+        if u.at.dist(from) != 1 || u.at.dist(to) <= 1 { continue }
         for attack in u.kind.stats().attacks {
             if attack.ranged { continue }
             p.state.units[foe].reaction = false

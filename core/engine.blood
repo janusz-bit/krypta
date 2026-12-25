@@ -22,6 +22,10 @@ pub fn Play.emit(mut p: Play, move event: Event, seen: bool, move line: str) {
     p.log.push(Record { event: move event, seen, line: move line })
 }
 
+/// Czy scena zabrała drużynę z miejsca `place` albo skończyła opowieść. Po każdym `hurt` i `happen`
+/// trzeba o to zapytać: w nowym miejscu numery istot i rzeczy znaczą co innego.
+pub fn Play.left(p: Play, place: u64) -> bool { p.state.place != place || !p.state.ending.is_empty() }
+
 /// Skrót stanu. Równy skrót u klienta i serwera oznacza zgodny stan.
 @overflow(wrap)
 pub fn Game.checksum(g: Game) -> str {
@@ -220,7 +224,7 @@ priv fn act(w: World, mut p: Play, action: Action) fails { Refusal } {
     }
     // Kroki liczą się osobno, co szósty, a rozmowa i podróż nie zużywają chwili.
     let counts = !(action is .Move { .. } | .March { .. } | .Talk { .. })
-    if counts && !fight && p.state.place == place && p.state.talk is .None && p.state.ending.is_empty() { moment_passes(w, mut p) }
+    if counts && !fight && !p.left(place) && p.state.talk is .None { moment_passes(w, mut p) }
 }
 
 /// Czynność jednej istoty.

@@ -41,6 +41,12 @@ pub fn Game.legal(g: Game, unit: str) -> Legal {
         let reason = if !me.action { spent(me) } else if me.slots <= 0 { "Brak komórek czaru." } else { "" }
         deeds.push(Deed { action: .Cast { unit: me.id.clone(), at: me.at }, label: "Roztrzaskanie", from: me.at, reason })
     }
+    if me.kind == .SkeletonMage {
+        let ready = aims(w, s, u)
+        let at = if ready.is_empty() { me.at } else { ready[0] }
+        let reason = if !me.action { spent(me) } else if ready.is_empty() { "Krąg wymaga dwóch bohaterów obok siebie i tury przerwy." } else { "" }
+        deeds.push(Deed { action: .Cast { unit: me.id.clone(), at }, label: COLD_NAME, from: me.at, reason })
+    }
     if s.battle is .Some(_) { teamwork(w, s, u, ways, mut deeds) }
     if me.side == .Party {
         deeds.push(Deed { action: .Torch { unit: me.id.clone(), lit: !me.torch }, label: if me.torch { "Zgaś pochodnię" } else { "Zapal pochodnię" }, from: me.at })
