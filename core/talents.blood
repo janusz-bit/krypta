@@ -233,7 +233,9 @@ pub fn intent(w: World, s: State, foe: u64) -> str {
     p.state.boards[here].wires = []
     if u.stance == .Wary {
         unopposed_prowl(w, mut p, foe)
-        return if strode(p, u.id) { "szuka was" } else { "czeka" }
+        // Drzwi otwarte prosto na drużynę zatrzymują go przed pierwszym krokiem, a to nie jest czekanie.
+        let stirred = strode(p, u.id) || p.state.units[foe].stance == .Alert || p.log.any({ r => r.event is .ThingChanged(_) })
+        return if stirred { "szuka was" } else { "czeka" }
     }
     if p.state.current() != .Some(foe) {
         refresh(mut p, foe)
