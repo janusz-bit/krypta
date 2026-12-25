@@ -103,10 +103,12 @@ pub enum Aim {
     /// Cel próby wskazany: karta jest otwarta. Czy komenda już poszła, mówi `Desk.sent`.
     /// `stale`: od pokazania karty ktoś inny zmienił sytuację, więc dotknięcie celu znowu tylko pokazuje.
     /// `held`: gracz wybrał coś przyciskiem (lista celów, chętny, czasownik), więc mysz karty nie podmienia.
-    Pointed { trial: Trial, stale: bool = false, held: bool = false }
+    /// `opener`: przycisk, który ją otworzył i do którego wraca fokus; znika razem z kartą.
+    Pointed { trial: Trial, stale: bool = false, held: bool = false, opener: str = "" }
     /// Wynik rzutu na karcie. `subject` pochodzi sprzed rzutu (`Trial.subject`), bo pokonanego wroga
     /// i zużytej rzeczy nie ma już w widoku; `line` to jedno zdanie skutku, to samo co w dzienniku.
-    Resolved { trial: Trial, subject: str, roll: krypta.core.Roll, line: str }
+    /// `fresh`: kość stanęła od ostatniego stanu, więc wynik przeżyje ten, który go pokaże, choćby zmienił turę.
+    Resolved { trial: Trial, subject: str, roll: krypta.core.Roll, line: str, opener: str = "", fresh: bool = false }
 }
 
 /// „Podejdź i zrób”: czynność czeka, aż bohater dojdzie na pole, z którego da się ją wykonać.
@@ -166,8 +168,7 @@ pub fn Play.idle(p: Play) -> Play {
 
 @derive(Eq, Show)
 pub enum Screen {
-    /// Początek; `saved` mówi, czy jest zapis do kontynuowania.
-    Start { saved: bool }
+    Start
     Missions
     Table { play: Play }
 }
@@ -244,9 +245,11 @@ pub enum Pointer { Mouse, Touch }
 /// Prośba wysłana do serwera, na którą nie ma jeszcze pełnej odpowiedzi. Blokuje następną.
 @derive(Eq, Show)
 pub enum Request {
-    /// Komenda. `trial` to próba, której wynik pokaże karta, a `subject` nazwa jej celu sprzed rzutu.
-    Command { command: krypta.core.Command, trial: Option<Trial>, subject: str }
-    Start
+    /// Komenda. `id` wraca w odpowiedzi, `trial` to próba, której wynik pokaże karta, a `subject` nazwa
+    /// jej celu sprzed rzutu.
+    Command { id: u64, command: krypta.core.Command, trial: Option<Trial>, subject: str }
+    Start { id: u64 }
+    /// Wczytanie zapisu nie ma odpowiedzi, więc i numeru.
     Resume
 }
 
@@ -261,7 +264,7 @@ pub struct Sent {
 pub fn Sent.action(s: Sent) -> Option<krypta.core.Action> {
     match s.request {
         .Command { command, .. } => if command is .Act { action } { .Some(action.clone()) } else { .None }
-        .Start | .Resume => .None
+        .Start { .. } | .Resume => .None
     }
 }
 
@@ -282,10 +285,9 @@ pub struct Seen {
     pub memories: Vec<Tally> = []
 }
 
-/// Elementy, które otworzyły kartę, arkusz stołu i arkusz ogólny: do nich wraca fokus.
+/// Przyciski, które otworzyły arkusz stołu i arkusz ogólny: do nich wraca fokus.
 @derive(Eq, Show)
 pub struct Openers {
-    pub card: str = ""
     pub panel: str = ""
     pub sheet: str = ""
 }
@@ -301,6 +303,10 @@ pub struct Desk {
     pub pointer: Pointer = .Mouse
     /// Wskazówki, których gracz już nie potrzebuje; zostają między grami.
     pub learned: Vec<Hint> = []
+    /// Czy jest gra, do której da się wrócić: jedyne źródło prawdy dla „Kontynuuj”. Skończona się nie liczy.
+    pub saved: bool = false
+    /// Numer ostatniej wysłanej prośby.
+    pub issued: u64 = 0
     pub note: Option<Note> = .None
     /// Ostatnia wersja stołu, którą klient pokazał.
     pub version: u64 = 0
@@ -318,8 +324,8 @@ pub enum Decision {
     Arm { tool: Tool }
     /// Otwiera kartę próby albo zmienia w niej osobę.
     Point { trial: Trial }
-    /// „Rzuć” albo „Uderz”.
-    Confirm
+    /// „Rzuć” albo „Uderz”: próba, którą przycisk pokazywał. Inna niż na karcie nic nie robi.
+    Confirm { trial: Trial }
     Cancel
     /// Przełącza iskrę na karcie próby.
     Spark

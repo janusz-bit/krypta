@@ -46,12 +46,12 @@ priv fn shows(hint: Hint, v: krypta.core.View, s: Scene, p: Play) -> bool {
         .Retry => explore && !p.failed.is_empty() && takers_of(s, p.failed) > 1
         .Dark => explore && !carded && v.dark && (if mine(v, s, p) is .Some(l) { l.deeds.any({ d => d.action is .Torch { .. } }) } else { false })
         .Noise => explore && !carded && v.units.any({ u => u.side == .Foes && u.stance == .Asleep })
-        .Turn => fight
-        .Candle => fight && (if unit_at(v, v.current) is .Some(i) { v.units[i].movement < v.units[i].speed } else { false })
+        .Turn => fight && !carded
+        .Candle => fight && !carded && (if unit_at(v, v.current) is .Some(i) { v.units[i].movement < v.units[i].speed } else { false })
         .Fire => (explore || fight) && !carded && v.things.any({ t => t.kind is .Oil | .Crates && !t.burning })
-        .Stake => v.mode == .Talk && (if v.talk is .Some(t) { t.choices.any({ c => !c.stakes.is_empty() }) } else { false })
-        .Spark => v.sparks > 0 && (if p.aim is .Pointed { trial, .. } { takes_spark(trial.action()) && rolls(v, s, trial) } else { false })
-        .Flank => fight && rogue_in(v)
+        .Stake => v.mode == .Talk && !carded && (if v.talk is .Some(t) { t.choices.any({ c => !c.stakes.is_empty() }) } else { false })
+        .Spark => !camping(v) && v.sparks > 0 && (if p.aim is .Pointed { trial, .. } { takes_spark(trial.action()) && rolls(v, s, trial) } else { false })
+        .Flank => fight && !carded && rogue_in(v)
         .Chapel => v.mode == .Explore && v.safe
     }
 }
@@ -64,7 +64,8 @@ priv fn learn_sent(mut d: Desk, v: krypta.core.View, a: krypta.core.Action, mut 
         .Move { .. } | .March { .. } => learn(mut d, .Walk, mut out)
         .Torch { .. } => learn(mut d, .Dark, mut out)
         .Choose { .. } => learn(mut d, .Stake, mut out)
-        .Attack { .. } => if rogue_in(v) { learn(mut d, .Flank, mut out) }
+        // O dwojgu przy wrogu uczy cios we wroga w walce, a nie np. ogień rzucony w oliwę.
+        .Attack { target, .. } => if v.mode == .Battle && rogue_in(v) && v.units.any({ u => u.id == target && u.side == .Foes }) { learn(mut d, .Flank, mut out) }
         _ => {}
     }
     if v.mode == .Battle {

@@ -68,31 +68,37 @@ pub enum Event {
     Hover { at: Option<krypta.core.Pos> = .None }
     /// Klik albo dotknięcie planszy; brak pola to miejsce poza nią.
     Press { at: Option<krypta.core.Pos> = .None, pointer: Pointer }
-    Key { key: Key, focus: Focus = .Page }
+    /// `repeat` z przytrzymanego klawisza: liczy się tylko dla strzałek.
+    Key { key: Key, focus: Focus = .Page, repeat: bool = false }
     /// Minęło tyle milisekund.
     Tick { ms: u32 }
     /// Na ekranie jest już nowy stan stołu. `full` to cała rozgrywka: po połączeniu, na początku gry i po restarcie.
     Table { version: u64, full: bool = false }
-    Reply { reply: krypta.core.Reply }
+    /// Odpowiedź na prośbę o tym numerze; spóźniona po zamknięciu prośby nic nie robi.
+    Reply { id: u64, reply: krypta.core.Reply }
     /// Kość odtwarzanej próby stanęła. Przed `Table` tej samej wersji.
     Rolled { action: krypta.core.Action, roll: krypta.core.Roll, line: str }
+    /// Połączenie zerwane: nowa gra i wczytanie przepadają, komenda czeka na pełny stan.
     Lost
+    /// Klient wie już wszystko, co serwer: pełny stan, jeśli gra trwa, przyszedł wcześniej.
     Restored
 }
 
 /// Co klient ma zrobić.
 @derive(Eq, Show)
 pub enum Order {
-    /// `POST /ask` albo, bez serwera, komenda wprost.
-    Send { ask: krypta.core.Ask }
-    /// Nowa gra; ziarno losuje klient.
-    Start { scenario: str, challenge: krypta.core.Challenge }
+    /// `POST /ask` albo, bez serwera, komenda wprost. `id` wraca w `Reply`.
+    Send { id: u64, ask: krypta.core.Ask }
+    /// Nowa gra; ziarno losuje klient, a `id` wraca w `Reply`.
+    Start { id: u64, scenario: str, challenge: krypta.core.Challenge }
     /// Wróć do zapisanej gry: klient podaje ją potem zdarzeniem `Table`.
     Resume
     /// Przesuń kamerę na pole.
     Camera { at: krypta.core.Pos }
-    /// Przenieś fokus na element o tym `id`.
-    Focus { id: str }
+    /// Pole ma być widoczne: kamera rusza tylko, gdy stoi poza ekranem albo pod kartą czy paskiem.
+    Reveal { at: krypta.core.Pos }
+    /// Przenieś fokus na element o tym `id`, a gdy go nie ma, na `other`, który na tym ekranie jest zawsze.
+    Focus { id: str, other: str }
     Save { prefs: Prefs }
     /// Dźwięk przycisku.
     Click
@@ -112,5 +118,5 @@ pub const CAMPAIGN: str = "ostatnia-warta"
 
 /// Stół na ekranie początkowym. `saved` mówi, czy jest do czego wrócić.
 pub fn Desk.new(prefs: Prefs, saved: bool) -> Desk {
-    Desk { screen: .Start { saved }, settings: prefs.settings, learned: prefs.learned.clone() }
+    Desk { screen: .Start, saved, settings: prefs.settings, learned: prefs.learned.clone() }
 }

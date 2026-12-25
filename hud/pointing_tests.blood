@@ -21,7 +21,7 @@ test "dotyk: pierwsze dotknięcie pokazuje, drugie w to samo zatwierdza, obok an
     let b = browse(porch(), 5)
     tap(mut b, gate())
     let orders = take(mut b)
-    assert orders.contains(.Camera { at: gate() }) && !orders.any({ o => o is .Send { .. } })
+    assert orders.contains(.Reveal { at: gate() }) && !orders.any({ o => o is .Send { .. } })
     assert !shown(b, "card").is_empty()
     // Poza planszą: karta znika, a kolejne dotknięcie kraty znowu tylko pokazuje.
     feed(mut b, .Press { pointer: .Touch })
@@ -56,9 +56,9 @@ test "klawiatura: strzałki pokazują, Enter zatwierdza, I przełącza iskrę, E
     keyboard(mut b, .Escape)
     assert play_of(b).cursor.is_none() && shown(b, "sheet").is_empty()
     keyboard(mut b, .Escape)
-    assert shown(b, "sheet").contains("Wyjdź do początku") && take(mut b).contains(.Focus { id: "sheet-close" })
+    assert shown(b, "sheet").contains("Wyjdź do początku") && take(mut b).contains(.Focus { id: "sheet-close", other: "tool-menu" })
     keyboard(mut b, .Escape)
-    assert shown(b, "sheet").is_empty() && take(mut b).contains(.Focus { id: "tool-menu" })
+    assert shown(b, "sheet").is_empty() && take(mut b).contains(.Focus { id: "tool-menu", other: "tool-menu" })
     // Pierwsze pole od prowadzącego, a Enter to klik: tu droga, czyli marsz od razu.
     keyboard(mut b, .Down)
     take(mut b)

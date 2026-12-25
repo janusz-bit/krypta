@@ -54,7 +54,7 @@ priv fn table(f: Frame, id: str) -> str {
         "order" => order(v)
         "turn" => turn(v)
         "labels" => if field { labels(f, v, play) } else { "" }
-        "targets" => if field { targets(f, v, play) } else { "" }
+        "targets" => if field || krypta.desk.camping(v) { targets(f, v, play) } else { "" }
         "talk" => talk(v)
         "camp" => camp(f, v, play)
         "card" => card(f, v, play)
@@ -88,7 +88,7 @@ priv fn flag(name: str, on: bool) -> Mark { Mark { name: name.clone(), value: if
 
 /// Znaczniki strony, zawsze ta sama lista nazw: po nich styl rozpoznaje ekran, tryb i ustawienia dostępności.
 pub fn marks(f: Frame) -> Vec<Mark> {
-    let screen = match f.desk.screen { .Start { .. } => "start", .Missions => "missions", .Table { .. } => "table" }
+    let screen = match f.desk.screen { .Start => "start", .Missions => "missions", .Table { .. } => "table" }
     let mode: Option<str> = .None
     let card = false
     if f.desk.screen is .Table { play } {

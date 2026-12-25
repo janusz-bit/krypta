@@ -42,7 +42,13 @@ priv fn doing(decision: krypta.desk.Decision) -> str { escape(std.json.encode(de
 
 /// Komenda, która poszła i czeka na odpowiedź.
 priv fn flying(move action: krypta.core.Action) -> krypta.desk.Sent {
-    krypta.desk.Sent { request: .Command { command: .Act { action: move action }, trial: .None, subject: "" } }
+    krypta.desk.Sent { request: .Command { id: 1, command: .Act { action: move action }, trial: .None, subject: "" } }
+}
+
+/// Próba na otwartej karcie: tę samą musi nieść przycisk „Rzuć”.
+priv fn card_of(f: Frame) -> krypta.desk.Trial {
+    if f.desk.screen is .Table { play } && carded(play) is .Some(trial) { return trial.clone() }
+    .Choose { choice: -1, hero: "" }
 }
 
 priv fn with_panel(move f: Frame, move panel: krypta.desk.Panel) -> Frame { krypta.hud.sample.with_panel(move f, move panel) }
@@ -256,7 +262,7 @@ test "karta próby pokazuje rachunek, stawkę i iskrę" {
     }
     assert !card.contains("Dwa rzuty") && !card.contains("Uderz")
     assert card.contains(doing(.Point { trial: .Use { unit: "ilsa", thing: "krata", verb: .Unlock } }))
-    assert card.contains(doing(.Confirm)) && card.contains(doing(.Spark)) && card.contains(doing(.Cancel))
+    assert card.contains(doing(.Confirm { trial: card_of(f) })) && card.contains(doing(.Spark)) && card.contains(doing(.Cancel))
     assert root(f).contains("data-card")
 
     let lit = part(with_play(krypta.hud.sample.trial(), krypta.desk.Play {
@@ -282,13 +288,13 @@ test "bez iskier karta nie ma przełącznika" {
         f.view = .Some(move poor)
     }
     let card = part(f, "card")
-    assert !card.contains("card-spark") && !card.contains("Użyj iskry") && card.contains(doing(.Confirm))
+    assert !card.contains("card-spark") && !card.contains("Użyj iskry") && card.contains(doing(.Confirm { trial: card_of(f) }))
 }
 
 test "wynik na karcie ma kość, sumę z progiem i słowo" {
     let card = part(resolved(), "card")
     for word in [">14<", "19 na próg 14", "trafienie", "Strażnik rozsypuje się."] { assert card.contains(word) }
-    assert !card.contains(doing(.Confirm))
+    assert !card.contains("&quot;confirm&quot;")
 }
 
 test "odpowiedzi pokazują, czyja to sprawa, bez kierunku" {
@@ -636,11 +642,11 @@ test "zatwierdzona karta pokazuje rachunek, ale nie ma już czego zmienić" {
     let card = part(sent(krypta.hud.sample.trial(), .Use { unit: "mira", thing: "krata", verb: .Unlock, spark: true }), "card")
     assert card.contains("Mira otwiera zamek") && card.contains("88%") && card.contains("Dwa rzuty, liczy się lepszy: 88%")
     assert card.contains("Kość się toczy.") && card.contains(doing(.Cancel))
-    assert !card.contains(doing(.Confirm)) && !card.contains(doing(.Spark)) && !card.contains("card-who-") && !card.contains("card-verb-")
+    assert !card.contains("&quot;confirm&quot;") && !card.contains(doing(.Spark)) && !card.contains("card-who-") && !card.contains("card-verb-")
     // Inna komenda w drodze nie blokuje karty.
     let other = krypta.hud.sample.trial()
     other.desk.sent = .Some(flying(.Dash { unit: "bran" }))
-    assert part(other, "card").contains(doing(.Confirm))
+    assert part(other, "card").contains(doing(.Confirm { trial: card_of(other) }))
 }
 
 test "tura z czarem ma komórki, pomoc stojącemu, kamyk i powód z rdzenia" {
@@ -683,7 +689,7 @@ test "komenda w drodze oznacza stronę, także spoza karty" {
     f.desk.sent = .Some(flying(.Dash { unit: "bran" }))
     assert root(f).contains("data-busy")
     let start = krypta.hud.sample.start(false)
-    start.desk.sent = .Some(krypta.desk.Sent { request: .Start })
+    start.desk.sent = .Some(krypta.desk.Sent { request: .Start { id: 1 } })
     assert root(start).contains("data-busy")
 }
 
@@ -811,7 +817,7 @@ test "czynność bez próby ma kartę bez kości i iskry, z przyciskiem nazwanym
     let card = part(krypta.hud.sample.lighting(), "card")
     for word in ["Bran zapala", "Znicz", ">Zapal<", "Zapali się też: Skrzynie."] { assert card.contains(word) }
     for word in ["na k20", "class=\"scale\"", "card-spark", "Użyj iskry", ">Rzuć<", "card-who", "100%"] { assert !card.contains(word) }
-    assert card.contains(doing(.Confirm))
+    assert card.contains(doing(.Confirm { trial: card_of(krypta.hud.sample.lighting()) }))
 }
 
 test "palne rzeczy zajmą się od ognia w ręku, a bez niego nie ma podpisu" {

@@ -1,0 +1,275 @@
+/// Zachowanie przy stole z brzegów: iskra po dojściu, karta po cudzym ruchu, wskazówki, zasadzka, posadzka
+/// obok karty, narzędzie i lista celów w kaplicy.
+namespace krypta.hud
+
+priv fn gate_tile() -> krypta.core.Pos { at(6, 5) }
+
+priv fn advice(b: Browser) -> str { plain(shown(b, "tip")) }
+
+/// Wszystko nauczone oprócz podanych, żeby widać było właśnie je.
+priv fn knowing_all_but(mut b: Browser, rest: Vec<krypta.desk.Hint>) {
+    b.desk.learned = [h for h in krypta.desk.HINTS if !rest.contains(h)]
+}
+
+test "iskra po dojściu, której już nie ma: karta bez iskry, a gracz decyduje" {
+    let b = browse(porch(), 5)
+    tap(mut b, gate_tile())
+    click(mut b, "card-spark", .Some(.Touch))
+    b.auto = false
+    click(mut b, "card-roll", .Some(.Touch))
+    take(mut b)
+    others(mut b, .Direct([.Supply { sparks: -1 }, .Supply { sparks: -1 }]))
+    deliver(mut b)
+    assert sends(mut b).is_empty()
+    assert play_of(b).aim is .Pointed { trial: .Use { spark: false, .. }, .. } && !shown(b, "card").contains("Dwa rzuty")
+}
+
+test "po cudzym ruchu mysz nad tym samym celem nie ożywia karty: rzuca dopiero drugi klik" {
+    let b = browse(porch(), 3)
+    others(mut b, .Control { who: "ilsa", by: .Agent })
+    hover(mut b, gate_tile())
+    others(mut b, .Act(.Move { unit: "ilsa", to: at(9, 1) }))
+    hover(mut b, gate_tile())
+    take(mut b)
+    feed(mut b, .Press { at: .Some(gate_tile()), pointer: .Mouse })
+    assert sends(mut b).is_empty()
+    feed(mut b, .Press { at: .Some(gate_tile()), pointer: .Mouse })
+    assert sends(mut b).len() > 0
+}
+
+test "na karcie ciosu i odpowiedzi stoi wskazówka o iskrze, nie o turze ani o sprawie" {
+    let b = duel("bran")
+    hover(mut b, unit_pos(b, "straznik-1"))
+    assert advice(b) == "Iskra: dwa rzuty, liczy się lepszy."
+    let c = browse(porch(), 5)
+    tap(mut c, unit_pos(c, "wit"))
+    tap(mut c, unit_pos(c, "wit"))
+    click(mut c, "choice-0", .Some(.Mouse))
+    assert advice(c) == "Iskra: dwa rzuty, liczy się lepszy."
+}
+
+test "karta w walce nie pokazuje wskazówek o świecy ani o dwojgu przy wrogu" {
+    let b = duel("bran")
+    tap(mut b, at(4, 4))
+    tap(mut b, at(4, 4))
+    knowing_all_but(mut b, [.Candle, .Flank])
+    hover(mut b, unit_pos(b, "straznik-1"))
+    assert advice(b) == ""
+}
+
+test "w kaplicy karta nie mówi o iskrze, a rozmowa przy świecy mówi" {
+    let sc = porch()
+    sc.places[0].safe = true
+    let b = browse(sc, 5)
+    knowing_all_but(mut b, [.Spark])
+    hover(mut b, gate_tile())
+    assert !shown(b, "card").is_empty() && advice(b) == ""
+    let c = browse(sc, 5)
+    knowing_all_but(mut c, [.Spark])
+    tap(mut c, unit_pos(c, "wit"))
+    tap(mut c, unit_pos(c, "wit"))
+    assert view(c).mode == .Talk
+    click(mut c, "choice-0", .Some(.Mouse))
+    assert advice(c) == "Iskra: dwa rzuty, liczy się lepszy."
+}
+
+test "o dwojgu przy jednym wrogu uczy tylko cios we wroga w walce, nie pocisk w oliwę" {
+    let b = browse(porch(), 5)
+    click(mut b, "aim-attack-fire_bolt-oliwa-5-2", .Some(.Mouse))
+    click(mut b, "card-roll", .Some(.Mouse))
+    assert b.applied.len() > 0 && !b.desk.learned.contains(.Flank)
+    let c = duel("bran")
+    mouse(mut c, unit_pos(c, "straznik-1"))
+    assert c.desk.learned.contains(.Flank)
+}
+
+/// Śpiący strażnik w zasięgu oszczepu: cios z marszu jest zasadzką, od której zaczyna się walka.
+priv fn ambush_hall() -> krypta.core.Scenario {
+    let place = krypta.core.Place {
+        id: "sala", name: "Sala", entries: [krypta.core.Entry { id: "wejscie", at: at(2, 2) }]
+        map: ["##########", "#........#", "#........#", "#........#", "#........#", "#........#", "#........#", "##########"]
+        units: [krypta.core.Spawn { id: "straznik", kind: .Skeleton, name: "Strażnik", at: at(6, 4), stance: .Asleep }]
+    }
+    krypta.core.Scenario { id: "zasadzka", title: "Zasadzka", intro: "Próba.", heroes: heroes(), places: [move place] }
+}
+
+test "wynik zasadzki zostaje na karcie po wejściu do walki, w obu kolejnościach poczty" {
+    for table_first in [false, true] {
+        let seen: u32 = 0
+        for seed in 0..6u32 {
+            let b = browse(ambush_hall(), seed)
+            click(mut b, "aim-attack-javelin-straznik", .Some(.Mouse))
+            b.auto = false
+            click(mut b, "card-roll", .Some(.Mouse))
+            assert view(b).mode == .Battle && b.post.len() == 3
+            if table_first {
+                let reply = b.post[0].clone()
+                b.post.drop_front(1)
+                b.post.push(move reply)
+            }
+            deliver(mut b)
+            assert shown(b, "card").contains("na próg")
+            seen += 1
+            // Następna zmiana tury zdejmuje wynik.
+            b.auto = true
+            click(mut b, "act-end", .Some(.Mouse))
+            assert !shown(b, "card").contains("na próg")
+        }
+        assert seen == 6
+    }
+}
+
+test "dotknięcie posadzki obok karty tylko ją zamyka, dopiero następne prowadzi" {
+    let b = browse(porch(), 5)
+    tap(mut b, gate_tile())
+    tap(mut b, at(8, 2))
+    assert sends(mut b).is_empty() && shown(b, "card").is_empty()
+    tap(mut b, at(8, 2))
+    assert sends(mut b).len() == 1
+}
+
+test "mysz prowadzi od razu mimo karty, a po wyniku rzutu także dotyk" {
+    let b = browse(porch(), 5)
+    hover(mut b, gate_tile())
+    mouse(mut b, at(8, 2))
+    assert sends(mut b).len() == 1
+    let c = browse(porch(), 5)
+    tap(mut c, gate_tile())
+    tap(mut c, gate_tile())
+    assert play_of(c).aim is .Resolved { .. }
+    take(mut c)
+    tap(mut c, at(2, 2))
+    assert sends(mut c).len() == 1
+}
+
+test "nowy prowadzący odkłada narzędzie i gasi drogę, a otwarta karta zostaje" {
+    let b = browse(porch(), 5)
+    click(mut b, "act-throw", .Some(.Mouse))
+    hover(mut b, at(4, 2))
+    click(mut b, "hero-mira", .Some(.Mouse))
+    assert play_of(b).leader == "mira" && play_of(b).tool.is_none() && play_of(b).aim == .Idle
+    click(mut b, "aim-use-unlock-krata", .Some(.Mouse))
+    click(mut b, "hero-ilsa", .Some(.Mouse))
+    assert play_of(b).leader == "ilsa" && !shown(b, "card").is_empty()
+}
+
+/// Kaplica z ołtarzem, schodami i obcym, który ma coś do powiedzenia.
+priv fn chapel_with_stranger() -> krypta.core.Scenario {
+    let sc = chapel_world()
+    sc.places[0].units = [krypta.core.Spawn { id: "wit", kind: .Villager, name: "Wit", at: at(5, 3), side: .Some(.Others) }]
+    sc.values = values()
+    sc.scenes = [chat("o bramie")]
+    sc
+}
+
+test "w kaplicy Tab sięga rzeczy i obcych bez własnego przycisku, a schodów nie" {
+    let b = browse(chapel_with_stranger(), 2)
+    let targets = shown(b, "targets")
+    assert targets.contains("id=\"aim-use-search-oltarz\"") && targets.contains("id=\"aim-talk-wit\"")
+    assert !targets.contains("aim-use-go-w-dol") && !targets.contains("aim-talk-ilsa") && !targets.contains("aim-talk-bran")
+    take(mut b)
+    activate(mut b, "aim-use-search-oltarz")
+    activate(mut b, "card-roll")
+    let got = sends(mut b)
+    assert got.len() > 0 && got[got.len() - 1] is .Use { verb: .Search, .. }
+}
+
+// --- Rzeczy, których dotąd żaden test nie pilnował ------------------------------------
+
+test "utrata iskry zdejmuje ją z otwartej karty" {
+    let b = browse(porch(), 5)
+    tap(mut b, gate_tile())
+    click(mut b, "card-spark", .Some(.Touch))
+    assert shown(b, "card").contains("Dwa rzuty")
+    others(mut b, .Direct([.Supply { sparks: -1 }, .Supply { sparks: -1 }]))
+    assert !shown(b, "card").is_empty() && !shown(b, "card").contains("Dwa rzuty")
+}
+
+test "przez otwarte drzwi po prostu się idzie, a nie zamyka ich" {
+    let sc = porch()
+    sc.places[0].props[0] = krypta.core.PropSpec { id: "krata", kind: .Door, name: "Krata", at: gate_tile(), open: true }
+    let b = browse(sc, 5)
+    tap(mut b, gate_tile())
+    let got = sends(mut b)
+    assert got.len() == 1 && got[0] is .March { .. } && shown(b, "card").is_empty()
+}
+
+test "bohaterem nie gra bot, choćby przycisk o to prosił" {
+    let b = browse(porch(), 5)
+    click(mut b, "tool-menu", .Some(.Mouse))
+    click(mut b, "menu-settings", .Some(.Mouse))
+    take(mut b)
+    feed(mut b, .Button { id: "seat-hero-bran-bot", decision: .Seat { who: "bran", by: .Bot }, pointer: .Some(.Mouse) })
+    assert !take(mut b).any({ o => o is .Send { .. } })
+}
+
+test "w walce klik w stojącego daleko towarzysza nie pomaga mu" {
+    let b = duel("bran")
+    let i = b.game.state.find("mira") ?? 0
+    b.game.state.units[i].at = at(2, 6)
+    feed(mut b, .Table { version: b.version })
+    take(mut b)
+    tap(mut b, at(2, 6))
+    tap(mut b, at(2, 6))
+    assert sends(mut b).is_empty() && play_of(b).aim == .Idle
+}
+
+test "głośność zostaje w skali od zera do czterech" {
+    let b = browse(porch(), 5)
+    click(mut b, "tool-menu", .Some(.Mouse))
+    click(mut b, "menu-settings", .Some(.Mouse))
+    feed(mut b, .Button { id: "set-volume-4", decision: .Set { change: .Volume { level: 9 } }, pointer: .Some(.Mouse) })
+    assert b.desk.settings.volume == 4
+    feed(mut b, .Button { id: "set-volume-0", decision: .Set { change: .Volume { level: -3 } }, pointer: .Some(.Mouse) })
+    assert b.desk.settings.volume == 0
+}
+
+test "rozmowa odkłada narzędzie i kursor" {
+    let b = browse(porch(), 5)
+    click(mut b, "act-throw", .Some(.Mouse))
+    hover(mut b, at(4, 2))
+    others(mut b, .Direct([.Play { scene: "o-bramie" }]))
+    assert view(b).mode == .Talk && play_of(b).tool.is_none() && play_of(b).cursor.is_none() && play_of(b).aim == .Idle
+}
+
+test "o kręgu hałasu mówi dopiero śpiący wróg, nie czuwający" {
+    let sc = porch()
+    sc.places[0].dark = true
+    sc.places[0].map = [
+        "############", "#..........#", "#....%.....#", "#...o.....*#", "#..........#", "######.#####", "#..........#", "#..........#",
+        "############",
+    ]
+    sc.places[0].units[1] = krypta.core.Spawn { id: "straznik", kind: .Skeleton, name: "Strażnik", at: at(9, 4), stance: .Watching }
+    let b = browse(sc, 5)
+    assert view(b).units.any({ u => u.id == "straznik" }) && view(b).mode == .Explore
+    knowing_all_but(mut b, [.Noise])
+    feed(mut b, .Tick { ms: 1 })
+    assert advice(b) == ""
+}
+
+test "mysz nad celem, na którym stoi wynik, nie zasłania go nową kartą" {
+    let b = browse(porch(), 1)
+    tap(mut b, gate_tile())
+    tap(mut b, gate_tile())
+    assert shown(b, "card").contains("na próg")
+    hover(mut b, gate_tile())
+    assert shown(b, "card").contains("na próg")
+}
+
+test "cudza zmiana tury w walce przerywa „podejdź i zrób”" {
+    let b = duel("bran")
+    let foe = unit_pos(b, "straznik-1")
+    tap(mut b, foe)
+    b.auto = false
+    tap(mut b, foe)
+    assert play_of(b).plan.is_some()
+    let next = b.game.state.find("ilsa") ?? 0
+    if b.game.state.battle is .Some(fight) {
+        let moved = fight.clone()
+        for i in 0..moved.order.len() { if moved.order[i] == next { moved.turn = i } }
+        b.game.state.battle = .Some(move moved)
+    }
+    assert view(b).current == "ilsa"
+    feed(mut b, .Table { version: b.version })
+    assert play_of(b).plan.is_none()
+}

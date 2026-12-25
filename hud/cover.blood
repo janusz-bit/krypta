@@ -48,13 +48,14 @@ priv fn over(v: krypta.core.View) -> str {
     h.raw("</ul><div class=\"ending-acts\">")
     h.button(Button { id: "end-again", label: "Zagraj inaczej", decision: .Begin { scenario: v.scenario.clone() }, class: "btn main" })
     h.button(Button { id: "end-credits", label: "Źródła", decision: .Open { sheet: .Credits } })
+    h.button(Button { id: "end-home", label: "Wyjdź do początku", decision: .Home })
     h.raw("</div></div>")
     h.finish()
 }
 
 priv fn cover(f: Frame) -> str {
     match f.desk.screen {
-        .Start { saved } => start(saved)
+        .Start => start(f.desk.saved)
         .Missions => missions(f)
         .Table { .. } => if f.view is .Some(v) && v.mode == .Over { over(v) } else { "" }
     }

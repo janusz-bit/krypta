@@ -237,7 +237,7 @@ priv fn card(f: Frame, v: krypta.core.View, play: krypta.desk.Play) -> str {
     }
     if !sent {
         let label = if rolls { if strike { "Uderz" } else { "Rzuć" } } else { verb_word(f, a) }
-        h.button(Button { id: "card-roll", label, decision: .Confirm, class: "btn main" })
+        h.button(Button { id: "card-roll", label, decision: .Confirm { trial: trial.clone() }, class: "btn main" })
     } else if rolls {
         h.raw("<p id=\"card-wait\" class=\"rolling\" role=\"status\"><span class=\"die\" aria-hidden=\"true\"></span>")
         h.unseen("Kość się toczy.")

@@ -226,7 +226,7 @@ test "zerwane połączenie z komendą nieprzyjętą: ten sam stan pozwala wysła
     // Serwer komendy nie dostał: gra jej nie zna.
     b.auto = false
     let now = scene(b)
-    let _ = b.desk.handle(now, .Button { id: "card-roll", decision: .Confirm, pointer: .Some(.Touch) })
+    let _ = b.desk.handle(now, .Button { id: "card-roll", decision: decision_of(b, "card-roll"), pointer: .Some(.Touch) })
     assert b.desk.sent.is_some()
     feed(mut b, .Lost)
     b.auto = true
@@ -242,8 +242,8 @@ test "odmowa serwera zamyka kartę i mówi powód" {
     b.auto = false
     let now = scene(b)
     tap(mut b, at(6, 5))
-    let _ = b.desk.handle(now, .Button { id: "card-roll", decision: .Confirm, pointer: .Some(.Touch) })
-    feed(mut b, .Reply { reply: .Refused { why: "Ktoś był szybszy." } })
+    let _ = b.desk.handle(now, .Button { id: "card-roll", decision: decision_of(b, "card-roll"), pointer: .Some(.Touch) })
+    feed(mut b, .Reply { id: b.desk.issued, reply: .Refused { why: "Ktoś był szybszy." } })
     assert b.desk.sent.is_none() && play_of(b).plan.is_none() && shown(b, "card").is_empty()
     assert shown(b, "tip").contains("Ktoś był szybszy.")
 }
@@ -300,7 +300,7 @@ test "na początku stół się nie pokazuje, dopóki gracz o to nie poprosi" {
     let b = visit(porch(), 5)
     b.live = true
     feed(mut b, .Table { version: 7, full: true })
-    assert b.desk.screen == .Start { saved: true } && shown(b, "bar").is_empty()
+    assert b.desk.screen == .Start && b.desk.saved && shown(b, "bar").is_empty()
     assert shown(b, "cover").contains("Kontynuuj")
     click(mut b, "start-continue", .Some(.Mouse))
     assert take(mut b).contains(.Resume) && b.desk.screen is .Table { .. } && shown(b, "bar").contains("Razem")
@@ -313,45 +313,44 @@ test "nowa gra wysyła kampanię i wyzwanie z ustawień" {
     let orders = take(mut b)
     assert orders.any({ o => o is .Save { prefs } && prefs.settings.challenge == .Trial })
     click(mut b, "sheet-close", .Some(.Mouse))
-    assert take(mut b).contains(.Focus { id: "start-settings" })
+    assert take(mut b).contains(.Focus { id: "start-settings", other: "start-new" })
     click(mut b, "start-new", .Some(.Mouse))
-    assert take(mut b).contains(.Start { scenario: "ostatnia-warta", challenge: .Trial })
+    assert take(mut b).any({ o => o is .Start { scenario, challenge, .. } && scenario == "ostatnia-warta" && challenge == .Trial })
 }
 
 test "w menu i ustawieniach fokus wraca do tego, co je otworzyło" {
     let b = browse(porch(), 5)
     click(mut b, "tool-menu", .Some(.Mouse))
-    assert take(mut b) == [.Click, .Focus { id: "sheet-close" }]
+    assert take(mut b) == [.Click, .Focus { id: "sheet-close", other: "tool-menu" }]
     click(mut b, "menu-settings", .Some(.Mouse))
     click(mut b, "set-calm", .Some(.Mouse))
     let orders = take(mut b)
     assert orders.any({ o => o is .Save { prefs } && prefs.settings.calm })
     assert marks(frame(b)).any({ m => m.name == "data-calm" && m.value.is_some() })
     click(mut b, "sheet-close", .Some(.Mouse))
-    assert take(mut b).contains(.Focus { id: "menu-settings" })
+    assert take(mut b).contains(.Focus { id: "menu-settings", other: "tool-menu" })
     click(mut b, "sheet-close", .Some(.Mouse))
-    assert take(mut b).contains(.Focus { id: "tool-menu" }) && shown(b, "sheet").is_empty()
+    assert take(mut b).contains(.Focus { id: "tool-menu", other: "tool-menu" }) && shown(b, "sheet").is_empty()
     click(mut b, "tool-journal", .Some(.Mouse))
     take(mut b)
     click(mut b, "tab-rules", .Some(.Mouse))
     assert take(mut b) == [.Click] && shown(b, "sheet").contains("Kliknij posadzkę, żeby iść.")
-    // Arkusz zasłania scenę: dotknięcie ani klawisze niczego pod nim nie ruszają.
-    tap(mut b, at(4, 2))
+    // Arkusz zasłania scenę: klawisze niczego pod nim nie ruszają.
     keyboard(mut b, .Right)
     assert sends(mut b).is_empty() && play_of(b).cursor.is_none()
     keyboard(mut b, .Escape)
-    assert take(mut b).contains(.Focus { id: "tool-journal" })
+    assert take(mut b).contains(.Focus { id: "tool-journal", other: "tool-menu" })
 }
 
 test "wyjście do początku zostawia zapis, a misje mają drogę powrotną" {
     let b = browse(porch(), 5)
     click(mut b, "tool-menu", .Some(.Mouse))
     click(mut b, "menu-home", .Some(.Mouse))
-    assert b.desk.screen == .Start { saved: true }
+    assert b.desk.screen == .Start && b.desk.saved
     click(mut b, "start-missions", .Some(.Mouse))
     assert b.desk.screen == .Missions
     keyboard(mut b, .Escape)
-    assert b.desk.screen == .Start { saved: true }
+    assert b.desk.screen == .Start && b.desk.saved
 }
 
 test "pełny stan zamiast odpowiedzi kończy też „podejdź i zrób”" {

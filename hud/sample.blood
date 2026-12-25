@@ -396,7 +396,7 @@ pub fn ending() -> krypta.hud.Frame {
 /// Ekran początku, zanim powstanie gra.
 pub fn start(saved: bool) -> krypta.hud.Frame {
     krypta.hud.Frame {
-        desk: krypta.desk.Desk { screen: .Start { saved } }
+        desk: krypta.desk.Desk { screen: .Start, saved }
         library: [
             krypta.core.ScenarioInfo { id: "ostatnia-warta", title: "Ostatnia warta", intro: "Trzy noce temu zgasła gromnica. Spod posadzki słychać kroki." },
             krypta.core.ScenarioInfo { id: "krypta-strozow", title: "Krypta stróżów", intro: "Pokonaj wszystkich stróżów." },

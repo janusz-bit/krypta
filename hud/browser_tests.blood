@@ -49,14 +49,15 @@ priv fn scene(b: Browser) -> krypta.desk.Scene { if b.live { b.desk.scene(b.game
 priv fn handle(mut b: Browser, e: krypta.desk.Event) {
     let now = scene(b)
     let orders = b.desk.handle(now, e)
+    checked_focus(b, orders)
     for o in orders {
         match o {
-            .Send { ask } => if ask is .Play { command } { serve(mut b, command) }
-            .Start { .. } => {
+            .Send { id, ask } => if ask is .Play { command } { serve(mut b, id, command) }
+            .Start { id, .. } => {
                 b.game = new_game(b.scenario, b.seed)
                 b.live = true
                 b.version += 1
-                b.post.push(.Reply { reply: .Done { version: b.version } })
+                b.post.push(.Reply { id, reply: .Done { version: b.version } })
                 b.post.push(.Table { version: b.version, full: true })
             }
             .Resume => {
@@ -69,13 +70,22 @@ priv fn handle(mut b: Browser, e: krypta.desk.Event) {
     }
 }
 
+/// Fokus ma dokąd trafić: zapas stoi na ekranie po tym zdarzeniu zawsze, a z nim cel albo on sam.
+priv fn checked_focus(b: Browser, orders: Vec<krypta.desk.Order>) {
+    for o in orders {
+        let .Focus { id, other } = o else { continue }
+        let shown = page(frame(b))
+        assert "$id/$other ${shown.contains(" id=\"$other\"")}" == "$id/$other true"
+    }
+}
+
 /// Serwer: gra przyjmuje komendę albo test pada, bo stół nie ma prawa wysłać niedozwolonej.
-priv fn serve(mut b: Browser, command: krypta.core.Command) {
+priv fn serve(mut b: Browser, id: u64, command: krypta.core.Command) {
     let records: Vec<krypta.core.Record> = []
     try { records = b.game.apply(command)? } catch { krypta.core.Refusal { why } => assert "$command: $why" == "" }
     b.applied.push(command.clone())
     b.version += 1
-    b.post.push(.Reply { reply: .Done { version: b.version } })
+    b.post.push(.Reply { id, reply: .Done { version: b.version } })
     if command is .Act { action } {
         if rolled(records, action) is .Some(event) { b.post.push(event.clone()) }
     }
@@ -117,7 +127,7 @@ priv fn take(mut b: Browser) -> Vec<krypta.desk.Order> { std.mem.take(mut b.orde
 priv fn sends(mut b: Browser) -> Vec<krypta.core.Action> {
     let out: Vec<krypta.core.Action> = []
     for o in take(mut b) {
-        if o is .Send { ask } && ask is .Play { command } && command is .Act { action } { out.push(action.clone()) }
+        if o is .Send { ask, .. } && ask is .Play { command } && command is .Act { action } { out.push(action.clone()) }
     }
     out
 }
@@ -305,4 +315,10 @@ priv fn duel(who: str) -> Browser {
     }
     assert false
     browse(skirmish(), 0)
+}
+
+/// Decyzja z przycisku, który teraz stoi na ekranie: do zdarzeń podawanych z nieświeżą sceną.
+priv fn decision_of(b: Browser, id: str) -> krypta.desk.Decision {
+    let markup = button(b, id) ?? ""
+    try { std.json.decode(attribute(markup, "data-do"))? } catch { _ => { assert "brak decyzji $id" == ""; .Close } }
 }

@@ -181,12 +181,15 @@ priv fn press(mut d: Desk, mut p: Play, s: Scene, at: Option<krypta.core.Pos>, p
     match found {
         .Card { trial } => {
             p.aim = .Pointed { trial: trial.clone() }
-            // Na telefonie karta zasłania dół ekranu, więc kamera odsuwa cel nad nią.
-            if pointer is .Some(.Touch) { out.push(.Camera { at: spot }) }
+            // Na telefonie karta zasłania dół ekranu, więc cel musi być widoczny nad nią.
+            if pointer is .Some(.Touch) { out.push(.Reveal { at: spot }) }
         }
         .Show { action } => {
-            // Poza walką ruch nic nie kosztuje, więc posadzka prowadzi od razu.
-            if v.mode != .Battle && action is .Move { .. } | .March { .. } {
+            // Dotknięcie posadzki obok otwartej karty próby tylko ją zamyka: marsz robi hałas.
+            if pointer is .Some(.Touch) && p.aim is .Pointed { .. } && action is .Move { .. } | .March { .. } {
+                p.aim = .Idle
+            } else if v.mode != .Battle && action is .Move { .. } | .March { .. } {
+                // Poza walką ruch nic nie kosztuje, więc posadzka prowadzi od razu.
                 p.aim = .Idle
                 commit(mut d, mut p, s, action, mut out)
             } else {
@@ -216,12 +219,13 @@ priv fn hover(d: Desk, mut p: Play, s: Scene, at: Option<krypta.core.Pos>) {
     if p.plan.is_some() || (d.sent.is_some() && p.aim is .Pointed { .. }) || p.aim is .Pointed { held: true, .. } { return }
     let found = if at is .Some(spot) { pick(v, s, p, spot) } else { Pick.Nothing }
     match found {
+        // Ten sam cel zostawia kartę, jaka jest: także nieświeżą po cudzym ruchu i z wynikiem rzutu.
         .Card { trial } => {
-            if p.aim is .Pointed { trial: shown, .. } && mark(shown.action()) == mark(trial.action()) {
-                p.aim = .Pointed { trial: shown.clone() }
-            } else if !(p.aim is .Resolved { trial: done, .. } && mark(done.action()) == mark(trial.action())) {
-                p.aim = .Pointed { trial: trial.clone() }
+            let same = match p.aim {
+                .Pointed { trial: shown, .. } | .Resolved { trial: shown, .. } => mark(shown.action()) == mark(trial.action())
+                .Idle | .Glance { .. } => false
             }
+            if !same { p.aim = .Pointed { trial: trial.clone() } }
         }
         .Show { action } => {
             let carded = p.aim is .Pointed { .. } || p.aim is .Resolved { .. }
@@ -354,8 +358,9 @@ priv fn send(mut d: Desk, mut p: Play, v: krypta.core.View, a: krypta.core.Actio
     if !shown && p.plan.is_none() { p.aim = .Idle }
     learn_sent(mut d, v, a, mut out)
     let command = krypta.core.Command.Act { action: a.clone() }
-    d.sent = .Some(Sent { request: .Command { command: command.clone(), trial: move trial, subject: move subject } })
-    out.push(.Send { ask: .Play { command: move command } })
+    let id = number(mut d)
+    d.sent = .Some(Sent { request: .Command { id, command: command.clone(), trial: move trial, subject: move subject } })
+    out.push(.Send { id, ask: .Play { command: move command } })
 }
 
 // --- Narzędzia, karta i prowadzący -----------------------------------------------------
@@ -401,13 +406,15 @@ priv fn point(mut d: Desk, mut p: Play, s: Scene, trial: Trial, id: str, mut out
     if p.aim is .Pointed { trial: before, .. } && actor(before.action()) != actor(a) && a is .Use { thing, .. } && thing == p.failed {
         learn(mut d, .Retry, mut out)
     }
-    p.aim = .Pointed { trial: trial.clone(), held: true }
+    // Chętny i czasownik to nadal ta sama karta, więc wraca się do tego, co ją otworzyło.
+    let card = id.starts_with("card-")
+    let opener = if card { opener_of(p.aim) } else { id.clone() }
+    p.aim = .Pointed { trial: trial.clone(), held: true, opener }
     // Kursor spod starego celu nie może przejąć Entera.
     p.cursor = .None
-    if id.starts_with("card-") { return }
-    d.openers.card = id.clone()
-    out.push(.Focus { id: "card-roll" })
-    if target_pos(v, a) is .Some(at) { out.push(.Camera { at }) }
+    if card { return }
+    focus(mut out, "card-roll")
+    if target_pos(v, a) is .Some(at) { out.push(.Reveal { at }) }
 }
 
 priv fn target_pos(v: krypta.core.View, a: krypta.core.Action) -> Option<krypta.core.Pos> {
@@ -421,15 +428,23 @@ priv fn target_pos(v: krypta.core.View, a: krypta.core.Action) -> Option<krypta.
 priv fn spark(mut d: Desk, mut p: Play, s: Scene, mut out: Vec<Order>) {
     let .Some(v) = s.view else { return }
     if d.sent.is_some() { return }
-    let .Pointed { trial, .. } = p.aim.clone() else { return }
+    let .Pointed { trial, opener, .. } = p.aim.clone() else { return }
     let a = trial.action()
     if !takes_spark(a) || !rolls(v, s, trial) { return }
     let on = !sparked(a)
     if on && v.sparks <= 0 { return }
     let .Some(next) = Trial.from_action(with_spark(a, on)) else { return }
     // Gracz coś na karcie wybrał, więc mysz już jej nie podmienia.
-    p.aim = .Pointed { trial: move next, held: true }
+    p.aim = .Pointed { trial: move next, held: true, opener: opener.clone() }
     if on { learn(mut d, .Spark, mut out) }
+}
+
+/// Narzędzie i droga należały do poprzedniego prowadzącego; otwarta karta ma własnego bohatera.
+priv fn new_leader(mut p: Play, hero: str) {
+    p.leader = hero.clone()
+    p.cursor = .None
+    p.tool = .None
+    if p.aim is .Glance { .. } { p.aim = .Idle }
 }
 
 /// Wnęka albo figurka bohatera: poza walką prowadzi on, w walce kamera tylko na niego patrzy.
@@ -437,7 +452,6 @@ priv fn lead(mut d: Desk, mut p: Play, v: krypta.core.View, hero: str, mut out: 
     let .Some(at) = pos_of(v, hero) else { return }
     out.push(.Camera { at })
     if v.mode != .Explore || !can_lead(v, hero) || p.leader == hero { return }
-    p.leader = hero.clone()
-    p.cursor = .None
+    new_leader(mut p, hero)
     if !p.failed.is_empty() { learn(mut d, .Retry, mut out) }
 }

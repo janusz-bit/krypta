@@ -191,6 +191,15 @@ priv fn listed(a: krypta.core.Action) -> bool {
     a is .Use { .. } || !krypta.desk.aimed_unit(a).is_empty()
 }
 
+/// W kaplicy schody mają „Zejdź niżej”, a rozmowa z towarzyszem przycisk w jego wnęce.
+priv fn has_button(v: krypta.core.View, a: krypta.core.Action) -> bool {
+    match a {
+        .Use { verb: .Go, .. } => true
+        .Talk { to, .. } => v.units.any { u => u.id == to && u.side == .Party }
+        _ => false
+    }
+}
+
 priv fn target_id(a: krypta.core.Action) -> str {
     match a {
         .Attack { attack, target, .. } => "aim-attack-${slug(attack)}-${slug(target)}"
@@ -256,7 +265,7 @@ priv fn targets(f: Frame, v: krypta.core.View, play: krypta.desk.Play) -> str {
     for li in 0..f.legal.len() {
         for di in 0..f.legal[li].deeds.len() {
             let d = f.legal[li].deeds[di]
-            if !listed(d.action) { continue }
+            if !listed(d.action) || (krypta.desk.camping(v) && has_button(v, d.action)) { continue }
             if play.tool is .Some(tool) && !krypta.desk.fits(tool, d.action) { continue }
             if krypta.desk.best(f.legal, d.action, play.leader) is .Some(pick) && (pick.0 != li || pick.1 != di) { continue }
             // Przy równej odległości zostaje kolejność z rdzenia.

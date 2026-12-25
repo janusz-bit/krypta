@@ -100,7 +100,7 @@ priv fn talk_through(w: With) {
     // Odpowiedź z próbą: karta, a potem rzut.
     if w == .Keys {
         keyboard(mut b, .Digit(1))
-        assert take(mut b).contains(.Focus { id: "card-roll" })
+        assert take(mut b).contains(.Focus { id: "card-roll", other: "tool-menu" })
         activate(mut b, "card-roll")
     } else {
         click(mut b, "choice-0", pointer_of(w))
@@ -146,7 +146,7 @@ test "z kaplicy schodzi się przez mapę zejścia, a kamera idzie za drużyną" 
     take(mut b)
     click(mut b, "go-piwnica", .Some(.Mouse))
     let orders = take(mut b)
-    assert orders.any({ o => o is .Send { ask } && ask is .Play { command } && command is .Act { action } && action is .Use { verb: .Go, .. } })
+    assert orders.any({ o => o is .Send { ask, .. } && ask is .Play { command } && command is .Act { action } && action is .Use { verb: .Go, .. } })
     assert view(b).place == "piwnica" && play_of(b).panel.is_none() && shown(b, "sheet").is_empty()
     assert orders.contains(.Camera { at: unit_pos(b, "bran") })
 }
@@ -171,9 +171,9 @@ test "kamera idzie do tego, czyja teraz tura" {
 test "z góry w dół także samą klawiaturą: arkusz, wybór schodów i powrót fokusu" {
     let b = browse(chapel_world(), 2)
     activate(mut b, "camp-descend")
-    assert take(mut b).contains(.Focus { id: "sheet-close" })
+    assert take(mut b).contains(.Focus { id: "sheet-close", other: "tool-menu" })
     keyboard(mut b, .Escape)
-    assert take(mut b).contains(.Focus { id: "camp-descend" })
+    assert take(mut b).contains(.Focus { id: "camp-descend", other: "tool-menu" })
 }
 
 test "pomoc leżącemu: podchodzi i podnosi" {

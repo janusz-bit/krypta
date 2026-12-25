@@ -49,7 +49,7 @@ priv fn shots() -> Vec<Shot> {
     }))
     let rolling = krypta.hud.sample.strike()
     rolling.desk.sent = .Some(krypta.desk.Sent {
-        request: .Command { command: .Act { action: .Attack { unit: "bran", attack: "longsword", target: "straznik-1" } }, trial: .None, subject: "" }
+        request: .Command { id: 1, command: .Act { action: .Attack { unit: "bran", attack: "longsword", target: "straznik-1" } }, trial: .None, subject: "" }
     })
     let theirs = krypta.hud.sample.waiting("straznik-1", false)
     if theirs.view is .Some(v) {

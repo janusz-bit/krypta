@@ -1,0 +1,263 @@
+/// Umowa z klientem i zachowanie z brzegów: numery próśb, powtórki klawisza, zerwane połączenie, fokus,
+/// widoczność pola, stare i zasłonięte przyciski.
+namespace krypta.hud
+
+priv fn gate_at() -> krypta.core.Pos { at(6, 5) }
+
+priv fn held(k: krypta.desk.Key) -> krypta.desk.Event { .Key { key: k, repeat: true } }
+
+/// Numery próśb z poleceń od ostatniego `take`.
+priv fn numbers(mut b: Browser) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for o in take(mut b) {
+        match o {
+            .Send { id, .. } => out.push(id)
+            .Start { id, .. } => out.push(id)
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Gra, która właśnie się skończyła, z ekranem końca.
+priv fn finished() -> Browser {
+    let b = browse(porch(), 5)
+    b.game.state.ending = "defeat"
+    feed(mut b, .Table { version: b.version })
+    take(mut b)
+    b
+}
+
+// --- Numery próśb -------------------------------------------------------------------
+
+test "numery próśb rosną, także przez nową grę" {
+    let b = visit(porch(), 5)
+    click(mut b, "start-new", .Some(.Mouse))
+    click(mut b, "act-torch", .Some(.Mouse))
+    click(mut b, "act-torch", .Some(.Mouse))
+    let got = numbers(mut b)
+    assert got.len() == 3 && got[0] < got[1] && got[1] < got[2]
+}
+
+test "spóźniona odpowiedź sprzed zerwania nie zamyka ani nie odrzuca nowej prośby" {
+    for refused in [false, true] {
+        let b = browse(porch(), 5)
+        b.auto = false
+        click(mut b, "act-torch", .Some(.Mouse))
+        let late = b.post[0].clone()
+        feed(mut b, .Lost)
+        b.post = []
+        feed(mut b, .Table { version: b.version, full: true })
+        feed(mut b, .Restored)
+        click(mut b, "act-torch", .Some(.Mouse))
+        assert b.desk.sent.is_some()
+        let id = if late is .Reply { id, .. } { id } else { 0 }
+        let reply: krypta.core.Reply = if refused { .Refused { why: "Stare." } } else { .Done { version: 2 } }
+        feed(mut b, .Reply { id, reply })
+        assert b.desk.sent.is_some() && !shown(b, "tip").contains("Stare.")
+    }
+}
+
+// --- Powtórki klawisza --------------------------------------------------------------
+
+test "powtórki przytrzymanego klawisza działają tylko dla strzałek" {
+    let b = browse(porch(), 5)
+    arrows_to(mut b, gate_at())
+    take(mut b)
+    let card = shown(b, "card")
+    for k in [krypta.desk.Key.Enter, .Spark, .Escape, .Digit(3)] { feed(mut b, held(k)) }
+    assert sends(mut b).is_empty() && shown(b, "card") == card && play_of(b).panel.is_none()
+    feed(mut b, held(.Left))
+    assert play_of(b).cursor == .Some(at(5, 5))
+}
+
+// --- Zerwane połączenie -------------------------------------------------------------
+
+test "Nowa gra przerwana zerwaniem, gdy serwer nie ma gry: można spróbować jeszcze raz" {
+    let b = visit(porch(), 5)
+    b.auto = false
+    click(mut b, "start-new", .Some(.Mouse))
+    feed(mut b, .Lost)
+    assert b.desk.sent.is_none() && b.desk.screen == .Start
+    // Prośba przepadła, a serwer wrócił bez gry.
+    b.post = []
+    b.live = false
+    feed(mut b, .Restored)
+    assert b.desk.screen == .Start && !b.desk.saved && !shown(b, "cover").contains("Kontynuuj")
+    take(mut b)
+    click(mut b, "start-new", .Some(.Mouse))
+    assert numbers(mut b).len() == 1
+    deliver(mut b)
+    assert b.desk.screen is .Table { .. }
+}
+
+test "Nowa gra przyjęta tuż przed zerwaniem: po powrocie nic nie rusza samo, jest Kontynuuj" {
+    let b = visit(porch(), 5)
+    b.auto = false
+    click(mut b, "start-new", .Some(.Mouse))
+    feed(mut b, .Lost)
+    b.post = []
+    feed(mut b, .Table { version: b.version, full: true })
+    feed(mut b, .Restored)
+    assert b.desk.screen == .Start && b.desk.saved && shown(b, "cover").contains("Kontynuuj")
+}
+
+test "wczytanie przerwane zerwaniem przepada i można je powtórzyć" {
+    let b = visit(porch(), 5)
+    b.desk = krypta.desk.Desk.new(krypta.desk.Prefs { settings: krypta.desk.Settings {}, learned: [] }, true)
+    b.live = true
+    b.auto = false
+    click(mut b, "start-continue", .Some(.Mouse))
+    feed(mut b, .Lost)
+    b.post = []
+    assert b.desk.sent.is_none()
+    feed(mut b, .Table { version: b.version, full: true })
+    feed(mut b, .Restored)
+    take(mut b)
+    click(mut b, "start-continue", .Some(.Mouse))
+    assert take(mut b).contains(.Resume)
+}
+
+test "Restored zamyka wiszącą komendę, a przy stole bez gry wraca na początek bez Kontynuuj" {
+    let b = browse(porch(), 5)
+    b.auto = false
+    click(mut b, "act-torch", .Some(.Mouse))
+    feed(mut b, .Lost)
+    b.post = []
+    // Serwer po restarcie nie ma gry, więc pełnego stanu nie przyśle.
+    b.live = false
+    feed(mut b, .Restored)
+    assert b.desk.sent.is_none() && b.desk.screen == .Start && !b.desk.saved
+}
+
+// --- Fokus --------------------------------------------------------------------------
+
+test "przycisk, który otworzył kartę, znika razem z nią: karta z dotyku nie ma cudzego" {
+    let b = browse(porch(), 5)
+    click(mut b, "aim-use-unlock-krata", .None)
+    take(mut b)
+    tap(mut b, at(2, 4))
+    keyboard(mut b, .Escape)
+    assert shown(b, "card").is_empty() && !take(mut b).any({ o => o is .Focus { .. } })
+}
+
+test "Esc i Zamknij wracają do przycisku, który otworzył kartę, także po zmianie chętnego" {
+    for close in [false, true] {
+        let b = browse(porch(), 5)
+        click(mut b, "aim-use-unlock-krata", .None)
+        click(mut b, "card-who-bran", .None)
+        take(mut b)
+        if close { click(mut b, "card-close", .None) } else { keyboard(mut b, .Escape) }
+        assert take(mut b).contains(.Focus { id: "aim-use-unlock-krata", other: "tool-menu" })
+    }
+}
+
+test "na ekranie końca zapasem fokusu jest „Zagraj inaczej”" {
+    let b = finished()
+    keyboard(mut b, .Escape)
+    take(mut b)
+    keyboard(mut b, .Escape)
+    assert take(mut b).contains(.Focus { id: "tool-menu", other: "end-again" })
+}
+
+// --- Widoczność pola ----------------------------------------------------------------
+
+test "strzałki, karta z dotknięcia i cel z listy proszą o widoczne pole, nie o skok kamery" {
+    let b = browse(porch(), 5)
+    keyboard(mut b, .Down)
+    let got = take(mut b)
+    assert got.contains(.Reveal { at: at(2, 3) }) && !got.any({ o => o is .Camera { .. } })
+    tap(mut b, gate_at())
+    let touched = take(mut b)
+    assert touched.contains(.Reveal { at: gate_at() }) && !touched.any({ o => o is .Camera { .. } })
+    keyboard(mut b, .Escape)
+    take(mut b)
+    click(mut b, "aim-use-unlock-krata", .None)
+    let listed = take(mut b)
+    assert listed.contains(.Reveal { at: gate_at() }) && !listed.any({ o => o is .Camera { .. } })
+}
+
+// --- Stare i zasłonięte przyciski ---------------------------------------------------
+
+test "Rzuć z poprzedniej karty nie rzuca nowej próby" {
+    let b = duel("bran")
+    tap(mut b, unit_pos(b, "straznik-1"))
+    let old = decision_of(b, "card-roll")
+    tap(mut b, unit_pos(b, "straznik-2"))
+    take(mut b)
+    feed(mut b, .Button { id: "card-roll", decision: old, pointer: .Some(.Touch) })
+    assert sends(mut b).is_empty() && !shown(b, "card").is_empty()
+    // Także po włączeniu iskry: stary przycisk pokazywał próbę bez niej.
+    let plain_roll = decision_of(b, "card-roll")
+    click(mut b, "card-spark", .Some(.Touch))
+    take(mut b)
+    feed(mut b, .Button { id: "card-roll", decision: plain_roll, pointer: .Some(.Touch) })
+    assert sends(mut b).is_empty()
+    click(mut b, "card-roll", .Some(.Touch))
+    let got = sends(mut b)
+    assert got.len() > 0 && got[0] is .Move { .. } | .Attack { .. }
+}
+
+test "przycisk spoza ekranu albo spod arkusza nic nie robi" {
+    let b = duel("bran")
+    take(mut b)
+    // Mapa zejścia jest tylko w kaplicy.
+    feed(mut b, .Button { id: "camp-descend", decision: .Show { panel: .Descent }, pointer: .Some(.Mouse) })
+    assert play_of(b).panel.is_none() && take(mut b).is_empty()
+    let torch = decision_of(b, "act-end")
+    click(mut b, "tool-menu", .Some(.Mouse))
+    click(mut b, "menu-settings", .Some(.Mouse))
+    take(mut b)
+    feed(mut b, .Button { id: "act-end", decision: torch.clone(), pointer: .Some(.Mouse) })
+    assert take(mut b).is_empty() && b.desk.sheet.is_some()
+    click(mut b, "sheet-close", .Some(.Mouse))
+    take(mut b)
+    // Pod arkuszem stołu to samo.
+    feed(mut b, .Button { id: "act-end", decision: torch, pointer: .Some(.Mouse) })
+    assert take(mut b).is_empty()
+}
+
+test "na początku nie ma czego kontynuować bez zapisu" {
+    let b = visit(porch(), 5)
+    feed(mut b, .Button { id: "start-continue", decision: .Continue, pointer: .Some(.Mouse) })
+    assert take(mut b).is_empty() && b.desk.sent.is_none()
+}
+
+test "klik w scenę przy otwartym arkuszu zamyka go i nic więcej nie robi" {
+    let b = browse(porch(), 5)
+    click(mut b, "tool-journal", .Some(.Touch))
+    take(mut b)
+    tap(mut b, at(4, 2))
+    let got = take(mut b)
+    assert play_of(b).panel.is_none() && got == [.Focus { id: "tool-journal", other: "tool-menu" }]
+    let c = visit(porch(), 5)
+    click(mut c, "start-settings", .Some(.Mouse))
+    take(mut c)
+    tap(mut c, at(1, 1))
+    assert c.desk.sheet.is_none() && !take(mut c).any({ o => o is .Send { .. } | .Start { .. } })
+}
+
+// --- Początek, koniec i zapis -------------------------------------------------------
+
+test "Misje i z powrotem nie zmieniają prawdy o zapisie" {
+    for saved in [false, true] {
+        for escape in [false, true] {
+            let b = visit(porch(), 5)
+            b.desk = krypta.desk.Desk.new(krypta.desk.Prefs { settings: krypta.desk.Settings {}, learned: [] }, saved)
+            click(mut b, "start-missions", .Some(.Mouse))
+            if escape { keyboard(mut b, .Escape) } else { click(mut b, "missions-back", .Some(.Mouse)) }
+            assert b.desk.screen == .Start && shown(b, "cover").contains("Kontynuuj") == saved
+        }
+    }
+}
+
+test "z ekranu końca wychodzi się myszą, a skończonej gry nie ma czego kontynuować" {
+    for pointer in [krypta.desk.Pointer.Mouse, .Touch] {
+        let b = finished()
+        assert shown(b, "cover").contains("Wyjdź do początku")
+        click(mut b, "end-home", .Some(pointer))
+        assert b.desk.screen == .Start && !b.desk.saved
+        let cover = shown(b, "cover")
+        assert !cover.contains("Kontynuuj") && cover.contains("id=\"start-new\" class=\"btn main\"")
+    }
+}
