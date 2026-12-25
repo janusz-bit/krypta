@@ -15,9 +15,15 @@ const PROWL: i32 = 3
 
 pub fn rubble_noise(w: World, s: State, at: Pos) -> i32 { if w.grids[s.place].tile(at) == .Rubble { RUBBLE_NOISE } else { 0 } }
 
-/// Siła kroku na gołej podłodze. Razem idzie co najmniej dwoje przytomnych: samotny prowadzący stąpa cicho.
-priv fn pace(s: State, together: bool) -> i32 {
-    if together && s.units.count({ u => u.side == .Party && u.up() }) > 1 { PARTY_NOISE } else { STEP_NOISE }
+/// Siła kroku na gołej podłodze: istoty sama albo, `together`, z całą drużyną. Razem hałasuje co najmniej dwoje
+/// przytomnych, samotny prowadzący stąpa cicho, a kto ma Lekkie stopy, tego nie słychać wcale.
+pub fn pace(s: State, unit: u64, together: bool) -> i32 {
+    let loud: u64 = 0
+    for i in 0..s.units.len() {
+        let u = s.units[i]
+        if (i == unit || (together && u.side == .Party)) && u.up() && !u.knows(.LightFeet) { loud += 1 }
+    }
+    if loud == 0 { 0 } else if loud == 1 { STEP_NOISE } else { PARTY_NOISE }
 }
 
 /// Kogo dosięgnie hałas. Walczącego, poddanego i postronnego nie obchodzi.
@@ -41,8 +47,12 @@ pub fn Game.hearers(g: Game, at: Pos, loud: i32) -> Vec<str> {
     [s.units[i].id.clone() for i in hearers(g.world, s, at, loud) if s.units[i].seen]
 }
 
-/// Siła kroku na pole: drużyny razem albo jednego bohatera. Z niej jest krąg hałasu.
-pub fn Game.step_noise(g: Game, at: Pos, together: bool) -> i32 { pace(g.state, together) + rubble_noise(g.world, g.state, at) }
+/// Siła kroku bohatera na pole, samego albo z drużyną. Z niej jest krąg hałasu; 0 to cisza.
+pub fn Game.step_noise(g: Game, unit: str, at: Pos, together: bool) -> i32 {
+    let .Some(u) = g.state.find(unit) else { return 0 }
+    let loud = pace(g.state, u, together)
+    if loud > 0 { loud + rubble_noise(g.world, g.state, at) } else { 0 }
+}
 
 /// Ostrzeżenie „Usłyszy: Strażnik, Łucznik.”. Bez znanych słuchaczy lista jest pusta.
 pub fn overheard(w: World, s: State, at: Pos, loud: i32) -> Vec<str> {
@@ -125,7 +135,7 @@ pub fn march(w: World, mut p: Play, unit: u64, to: Pos) fails { Refusal } {
             leg.push(way[next])
             next += 1
         }
-        if !walk(w, mut p, unit, leg, pace(p.state, true)) { return }
+        if !walk(w, mut p, unit, leg, pace(p.state, unit, true), false) { return }
         for i in followers(w, p.state, unit) { if !follow(w, mut p, i, unit, .Some(to)) { return } }
     }
     // Kto został z tyłu, dochodzi do końca.
@@ -169,7 +179,7 @@ priv fn follow(w: World, mut p: Play, unit: u64, leader: u64, goal: Option<Pos>)
         leg.push(g.pos(i))
         if goal is .Some(end) && ways.stops(i) && g.pos(i) != end { break }
     }
-    walk(w, mut p, unit, leg, 0)
+    walk(w, mut p, unit, leg, 0, true)
 }
 
 // --- Chwila ---------------------------------------------------------------------
@@ -210,7 +220,7 @@ priv fn prowl(w: World, mut p: Play, foe: u64) {
         if ways.cost[i] > PROWL { break }
         leg.push(g.pos(i))
         if !ways.stops(i) { continue }
-        if !walk(w, mut p, foe, leg, 0) { break }
+        if !walk(w, mut p, foe, leg, 0, false) { break }
         leg.clear()
     }
     if p.left(place) || p.travelled(since) { return }

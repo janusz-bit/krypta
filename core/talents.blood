@@ -41,11 +41,357 @@ pub fn Kind.talents(k: Kind, tier: i32) -> Option<[Talent; 2]> {
 
 pub const MAX_LEVEL: i32 = 2
 
-/// Czynność z talentu, która wymaga celu. Gniazdo: talenty dojdą osobno.
-/// O niewidzianym celu odmowa mówi to samo, co o nieistniejącym.
-pub fn trick(_w: World, mut _p: Play, _unit: u64, _talent: Talent, _target: str, _at: Option<Pos>) fails { Refusal } {
-    fail Refusal { why: "Talenty jeszcze nie działają." }
+/// Tyle pól w tej turze trzeba przejść przed ciosem, żeby szarża odepchnęła.
+const CHARGE_STEPS: i32 = 3
+/// Zimny płomień i Czytanie kości sięgają tyle pól w linii wzroku.
+const SNUFF_RANGE: i32 = 12
+const READ_RANGE: i32 = 12
+const READ_DC: i32 = 10
+const VANISH_STEPS: i32 = 3
+
+const NO_REACH: str = "Nikogo nie sięga."
+const NO_SPOT: str = "Nie ma gdzie rozciągnąć linki."
+const NEIGHBOUR: str = "Linkę rozciąga się na wolnym sąsiednim polu bez ognia."
+const IN_BATTLE: str = "To robi się tylko w walce."
+const BLOCKED: str = "Coś zasłania cel."
+
+// --- Czynności z celem ------------------------------------------------------------
+
+/// Czynność z talentu, która wymaga celu. O niewidzianym celu odmowa mówi to samo, co o nieistniejącym.
+pub fn trick(w: World, mut p: Play, unit: u64, talent: Talent, target: str, spot: Option<Pos>, spark: bool) fails { Refusal } {
+    let me = p.state.units[unit]
+    if !me.knows(talent) { fail Refusal { why: "${me.name} nie zna tego talentu." } }
+    match talent {
+        .Command => order(w, mut p, unit, target, spark)?
+        .BoneReader => read_bones(w, mut p, unit, target, spark)?
+        .Tripwire => rig(w, mut p, unit, spot, spark)?
+        _ => fail Refusal { why: "${talent.text().name}: to działa samo." }
+    }
 }
 
 /// Czynności z talentów, gotowe do `Legal`.
-pub fn tricks(_w: World, _s: State, _unit: u64) -> Vec<Deed> { [] }
+pub fn tricks(w: World, s: State, unit: u64) -> Vec<Deed> {
+    let me = s.units[unit]
+    let out: Vec<Deed> = []
+    if me.side != .Party { return out }
+    let tired = if s.battle is .Some(_) && !me.action { spent(me) } else { "" }
+    if s.battle is .Some(_) && me.knows(.Command) { orders(w, s, unit, mut out) }
+    if s.battle is .Some(_) && me.knows(.BoneReader) { readings(w, s, unit, mut out) }
+    if me.knows(.Tripwire) {
+        let free = snares(w, s, unit)
+        // Pole wybiera się z `Game.snares`; tu stoi pierwsze wolne, żeby przycisk miał gotową czynność.
+        let spot: Option<Pos> = if free.is_empty() { .None } else { .Some(free[0]) }
+        let reason = if !tired.is_empty() { tired.clone() } else if free.is_empty() { NO_SPOT } else { "" }
+        out.push(Deed { action: .Trick { unit: me.id.clone(), talent: .Tripwire, at: spot }, label: Talent.Tripwire.text().name, from: me.at, reason })
+    }
+    out
+}
+
+// --- Rozkaz -----------------------------------------------------------------------
+
+/// Przytomny bohater scenariusza inny niż rozkazujący.
+priv fn companion(w: World, s: State, unit: u64, id: str) -> Option<u64> {
+    for i in 0..w.scenario.heroes.len() { if i != unit && s.units[i].id == id && s.units[i].up() { return .Some(i) } }
+    .None
+}
+
+/// Cios towarzysza: ze swojego pola, w tego wroga i tą bronią, które dają najwyższy wynik.
+priv fn best_blow(w: World, s: State, hero: u64) -> Option<(u64, Attack)> {
+    let g = w.grids[s.place]
+    let me = s.units[hero]
+    let shut = s.shut_doors()
+    let aware = known(w, s, .Party)
+    let best: Option<(u64, Attack)> = .None
+    let most: i32 = -1
+    for t in 0..s.units.len() {
+        let target = s.units[t]
+        if !aware[t] || !target.up() || !hostile(me, target) { continue }
+        for attack in me.kind.stats().attacks {
+            if !in_range(g, shut, me.at, attack, target.at) { continue }
+            let aim = Aim { unit: hero, from: me.at, target: t, attack }
+            let damage = expected_damage(me, target, attack, edges(w, s, shut, aware, aim))
+            let score = attack_odds(w, s, aim).chance(false) * std.num.min(damage, target.hp)
+            if score > most {
+                most = score
+                best = .Some((t, attack))
+            }
+        }
+    }
+    best
+}
+
+/// Dlaczego towarzysz nie wykona rozkazu; pusty tekst, gdy może.
+priv fn unable(w: World, s: State, hero: u64) -> str {
+    let u = s.units[hero]
+    if !u.reaction { return "${u.name} nie ma już reakcji." }
+    if best_blow(w, s, hero) is .None { NO_REACH } else { "" }
+}
+
+priv fn order(w: World, mut p: Play, unit: u64, id: str, spark: bool) fails { Refusal } {
+    if p.state.battle is .None { fail Refusal { why: IN_BATTLE } }
+    can_act(p.state, unit)?
+    if spark { fail Refusal { why: "Na rozkaz nie ma iskry." } }
+    let .Some(hero) = companion(w, p.state, unit, id) else { fail Refusal { why: "Nie widać towarzysza `$id`." } }
+    let why = unable(w, p.state, hero)
+    if !why.is_empty() { fail Refusal { why } }
+    let .Some(blow) = best_blow(w, p.state, hero) else { fail Refusal { why: NO_REACH } }
+    let me = p.state.units[unit]
+    let friend = p.state.units[hero]
+    let event = Event.Commanded { unit: me.id.clone(), target: friend.id.clone() }
+    let line = "${me.name} rozkazuje: ${friend.name}."
+    p.state.units[unit].action = false
+    p.state.units[hero].reaction = false
+    p.emit(move event, true, move line)
+    let _ = strike(w, mut p, hero, blow.0, blow.1, .Plain)
+}
+
+priv fn orders(w: World, s: State, unit: u64, mut out: Vec<Deed>) {
+    let me = s.units[unit]
+    for i in 0..w.scenario.heroes.len() {
+        let friend = s.units[i]
+        if i == unit || !friend.up() { continue }
+        let sheet: Option<Preview> = .None
+        if best_blow(w, s, i) is .Some(blow) {
+            let aim = Aim { unit: i, from: friend.at, target: blow.0, attack: blow.1 }
+            let card = blow_preview(w, s, aim)
+            card.spark_chance = card.chance
+            card.spark_crit = card.crit
+            card.warnings.push("Cel: ${s.units[blow.0].name}.")
+            sheet = .Some(move card)
+        }
+        out.push(Deed {
+            action: .Trick { unit: me.id.clone(), talent: .Command, target: friend.id.clone() }, label: "${Talent.Command.text().name}: ${friend.name}", from: me.at
+            reason: if !me.action { spent(me) } else { unable(w, s, i) }, preview: move sheet
+        })
+    }
+}
+
+// --- Czytanie kości ---------------------------------------------------------------
+
+/// Wiedza przeciw czujności wroga. Pomaga się w walce jak przy innych próbach.
+priv fn reading_odds(w: World, s: State, unit: u64, foe: u64) -> Odds {
+    attempt_odds(w, s, unit, .Lore, READ_DC + s.units[foe].kind.stats().skills.wits, [], false)
+}
+
+priv fn unreadable(w: World, s: State, unit: u64, foe: u64) -> str {
+    let me = s.units[unit]
+    let target = s.units[foe]
+    if target.read { return "${target.name}: to już rozpoznane." }
+    if me.at.dist(target.at) > READ_RANGE { return "Za daleko." }
+    if sees(w, s, me.at, target.at) { "" } else { BLOCKED }
+}
+
+priv fn read_bones(w: World, mut p: Play, unit: u64, id: str, spark: bool) fails { Refusal } {
+    if p.state.battle is .None { fail Refusal { why: IN_BATTLE } }
+    can_act(p.state, unit)?
+    can_spark(p.state, unit, spark)?
+    let aware = known(w, p.state, .Party)
+    let found = p.state.units.find_index { u => u.id == id && u.side == .Foes && u.up() && u.stance != .Yielded }
+    let foe = found ?? p.state.units.len()
+    if foe == p.state.units.len() || !aware[foe] { fail Refusal { why: "Nie widać przeciwnika `$id`." } }
+    let why = unreadable(w, p.state, unit, foe)
+    if !why.is_empty() { fail Refusal { why } }
+    let odds = reading_odds(w, p.state, unit, foe)
+    p.state.units[unit].action = false
+    if attempt(mut p, unit, "czyta kości", odds, spark) is .Failure { return }
+    p.state.units[foe].read = true
+    let me = p.state.units[unit]
+    let target = p.state.units[foe]
+    let event = Event.Read { unit: me.id.clone(), target: target.id.clone() }
+    let line = "${me.name} rozpoznaje: ${target.name}."
+    p.emit(move event, true, move line)
+}
+
+priv fn readings(w: World, s: State, unit: u64, mut out: Vec<Deed>) {
+    let me = s.units[unit]
+    let aware = known(w, s, .Party)
+    for t in 0..s.units.len() {
+        let foe = s.units[t]
+        if !aware[t] || !foe.up() || foe.side != .Foes || foe.stance == .Yielded { continue }
+        out.push(Deed {
+            action: .Trick { unit: me.id.clone(), talent: .BoneReader, target: foe.id.clone() }, label: "${Talent.BoneReader.text().name}: ${foe.name}", from: me.at
+            reason: if !me.action { spent(me) } else { unreadable(w, s, unit, t) }
+            preview: .Some(attempt_preview(me.id, .Lore, reading_odds(w, s, unit, t)))
+        })
+    }
+}
+
+/// Co rozpoznany wróg zrobiłby, gdyby teraz zaczynała się jego tura: ta sama decyzja, którą podejmie bot.
+pub fn intent(w: World, s: State, foe: u64) -> str {
+    let then = s.clone()
+    let u = then.units[foe].clone()
+    if then.current() != .Some(foe) {
+        then.units[foe].movement = if u.echoed { 0 } else { u.kind.stats().speed }
+        then.units[foe].rooted = u.echoed
+        then.units[foe].action = true
+        // Zapowiedź spadnie na początku tury i zablokuje następną.
+        if u.threat is .Some(t) && !t.tiles.is_empty() { then.units[foe].threat = .Some(Threat { name: COLD_NAME, tiles: [], dice: COLD_DICE }) }
+    }
+    let first = foe_action(w, then, foe)
+    if strike_intent(then, foe, first) is .Some(line) { return line }
+    let moving = false
+    match first {
+        .Move { to, .. } => {
+            moving = true
+            let ways = reach(w, then, foe, then.units[foe].movement)
+            then.units[foe].movement -= ways.cost[w.grids[then.place].index(to)]
+            then.units[foe].at = to
+            if strike_intent(then, foe, foe_action(w, then, foe)) is .Some(line) { return line }
+        }
+        .Dash(_) => moving = true
+        _ => {}
+    }
+    let aware = known(w, then, .Foes)
+    let at = then.units[foe].at
+    let near: Option<u64> = .None
+    for i in 0..then.units.len() {
+        if !aware[i] || !then.units[i].up() || !hostile(then.units[i], then.units[foe]) { continue }
+        if near is .Some(old) && then.units[old].at.dist(at) <= then.units[i].at.dist(at) { continue }
+        near = .Some(i)
+    }
+    let .Some(i) = near else { return "szuka was" }
+    if moving { "podejdzie: ${then.units[i].name}" } else { "czeka" }
+}
+
+/// Cios albo zapowiedź słowami.
+priv fn strike_intent(s: State, foe: u64, action: Action) -> Option<str> {
+    match action {
+        .Cast { .. } => .Some("zapowie: $COLD_NAME")
+        .Attack { attack, target, .. } => {
+            let .Some(t) = s.find(target) else { return .None }
+            let ranged = s.units[foe].kind.stats().attacks.any { a => a.ranged && a.id.key() == attack }
+            .Some("${if ranged { "strzeli" } else { "uderzy" }}: ${s.units[t].name}")
+        }
+        _ => .None
+    }
+}
+
+// --- Linka ------------------------------------------------------------------------
+
+/// Wolne sąsiednie pola bez ognia i bez linki.
+priv fn snares(w: World, s: State, unit: u64) -> Vec<Pos> {
+    let me = s.units[unit]
+    let out: Vec<Pos> = []
+    if !me.knows(.Tripwire) || !me.up() { return out }
+    for by in AROUND {
+        let at = me.at.step(by)
+        if can_step(w, s, me.at, at) && walkable(w, s, at) && !taken(s, at) && !s.boards[s.place].wires.contains(at) { out.push(at) }
+    }
+    out
+}
+
+/// Pola, na których bohater rozciągnie linkę. Wpis w `Legal` jest jeden, a pole wybiera się stąd.
+pub fn Game.snares(g: Game, unit: str) -> Vec<Pos> {
+    let .Some(u) = g.state.find(unit) else { return [] }
+    snares(g.world, g.state, u)
+}
+
+/// Drużyna ma w miejscu najwyżej jedną linkę, więc nowa zdejmuje starą.
+priv fn rig(w: World, mut p: Play, unit: u64, spot: Option<Pos>, spark: bool) fails { Refusal } {
+    if p.state.battle is .Some(_) { can_act(p.state, unit)? }
+    if spark { fail Refusal { why: "Tu nie ma rzutu." } }
+    let .Some(at) = spot else { fail Refusal { why: NEIGHBOUR } }
+    if !snares(w, p.state, unit).contains(at) { fail Refusal { why: NEIGHBOUR } }
+    if p.state.battle is .Some(_) { p.state.units[unit].action = false }
+    let here = p.state.place
+    p.state.boards[here].wires = [at]
+    let me = p.state.units[unit]
+    let event = Event.Rigged { unit: me.id.clone(), at }
+    let line = "${me.name} rozciąga linkę."
+    p.emit(move event, true, move line)
+}
+
+/// Wróg, który wszedł na linkę, kończy ruch, a linka znika. Zwraca `true`, gdy tak się stało.
+pub fn trip(mut p: Play, unit: u64) -> bool {
+    let here = p.state.place
+    let u = p.state.units[unit]
+    let at = u.at
+    if u.side != .Foes || !u.up() || !p.state.boards[here].wires.contains(at) { return false }
+    let name = if u.seen { u.name.clone() } else { "Ktoś" }
+    let event = Event.Tripped { unit: u.tag(), at }
+    p.state.boards[here].wires.retain { wire => wire != at }
+    halt(mut p, unit)
+    // Linkę rozciągnęła drużyna, więc słyszy, że ktoś w nią wpadł, choćby nie widziała kto.
+    p.emit(move event, true, "$name wpada na linkę.")
+    true
+}
+
+/// Ogień przepala linkę.
+pub fn snap(mut p: Play, at: Pos) {
+    let here = p.state.place
+    if !p.state.boards[here].wires.contains(at) { return }
+    p.state.boards[here].wires.retain { wire => wire != at }
+    p.emit(.Snapped(at), true, "Linka się przepala.")
+}
+
+// --- Ruch -------------------------------------------------------------------------
+
+/// Istota kończy ruch. W swojej turze nie ruszy się już wcale, także po sprincie.
+pub fn halt(mut p: Play, unit: u64) {
+    p.state.units[unit].movement = 0
+    if p.state.current() == .Some(unit) { p.state.units[unit].rooted = true }
+}
+
+/// Dlaczego istota nie przyspieszy; pusty tekst, gdy może się ruszać.
+pub fn pinned(u: Unit) -> str { if u.rooted { "${u.name} nie może się teraz ruszyć." } else { "" } }
+
+/// Nie przejdą: wróg trafiony okazyjnym atakiem zostaje, gdzie stał.
+pub fn hold(mut p: Play, unit: u64) {
+    halt(mut p, unit)
+    let u = p.state.units[unit]
+    let event = Event.Held { unit: u.tag() }
+    let line = "${u.name} zostaje w miejscu."
+    let seen = u.seen
+    p.emit(move event, seen, move line)
+}
+
+/// Znikam: atak w swojej turze daje jeszcze trzy pola ruchu. Jedna akcja na turę, więc raz na turę.
+pub fn slip(mut p: Play, unit: u64) {
+    let u = p.state.units[unit]
+    if !u.knows(.Vanish) || !u.up() || u.rooted || p.state.current() != .Some(unit) { return }
+    let event = Event.Slipped { unit: u.id.clone() }
+    let line = "${u.name} znika: jeszcze $VANISH_STEPS pola ruchu."
+    p.state.units[unit].movement += VANISH_STEPS
+    p.emit(move event, true, move line)
+}
+
+// --- Ciosy i czar -----------------------------------------------------------------
+
+/// Zasłona: kto przyjmie cios wymierzony w towarzysza. Z dwóch zasłaniających pierwszy na liście.
+pub fn shield(s: State, attacker: u64, target: u64) -> Option<u64> {
+    let friend = s.units[target]
+    if friend.side != .Party || !hostile(s.units[attacker], friend) { return .None }
+    s.units.find_index { u => u.side == .Party && u.knows(.Guard) && u.up() && u.reaction && u.at.dist(friend.at) == 1 }
+}
+
+/// Czy trafienie odepchnie cel: szarżujący bije wręcz w swojej turze po przejściu co najmniej trzech pól.
+/// `ahead` to pola, które dopiero przejdzie.
+pub fn charges(s: State, unit: u64, attack: Attack, ahead: i32) -> bool {
+    let me = s.units[unit]
+    me.knows(.Charge) && !attack.ranged && s.current() == .Some(unit) && me.walked + ahead >= CHARGE_STEPS
+}
+
+/// Z cienia: cel się atakującego nie spodziewa albo jego strona nie zna teraz pola, z którego pada cios.
+pub fn from_shadow(w: World, s: State, shut: Vec<Pos>, aim: Aim) -> bool {
+    let target = s.units[aim.target]
+    s.units[aim.unit].knows(.Ambush) && (target.stance != .Alert || !spotted_from(w, s, shut, target.side, aim.unit, aim.from))
+}
+
+/// Kształt czaru: czy Roztrzaskanie tej istoty omija tamtą.
+pub fn spares(s: State, caster: u64, other: u64) -> bool { s.units[caster].knows(.Sculpt) && s.units[other].side == .Party }
+
+/// Echo: traci reakcję do początku swojej następnej tury i ma w niej ruch 0.
+pub fn echo(mut p: Play, unit: u64) {
+    p.state.units[unit].reaction = false
+    p.state.units[unit].echoed = true
+    let u = p.state.units[unit]
+    let event = Event.Echoed { unit: u.tag() }
+    let line = "Echo: ${u.name} nie ruszy się w następnej turze."
+    let seen = u.seen
+    p.emit(move event, seen, move line)
+}
+
+/// Zimny płomień: zapala i gasi z daleka, byle widział.
+pub fn from_distance(w: World, s: State, unit: u64, from: Pos, t: Thing, verb: Verb) -> bool {
+    s.units[unit].knows(.Snuffer) && verb is .Light | .Snuff && from.dist(t.at) <= SNUFF_RANGE && sees(w, s, from, t.at)
+}

@@ -250,13 +250,13 @@ test "kto musi zawrócić z pola towarzysza, odzyskuje wydany ruch" {
     let g = duel(hall(map, at(1, 1), [hero("bran", .Fighter), hero("ilsa", .Wizard)], [foe("wrog", .SkeletonCaptain, 6, 1, .Alert)]), "bran")
     // Droga urywa się na polu Ilsy, jak wtedy, gdy zagrodzi ją ktoś niewidziany.
     let p = Play { state: g.state.clone() }
-    assert !walk(g.world, mut p, 0, [at(2, 1), at(2, 0)], 1)
+    assert !walk(g.world, mut p, 0, [at(2, 1), at(2, 0)], 1, false)
     assert p.state.units[0].at == at(1, 1) && p.state.units[0].movement == 6
     assert p.log.count { r => r.event is .Step { .. } } == 2
     // W trakcie rozmowy nikt nie robi ani kroku.
     let q = Play { state: g.state.clone() }
     q.state.talk = .Some(Talk { scene: 0, node: 0 })
-    assert !walk(g.world, mut q, 0, [at(2, 1), at(3, 1)], 1)
+    assert !walk(g.world, mut q, 0, [at(2, 1), at(3, 1)], 1, false)
     assert q.log.is_empty() && q.state.units[0].at == at(1, 1)
 }
 
@@ -275,7 +275,7 @@ test "zabity w drodze i ruch po końcu opowieści nie zostawiają kroku wstecz" 
         g.state.units[0].reaction = true
         let p = Play { state: g.state.clone() }
         if p.state.battle is .None { continue }
-        let _ = walk(g.world, mut p, 1, [at(2, 1), at(3, 1), at(4, 1)], 0)
+        let _ = walk(g.world, mut p, 1, [at(2, 1), at(3, 1), at(4, 1)], 0, false)
         let steps = p.log.count { r => r.event is .Step { unit, .. } && unit == "a" }
         if p.state.units[1].hp == 0 {
             fell = true
@@ -287,7 +287,7 @@ test "zabity w drodze i ruch po końcu opowieści nie zostawiają kroku wstecz" 
     let p = Play { state: g.state.clone() }
     p.state.units[0].at = at(6, 3)
     p.state.ending = "koniec"
-    assert !walk(g.world, mut p, 0, [at(7, 3)], 1)
+    assert !walk(g.world, mut p, 0, [at(7, 3)], 1, false)
     assert p.log.is_empty()
 }
 
@@ -303,7 +303,7 @@ test "Roztrzaskanie: promień 2, jeden rzut obrażeń, rani swoich i nie idzie p
     ]
     let (g, _) = fresh(hall(map, at(3, 3), [hero("ilsa", .Wizard), hero("bran", .Fighter)], move foes), Setup { seed: 4 })
     let _ = act_now(mut g, .Move { unit: "bran", to: at(5, 2) })
-    assert !g.blast(at(6, 3)).contains(at(8, 2)) && g.blast(at(6, 3)).contains(at(8, 3)) && !g.blast(at(6, 3)).contains(at(6, 5))
+    assert !g.blast("ilsa", at(6, 3)).contains(at(8, 2)) && g.blast("ilsa", at(6, 3)).contains(at(8, 3)) && !g.blast("ilsa", at(6, 3)).contains(at(6, 5))
     let hits: Vec<Hit> = []
     strikes(act_now(mut g, .Cast { unit: "ilsa", at: at(6, 3) }), mut hits)
     // „rog” stoi (2, 1) od środka: dalej niż dwa pola po linii prostej. „mur” zasłania ściana.
@@ -403,7 +403,7 @@ priv fn cast_by(log: Vec<Record>, id: str) -> bool { log.any { r => r.event is .
 test "w zamknięte drzwi nie da się wycelować, a rozbite obok nie wpuszczają czaru dalej" {
     let map = "##########\n#...+....#\n##########"
     let (g, _) = fresh(hall(map, at(1, 1), [hero("ilsa", .Wizard)], [foe("za", .SkeletonCaptain, 5, 1, .Asleep)]), Setup { seed: 1 })
-    assert !g.legal("ilsa").aims.contains(at(4, 1)) && g.blast(at(4, 1)).is_empty()
+    assert !g.legal("ilsa").aims.contains(at(4, 1)) && g.blast("ilsa", at(4, 1)).is_empty()
     assert refusal(mut g, .Cast { unit: "ilsa", at: at(4, 1) }).contains("obok drzwi")
     let hits: Vec<Hit> = []
     strikes(act_now(mut g, .Cast { unit: "ilsa", at: at(3, 1) }), mut hits)
