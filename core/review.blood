@@ -308,6 +308,8 @@ priv struct Names {
     heroes: Vec<str>
     /// Istoty ze wszystkich miejsc i ze skutków `spawn`, bez bohaterów.
     cast: Vec<str> = []
+    /// Ci z obsady, którzy gdziekolwiek są wrogami.
+    foes: Vec<str> = []
     places: Vec<str>
     zones: Vec<str> = []
     props: Vec<str> = []
@@ -330,7 +332,10 @@ priv fn Names.of(sc: Scenario) -> Names {
     }
     for things in n.stock { for t in things { n.props.push(t.id.clone()) } }
     for place in sc.places {
-        for u in place.units { n.cast.push(u.id.clone()) }
+        for u in place.units {
+            n.cast.push(u.id.clone())
+            if hostile_side(u) { n.foes.push(u.id.clone()) }
+        }
         for z in place.zones { n.zones.push(z.id.clone()) }
     }
     for scene in sc.scenes {
@@ -338,7 +343,10 @@ priv fn Names.of(sc: Scenario) -> Names {
             for effect in part.effects {
                 match effect {
                     .Set { fact, .. } | .Add { fact, .. } => n.facts.push(fact.clone())
-                    .Spawn { unit } => n.cast.push(unit.id.clone())
+                    .Spawn { unit } => {
+                        n.cast.push(unit.id.clone())
+                        if hostile_side(unit) { n.foes.push(unit.id.clone()) }
+                    }
                     .AddGoal { goal } => n.goals.push(goal.id.clone())
                     .Play(id) => n.called.push(id.clone())
                     _ => {}
@@ -348,6 +356,8 @@ priv fn Names.of(sc: Scenario) -> Names {
     }
     n
 }
+
+priv fn hostile_side(u: Spawn) -> bool { (u.side ?? u.kind.stats().side) == .Foes }
 
 priv fn Names.anyone(n: Names) -> Vec<str> {
     let out = n.heroes.clone()
@@ -575,7 +585,8 @@ priv fn check_effects(sc: Scenario, n: Names, effects: Vec<Effect>, name: str, m
                 if (unit.side ?? unit.kind.stats().side) == .Party { out.push("$name: skutek `spawn` daje istocie `${unit.id}` stronę drużyny, a należą do niej tylko bohaterowie z `heroes`. Podaj `side: others`.") }
             }
             .Remove(unit) => if n.heroes.contains(unit) { out.push("$NOTE$name: skutek `remove` nie zabiera bohaterów, a wskazuje `$unit`. Użyj `leave`.") } else { known_as(mut out, name, NO_UNIT, unit, n.cast) }
-            .StandDown(unit) | .Rouse(unit) => if !unit.is_empty() { known_as(mut out, name, NO_UNIT, unit, n.cast) }
+            .StandDown(unit) => check_foe(mut out, n, name, "stand_down", unit)
+            .Rouse(unit) => check_foe(mut out, n, name, "rouse", unit)
             .Hurt { unit, .. } => if !unit.is_empty() { known_as(mut out, name, NO_UNIT, unit, n.anyone()) }
             .AddGoal(goal) => {
                 if !well_named(goal.id) { out.push("$name: identyfikator celu `${clipped(goal.id)}` jest zły. To 1-$MAX_NAME znaków: małe litery a-z, cyfry i myślniki.") }
@@ -602,6 +613,13 @@ priv fn check_effects(sc: Scenario, n: Names, effects: Vec<Effect>, name: str, m
             .Supply { .. } | .Milestone => {}
         }
     }
+}
+
+/// Pusty `unit` to wszyscy wrogowie w miejscu. Postronnego skutek pomija, więc wskazany z imienia jest martwy.
+priv fn check_foe(mut out: Vec<str>, n: Names, name: str, effect: str, unit: str) {
+    if unit.is_empty() { return }
+    known_as(mut out, name, NO_UNIT, unit, n.cast)
+    if n.cast.contains(unit) && !n.foes.contains(unit) { out.push("$NOTE$name: skutek `$effect` działa tylko na wrogów, a `$unit` nim nie jest.") }
 }
 
 /// Skutki na rzeczach działają tylko w bieżącym miejscu i tylko na rzeczy właściwego rodzaju.

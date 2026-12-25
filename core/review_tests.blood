@@ -433,6 +433,19 @@ test "nieznane nazwy wracają z listą tego, co można podać" {
     }
 }
 
+test "odstąpienie i poderwanie kogoś, kto nie jest wrogiem, to martwy skutek" {
+    for (effect, name) in [(Effect.StandDown("wojt"), "stand_down"), (Effect.Rouse("wojt"), "rouse")] {
+        spoiled(["Uwaga: Scena `noc`: skutek `$name` działa tylko na wrogów, a `wojt` nim nie jest."]) { mut s =>
+            s.scenes[2].effects.push(effect.clone())
+        }
+    }
+    // Wrogiem jest także ktoś, kogo wrogiem czyni dopiero `side`, i przybysz ze skutku `spawn`.
+    spoiled([]) { mut s =>
+        s.scenes[2].effects.push(.Spawn(Spawn { id: "zbir", kind: .Villager, at: at(3, 3), side: .Some(.Foes) }))
+        s.scenes[2].effects.push(.StandDown("zbir"))
+    }
+}
+
 test "liczby w warunkach i skutkach nie przepełnią gry" {
     spoiled([
         "Scena `noc`: pole `times` ma wartość 0, a może od 1 do 50."
