@@ -213,7 +213,7 @@ test "kłótnia po pierwszej nocy: trzy odpowiedzi, trzy różne poranki" {
     }
 }
 
-test "druga noc pyli, a trzecia puszcza mur" {
+test "druga noc pyli, a trzecia puszcza mur i przenosi drużynę pod niego" {
     provide { std.sys.Host } {
         let g = asked()
         let _ = answer(mut g, "Nie. Wieś")
@@ -221,7 +221,7 @@ test "druga noc pyli, a trzecia puszcza mur" {
         assert heard(night(mut g), "po dwa razy, nie po trzy")
         assert g.legal("bran").deeds.any { d => d.label == "Nocleg" && d.price == "Rany znikną. Mur pęka: 3 z 3." }
         let _ = night(mut g)
-        assert g.state.ending == "mur-puscil"
+        assert place_of(g) == "mur" && fact(g, "mur-puszcza") == 1 && !(g.state.battle is .None) && g.state.ending.is_empty()
     }
 }
 
