@@ -221,8 +221,8 @@ priv fn examine(move stage: Stage) -> Progress {
             let current = move game ?? krypta.core.Rehearsal.new(world, krypta.core.Setup { seed: next })
             if !current.advance(world, STRIDE) { return .Conducted(.Games { world: move world, report: move report, next, game: .Some(move current) }) }
             report.add(move current)
-            let stage = Stage.Games { world: move world, report: move report, next: next + 1, game: .None }
-            if next + 1 < krypta.core.GAMES { .Conducted(move stage) } else { .Finished(move stage) }
+            let after = Stage.Games { world: move world, report: move report, next: next + 1, game: .None }
+            if next + 1 < krypta.core.GAMES { .Conducted(move after) } else { .Finished(move after) }
         }
     }
 }
