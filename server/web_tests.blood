@@ -1,0 +1,172 @@
+/// HTTP przy stole: strona, strażnik nagłówków i granice. Wszystko przez prawdziwy reaktor.
+namespace krypta.server
+
+priv fn status_of(mut lab: Lab, request: str) -> u64 needs { http.Exchange, http.SseHub, http.WorkerLane, http.PipeLane, std.sys.Poll } fails { std.sys.IoError } {
+    lab.call(request)?.status
+}
+
+test "bez zbudowanej gry strona mówi, jak ją zbudować, a agent działa" {
+    provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
+        let lab = Lab.open()?
+        defer lab.close()
+        let page = lab.call(browser_get("/"))?
+        assert page.status == 200 && page.body.contains("./build-gry.sh")
+        assert status_of(mut lab, browser_get("/client.wasm"))? == 404
+        assert use_tool(mut lab, "list_missions", "{}")?.text.contains("Nie ma jeszcze scenariuszy")
+    }
+}
+
+test "pliki gry mają typ, znacznik i no-cache, a gotowy gzip idzie do tego, kto go przyjmuje" {
+    provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
+        put("dist/index.html", "<p>Krypta</p>")
+        put("dist/client.wasm", "moduł")
+        put("dist/client.wasm.gz", "ściśnięty")
+        put("dist/bran.kmod", "model")
+        put("dist/alegreya.ttf", "czcionka")
+        put("dist/kamien.png", "obraz")
+        let lab = Lab.open()?
+        defer lab.close()
+        let page = lab.call(browser_get("/"))?
+        assert page.status == 200 && page.body == "<p>Krypta</p>"
+        assert page.head.contains("Content-Type: text/html") && page.head.contains("Cache-Control: no-cache") && page.head.contains("ETag: ")
+        for (file, kind) in [("client.wasm", "application/wasm"), ("bran.kmod", "application/octet-stream"), ("alegreya.ttf", "font/ttf"), ("kamien.png", "image/png")] {
+            let got = lab.call(browser_get("/$file"))?
+            assert got.status == 200 && got.head.contains("Content-Type: $kind") && !got.head.contains("Content-Encoding")
+        }
+        let packed = lab.call("GET /client.wasm HTTP/1.1\r\nHost: localhost:8787\r\nAccept-Encoding: br, gzip\r\n\r\n")?
+        assert packed.body == "ściśnięty" && packed.head.contains("Content-Encoding: gzip") && packed.head.contains("Content-Type: application/wasm")
+        assert packed.head.contains("Vary: Accept-Encoding") && packed.head.contains("Cache-Control: no-cache")
+        let at = try { packed.head.find("ETag: ")? } catch { std.NotFound => 0 }
+        let after: str = packed.head[at + 6..].clone()
+        let tag = after.split("\r\n")[0].clone()
+        let again = lab.call("GET /client.wasm HTTP/1.1\r\nHost: localhost:8787\r\nAccept-Encoding: gzip\r\nIf-None-Match: $tag\r\n\r\n")?
+        assert again.status == 304 && again.body == ""
+        let head = lab.call("HEAD /client.wasm HTTP/1.1\r\nHost: localhost:8787\r\n\r\n")?
+        assert head.status == 200 && head.body == "" && head.head.contains("Content-Length: ${"moduł".len()}")
+        assert status_of(mut lab, browser_post("/client.wasm", "{}"))? == 405
+    }
+}
+
+test "ścieżka nie wychodzi poza katalog strony" {
+    provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
+        put("dist/index.html", "strona")
+        put("saves/stol.json", "TAJNE")
+        put("scenarios/przyklad.json", "TAJNE")
+        let lab = Lab.open()?
+        defer lab.close()
+        for path in ["/../saves/stol.json", "/%2e%2e/saves/stol.json", "/%2E%2E%2Fsaves%2Fstol.json", "/..%2fsaves/stol.json",
+            "/a/%2e%2e/%2e%2e/saves/stol.json", "//krypta/saves/stol.json", "/..\\saves\\stol.json", "/scenarios/przyklad.json", "/saves/stol.json"] {
+            let got = lab.call(browser_get(path))?
+            assert got.status >= 400 && !got.body.contains("TAJNE")
+        }
+    }
+}
+
+priv fn headers(line: str, host: str, origin: str, extra: str) -> str {
+    let h = if host.is_empty() { "" } else { "Host: $host\r\n" }
+    let o = if origin.is_empty() { "" } else { "Origin: $origin\r\n" }
+    "$line HTTP/1.1\r\n$h$o$extra\r\n"
+}
+
+test "każdy zły Host i każdy zły Origin dostaje 403 na każdej ścieżce" {
+    provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
+        let lab = Lab.open()?
+        defer lab.close()
+        let hosts = ["127.0.0.1:8787", "localhost:8787", "127.0.0.1:8788", "localhost", "evil.test:8787", "127.0.0.1.evil.test:8787", ""]
+        let origins = ["", "same", "http://localhost:3000", "http://evil.test", "https://127.0.0.1:8787", "http://127.0.0.1:87870", "null"]
+        let json = "Content-Type: application/json\r\nContent-Length: 2\r\n"
+        for (line, extra) in [("GET /", ""), ("GET /events", ""), ("GET /mcp", ""), ("POST /ask", json.clone()), ("POST /mcp", json.clone())] {
+            for host in hosts {
+                for origin in origins {
+                    let sent = if origin == "same" { "http://$host" } else { origin.clone() }
+                    let body = if extra.is_empty() { "" } else { "{}" }
+                    let got = status_of(mut lab, "${headers(line, host, sent, extra)}$body")?
+                    let good_host = host == "127.0.0.1:8787" || host == "localhost:8787"
+                    // Bez `Origin` przeglądarka czyta własną stronę, a agent woła `/mcp`.
+                    let good_origin = origin == "same" || (origin.is_empty() && line != "POST /ask")
+                    // Żądanie bez `Host` odrzuca już sam parser HTTP/1.1.
+                    let refused_early = host.is_empty() && got == 400
+                    assert "$line $host $sent: ${good_host && good_origin}" == "$line $host $sent: ${got != 403 && !refused_early}"
+                }
+            }
+        }
+        assert status_of(mut lab, headers("GET /events", "127.0.0.1:8787", "", "Sec-Fetch-Site: cross-site\r\n"))? == 403
+        assert status_of(mut lab, headers("GET /events", "127.0.0.1:8787", "", "Sec-Fetch-Site: same-site\r\n"))? == 403
+        assert status_of(mut lab, headers("GET /events", "127.0.0.1:8787", "", "Sec-Fetch-Site: same-origin\r\n"))? == 200
+        assert status_of(mut lab, headers("GET /", "127.0.0.1:8787", "", "Sec-Fetch-Site: cross-site\r\n"))? == 200
+    }
+}
+
+test "prośba w innym typie niż application/json dostaje 415" {
+    provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
+        let lab = Lab.open()?
+        defer lab.close()
+        for path in ["/ask", "/mcp"] {
+            for kind in ["text/plain", "application/x-www-form-urlencoded", "application/jsonp", ""] {
+                let line = if kind.is_empty() { "" } else { "Content-Type: $kind\r\n" }
+                assert status_of(mut lab, "${headers("POST $path", "127.0.0.1:8787", "http://127.0.0.1:8787", "${line}Content-Length: 2\r\n")}{}")? == 415
+            }
+            let ok = "${headers("POST $path", "127.0.0.1:8787", "http://127.0.0.1:8787", "Content-Type: application/json; charset=utf-8\r\nContent-Length: 2\r\n")}{}"
+            assert status_of(mut lab, ok)? != 415
+        }
+        assert status_of(mut lab, browser_get("/mcp"))? == 405
+    }
+}
+
+test "za duże żądanie dostaje 413, a stół gra dalej" {
+    provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
+        let lab = Lab.open()?
+        defer lab.close()
+        for path in ["/ask", "/mcp"] {
+            let big = "POST $path HTTP/1.1\r\nHost: 127.0.0.1:8787\r\nOrigin: http://127.0.0.1:8787\r\nContent-Type: application/json\r\nContent-Length: 262145\r\n\r\n"
+            assert status_of(mut lab, big)? == 413
+        }
+        assert use_tool(mut lab, "get_state", "{}")?.text.contains("Nie ma rozpoczętej gry")
+    }
+}
+
+test "niedokończone żądanie po czasie dostaje 408, a inni nie czekają" {
+    provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
+        let lab = Lab.open()?
+        defer lab.close()
+        let slow = lab.send("GET / HTTP/1.1\r\nHost: 127.0.0.1:87")
+        lab.turn()?
+        assert lab.answer(slow).status == 0
+        assert status_of(mut lab, browser_get("/"))? == 200
+        lab.ms += 20_000
+        lab.turn()?
+        assert lab.answer(slow).status == 408
+        assert status_of(mut lab, browser_get("/"))? == 200
+    }
+}
+
+test "trzydziesta trzecia karta dostaje 429" {
+    provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
+        let lab = Lab.open()?
+        defer lab.close()
+        for _ in 0..32 {
+            let i = card(mut lab)?
+            assert lab.answer(i).status == 200
+        }
+        let extra = card(mut lab)?
+        assert lab.answer(extra).status == 429
+    }
+}
+
+test "zły JSON dostaje odpowiedź, która mówi, co poprawić" {
+    provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
+        let lab = Lab.open()?
+        defer lab.close()
+        for body in ["{", "[]", "{\"type\":\"reset\"}", "{\"type\":\"start\",\"scenario\":\"a\",\"setup\":{\"seed\":1},\"root\":\"/\"}"] {
+            let got = lab.call(browser_post("/ask", body))?
+            assert got.status == 400 && !got.body.is_empty()
+        }
+        assert lab.call(agent_post("{"))?.body.contains("-32700")
+        let bad = use_tool(mut lab, "act", "{\"akcja\":1}")?
+        assert bad.failed && bad.text.contains("akcja")
+        let unknown = lab.call(tool_call(2, "nope", "{}"))?
+        assert unknown.status == 200 && unknown.body.contains("error")
+        let note = lab.call(agent_post(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#))?
+        assert note.status == 202 && note.body == ""
+    }
+}
