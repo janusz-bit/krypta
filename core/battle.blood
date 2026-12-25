@@ -177,7 +177,7 @@ pub fn hurt(w: World, mut p: Play, unit: u64, damage: i32) {
     let seen = u.seen
     p.emit(.Downed(id.clone()), seen, move line)
     let _ = look(w, mut p)
-    happen(w, mut p, .Down(move id))
+    trigger(w, mut p, .Down(move id))
 }
 
 priv fn break_threat(mut p: Play, unit: u64) {
@@ -193,7 +193,8 @@ priv fn break_threat(mut p: Play, unit: u64) {
 pub fn can_aim(w: World, s: State, unit: u64, spell: Spell, at: Pos) -> bool {
     let g = w.grids[s.place]
     let from = s.units[unit].at
-    g.tile(at) != .Wall && from.dist(at) <= spell.range && s.boards[s.place].explored[g.index(at)] && sees(w, s, from, at)
+    // Z progu zamkniętych drzwi czar szedłby na obie strony naraz.
+    g.tile(at) != .Wall && !s.shut_doors().contains(at) && from.dist(at) <= spell.range && s.boards[s.place].explored[g.index(at)] && sees(w, s, from, at)
 }
 
 /// Czy obszar o danym promieniu i środku obejmuje pole: koło w linii wzroku środka.
@@ -306,7 +307,7 @@ pub fn help(w: World, mut p: Play, unit: u64, target: u64) {
     let friend = p.state.units[target]
     let line = "${me.name} pomaga: ${friend.name} ma +4 do następnego rzutu."
     let event = Event.Helped { unit: me.id.clone(), target: friend.id.clone() }
-    let seen = me.seen
+    let seen = me.seen && friend.seen
     p.emit(move event, seen, move line)
 }
 
@@ -388,7 +389,7 @@ pub fn start_battle(w: World, mut p: Play) {
     let first = p.state.units.find_index { u => u.fighting() }
     let _ = enlist(mut p)
     if first is .Some(i) { noise(w, mut p, p.state.units[i].at, BATTLE_NOISE) }
-    happen(w, mut p, .BattleStarted(w.scenario.places[p.state.place].id.clone()))
+    trigger(w, mut p, .BattleStarted(w.scenario.places[p.state.place].id.clone()))
 }
 
 /// Dopisuje do kolejki tych, którzy właśnie dołączyli. Trwająca tura zostaje przy tym, czyja jest.
@@ -408,7 +409,8 @@ pub fn enlist(mut p: Play) -> bool {
             battle.order.swap(place, place - 1)
             place -= 1
         }
-        if place <= battle.turn && battle.acting { battle.turn += 1 }
+        // Między turami `turn` wskazuje następnego, więc przybysz na tym miejscu działa od razu.
+        if place < battle.turn || (place == battle.turn && battle.acting) { battle.turn += 1 }
     }
     p.state.battle = .Some(move battle)
     any
@@ -423,8 +425,9 @@ pub fn next_turn(w: World, mut p: Play) {
         p.state.battle = .Some(Battle { order: battle.order.clone(), turn: 0, round })
         p.emit(.RoundStarted(round), true, "Runda $round")
         // Chwila między rundami; pierwszą rundę otwiera czynność, która już się policzyła.
+        let place = p.state.place
         if round > 1 { moment_passes(w, mut p) }
-        happen(w, mut p, .Round(round))
+        if !p.left(place) { trigger(w, mut p, .Round(round)) }
         return
     }
     let unit = battle.order[battle.turn]
@@ -477,5 +480,5 @@ pub fn end_battle(w: World, mut p: Play) {
     }
     p.emit(.BattleWon, true, "Koniec walki.")
     let _ = raise_fallen(w, mut p)
-    happen(w, mut p, .BattleWon(w.scenario.places[p.state.place].id.clone()))
+    trigger(w, mut p, .BattleWon(w.scenario.places[p.state.place].id.clone()))
 }

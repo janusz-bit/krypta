@@ -21,5 +21,5 @@ pub fn moment_passes(_w: World, mut _p: Play) {}
 /// Hałas o sile `loud` na polu `at`. Kto go usłyszy, zaczyna nasłuchiwać.
 pub fn noise(_w: World, mut _p: Play, _at: Pos, _loud: i32) {}
 
-/// Marsz i kamyk z rachunkiem ostrzeżeń, gotowe do `Legal`.
+/// Marsz i kamyk z rachunkiem ostrzeżeń, gotowe do `Legal`. Kamyk ma jeden wpis, tak jak czar.
 pub fn errands(_w: World, _s: State, _unit: u64) -> Vec<Deed> { [] }

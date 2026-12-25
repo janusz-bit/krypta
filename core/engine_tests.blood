@@ -16,17 +16,32 @@ priv fn hall(map: str, door: Pos, move heroes: Vec<HeroSpec>, move units: Vec<Sp
 
 const OPEN: str = "############\n#..........#\n#..........#\n#..........#\n#..........#\n#..........#\n#..........#\n############"
 
+/// Gra ze scenariusza, który musi dać się zacząć.
+priv fn fresh(scenario: Scenario, setup: Setup) -> (Game, Vec<Record>) {
+    try { Game.new(scenario.clone(), setup)? } catch { Refusal { why } => {
+        assert why == ""
+        fresh(hall("###\n#.#\n###", at(1, 1), [hero("bran", .Fighter)], []), setup)
+    } }
+}
+
 /// Walka, w której pierwszy ma turę `first`, a wróg jeszcze nic nie zrobił i słucha testu, nie bota.
 priv fn duel(scenario: Scenario, first: str) -> Game {
     for seed in 0..500u32 {
-        let (g, log) = Game.new(scenario.clone(), Setup { seed })
+        let (g, log) = fresh(scenario.clone(), Setup { seed })
         let v = g.view(.Director)
         if v.current != first || v.round != 1 || log.count({ r => r.event is .TurnStarted(_) }) != 1 { continue }
         let _ = run(mut g, .Control { who: "enemies", by: .Agent })
         return g
     }
     assert false
-    Game.new(scenario.clone(), Setup { seed: 0 }).0
+    fresh(scenario.clone(), Setup { seed: 0 }).0
+}
+
+/// Ta sama walka z jednym ziarnem albo nic, gdy zaczyna ktoś inny.
+priv fn duel_from(seed: u32, scenario: Scenario, first: str) -> Option<Game> {
+    let (g, log) = fresh(scenario.clone(), Setup { seed })
+    if g.view(.Director).current != first || log.count({ r => r.event is .TurnStarted(_) }) != 1 { return .None }
+    .Some(move g)
 }
 
 /// Komenda, która musi się udać.
@@ -69,7 +84,7 @@ priv fn skeleton_hall() -> Scenario { hall(OPEN, at(1, 1), [hero("bran", .Fighte
 test "ten sam scenariusz, ziarno i komendy dają ten sam skrót" {
     let sums: Vec<str> = []
     for seed in [7u32, 7, 8] {
-        let (g, _) = Game.new(skeleton_hall(), Setup { seed })
+        let (g, _) = fresh(skeleton_hall(), Setup { seed })
         let a = g.checksum()
         for _ in 0..4 { let _ = act_now(mut g, .EndTurn("bran")) }
         assert a != g.checksum()
@@ -81,7 +96,7 @@ test "ten sam scenariusz, ziarno i komendy dają ten sam skrót" {
 test "bohaterowie stają wokół wejścia, a znaki mapy stają się rzeczami" {
     let sc = hall("#######\n#..o%.#\n#.+*..#\n#.....#\n#######", at(1, 3), [hero("bran", .Fighter), hero("ilsa", .Wizard), HeroSpec { id: "mira", kind: .Rogue, name: "Mira", present: false }], [foe("kosc", .Skeleton, 5, 1, .Asleep)])
     sc.places[0].props = [PropSpec { id: "krata", kind: .Door, at: at(5, 2), lock: 12 }]
-    let (g, _) = Game.new(move sc, Setup { seed: 1 })
+    let (g, _) = fresh(sc, Setup { seed: 1 })
     let v = g.view(.Director)
     assert [t.id.clone() for t in v.things] == ["skrzynie-3-1", "oliwa-4-1", "drzwi-2-2", "znicz-3-2", "krata"]
     assert v.things[3].lit && v.things[4].locked && v.things[4].name == "Drzwi"
@@ -94,8 +109,8 @@ test "bohaterowie stają wokół wejścia, a znaki mapy stają się rzeczami" {
 test "na poziomie Opowieść drużyna ma dwie iskry więcej, ale najwyżej trzy" {
     let sc = skeleton_hall()
     sc.sparks = 2
-    assert Game.new(sc.clone(), Setup { seed: 1, challenge: .Story }).0.view(.Party).sparks == 3
-    assert Game.new(sc.clone(), Setup { seed: 1 }).0.view(.Party).sparks == 2
+    assert fresh(sc.clone(), Setup { seed: 1, challenge: .Story }).0.view(.Party).sparks == 3
+    assert fresh(sc.clone(), Setup { seed: 1 }).0.view(.Party).sparks == 2
 }
 
 test "odmowa mówi dlaczego i niczego nie zmienia" {
@@ -113,8 +128,29 @@ test "odmowa mówi dlaczego i niczego nie zmienia" {
     assert refusal(mut g, .Attack { unit: "bran", attack: "javelin", target: "kosc" }) == "bran nie ma już akcji w tej turze."
 }
 
+test "o kimś i czymś nieznanym odmowa mówi to samo, co o nieistniejącym" {
+    let sc = hall(OPEN, at(3, 3), [hero("bran", .Fighter), hero("ilsa", .Wizard)], [foe("jawny", .SkeletonCaptain, 5, 4, .Alert), foe("tajny", .SkeletonCaptain, 9, 6, .Alert)])
+    sc.places[0].dark = true
+    sc.places[0].props = [PropSpec { id: "daleka", kind: .Chest, at: at(10, 1) }, PropSpec { id: "ukryta", kind: .Lever, at: at(2, 2), hidden: 15 }]
+    let g = duel(sc, "bran")
+    assert !g.view(.Party).units.any { u => u.id == "tajny" }
+    let secrets: Vec<str> = ["tajny", "daleka", "ukryta"]
+    for id in secrets {
+        let same: Vec<(Action, Action)> = [
+            (.Attack { unit: "bran", attack: "javelin", target: id.clone() }, .Attack { unit: "bran", attack: "javelin", target: "nikt" })
+            (.Shove { unit: "bran", target: id.clone() }, .Shove { unit: "bran", target: "nikt" })
+            (.Help { unit: "bran", target: id.clone() }, .Help { unit: "bran", target: "nikt" })
+            (.Use { unit: "bran", thing: id.clone(), verb: .Open }, .Use { unit: "bran", thing: "nikt", verb: .Open })
+            (.Talk { unit: "bran", to: id.clone() }, .Talk { unit: "bran", to: "nikt" })
+            (.Trick { unit: "bran", talent: .Command, target: id.clone() }, .Trick { unit: "bran", talent: .Command, target: "nikt" })
+            (.EndTurn(id.clone()), .EndTurn("nikt"))
+        ]
+        for pair in same { assert refusal(mut g, pair.0).replace(id, "nikt") == refusal(mut g, pair.1) }
+    }
+}
+
 test "czynności bez reguł odmawiają zrozumiale" {
-    let (g, _) = Game.new(hall(OPEN, at(1, 1), [hero("bran", .Fighter)], []), Setup { seed: 1 })
+    let (g, _) = fresh(hall(OPEN, at(1, 1), [hero("bran", .Fighter)], []), Setup { seed: 1 })
     let wrong: Vec<Action> = [
         .March { unit: "bran", to: at(3, 3) }, .Throw { unit: "bran", at: at(3, 3) }, .Use { unit: "bran", thing: "x", verb: .Open }
         .Talk { unit: "bran", to: "ilsa" }, .Choose { choice: 0 }, .Rest(true), .Learn { hero: "bran", talent: .Guard }
@@ -204,7 +240,7 @@ priv fn assert_discreet(log: Vec<Record>, mut met: Vec<str>) {
 
 test "losowe komendy: odmowa nie zmienia skrótu, a podpowiedziane czynności zawsze się udają" (seed: u64) {
     let dice = Rng.new(seed.to_u32() + 100)
-    let (g, opening) = Game.new(crypt(dice, seed % 2 == 0), Setup { seed: seed.to_u32() })
+    let (g, opening) = fresh(crypt(dice, seed % 2 == 0), Setup { seed: seed.to_u32() })
     let met: Vec<str> = []
     assert_discreet(opening, mut met)
     let refused: u64 = 0
@@ -242,7 +278,7 @@ test "losowe komendy: odmowa nie zmienia skrótu, a podpowiedziane czynności za
 /// Jedna walka: drużyna rozsądnie wybiera z podpowiedzi, a wrogami gra bot. Zwraca liczbę rund.
 priv fn brawl(seed: u32) -> i32 {
     let dice = Rng.new(seed)
-    let (g, _) = Game.new(crypt(dice, seed % 2 == 0), Setup { seed, challenge: match seed % 3 { 0 => .Story, 1 => .Journey, _ => .Trial } })
+    let (g, _) = fresh(crypt(dice, seed % 2 == 0), Setup { seed, challenge: match seed % 3 { 0 => .Story, 1 => .Journey, _ => .Trial } })
     let met = [u.id.clone() for u in g.view(.Party).units]
     let rounds: i32 = 0
     for _ in 0..600 {
@@ -283,7 +319,7 @@ test "dwieście losowych walk kończy się bez pułapki" {
 test "kolejność rzutów: inicjatywa w kolejności listy, potem k20, a obrażenia dopiero po trafieniu" {
     for seed in 0..40u32 {
         let foes: Vec<Spawn> = [foe("wrog", .SkeletonCaptain, 5, 2, .Alert)]
-        let (g, _) = Game.new(hall(OPEN, at(5, 3), [hero("bran", .Fighter), hero("ilsa", .Wizard)], move foes), Setup { seed })
+        let (g, _) = fresh(hall(OPEN, at(5, 3), [hero("bran", .Fighter), hero("ilsa", .Wizard)], move foes), Setup { seed })
         let dice = Rng.new(seed)
         let first = [dice.die(20) + 1, dice.die(20) + 2, dice.die(20) + 2]
         assert [u.initiative for u in g.state.units] == first
@@ -321,4 +357,48 @@ test "postronny i poddany nie walczą: nie mają tur, przepuszczają i nie są c
     let log = act_now(mut g, .EndTurn("bran"))
     assert log.any { r => r.event is .BattleWon } && g.view(.Party).mode == .Explore && g.state.battle is .None
     assert refusal(mut g, .Attack { unit: "bran", attack: "javelin", target: "wrog" }) == "wrog z wami nie walczy."
+}
+
+test "istota nie może grać po stronie drużyny, ani wprost, ani z rodzaju" {
+    for side in [Option<Side>.Some(.Party), .None] {
+        let guest = Spawn { id: "gosc", kind: if side is .None { .Rogue } else { .Skeleton }, at: at(5, 5), side }
+        let sc = hall(OPEN, at(1, 1), [hero("bran", .Fighter)], [guest.clone()])
+        let why = try { let _ = Game.new(move sc, Setup { seed: 1 })?; "" } catch { Refusal { why } => why }
+        assert why.contains("`gosc`") && why.contains("others")
+        let w = World.new(hall(OPEN, at(1, 1), [hero("bran", .Fighter)], []))
+        let p = begin(w, Setup { seed: 1 })?
+        assert (try { let _ = arrive(w, mut p, guest)?; "" } catch { Refusal { why } => why }) == why && p.state.units.len() == 1
+    }
+}
+
+test "klęskę liczy się po bohaterach, a boty bez gracza nie zapętlają gry" {
+    let g = duel(hall("########\n#..##..#\n########", at(1, 1), [hero("bran", .Fighter)], [foe("wrog", .SkeletonCaptain, 6, 1, .Alert)]), "bran")
+    // Dwaj wrogowie przez mur nigdy się nie spotkają, a stan bez gracza ustawia test.
+    let _ = run(mut g, .Control { who: "enemies", by: .Bot })
+    let endless = Play { state: g.state.clone() }
+    endless.state.units[0].by = .Bot
+    run_bots(g.world, mut endless)
+    assert endless.state.ending.is_empty() && endless.state.battle is .Some(b) && b.round > 10
+    // Sojusznik, którego nie powinno być, nie zastępuje przytomnego bohatera.
+    let helper = Play { state: g.state.clone() }
+    helper.state.units.push(Unit.spawn(Spawn { id: "obcy", kind: .Rogue, at: at(2, 1) }, .Bot))
+    helper.state.units[0].hp = 0
+    perform(g.world, mut helper, .Act(.EndTurn("bran"))) catch { Refusal { .. } => {} }
+    assert helper.state.ending == "defeat"
+}
+
+test "moment, który nadejdzie w trakcie rozmowy, czeka na jej koniec, a po końcu opowieści przepada" {
+    let (g, _) = fresh(hall(OPEN, at(1, 1), [hero("bran", .Fighter)], []), Setup { seed: 1 })
+    let p = Play { state: g.state.clone() }
+    p.state.talk = .Some(Talk { scene: 0, node: 0 })
+    trigger(g.world, mut p, .Rested)
+    settle(g.world, mut p)
+    assert p.state.due == [Moment.Rested]
+    p.state.talk = .None
+    settle(g.world, mut p)
+    assert p.state.due.is_empty()
+    p.state.talk = .Some(Talk { scene: 0, node: 0 })
+    p.state.ending = "koniec"
+    trigger(g.world, mut p, .Rested)
+    assert p.state.due.is_empty()
 }

@@ -13,11 +13,12 @@ pub fn allows(w: World, s: State, needs: Vec<Cond>, unless: Vec<Cond>) -> bool {
 /// Wykonuje jeden skutek.
 pub fn affect(_w: World, mut _p: Play, _effect: Effect) {}
 
-/// Szuka scen na podany moment i rozgrywa je. Silnik woła to po zdarzeniu, które moment opisuje.
+/// Szuka scen na podany moment i rozgrywa je. Reszta rdzenia woła to przez `trigger`, który czeka
+/// na koniec rozmowy.
 /// Scena może zmienić wszystko, łącznie z miejscem, więc po powrocie nie wolno ufać starym numerom.
 pub fn happen(_w: World, mut _p: Play, _moment: Moment) {}
 
-/// Zaczyna rozmowę z istotą.
+/// Zaczyna rozmowę z istotą. O kimś, kogo drużyna nie widzi, odmowa mówi to samo, co o nieistniejącym.
 pub fn talk(_w: World, mut _p: Play, _unit: u64, _to: str) fails { Refusal } {
     fail Refusal { why: "Nie da się jeszcze rozmawiać." }
 }
@@ -30,5 +31,6 @@ pub fn choose(_w: World, mut _p: Play, _choice: i32, _hero: str, _spark: bool) f
 /// Sprawdza cele i zakończenia. Zwraca `true`, gdy coś się zmieniło; silnik pyta, aż przestanie.
 pub fn check_goals(_w: World, mut _p: Play) -> bool { false }
 
-/// Rozmowy, które istota może teraz zacząć, gotowe do `Legal`.
+/// Rozmowy, które istota może teraz zacząć, gotowe do `Legal`: jeden wpis na rozmówcę, z tematem
+/// sceny w napisie, np. „Porozmawiaj: o odźwiernym”.
 pub fn topics(_w: World, _s: State, _unit: u64) -> Vec<Deed> { [] }

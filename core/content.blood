@@ -88,7 +88,8 @@ pub struct Spawn {
     @std.Json(omit_empty) pub name: str = ""
     pub at: Pos
     pub stance: Stance = .Watching
-    /// Pusta strona oznacza domyślną dla rodzaju, np. szkielet to wróg.
+    /// Pusta strona oznacza domyślną dla rodzaju, np. szkielet to wróg. `party` jest zakazane, także
+    /// jako domyślna: drużyna to tylko `Scenario.heroes`. Kto stoi obok drużyny, gra po stronie `others`.
     @std.Json(omit_empty) pub side: Option<Side> = .None
 }
 
@@ -210,7 +211,7 @@ pub enum Effect {
 }
 
 /// Chwila, w której gra szuka pasującej sceny.
-@derive(std.Json, Eq, Show)
+@derive(std.Json, Eq, Show, bind.Pack)
 @std.Json(tag: "type", rename_all: "snake_case", deny_unknown_fields)
 pub enum Moment {
     Start

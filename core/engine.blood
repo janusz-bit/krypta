@@ -16,6 +16,8 @@ const MAX_SPARKS: i32 = 3
 /// Tyle kroków kolejki wykonuje się najwyżej po jednej czynności. Zwykła walka mieści się w kilku;
 /// granica chroni stół przed scenariuszem, w którym sceny uruchamiają się nawzajem bez końca.
 const MAX_SETTLE: u64 = 500
+/// Tyle tur z rzędu rozegrają najwyżej boty. W zwykłej walce co rundę przychodzi kolej na bohatera.
+const MAX_BOT_TURNS: u64 = 200
 
 /// Dopisuje zdarzenie. `seen` mówi, czy drużyna je widziała.
 pub fn Play.emit(mut p: Play, move event: Event, seen: bool, move line: str) {
@@ -25,6 +27,13 @@ pub fn Play.emit(mut p: Play, move event: Event, seen: bool, move line: str) {
 /// Czy scena zabrała drużynę z miejsca `place` albo skończyła opowieść. Po każdym `hurt` i `happen`
 /// trzeba o to zapytać: w nowym miejscu numery istot i rzeczy znaczą co innego.
 pub fn Play.left(p: Play, place: u64) -> bool { p.state.place != place || !p.state.ending.is_empty() }
+
+/// Szuka scen na moment, który właśnie nadszedł. Rozmowa wstrzymuje wszystko, więc w jej trakcie
+/// moment czeka w `State.due`, a po końcu opowieści już się nie liczy.
+pub fn trigger(w: World, mut p: Play, move moment: Moment) {
+    if !p.state.ending.is_empty() { return }
+    if p.state.talk is .Some(_) { p.state.due.push(move moment) } else { happen(w, mut p, moment) }
+}
 
 /// Skrót stanu. Równy skrót u klienta i serwera oznacza zgodny stan.
 @overflow(wrap)
@@ -44,9 +53,10 @@ pub fn World.new(move scenario: Scenario) -> World {
 }
 
 /// Rozpoczyna grę ze scenariusza, który przeszedł kontrolę. Zwraca też zdarzenia otwarcia.
-pub fn Game.new(move scenario: Scenario, setup: Setup) -> (Game, Vec<Record>) {
+/// Odmawia, gdy ktoś z istot gra po stronie drużyny.
+pub fn Game.new(move scenario: Scenario, setup: Setup) -> (Game, Vec<Record>) fails { Refusal } {
     let world = World.new(move scenario)
-    let Play { state, log } = begin(world, setup)
+    let Play { state, log } = begin(world, setup)?
     (Game { world: move world, state: move state }, move log)
 }
 
@@ -60,11 +70,14 @@ pub fn Game.apply(mut g: Game, command: Command) -> Vec<Record> fails { Refusal 
 }
 
 /// Stan początkowy razem z pierwszymi scenami i turami botów.
-pub fn begin(w: World, setup: Setup) -> Play {
+pub fn begin(w: World, setup: Setup) -> Play fails { Refusal } {
+    for place in w.scenario.places { for u in place.units { not_a_hero(u)? } }
     let p = Play { state: opening(w, setup) }
     let _ = look(w, mut p)
-    happen(w, mut p, .Start)
-    happen(w, mut p, .Enter(w.scenario.places[p.state.place].id.clone()))
+    let place = p.state.place
+    trigger(w, mut p, .Start)
+    // Po podróży w pierwszej scenie wejście do nowego miejsca ma już za sobą.
+    if !p.left(place) { trigger(w, mut p, .Enter(w.scenario.places[place].id.clone())) }
     settle(w, mut p)
     run_bots(w, mut p)
     p
@@ -142,10 +155,13 @@ pub fn Unit.spawn(spawn: Spawn, by: Controller) -> Unit {
 
 /// Wprowadza nową istotę w trakcie gry: na najbliższe wolne pole i pod wolnym identyfikatorem
 /// (`stroz`, `stroz-2`, `stroz-3`). Wróg od razu wie o drużynie, a do walki dopisze go silnik.
-/// Zwraca numer istoty albo nic, gdy nie ma dla niej miejsca.
-pub fn arrive(w: World, mut p: Play, spawn: Spawn) -> Option<u64> {
-    let .Some(at) = free_near(w, p.state, spawn.at) else { return .None }
+/// Zwraca numer istoty.
+pub fn arrive(w: World, mut p: Play, spawn: Spawn) -> u64 fails { Refusal } {
+    not_a_hero(spawn)?
+    let .Some(at) = free_near(w, p.state, spawn.at) else { fail Refusal { why: "Obok pola ${spawn.at.label()} nie ma wolnego miejsca." } }
     let u = Unit.spawn(spawn, p.state.enemies)
+    // Walczyć zaczyna dopiero na planszy: wtedy podnosi alarm.
+    if u.stance == .Alert { u.stance = .Watching }
     u.at = at
     u.post = at
     let n: i32 = 1
@@ -154,10 +170,17 @@ pub fn arrive(w: World, mut p: Play, spawn: Spawn) -> Option<u64> {
         u.id = "${spawn.id}-$n"
     }
     let i = p.state.units.len()
+    let fights = u.stance != .Yielded
     p.state.units.push(move u)
-    rouse(w, mut p, i)
     let _ = look(w, mut p)
-    .Some(i)
+    if fights { rouse(w, mut p, i) }
+    i
+}
+
+/// Drużyna to tylko bohaterowie scenariusza: istota spoza nich nie miałaby gracza, a trwałaby zamiast klęski.
+priv fn not_a_hero(spawn: Spawn) fails { Refusal } {
+    if (spawn.side ?? spawn.kind.stats().side) != .Party { return }
+    fail Refusal { why: "`${spawn.id}` nie może grać po stronie drużyny: należą do niej tylko bohaterowie scenariusza. Postronny ma `side: others`." }
 }
 
 /// Miejsce, do którego nikt jeszcze nie wszedł: rzeczy ze znaków mapy, potem z listy.
@@ -259,14 +282,15 @@ priv fn deed(w: World, mut p: Play, action: Action) fails { Refusal } {
         .Help { unit, target } => {
             let u = fighter(p.state, unit)?
             can_act(p.state, u)?
-            let t = can_help(p.state, u, target)?
+            let t = can_help(w, p.state, u, target)?
             p.state.units[u].action = false
             help(w, mut p, u, t)
         }
         .Use { unit, thing, verb, spark } => {
             let u = actor(p.state, unit)?
             can_spark(p.state, u, spark)?
-            use_thing(w, mut p, u, thing, verb, spark)?
+            let .Some(t) = known_thing(w, p.state, u, thing) else { fail Refusal { why: "Nie widać rzeczy `$thing`." } }
+            use_thing(w, mut p, u, t, verb, spark)?
         }
         .Throw { unit, at } => throw_stone(w, mut p, actor(p.state, unit)?, at)?
         .Torch { unit, lit } => torch(w, mut p, actor(p.state, unit)?, lit)?
@@ -328,10 +352,11 @@ priv fn opponent(w: World, s: State, unit: u64, id: str) -> u64 fails { Refusal 
 }
 
 /// Czy można pomóc: sąsiad po tej samej stronie, który leży albo nie ma jeszcze pomocy.
-pub fn can_help(s: State, unit: u64, id: str) -> u64 fails { Refusal } {
+priv fn can_help(w: World, s: State, unit: u64, id: str) -> u64 fails { Refusal } {
     let found = s.find(id)
-    let .Some(t) = found else { fail Refusal { why: "Nie ma towarzysza `$id`." } }
+    let .Some(t) = found else { fail Refusal { why: "Nie widać towarzysza `$id`." } }
     let u = s.units[t]
+    if !u.present || !known(w, s, s.units[unit].side)[t] { fail Refusal { why: "Nie widać towarzysza `$id`." } }
     if t == unit || u.side != s.units[unit].side || !u.stands() || !ready(u) { fail Refusal { why: "Pomóc można tylko towarzyszowi." } }
     if u.at.dist(s.units[unit].at) != 1 { fail Refusal { why: "Za daleko." } }
     if u.helped { fail Refusal { why: "${u.name} ma już pomoc." } }
@@ -361,9 +386,9 @@ priv fn aim_attack(w: World, mut p: Play, unit: u64, key: str, target: str, spar
     let .Some(attack) = chosen else {
         fail Refusal { why: "${p.state.units[unit].name} nie zna ataku `$key`. Zna: ${std.text.join([a.id.key() for a in attacks], ", ")}." }
     }
-    if p.state.boards[p.state.place].things.any({ t => t.id == target }) {
+    if known_thing(w, p.state, unit, target) is .Some(thing) {
         p.state.units[unit].action = false
-        return shoot_thing(w, mut p, unit, attack, target)?
+        return shoot_thing(w, mut p, unit, attack, thing)?
     }
     let t = opponent(w, p.state, unit, target)?
     let from = p.state.units[unit].at
@@ -388,6 +413,8 @@ priv fn aim_spell(w: World, mut p: Play, unit: u64, at: Pos) fails { Refusal } {
     let .Some(spell) = me.kind.stats().spell else { fail Refusal { why: "${me.name} nie zna czarów." } }
     if me.slots <= 0 { fail Refusal { why: "Brak komórek czaru." } }
     if me.at.dist(at) > spell.range { fail Refusal { why: "Za daleko." } }
+    let door = p.state.boards[p.state.place].things.any { t => t.at == at && t.shut() && t.hidden == 0 }
+    if door && p.state.boards[p.state.place].explored[w.grids[p.state.place].index(at)] { fail Refusal { why: "Celuj w pole obok drzwi, nie w same drzwi." } }
     if !can_aim(w, p.state, unit, spell, at) { fail Refusal { why: "Nie widać stąd pola ${at.label()}." } }
     p.state.units[unit].action = false
     p.state.units[unit].slots -= 1
@@ -415,7 +442,15 @@ priv fn settle(w: World, mut p: Play) {
         if check_goals(w, mut p) { continue }
         // Rozmowa wstrzymuje turę i świat.
         if p.state.talk is .Some(_) { return }
-        if !p.state.units.any({ u => u.side == .Party && u.up() }) {
+        // Moment, który nadszedł w trakcie rozmowy, ma swoją kolej zaraz po niej.
+        if (try p.state.due.remove(0)).ok() is .Some(moment) {
+            happen(w, mut p, moment)
+            continue
+        }
+        // Bohaterowie są zawsze na początku listy istot.
+        let standing = false
+        for i in 0..w.scenario.heroes.len() { standing = standing || p.state.units[i].up() }
+        if !standing {
             defeat(w, mut p)
             continue
         }
@@ -446,11 +481,21 @@ priv fn settle(w: World, mut p: Play) {
 
 /// Rozgrywa tury botów, aż przyjdzie kolej na kogoś, kim gra człowiek albo agent.
 priv fn run_bots(w: World, mut p: Play) {
-    while p.state.ending.is_empty() && p.state.talk is .None {
-        let .Some(unit) = p.state.current() else { return }
-        if p.state.units[unit].by != .Bot { return }
-        bot_step(w, mut p, unit)
+    for _ in 0..MAX_BOT_TURNS {
+        let .Some(turn) = turn_number(p.state) else { return }
+        // Jedna tura ma skończenie wiele czynności, bo każda zużywa ruch albo akcję.
+        while turn_number(p.state) == .Some(turn) {
+            if !p.state.ending.is_empty() || p.state.talk is .Some(_) { return }
+            let .Some(unit) = p.state.current() else { return }
+            if p.state.units[unit].by != .Bot { return }
+            bot_step(w, mut p, unit)
+        }
     }
+}
+
+/// Która tura trwa: runda i miejsce w kolejce.
+priv fn turn_number(s: State) -> Option<(i32, u64)> {
+    match s.battle { .Some(b) => .Some((b.round, b.turn)), .None => .None }
 }
 
 /// Jedna czynność bota. Bot, który niczego nie zmienił, oddaje turę, więc gra nie stanie w miejscu.

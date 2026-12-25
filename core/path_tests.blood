@@ -29,7 +29,7 @@ test "rogów nie ścina się przy murze, skrzyniach i drzwiach, a przy ołtarzu 
     let map = "########\n#......#\n#.o....#\n#......#\n########"
     let sc = hall(map, at(1, 2), [hero("bran", .Fighter)], [])
     sc.places[0].props = [PropSpec { id: "oltarz", kind: .Altar, at: at(4, 2) }]
-    let (g, _) = Game.new(move sc, Setup { seed: 1 })
+    let (g, _) = fresh(sc, Setup { seed: 1 })
     assert cost(g, "bran", at(2, 1)) == 2 && cost(g, "bran", at(2, 2)) == -1 && cost(g, "bran", at(4, 2)) == -1
     // Z (3, 2) na (4, 1) wolno na skos: ołtarz zajmuje pole, ale nie zagradza rogu.
     let _ = act_now(mut g, .Move { unit: "bran", to: at(3, 2) })
@@ -37,7 +37,7 @@ test "rogów nie ścina się przy murze, skrzyniach i drzwiach, a przy ołtarzu 
 }
 
 test "droga prowadzi tylko przez poznane pola, a mapa ma koszty zgodne z drogami" {
-    let (g, _) = Game.new(hall(SPLIT, at(2, 2), [hero("bran", .Fighter)], []), Setup { seed: 1 })
+    let (g, _) = fresh(hall(SPLIT, at(2, 2), [hero("bran", .Fighter)], []), Setup { seed: 1 })
     let fog = g.fog()
     let grid = g.world.grids[0]
     let moves = g.legal("bran").moves
@@ -52,7 +52,7 @@ test "droga prowadzi tylko przez poznane pola, a mapa ma koszty zgodne z drogami
 }
 
 test "poza walką ruch nie ma limitu i idzie jeden bohater" {
-    let (g, _) = Game.new(hall(OPEN, at(1, 1), [hero("bran", .Fighter), hero("ilsa", .Wizard)], []), Setup { seed: 1 })
+    let (g, _) = fresh(hall(OPEN, at(1, 1), [hero("bran", .Fighter), hero("ilsa", .Wizard)], []), Setup { seed: 1 })
     let log = act_now(mut g, .Move { unit: "ilsa", to: at(10, 6) })
     assert someone(g, "ilsa").at == at(10, 6) && someone(g, "bran").at == at(1, 1) && log.len() == 8
 }
@@ -61,9 +61,23 @@ test "niewidziany wróg na drodze zatrzymuje, zamiast zdradzić się odmową" {
     let map = "##########\n#........#\n##########"
     let sc = hall(map, at(1, 1), [hero("bran", .Fighter)], [foe("straz", .Skeleton, 7, 1, .Asleep)])
     sc.places[0].dark = true
-    let (g, _) = Game.new(move sc, Setup { seed: 1 })
+    let (g, _) = fresh(sc, Setup { seed: 1 })
     know_all(mut g)
     assert cost(g, "bran", at(7, 1)) == 6
     let log = act_now(mut g, .Move { unit: "bran", to: at(8, 1) })
     assert log.any { r => r.event is .Spotted { .. } } && someone(g, "bran").at == at(5, 1)
+}
+
+test "droga liczy okazyjne ataki także przy tłumie większym niż 64" {
+    let row = "#............#"
+    let map = "##############\n$row\n$row\n$row\n$row\n$row\n$row\n$row\n$row\n##############"
+    let crowd: Vec<Spawn> = [foe("wrog-$i", .Skeleton, (i % 12 + 1).to_i32(), (8 - i / 12).to_i32(), .Asleep) for i in 0..70u64]
+    let (g, _) = fresh(hall(map, at(1, 1), [hero("bran", .Fighter)], move crowd), Setup { seed: 1 })
+    g.state.battle = .Some(Battle { order: [0], acting: true })
+    for i in 1..71u64 { g.state.units[i].stance = .Alert }
+    // Sąsiedzi Brana to ostatnie istoty z listy.
+    g.state.units[0].at = at(5, 2)
+    g.state.units[0].movement = 6
+    let end = g.legal("bran").moves.find { m => m.to == at(5, 1) }
+    assert end is .Some(m) && m.provokes == 3
 }

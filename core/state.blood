@@ -151,6 +151,8 @@ pub struct State {
     pub played: Vec<bool> = []
     /// Rozmowy czekające, aż skończy się bieżąca.
     pub waiting: Vec<u64> = []
+    /// Momenty, które nadeszły w trakcie rozmowy. Silnik szuka ich scen, gdy rozmowa się skończy.
+    pub due: Vec<Moment> = []
     pub candles: i32 = 0
     pub sparks: i32 = 0
     pub level: i32 = 0

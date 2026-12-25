@@ -98,7 +98,6 @@ pub fn reach(w: World, s: State, unit: u64, budget: i32) -> Reach {
     let threats = [s.units[i].at for i in reactors(s, unit, aware)]
     let cost = Vec.filled(n, UNREACHED)
     let provokes = Vec.filled(n, 0i32)
-    let spent = Vec.filled(n, 0u64)
     let prev = Vec.from_fn(n) { i => i }
     let start = g.index(s.units[unit].at)
     cost[start] = 0
@@ -119,20 +118,15 @@ pub fn reach(w: World, s: State, unit: u64, budget: i32) -> Reach {
                 let j = g.index(q)
                 if land.toll[j] == 0 || now + land.toll[j] > budget { continue }
                 if by.x != 0 && by.y != 0 && (land.jam[g.index(Pos { x: q.x, y: p.y })] || land.jam[g.index(Pos { x: p.x, y: q.y })]) { continue }
-                let mask = spent[i]
                 let hits = provokes[i]
                 for k in 0..threats.len() {
-                    if threats[k].dist(p) == 1 && threats[k].dist(q) > 1 && mask >> k & 1 == 0 {
-                        mask |= 1u64 << k
-                        hits += 1
-                    }
+                    if threats[k].dist(p) == 1 && threats[k].dist(q) > 1 && !provoked(g, prev, i, threats[k]) { hits += 1 }
                 }
                 let next = now + land.toll[j]
                 if next < cost[j] || (next == cost[j] && hits < provokes[j]) {
                     if next < cost[j] { buckets[(next % 3).to_u64()].push(j) }
                     cost[j] = next
                     provokes[j] = hits
-                    spent[j] = mask
                     prev[j] = i
                 }
             }
@@ -140,6 +134,16 @@ pub fn reach(w: World, s: State, unit: u64, budget: i32) -> Reach {
         now += 1
     }
     Reach { cost: move cost, provokes: move provokes, stop: move land.stop, prev: move prev }
+}
+
+/// Czy droga do pola `to` już raz wyszła z zasięgu przeciwnika stojącego na `foe`.
+priv fn provoked(g: Grid, prev: Vec<u64>, to: u64, foe: Pos) -> bool {
+    let at = to
+    while prev[at] != at {
+        if foe.dist(g.pos(prev[at])) == 1 && foe.dist(g.pos(at)) > 1 { return true }
+        at = prev[at]
+    }
+    false
 }
 
 /// Najbliższe wolne pole, licząc od `at`: tu staje drużyna po wejściu i przybysz, którego pole jest zajęte.
@@ -198,7 +202,7 @@ pub fn walk(w: World, mut p: Play, unit: u64, tiles: Vec<Pos>, loud: i32) {
         let toll = enter_cost(w, p.state, unit, from, to)
         if toll == 0 || (fight && toll > p.state.units[unit].movement) { break }
         provoke(w, mut p, unit, from, to)
-        if gone(p.state, unit, place) { break }
+        if gone(p.state, unit, place) || p.state.talk is .Some(_) { break }
         p.state.units[unit].at = to
         p.state.units[unit].walked += 1
         if fight { p.state.units[unit].movement -= toll }
@@ -208,17 +212,20 @@ pub fn walk(w: World, mut p: Play, unit: u64, tiles: Vec<Pos>, loud: i32) {
         if look(w, mut p) && party { halt = true }
         if loud > 0 { noise(w, mut p, to, if w.grids[place].tile(to) == .Rubble { loud + 2 } else { loud }) }
         enter_zones(w, mut p, unit, from)
-        if !fight && party && !gone(p.state, unit, place) && p.state.units[unit].walked % STEPS_PER_MOMENT == 0 { moment_passes(w, mut p) }
         if gone(p.state, unit, place) { break }
-        // Rozmowa i początek walki przerywają ruch tak samo jak nowy wróg.
-        halt = halt || p.state.talk is .Some(_) || (!fight && p.state.units.any({ u => u.fighting() }))
-        if alone(p.state, unit) {
+        let talking = p.state.talk is .Some(_)
+        if !fight && party && !talking && p.state.units[unit].walked % STEPS_PER_MOMENT == 0 { moment_passes(w, mut p) }
+        if gone(p.state, unit, place) { break }
+        let free = alone(p.state, unit)
+        if free {
             safe = to
             left = p.state.units[unit].movement
-            if halt { break }
         }
+        // Rozmowa wstrzymuje wszystko od razu, a nowy wróg i początek walki dopiero tam, gdzie da się stanąć.
+        halt = halt || (!fight && p.state.units.any({ u => u.fighting() }))
+        if p.state.talk is .Some(_) || (halt && free) { break }
     }
-    if p.state.place != place || !p.state.units[unit].present || alone(p.state, unit) { return }
+    if p.left(place) || !p.state.units[unit].stands() || alone(p.state, unit) { return }
     // Nikt nie kończy ruchu na cudzym polu: wraca i odzyskuje ruch wydany po drodze.
     let from = p.state.units[unit].at
     p.state.units[unit].at = safe
@@ -255,7 +262,7 @@ priv fn provoke(w: World, mut p: Play, unit: u64, from: Pos, to: Pos) {
     let all = Vec.filled(p.state.units.len(), true)
     let place = p.state.place
     for foe in reactors(p.state, unit, all) {
-        if gone(p.state, unit, place) { return }
+        if gone(p.state, unit, place) || p.state.talk is .Some(_) { return }
         let u = p.state.units[foe]
         if u.at.dist(from) != 1 || u.at.dist(to) <= 1 { continue }
         for attack in u.kind.stats().attacks {
@@ -281,6 +288,6 @@ pub fn enter_zones(w: World, mut p: Play, unit: u64, from: Pos) {
     let place = p.state.place
     let to = p.state.units[unit].at
     for zone in w.scenario.places[place].zones {
-        if zone.contains(to) && !zone.contains(from) && !gone(p.state, unit, place) { happen(w, mut p, .Zone(zone.id.clone())) }
+        if zone.contains(to) && !zone.contains(from) && !gone(p.state, unit, place) { trigger(w, mut p, .Zone(zone.id.clone())) }
     }
 }

@@ -139,8 +139,8 @@ priv fn alert(mut p: Play, foe: u64) {
     p.emit(move event, seen, move line)
 }
 
-/// Rozgląda się po każdej zmianie położenia, światła albo drzwi: światło, mgła, zauważanie i alarm,
-/// a na końcu to, kogo widzi drużyna. Zwraca `true`, gdy drużyna zobaczyła nowego wroga.
+/// Rozgląda się po każdej zmianie położenia, światła albo drzwi: światło, mgła, ukryte rzeczy,
+/// to, kogo widzi drużyna, a na końcu zauważanie i alarm. Zwraca `true`, gdy drużyna zobaczyła nowego wroga.
 pub fn look(w: World, mut p: Play) -> bool {
     relight(w, mut p)
     let here = p.state.place
@@ -152,10 +152,7 @@ pub fn look(w: World, mut p: Play) -> bool {
             p.state.boards[here].explored[i] = true
         }
     }
-    for i in 0..p.state.units.len() {
-        if notices(g, shut, p.state, party, i) { rouse(w, mut p, i) }
-    }
-    track(w, mut p)
+    spot(w, mut p)
     let revealed = false
     for i in 0..p.state.units.len() {
         let u = p.state.units[i]
@@ -174,6 +171,11 @@ pub fn look(w: World, mut p: Play) -> bool {
         }
         p.state.units[i].seen = visible
     }
+    // Dopiero teraz, bo strażnik na widoku rusza do walki na oczach drużyny.
+    for i in 0..p.state.units.len() {
+        if notices(g, shut, p.state, party, i) { rouse(w, mut p, i) }
+    }
+    track(w, mut p)
     revealed
 }
 

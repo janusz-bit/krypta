@@ -11,7 +11,7 @@ priv fn foe_turn(sc: Scenario, unit: str) -> Game {
 }
 
 test "ten sam stan daje tę samą czynność, a każda jest dozwolona" (seed: u64) {
-    let (g, _) = Game.new(crypt(Rng.new(seed.to_u32()), false), Setup { seed: seed.to_u32(), challenge: if seed % 2 == 0 { .Story } else { .Trial } })
+    let (g, _) = fresh(crypt(Rng.new(seed.to_u32()), false), Setup { seed: seed.to_u32(), challenge: if seed % 2 == 0 { .Story } else { .Trial } })
     let _ = run(mut g, .Control { who: "enemies", by: .Agent })
     let dice = Rng.new(1)
     let decided: u64 = 0
@@ -99,8 +99,16 @@ test "z resztką ruchu przed gruzem bot sprintuje" {
     assert choice(g, "daleki") is .Move { to, .. } && to == at(8, 6)
 }
 
-test "podpowiedź i bot liczą wrażliwość: obuch rani szkielet podwójnie" {
-    let (g, _) = Game.new(hall(OPEN, at(5, 3), [hero("ilsa", .Wizard)], [foe("wrog", .SkeletonCaptain, 5, 2, .Asleep)]), Setup { seed: 1 })
+test "bot wybiera słabszy cios, na który cel jest wrażliwy" {
+    // Szkielet w drużynie jest wrażliwy na obuch: tarcza zada mu 10, a mocniejszy topór tylko 9.
+    let g = foe_turn(hall(OPEN, at(5, 3), [hero("kostek", .Skeleton)], [foe("wrog", .SkeletonCaptain, 5, 2, .Alert)]), "wrog")
+    assert choice(g, "wrog") is .Attack { attack, .. } && attack == "shield_bash"
+    let other = foe_turn(hall(OPEN, at(5, 3), [hero("bran", .Fighter)], [foe("wrog", .SkeletonCaptain, 5, 2, .Alert)]), "wrog")
+    assert choice(other, "wrog") is .Attack { attack, .. } && attack == "bone_axe"
+}
+
+test "podpowiedź liczy wrażliwość: obuch rani szkielet podwójnie" {
+    let (g, _) = fresh(hall(OPEN, at(5, 3), [hero("ilsa", .Wizard)], [foe("wrog", .SkeletonCaptain, 5, 2, .Asleep)]), Setup { seed: 1 })
     let deeds = g.legal("ilsa").deeds
     let staff = deeds.find { d => d.action is .Attack { attack, .. } && attack == "quarterstaff" }
     assert staff is .Some(d) && d.preview is .Some(p) && p.damage == 6

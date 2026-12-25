@@ -18,13 +18,15 @@ pub fn Game.path(g: Game, unit: str, to: Pos) -> Vec<Pos> {
 pub fn Game.blast(g: Game, at: Pos) -> Vec<Pos> {
     let s = g.state
     let grid = g.world.grids[s.place]
-    if !grid.contains(at) { return [] }
     let shut = s.shut_doors()
+    if !grid.contains(at) || shut.contains(at) { return [] }
     let explored = s.boards[s.place].explored
     [grid.pos(i) for i in 0..grid.len() if explored[i] && grid.tile(grid.pos(i)) != .Wall && in_blast(grid, shut, SHATTER, at, grid.pos(i))]
 }
 
-/// Wszystko, co może teraz zrobić istota. Gdy to nie jej chwila, czynności zostają na liście z powodem.
+/// Wszystko, co może teraz zrobić istota. Niedostępna czynność zostaje na liście z powodem, także gdy to
+/// nie chwila tej istoty; sprint, odpychanie, pomoc i koniec tury są tylko w walce. Czar i kamyk mają
+/// po jednym wpisie bez względu na liczbę pól. Pytać wolno tylko o istoty, którymi gra pytający.
 pub fn Game.legal(g: Game, unit: str) -> Legal {
     let w = g.world
     let s = g.state
