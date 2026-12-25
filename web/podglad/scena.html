@@ -3,6 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Scena próbna</title>
+<link rel="icon" href="data:,">
 <!--
   Strona próbna sceny: bez serwera gry i bez zasad. Z katalogu głównego repozytorium:
     mkdir -p dist
@@ -11,7 +12,7 @@
   i http://localhost:8080/web/podglad/scena.html. Parametry adresu to nazwy przycisków, np. ?plansza=1&mgla=1&panel=0.
 -->
 <style>
-  :root { --night: #11181a; --stone: #1c2628; --high: #273336; --lit: #344346; --seam: #3b494b; --bone: #eadfc8; --dust: #a9a392; --candle: #e2a24c; }
+  :root { color-scheme: dark; --night: #11181a; --stone: #1c2628; --high: #273336; --lit: #344346; --seam: #3b494b; --bone: #eadfc8; --dust: #a9a392; --candle: #e2a24c; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; overflow: hidden; background: var(--night); color: var(--bone); font: 1rem/1.35 "Alegreya Sans", system-ui, sans-serif; }
   canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
@@ -53,6 +54,7 @@
     ['Mniej ruchu', 'spokoj', 'wybór', ['nie', 'tak']],
     ['Rozmowa', 'rozmowa', 'wybór', ['nie', 'przyciemnij']],
   ];
+  if (innerWidth <= 640) document.querySelector('#panel').open = false;
   const $ = selector => document.querySelector(selector);
   const names = ['Bran', 'Ilsa', 'Mira', 'Wieśniak', 'Szkielet', 'Łucznik', 'Mag', 'Kapitan'].map(name => {
     const label = document.createElement('span');

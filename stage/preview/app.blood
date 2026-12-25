@@ -17,7 +17,7 @@ pub fn app_file(app: u64, name: [u8], bytes: [u8]) -> u32 {
             let full = std.text.from_utf8_slice(name)?
             if s.stage.load(full.replace(".kmod", ""), bytes)? { 1 } else { 0 }
         } catch {
-            _ => 0
+            std.Malformed { .. } | bind.TooLarge { .. } => 0
         }
     }
 }
@@ -50,8 +50,8 @@ pub fn app_touch(app: u64, phase: u32, id: i32, x: f32, y: f32, button: u32, fin
     provide { Page } {
         std.hot.with_box_mut<Show, ()>(app) { mut s =>
             match s.stage.touch(kind, id, x, y, button, finger == 1) {
-                .Hover { x, y } => report(s.stage, x, y, -1),
-                .Tap { x, y, button, .. } => report(s.stage, x, y, button.to_i32()),
+                .Hover { .. } => report(s.stage, x, y, -1),
+                .Tap { .. } => report(s.stage, x, y, button.to_i32()),
                 .Nothing => {}
             }
         }

@@ -181,6 +181,8 @@ fn place_torches(b: Board, things: [Thing]) -> Vec<Cell> {
 }
 
 const QUARTER: f32 = std.f32.HALF_PI
+/// Kafle zachodzą na siebie o włos, bo na styku niektóre karty zostawiają szparę z barwą tła.
+const OVERLAP: f32 = 1.004
 /// Barwa kamiennych rdzeni ścian, sRGB `#637374`.
 const STONE: u32 = 0x637374
 
@@ -203,11 +205,12 @@ fn arrange(b: Board, things: [Thing], fires: [Cell], torches: [Cell], mut out: L
                     out.cover[b.index(c)] = 159
                     wall(b, c, mut copies)
                 }
-                .Rubble => copies.push(Placed { part: PART_RUBBLE, at: ground(x.to_f32(), y.to_f32()).add(vec3(0.0, 0.025, 0.0)), turn: quarter(x, y) }),
+                .Rubble => copies.push(Placed { part: PART_RUBBLE, at: ground(x.to_f32(), y.to_f32()).add(vec3(0.0, 0.025, 0.0)), turn: quarter(x, y), scale: OVERLAP }),
                 .Floor => copies.push(Placed {
                     part: if taken[b.index(c)] { PART_FLOOR } else { floor_part(noise(x, y, 0)) }
                     at: ground(x.to_f32(), y.to_f32())
                     turn: quarter(x, y)
+                    scale: OVERLAP
                 }),
             }
         }

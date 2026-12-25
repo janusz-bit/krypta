@@ -66,7 +66,7 @@ fn Lamps.update(
     l.lantern = l.lantern.lerp(l.lantern_goal, ease(8.0, dt))
     l.power = toward(l.power, l.power_goal, ease(4.0, dt))
     for i in 0u64..LAMPS { l.slots[i].wanted = false }
-    for i in 0u64..l.picked.len() { l.picked[i] = false }
+    for p in mut l.picked { p = false }
     let free: u64 = LAMPS
     if l.power > 0.02 {
         l.want(Source { key: KEY_LANTERN, at: l.lantern, color: linear(0xffc27a).scale(10.6), range: 14.0 }, l.power * flicker(time, 0))
@@ -96,7 +96,8 @@ fn Lamps.update(
             if gap.dot(gap) < 3.0 * TILE * TILE { l.picked[i] = true }
         }
         l.picked[best] = true
-        l.want(s, veil.at(s.key.to_u64()) * flicker(time, s.key))
+        // Zapamiętane pole samo jest ciemne, więc jego pochodnia nie może gasnąć po raz drugi.
+        l.want(s, std.f32.min(veil.at(s.key.to_u64()) * 2.8, 1.0) * flicker(time, s.key))
         free -= 1
     }
     for i in 0u64..LAMPS {

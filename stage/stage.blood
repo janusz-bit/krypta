@@ -11,31 +11,31 @@ pub struct Stage {
     priv fires: Vec<Cell>
     /// Pochodnie na ścianach wybrane przy otwarciu planszy; ruch rzeczy ich nie przenosi.
     priv torches: Vec<Cell>
-    layout: Layout
-    veil: Veil
-    lamps: Lamps
-    marks: Marks
-    effects: Effects
-    actors: Vec<Actor>
-    /// Numer figurki, której trwa tura.
-    acting: str
-    cursor: Option<Cell>
-    parts: Option<krypta.models.Model>
-    rigs: Vec<Option<Rig>>
-    hands: Hands
-    card: Card
-    time: f32
+    priv layout: Layout
+    priv veil: Veil
+    priv lamps: Lamps
+    priv marks: Marks
+    priv effects: Effects
+    priv actors: Vec<Actor>
+    /// `id` figurki, której trwa tura.
+    priv acting: str
+    priv cursor: Option<Cell>
+    priv parts: Option<krypta.models.Model>
+    priv rigs: Vec<Option<Rig>>
+    priv hands: Hands
+    priv card: Card
+    priv time: f32
     /// Czas płomieni; stoi, gdy gracz chce mniej ruchu.
-    flame_time: f32
-    dim: f32
-    dim_goal: f32
-    width: f32
-    height: f32
+    priv flame_time: f32
+    priv dim: f32
+    priv dim_goal: f32
+    priv width: f32
+    priv height: f32
     /// Piksele płótna na piksel CSS.
-    ratio: f32
-    rough: bool
+    priv ratio: f32
+    priv rough: bool
     /// Plansza czeka na ułożenie i wysłanie na kartę.
-    stale: bool
+    priv stale: bool
 }
 
 pub fn Stage.new() -> Stage {
@@ -72,12 +72,7 @@ pub fn Stage.load(mut s: Stage, name: str, bytes: [u8]) -> bool fails { std.Malf
 }
 
 /// Karta zgubiła wszystko (utrata kontekstu WebGL). Następna klatka wyśle całość od nowa.
-pub fn Stage.lose_gpu(mut s: Stage) {
-    s.card.forget()
-    s.stale = true
-    s.veil.stale = true
-    s.marks.stale = true
-}
+pub fn Stage.lose_gpu(mut s: Stage) { s.card.forget() }
 
 /// Rozmiar płótna w pikselach CSS i liczba pikseli obrazu na jeden taki piksel.
 pub fn Stage.resize(mut s: Stage, width: f32, height: f32, ratio: f32) {
@@ -168,7 +163,7 @@ pub fn Stage.enter(mut s: Stage, id: str, cast: Cast, base: Base, x: f32, y: f32
 }
 
 pub fn Stage.leave(mut s: Stage, id: str) {
-    if find(s.actors, id) is .Some(i) { let _ = try s.actors.remove(i) }
+    s.actors.retain { a => a.id != id }
 }
 
 pub fn Stage.move_to(mut s: Stage, id: str, x: f32, y: f32) {

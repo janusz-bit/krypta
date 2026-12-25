@@ -214,8 +214,7 @@ priv fn upload(mut s: Stage) needs { Gpu } {
         Gpu.room(BUFFER_ACTORS, BLOCKS, (s.card.actor_room * ACTOR_FLOATS * 4).to_u32())
     }
     let floats = s.actors.len() * ACTOR_FLOATS
-    while s.card.actors.len() < floats { s.card.actors.push(0.0) }
-    s.card.actors.truncate(floats)
+    if s.card.actors.len() != floats { s.card.actors = Vec.filled(floats, 0.0) }
     for i in 0u64..s.actors.len() { s.actors[i].write(mut s.card.actors, i) }
     if floats > 0 { Gpu.write(BUFFER_ACTORS, s.card.actors) }
 

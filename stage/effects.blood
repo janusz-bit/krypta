@@ -68,12 +68,16 @@ fn Effects.jolt(e: Effects, time: f32) -> krypta.models.Vec3 {
     vec3(std.f32.sin(time * 71.0) * force, std.f32.sin(time * 83.0 + 1.0) * force, std.f32.sin(time * 97.0 + 2.0) * force)
 }
 
-/// Światło ostatniej fali czaru, jeśli jeszcze trwa.
+/// Światło ostatniej fali czaru albo lecącego czaru, jeśli jeszcze trwa.
 fn Effects.flash(e: Effects) -> Option<Source> {
     let last: Option<Wave> = e.waves.get_cloned(e.waves.len().wrapping_sub(1))
     if last is .Some(w) {
         let left = 1.0 - w.age / WAVE_SECONDS
         return .Some(Source { key: KEY_BURST, at: w.at.add(vec3(0.0, 2.4, 0.0)), color: linear(0xffb066).scale(26.0 * left * left), range: 16.0 })
+    }
+    for f in e.flights {
+        let color: u32 = match f.kind { .Fire => 0xffa050, .Cold => 0x8fe0cc, .Arrow | .Pebble => { continue } }
+        return .Some(Source { key: KEY_BURST, at: f.at(f.age), color: linear(color).scale(7.0), range: 8.0 })
     }
     .None
 }
@@ -123,9 +127,10 @@ fn Effects.gather(mut e: Effects, calm: bool) {
             .Arrow | .Pebble => { continue }
         }
         // Ogon to te same położenia sprzed chwili, więc idzie po torze lotu.
-        for i in 0u64..6 {
-            let back = i.to_f32()
-            push_sprite(mut e.sprites, f.at(f.age - back * 0.016), 0.62 - back * 0.08, color, 0.95 - back * 0.14, SPRITE_BOLT, back)
+        for i in 0u64..12 {
+            let back = i.to_f32() / 12.0
+            let kind: f32 = if i == 0 { SPRITE_BOLT } else { SPRITE_HALO }
+            push_sprite(mut e.sprites, f.at(f.age - back * 0.09), 0.62 - back * 0.42, color, 0.9 * (1.0 - back), kind, back)
         }
         push_sprite(mut e.sprites, f.at(f.age), 1.9, color, 0.4, SPRITE_HALO, 0.0)
     }
