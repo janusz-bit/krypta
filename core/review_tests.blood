@@ -273,7 +273,7 @@ test "identyfikatory są poprawne i niepowtarzalne" {
     }
     spoiled([
         "Scena `rozmowa`: powtórzony identyfikator węzła `pytanie`. Każdy musi być inny."
-        "Scena `rozmowa`, węzeł `pytanie`, odpowiedź 0: nieznany węzeł `odpowiedz`. Do wyboru: `pytanie`, `pytanie`."
+        "Scena `rozmowa`, węzeł `pytanie`, odpowiedź 0: nieznany węzeł `odpowiedz`. Do wyboru: `pytanie`."
     ]) { mut s =>
         s.scenes[0].nodes[1].id = "pytanie"
     }

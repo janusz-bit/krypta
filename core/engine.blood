@@ -125,7 +125,7 @@ priv fn launch(w: World, setup: Setup, traced: bool) -> Play fails { Refusal } {
         let place = p.state.place
         trigger(w, mut p, .Start)
         // Po podróży w pierwszej scenie, także na inne wejście, drużyna ma je już za sobą.
-        if !p.left(place) && !p.travelled(0) { trigger(w, mut p, .Enter(w.scenario.places[place].id.clone())) }
+        if !p.left(place) && !p.travelled(0) { arrive_awake(w, mut p) }
     } else {
         prologue(w, mut p, setup.start)
     }
@@ -163,7 +163,12 @@ priv fn prologue(w: World, mut p: Play, start: Vec<Effect>) {
     affect_all(w, mut p, start)
     p.depth -= 1
     p.opening = false
-    trigger(w, mut p, .Enter(w.scenario.places[p.state.place].id.clone()))
+    arrive_awake(w, mut p)
+}
+
+/// Pierwsze wejście. Powalonej drużynie zawoła je dopiero przebudzenie, bo klęska idzie przed momentami (rozdz. 9).
+priv fn arrive_awake(w: World, mut p: Play) {
+    if p.state.standing(w) { trigger(w, mut p, .Enter(w.scenario.places[p.state.place].id.clone())) }
 }
 
 priv fn opening(w: World, setup: Setup) -> State {
