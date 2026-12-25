@@ -1,0 +1,235 @@
+/// Efekty walki, ognia i zegara „Mur pęka”: krótkie, wyraziste, z materiału i powietrza.
+namespace krypta.sound
+
+/// Cios: 4 warianty (do 0,5 s). Świst, uderzenie ciała/tarczy i ugryzienie żelaza.
+priv fn synth_hit(variant: u32, seed: u64) -> Vec<f32> {
+    let v = variant % 4u32
+    let rng = seed
+    let metal_hz: f32 = match v { 0u32 => 325.0, 1u32 => 440.0, 2u32 => 275.0, _ => 515.0 }
+    let body_hz: f32 = match v { 0u32 => 148.0, 1u32 => 176.0, 2u32 => 124.0, _ => 192.0 }
+    let gap_s: f32 = match v { 0u32 => 0.022, 1u32 => 0.012, 2u32 => 0.032, _ => 0.016 }
+    let bright: f32 = match v { 0u32 => 0.58, 1u32 => 0.80, 2u32 => 0.42, _ => 0.72 }
+
+    let dry: Vec<f32> = Vec.filled(frames_of(0.28), 0.0)
+    add_noise_env(mut dry, 0, frames_of(0.05), rng + 1u64, 0.008, 0.018, 620.0, 1280.0, 1.5, .BandPass, 0.34)
+    let hit = frames_of(gap_s)
+    add_thump(mut dry, hit, frames_of(0.16), body_hz, 46.0, 0.016, 0.048, 1.12)
+    add_modal(mut dry, hit, frames_of(0.21), .Metal, metal_hz, 0.96, 0.68, bright, 0.95, rng + 7u64)
+    add_modal(mut dry, hit, frames_of(0.12), .Wood, metal_hz * 0.52, 0.72, 0.75, 0.42, 0.52, rng + 13u64)
+    add_noise_env(mut dry, hit, frames_of(0.045), rng + 19u64, 0.001, 0.012, 1300.0 + 300.0 * v.to_f32(), 480.0, 1.2, .BandPass, 0.56)
+
+    let rev = crypt_reverb()
+    apply_reverb_mono(dry.view_of(), 0.24, mut rev, 0.14)
+}
+
+/// Pudło: puste przecięcie powietrza — wyższe, gładsze i bez ostrego uderzenia.
+priv fn synth_miss(seed: u64) -> Vec<f32> {
+    let rng = seed
+    let dry: Vec<f32> = Vec.filled(frames_of(0.24), 0.0)
+    add_noise_env(mut dry, 0, frames_of(0.18), rng + 5u64, 0.052, 0.048, 520.0, 1850.0, 1.9, .BandPass, 0.85)
+    add_noise_env(mut dry, frames_of(0.025), frames_of(0.17), rng + 11u64, 0.058, 0.046, 1200.0, 2550.0, 2.2, .BandPass, 0.42)
+    let rev = crypt_reverb()
+    apply_reverb_mono(dry.view_of(), 0.16, mut rev, 0.08)
+}
+
+/// Trafienie krytyczne: głębszy wstrząs, podwójny brzęk stali i dłuższy pogłos krypty.
+priv fn synth_crit(seed: u64) -> Vec<f32> {
+    let rng = seed
+    let dry: Vec<f32> = Vec.filled(frames_of(0.40), 0.0)
+    add_noise_env(mut dry, 0, frames_of(0.055), rng + 1u64, 0.009, 0.018, 900.0, 2400.0, 1.6, .BandPass, 0.44)
+    let hit = frames_of(0.016)
+    add_thump(mut dry, hit, frames_of(0.26), 175.0, 34.0, 0.024, 0.095, 1.25)
+    add_modal(mut dry, hit, frames_of(0.36), .Metal, 468.0, 1.0, 0.45, 0.92, 1.0, rng + 7u64)
+    add_modal(mut dry, hit, frames_of(0.34), .Metal, 942.0, 0.88, 0.48, 0.90, 0.72, rng + 13u64)
+    add_noise_env(mut dry, hit, frames_of(0.08), rng + 19u64, 0.001, 0.022, 2200.0, 560.0, 1.1, .BandPass, 0.78)
+    for elem in mut dry {
+        elem = audio.tanh7(elem * 1.25)
+    }
+
+    let rev = crypt_reverb()
+    apply_reverb_mono(dry.view_of(), 0.34, mut rev, 0.24)
+}
+
+/// Strzał: cięciwa z `PluckVoice`, trzask drewnianego łęczyska i syk lotek.
+priv fn synth_arrow_loose(seed: u64) -> Vec<f32> {
+    let rng = seed
+    let len = frames_of(0.24)
+    let dry: Vec<f32> = Vec.filled(len, 0.0)
+    let pluck = audio.PluckVoice.new()
+    pluck.trigger(142.0, 0.85, 0.0, 0.62, 0.24, 0.58, 0.15, rng + 3u64)
+    let fade_start = frames_of(0.18)
+    for i in 0..len {
+        let (l, r) = pluck.step()
+        let g: f32 = if i < fade_start {
+            1.0
+        } else {
+            1.0 - (i - fade_start).to_f32() / (len - fade_start).to_f32()
+        }
+        dry[i] = dry[i] + 0.5 * (l + r) * 0.95 * g
+    }
+    add_modal(mut dry, 0, frames_of(0.085), .Wood, 215.0, 0.86, 0.78, 0.52, 0.85, rng + 7u64)
+    add_noise_env(mut dry, frames_of(0.006), frames_of(0.085), rng + 13u64, 0.004, 0.024, 1500.0, 2800.0, 1.8, .BandPass, 0.36)
+
+    let rev = crypt_reverb()
+    apply_reverb_mono(dry.view_of(), 0.16, mut rev, 0.10)
+}
+
+/// Trafienie strzały: suche, twarde wbicie drzewca w drewno albo tarczę.
+priv fn synth_arrow_hit(seed: u64) -> Vec<f32> {
+    let rng = seed
+    let dry: Vec<f32> = Vec.filled(frames_of(0.22), 0.0)
+    add_thump(mut dry, 0, frames_of(0.08), 145.0, 58.0, 0.009, 0.022, 0.85)
+    add_modal(mut dry, 0, frames_of(0.14), .Wood, 338.0, 0.95, 0.68, 0.68, 1.0, rng + 2u64)
+    add_modal(mut dry, frames_of(0.004), frames_of(0.10), .Wood, 890.0, 0.72, 0.80, 0.75, 0.45, rng + 7u64)
+    add_noise_env(mut dry, 0, frames_of(0.032), rng + 11u64, 0.0008, 0.009, 1950.0, 740.0, 1.7, .BandPass, 0.52)
+
+    let rev = crypt_reverb()
+    apply_reverb_mono(dry.view_of(), 0.20, mut rev, 0.12)
+}
+
+/// Pocisk ognia: gorący wybuch powietrza z trzaskiem żaru.
+priv fn synth_fire_bolt(seed: u64) -> Vec<f32> {
+    let rng = seed
+    let dry: Vec<f32> = Vec.filled(frames_of(0.38), 0.0)
+    add_noise_env(mut dry, 0, frames_of(0.32), rng + 1u64, 0.032, 0.115, 290.0, 1520.0, 1.2, .BandPass, 0.78)
+    add_noise_env(mut dry, frames_of(0.02), frames_of(0.30), rng + 5u64, 0.045, 0.105, 160.0, 380.0, 0.9, .LowPass, 0.62)
+    add_thump(mut dry, frames_of(0.015), frames_of(0.16), 118.0, 48.0, 0.024, 0.060, 0.48)
+    for c in 0..7 {
+        let off = frames_of(0.035 + c.to_f32() * 0.042 + audio.rng_u01(mut rng) * 0.018)
+        add_noise_env(mut dry, off, frames_of(0.012), rng + c * 17u64, 0.0004, 0.0035, 2400.0 + audio.rng_u01(mut rng) * 2600.0, 1400.0, 2.2, .BandPass, 0.48)
+    }
+
+    let rev = crypt_reverb()
+    apply_reverb_mono(dry.view_of(), 0.26, mut rev, 0.18)
+}
+
+/// Roztrzaskanie: potężne pęknięcie i kaskada kamienno-szklanych odłamków.
+priv fn synth_shatter(seed: u64) -> Vec<f32> {
+    let rng = seed
+    let dry: Vec<f32> = Vec.filled(frames_of(0.68), 0.0)
+    add_thump(mut dry, 0, frames_of(0.28), 185.0, 32.0, 0.028, 0.115, 1.22)
+    add_noise_env(mut dry, 0, frames_of(0.18), rng + 3u64, 0.001, 0.058, 2800.0, 640.0, 0.95, .BandPass, 0.92)
+    add_modal(mut dry, 0, frames_of(0.32), .Glass, 620.0, 0.95, 0.42, 0.88, 0.58, rng + 7u64)
+
+    for s in 0..14 {
+        let off_s = 0.012 + s.to_f32() * 0.034 + audio.rng_u01(mut rng) * 0.028
+        let off = frames_of(audio.clamp_f32(off_s, 0.002, 0.56))
+        let f = 980.0 + audio.rng_u01(mut rng) * 3200.0
+        let mat: audio.ModalMaterial = if (s & 1) == 0 { .Glass } else { .Metal }
+        let amp = (0.42 + audio.rng_u01(mut rng) * 0.38) * (1.0 - 0.5 * (s.to_f32() / 14.0))
+        add_modal(mut dry, off, frames_of(0.14), mat, f, 0.72, 0.68, 0.88, amp * 0.52, rng + s * 19u64)
+        add_noise_env(mut dry, off, frames_of(0.018), rng + s * 31u64, 0.0005, 0.006, f * 1.1, f * 0.8, 2.4, .BandPass, amp * 0.36)
+    }
+
+    let rev = crypt_reverb()
+    apply_reverb_mono(dry.view_of(), 0.40, mut rev, 0.34)
+}
+
+/// Zapowiedź kręgu: narastający chłód — powolny oddech mrozu, narastające szkło i sub.
+priv fn synth_circle_telegraph(seed: u64) -> Vec<f32> {
+    let rng = seed
+    let len = frames_of(1.02)
+    let dry: Vec<f32> = Vec.filled(len, 0.0)
+    let bp_l = audio.CytomicSvf.new(190.0, 3.6)
+    let bp_h = audio.CytomicSvf.new(540.0, 4.2)
+    let ph1: f32 = 0.0
+    let ph2: f32 = 0.0
+    for i in 0..len {
+        let u = i.to_f32() / len.to_f32()
+        // Kwadratowe narastanie napięcia z bardzo krótkim ucięciem przed spadkiem kręgu.
+        let env = if u < 0.90 {
+            let v = u / 0.90
+            v * v
+        } else {
+            let v = (1.0 - u) / 0.10
+            v * v
+        }
+        if (i & 31) == 0 {
+            let fc1 = 190.0 * audio.fast_exp2(u * 2.55)
+            let fc2 = 540.0 * audio.fast_exp2(u * 2.35)
+            bp_l.set_params(fc1, 3.4 + u * 2.0)
+            bp_h.set_params(fc2, 4.0 + u * 2.2)
+        }
+        let n = audio.rng_bipolar(mut rng)
+        let wind = bp_l.step(.BandPass, n) * 0.62 + bp_h.step(.BandPass, n) * 0.48
+        let f_sub = 56.0 + 22.0 * u * u
+        let f_ice = 415.0 * audio.fast_exp2(u * 0.55)
+        ph1 = audio.wrap01(ph1 + f_sub / SR_F)
+        ph2 = audio.wrap01(ph2 + f_ice / SR_F)
+        let sub = audio.fast_sin01(ph1) * 0.46
+        let frost = audio.fast_sin01(ph2) * 0.18 + audio.fast_sin01(audio.wrap01(ph2 * 1.498)) * 0.10
+        dry[i] = (wind + sub + frost) * env * 0.85
+    }
+    add_modal(mut dry, frames_of(0.45), frames_of(0.50), .Glass, 660.0, 0.36, 0.30, 0.72, 0.24, rng + 29u64)
+
+    let rev = crypt_reverb()
+    apply_reverb_mono(dry.view_of(), 0.36, mut rev, 0.26)
+}
+
+/// Krąg spada: ciężkie mroźne uderzenie z niskim zejściem i kryształowym rozbłyskiem.
+priv fn synth_circle_drop(seed: u64) -> Vec<f32> {
+    let rng = seed
+    let dry: Vec<f32> = Vec.filled(frames_of(0.50), 0.0)
+    add_thump(mut dry, 0, frames_of(0.36), 215.0, 36.0, 0.025, 0.14, 1.25)
+    add_noise_env(mut dry, 0, frames_of(0.16), rng + 3u64, 0.001, 0.048, 3200.0, 480.0, 1.0, .BandPass, 0.85)
+    add_modal(mut dry, 0, frames_of(0.44), .Bell, 293.66, 0.82, 0.48, 0.65, 0.68, rng + 7u64)
+    add_modal(mut dry, frames_of(0.01), frames_of(0.38), .Glass, 740.0, 0.78, 0.44, 0.86, 0.56, rng + 13u64)
+    add_noise_env(mut dry, frames_of(0.06), frames_of(0.24), rng + 23u64, 0.008, 0.095, 1100.0, 360.0, 1.5, .BandPass, 0.34)
+
+    let rev = crypt_reverb()
+    apply_reverb_mono(dry.view_of(), 0.42, mut rev, 0.34)
+}
+
+/// Zapalenie: iskra krzesiwa i ciepły, wznoszący się buch płomienia z jasnym trzaskiem.
+priv fn synth_ignite(seed: u64) -> Vec<f32> {
+    let rng = seed
+    let dry: Vec<f32> = Vec.filled(frames_of(0.50), 0.0)
+    // Krzesiwo.
+    add_modal(mut dry, 0, frames_of(0.03), .Metal, 3400.0, 0.72, 0.90, 0.92, 0.38, rng + 1u64)
+    // Buch płomienia rosnący od dołu ku górze.
+    add_noise_env(mut dry, frames_of(0.015), frames_of(0.42), rng + 5u64, 0.078, 0.145, 320.0, 2200.0, 1.1, .BandPass, 0.95)
+    add_noise_env(mut dry, frames_of(0.025), frames_of(0.44), rng + 9u64, 0.095, 0.165, 1800.0, 4800.0, 1.6, .BandPass, 0.62)
+    // Trzaski płomienia w ogonie.
+    for c in 0..8 {
+        let off = frames_of(0.09 + c.to_f32() * 0.044 + audio.rng_u01(mut rng) * 0.02)
+        let f = 2600.0 + audio.rng_u01(mut rng) * 3200.0
+        add_noise_env(mut dry, off, frames_of(0.014), rng + c * 17u64, 0.0005, 0.004, f, f * 0.7, 2.4, .BandPass, 0.48)
+    }
+
+    let rev = crypt_reverb()
+    apply_reverb_mono(dry.view_of(), 0.18, mut rev, 0.16)
+}
+
+/// Zgaszenie: zduszony podmuch z gwałtownie opadającym pasmem i krótkim sykiem.
+priv fn synth_snuff(seed: u64) -> Vec<f32> {
+    let rng = seed
+    let dry: Vec<f32> = Vec.filled(frames_of(0.24), 0.0)
+    // Szybkie zduszenie kapturkiem/dłonią: pasmo leci w dół.
+    add_noise_env(mut dry, 0, frames_of(0.14), rng + 3u64, 0.005, 0.036, 980.0, 165.0, 1.4, .LowPass, 1.05)
+    add_thump(mut dry, 0, frames_of(0.07), 165.0, 62.0, 0.011, 0.024, 0.58)
+    add_modal(mut dry, 0, frames_of(0.08), .Wood, 190.0, 0.62, 0.85, 0.28, 0.48, rng + 9u64)
+
+    let rev = crypt_reverb()
+    apply_reverb_mono(dry.view_of(), 0.14, mut rev, 0.10)
+}
+
+/// Zegar „Mur pęka”: głuche, ciężkie uderzenie zza grubego muru i osypujący się pył.
+priv fn synth_wall_crack(seed: u64) -> Vec<f32> {
+    let rng = seed
+    let dry: Vec<f32> = Vec.filled(frames_of(0.68), 0.0)
+    // Główne głuche uderzenie mocno odcięte od góry (brzmi zza kamienia).
+    add_thump(mut dry, 0, frames_of(0.36), 92.0, 32.0, 0.032, 0.145, 1.25)
+    add_modal(mut dry, 0, frames_of(0.34), .Membrane, 54.0, 0.90, 0.45, 0.12, 0.82, rng + 1u64)
+    add_noise_env(mut dry, 0, frames_of(0.24), rng + 5u64, 0.006, 0.095, 210.0, 88.0, 1.1, .LowPass, 0.72)
+    // Drugie ciche drgnięcie i drobny sypki żwir.
+    let echo = frames_of(0.23)
+    add_thump(mut dry, echo, frames_of(0.22), 72.0, 34.0, 0.025, 0.095, 0.48)
+    for g in 0..6 {
+        let off = frames_of(0.18 + g.to_f32() * 0.068 + audio.rng_u01(mut rng) * 0.03)
+        let f = 520.0 + audio.rng_u01(mut rng) * 1100.0
+        add_modal(mut dry, off, frames_of(0.03), .Wood, f, 0.34, 0.90, 0.32, 0.14, rng + g * 19u64)
+    }
+
+    let rev = crypt_reverb()
+    apply_reverb_mono(dry.view_of(), 0.46, mut rev, 0.46)
+}

@@ -1,0 +1,378 @@
+/// Wspólne klocki DSP dla syntezy Krypty: pogłos krypty i kaplicy, filtry, modal,
+/// normalizacja głośności, usuwanie składowej stałej, wygładzanie końców i resampling.
+namespace krypta.sound
+
+priv const SR: u32 = audio.SR
+priv const SR_F: f32 = audio.SR_F32
+priv const SR_D: f64 = audio.SR_F64
+
+priv fn frames_of(sec: f32) -> u64 {
+    let n = (audio.clamp_f32(sec, 0.01, 60.0) * SR_F + 0.5).to_u64()
+    if n < 64 { 64 } else { n }
+}
+
+priv fn seed_for(code: u32, variant: u32) -> u64 {
+    audio.hash_event_seed(0x4B52_5950_5441_0001u64, code, variant)
+}
+
+/// Wspólny pogłos krypty: zimna sklepiona komora z ciemnym wybrzmieniem bez metalicznego dzwonienia.
+priv fn crypt_reverb() -> audio.HouseholderFdnReverb {
+    let rev = audio.HouseholderFdnReverb.new(1.55, 16.0, 0.64)
+    rev.set_size(1.15)
+    rev.set_input_hpf_hz(180.0)
+    rev.set_early_level(0.36)
+    rev.set_lf_damp(1.12, 220.0)
+    rev
+}
+
+/// Mniejszy, cieplejszy pogłos kaplicy nad kryptą.
+priv fn chapel_reverb() -> audio.HouseholderFdnReverb {
+    let rev = audio.HouseholderFdnReverb.new(0.92, 9.0, 0.48)
+    rev.set_size(0.72)
+    rev.set_input_hpf_hz(210.0)
+    rev.set_early_level(0.28)
+    rev
+}
+
+/// Przepuszcza sygnał mono przez podany pogłos (stereo sumowane do mono) z krótkim ogonem.
+priv fn apply_reverb_mono(dry: [f32], wet: f32, mut rev: audio.HouseholderFdnReverb, tail_s: f32) -> Vec<f32> {
+    let dry_n = dry.len()
+    let tail_n = if wet > 0.0 { frames_of(tail_s) } else { 0 }
+    let total = dry_n + tail_n
+    let out: Vec<f32> = Vec.filled(total, 0.0)
+    let w = audio.clamp_f32(wet, 0.0, 1.0)
+    let d_gain = 1.0 - 0.35 * w
+    for i in 0..total {
+        let x = if i < dry_n { dry[i] } else { 0.0 }
+        let (rl, rr) = rev.step(x, x, false)
+        out[i] = x * d_gain + 0.5 * (rl + rr) * w
+    }
+    out
+}
+
+/// Składa rezonator modalny (mono) w zadanym buforze od przesunięcia `offset`.
+priv fn add_modal(
+    mut dst: Vec<f32>,
+    offset: u64,
+    len: u64,
+    mat: audio.ModalMaterial,
+    base_hz: f32,
+    vel: f32,
+    tight: f32,
+    bright: f32,
+    gain: f32,
+    seed: u64,
+) {
+    if offset >= dst.len() || len == 0 { return }
+    let m = audio.ModalVoice.new()
+    m.trigger(mat, base_hz, vel, 0.0, tight, bright, seed)
+    let end = std.num.min(dst.len(), offset + len)
+    for i in offset..end {
+        let (l, r) = m.step(false)
+        dst[i] = dst[i] + 0.5 * (l + r) * gain
+    }
+}
+
+/// Składa filtr szumu z płynnym przemiatanym filtrem SVF i obwiednią wykładniczą.
+priv fn add_noise_env(
+    mut dst: Vec<f32>,
+    offset: u64,
+    len: u64,
+    seed: u64,
+    att_s: f32,
+    dec_s: f32,
+    fc_start: f32,
+    fc_end: f32,
+    q: f32,
+    mode: audio.SvfMode,
+    gain: f32,
+) {
+    if offset >= dst.len() || len == 0 { return }
+    let rng = seed
+    let end = std.num.min(dst.len(), offset + len)
+    let span = (end - offset).to_f32()
+    let att_n = audio.clamp_f32(att_s * SR_F, 8.0, span * 0.95)
+    let dec_tau = audio.clamp_f32(dec_s * SR_F, 16.0, span * 4.0)
+    let svf = audio.CytomicSvf.new(fc_start, q)
+    for k in 0..(end - offset) {
+        let kf = k.to_f32()
+        if (k & 31) == 0 {
+            let u = kf / span
+            let fc = fc_start * audio.fast_exp2(u * std.f32.log2(audio.clamp_f32(fc_end / audio.clamp_f32(fc_start, 20.0, 18000.0), 0.02, 50.0)))
+            svf.set_params(audio.clamp_f32(fc, 25.0, 16000.0), q)
+        }
+        let env = if kf < att_n {
+            kf / att_n
+        } else {
+            audio.fast_exp(-(kf - att_n) / dec_tau)
+        }
+        let n = audio.rng_bipolar(mut rng)
+        dst[offset + k] = dst[offset + k] + svf.step(mode, n) * env * gain
+    }
+}
+
+/// Składa głuche uderzenie z opadaniem częstotliwości (ciało ciosu, but, głaz, mur).
+priv fn add_thump(
+    mut dst: Vec<f32>,
+    offset: u64,
+    len: u64,
+    f_start: f32,
+    f_end: f32,
+    pitch_tau_s: f32,
+    amp_tau_s: f32,
+    gain: f32,
+) {
+    if offset >= dst.len() || len == 0 { return }
+    let end = std.num.min(dst.len(), offset + len)
+    let ph: f32 = 0.0
+    let p_tau = audio.clamp_f32(pitch_tau_s * SR_F, 24.0, 24000.0)
+    let a_tau = audio.clamp_f32(amp_tau_s * SR_F, 48.0, 96000.0)
+    for k in 0..(end - offset) {
+        let kf = k.to_f32()
+        let f = f_end + (f_start - f_end) * audio.fast_exp(-kf / p_tau)
+        ph = audio.wrap01(ph + f / SR_F)
+        let att = if k < 36 { k.to_f32() / 36.0 } else { 1.0 }
+        let env = att * audio.fast_exp(-kf / a_tau)
+        let body = audio.fast_sin01(ph)
+        let warm = audio.tanh7(body * 1.45)
+        dst[offset + k] = dst[offset + k] + warm * env * gain
+    }
+}
+
+/// Składa źródło `src` do `dst` z przesunięciem i wzmocnieniem.
+priv fn mix_into(mut dst: Vec<f32>, src: [f32], offset: u64, gain: f32) {
+    if offset >= dst.len() { return }
+    let n = std.num.min(src.len(), dst.len() - offset)
+    for i in 0..n {
+        dst[offset + i] = dst[offset + i] + src[i] * gain
+    }
+}
+
+/// Filtr górnoprzepustowy 1. rzędu (~16 Hz) usuwający składową stałą z sygnału mono.
+priv fn dc_block_mono(mut s: Vec<f32>) {
+    if s.len() == 0 { return }
+    let pole: f32 = 0.9979
+    let x1: f32 = 0.0
+    let y1: f32 = 0.0
+    for elem in mut s {
+        let x = elem
+        let y = x - x1 + pole * y1
+        x1 = x
+        y1 = audio.denorm_guard(y)
+        elem = y1
+    }
+    let sum: f64 = 0.0
+    for i in 0..s.len() {
+        sum = sum + s[i].to_f64()
+    }
+    let mean = (sum / s.len().to_f64()).to_f32()
+    for elem in mut s {
+        elem = elem - mean
+    }
+}
+
+/// Usuwa średnią składową stałą z obu kanałów stereo z przeplotem (nie psuje szwu pętli).
+priv fn remove_dc_stereo(mut s: Vec<f32>) {
+    let frames = s.len() / 2
+    if frames == 0 { return }
+    let sum_l: f64 = 0.0
+    let sum_r: f64 = 0.0
+    for i in 0..frames {
+        sum_l = sum_l + s[i * 2].to_f64()
+        sum_r = sum_r + s[i * 2 + 1].to_f64()
+    }
+    let ml = (sum_l / frames.to_f64()).to_f32()
+    let mr = (sum_r / frames.to_f64()).to_f32()
+    for i in 0..frames {
+        s[i * 2] = s[i * 2] - ml
+        s[i * 2 + 1] = s[i * 2 + 1] - mr
+    }
+}
+
+/// Gładkie wygaszenie początku i końca (brak trzasku), kończy dokładnie na zerze.
+priv fn apply_fades_mono(mut s: Vec<f32>, fade_in_ms: f32, fade_out_ms: f32) {
+    let n = s.len()
+    if n < 4 { return }
+    let fi = std.num.min(n / 2, (audio.clamp_f32(fade_in_ms, 0.5, 500.0) * 0.001 * SR_F).to_u64())
+    let fo = std.num.min(n / 2, (audio.clamp_f32(fade_out_ms, 1.0, 800.0) * 0.001 * SR_F).to_u64())
+    for i in 0..fi {
+        let u = i.to_f32() / fi.to_f32()
+        let g = u * u * (3.0 - 2.0 * u)
+        s[i] = s[i] * g
+    }
+    for i in 0..fo {
+        let idx = n - 1 - i
+        let u = i.to_f32() / fo.to_f32()
+        let g = u * u * (3.0 - 2.0 * u)
+        s[idx] = s[idx] * g
+    }
+    s[0] = 0.0
+    s[n - 1] = 0.0
+}
+
+priv fn mono_peak_100ms_rms_db(samples: [f32]) -> f32 {
+    let win: u64 = 4800
+    let n = samples.len()
+    if n == 0 { return -120.0 }
+    if n <= win {
+        let s: f64 = 0.0
+        for i in 0..n {
+            let v = samples[i].to_f64()
+            s = s + v * v
+        }
+        return audio.lin_to_db(std.f64.sqrt(s / n.to_f64()))
+    }
+    let acc: f64 = 0.0
+    for i in 0..win {
+        let v = samples[i].to_f64()
+        acc = acc + v * v
+    }
+    let best = acc
+    for i in win..n {
+        let old = samples[i - win].to_f64()
+        let cur = samples[i].to_f64()
+        acc = acc + cur * cur - old * old
+        if acc > best { best = acc }
+    }
+    audio.lin_to_db(std.f64.sqrt(best / win.to_f64()))
+}
+
+priv fn mono_as_stereo(mono: [f32]) -> Vec<f32> {
+    let out: Vec<f32> = Vec.with_capacity(mono.len() * 2)
+    for i in 0..mono.len() {
+        let x = mono[i]
+        out.push(x)
+        out.push(x)
+    }
+    out
+}
+
+/// Resampling sygnału mono z 48 kHz na `out_sr` za pomocą `audio.MonoResampler`.
+priv fn resample_mono(src: [f32], out_sr: u32) -> Vec<f32> {
+    if out_sr == 0u32 || out_sr == SR { return src.to_vec() }
+    let rs = audio.MonoResampler.new(SR, out_sr)
+    let est = audio.resampled_frames(src.len(), SR, out_sr)
+    let out: Vec<f32> = Vec.filled(est + 4, 0.0)
+    let out_s = out.slice_mut(0, out.len())
+    let counts = rs.process(src, mut out_s)
+    let written = counts.written
+    let tail_out: Vec<f32> = Vec.filled(256, 0.0)
+    let tail_s = tail_out.slice_mut(0, tail_out.len())
+    let drained = rs.flush(mut tail_s)
+    let res: Vec<f32> = Vec.with_capacity(written + drained)
+    for i in 0..written { res.push(out[i]) }
+    for i in 0..drained { res.push(tail_out[i]) }
+    let target = if est == 0 { res.len() } else { est }
+    while res.len() > target {
+        res.truncate(res.len() - 1)
+    }
+    if res.len() >= 2 {
+        res[0] = 0.0
+        res[res.len() - 1] = 0.0
+    }
+    res
+}
+
+/// Resampling cyklicznej pętli stereo z 48 kHz na `out_sr` przez `audio.PolyphaseResampler`
+/// z zawinięciem bufora na krawędziach, żeby zachować ciągły szew.
+priv fn resample_stereo_cyclic(src: [f32], out_sr: u32) -> Vec<f32> {
+    if out_sr == 0u32 || out_sr == SR { return src.to_vec() }
+    let in_frames = src.len() / 2
+    if in_frames < 128 { return src.to_vec() }
+    let out_frames = audio.resampled_frames(in_frames, SR, out_sr)
+    let pad: u64 = 128
+    let ext_frames = in_frames + 2 * pad
+    let ext: Vec<f32> = Vec.filled(ext_frames * 2, 0.0)
+    for i in 0..ext_frames {
+        let si = (i + in_frames - pad) % in_frames
+        ext[i * 2] = src[si * 2]
+        ext[i * 2 + 1] = src[si * 2 + 1]
+    }
+    let bank = audio.PolyphaseResampler.new(SR, out_sr)
+    let out_pad = audio.resampled_frames(pad, SR, out_sr)
+    let out: Vec<f32> = Vec.with_capacity(out_frames * 2)
+    for i in 0..out_frames {
+        let (l, r) = bank.sample_stereo(ext.view_of(), 0, ext_frames, out_pad + i)
+        out.push(audio.clamp_f32(l, -1.0, 1.0))
+        out.push(audio.clamp_f32(r, -1.0, 1.0))
+    }
+    out
+}
+
+/// Finalizuje efekt mono: usuwa DC, wygładza końce, wyrównuje głośność, ogranicza szczyt prawdziwy
+/// do `-1.5 dBTP` i dopasowuje do `sample_rate`.
+priv fn finalize_cue(move raw: Vec<f32>, target_db: f32, fade_in_ms: f32, fade_out_ms: f32, sample_rate: u32) -> Vec<f32> {
+    dc_block_mono(mut raw)
+    apply_fades_mono(mut raw, fade_in_ms, fade_out_ms)
+
+    // Przepuszcza przez miękkie nasycenie (jak taśma), żeby krótkie uderzenia nie zbijały głośności przez sam szczyt.
+    let pre_pk: f32 = 0.0
+    for i in 0..raw.len() {
+        let a = raw[i].abs()
+        if a > pre_pk { pre_pk = a }
+    }
+    if pre_pk > 0.05 {
+        let norm = 1.0 / pre_pk
+        let drive: f32 = 1.35
+        for elem in mut raw {
+            elem = audio.tanh7(elem * norm * drive) * pre_pk
+        }
+    }
+
+    let dur_s = raw.len().to_f32() / SR_F
+    let st = mono_as_stereo(raw.view_of())
+    let raw_m = audio.measure_lufs(st.view_of(), SR)
+    let cur_db: f32 = if dur_s >= 0.45 {
+        raw_m.integrated_lufs
+    } else {
+        mono_peak_100ms_rms_db(raw.view_of())
+    }
+    if cur_db <= -100.0 {
+        return if sample_rate == SR || sample_rate == 0u32 { raw } else { resample_mono(raw.view_of(), sample_rate) }
+    }
+
+    let gain_db = audio.clamp_f32(target_db - cur_db, -36.0, 30.0)
+    let gain = audio.db_to_lin(gain_db)
+    let lim_ceil_db: f32 = -1.55
+    let pred_tp_db = raw_m.true_peak_dbtp + gain_db
+
+    let mono_out: Vec<f32> = Vec.with_capacity(raw.len())
+    if pred_tp_db > lim_ceil_db {
+        let ceil_lin = std.f64.pow(10.0, (lim_ceil_db.to_f64() - 0.08) / 20.0)
+        // Przy podniesieniu przez limiter dokładamy lekki zapas, żeby głośność pozostała blisko celu.
+        let boost = audio.clamp_f32(pred_tp_db - lim_ceil_db, 0.0, 4.0) * 0.55
+        let drive_mul = std.f64.pow(10.0, audio.clamp_f32(gain_db + boost, -36.0, 30.0).to_f64() / 20.0)
+        let limited: Vec<f32> = Vec.filled(st.len(), 0.0)
+        audio.apply_true_peak_limiter(st.view_of(), mut limited, SR, drive_mul, ceil_lin)
+        let post = audio.measure_lufs(limited.view_of(), SR)
+        let trim = if post.true_peak_dbtp > -1.52 {
+            audio.db_to_lin(-1.55 - post.true_peak_dbtp)
+        } else {
+            1.0
+        }
+        for i in 0..raw.len() {
+            mono_out.push(audio.clamp_f32(limited[i * 2] * trim, -0.99, 0.99))
+        }
+    } else {
+        for i in 0..raw.len() {
+            mono_out.push(audio.clamp_f32(raw[i] * gain, -0.99, 0.99))
+        }
+    }
+
+    // Usuń ewentualne resztki DC po limiterze i wyrównaj końce do zera.
+    let sum: f64 = 0.0
+    for i in 0..mono_out.len() { sum = sum + mono_out[i].to_f64() }
+    let mean = (sum / mono_out.len().to_f64()).to_f32()
+    for elem in mut mono_out { elem = elem - mean }
+    apply_fades_mono(mut mono_out, 1.5, 6.0)
+    // Bezpieczny zapas na ewentualne drobne przesunięcie DC (tylko gdy blisko progu).
+    if pred_tp_db > lim_ceil_db - 0.15 {
+        let fin_st = mono_as_stereo(mono_out.view_of())
+        let fin_m = audio.measure_lufs(fin_st.view_of(), SR)
+        if fin_m.true_peak_dbtp > -1.52 {
+            let trim = audio.db_to_lin(-1.55 - fin_m.true_peak_dbtp)
+            for elem in mut mono_out { elem = elem * trim }
+        }
+    }
+    if sample_rate == SR || sample_rate == 0u32 { mono_out } else { resample_mono(mono_out.view_of(), sample_rate) }
+}

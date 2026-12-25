@@ -1,0 +1,211 @@
+/// Typy publiczne, stałe akustyczne i wspólne narzędzia DSP dla syntezy Krypty.
+namespace krypta.sound
+
+/// Krótki efekt dźwiękowy. Klient sam decyduje, kiedy go policzyć i zagrać.
+@derive(Copy, Eq, Show)
+pub enum Cue {
+    StepStone
+    StepRubble
+    Hit
+    Miss
+    Crit
+    ArrowLoose
+    ArrowHit
+    FireBolt
+    Shatter
+    CircleTelegraph
+    CircleDrop
+    Shove
+    LockOpen
+    LockGrind
+    Bash
+    Door
+    TombStone
+    Ignite
+    Snuff
+    Fall
+    StandUp
+    DiceRoll
+    DiceLand
+    Spark
+    Remembered
+    Click
+    BattleStart
+    Victory
+    Defeat
+    WallCrack
+}
+
+/// Pętla tła miejsca albo zjawiska (stereo z przeplotem `[L0, R0, L1, R1, ...]`).
+@derive(Copy, Eq, Show)
+pub enum Bed {
+    Chapel
+    Crypt
+    Battle
+    Fire
+}
+
+/// Wszystkie efekty w stałej kolejności (30 pozycji).
+pub fn all_cues() -> Vec<Cue> {
+    [
+        .StepStone, .StepRubble, .Hit, .Miss, .Crit,
+        .ArrowLoose, .ArrowHit, .FireBolt, .Shatter,
+        .CircleTelegraph, .CircleDrop, .Shove,
+        .LockOpen, .LockGrind, .Bash, .Door, .TombStone,
+        .Ignite, .Snuff, .Fall, .StandUp,
+        .DiceRoll, .DiceLand, .Spark, .Remembered,
+        .Click, .BattleStart, .Victory, .Defeat, .WallCrack,
+    ]
+}
+
+/// Wszystkie pętle tła w stałej kolejności (4 pozycje).
+pub fn all_beds() -> Vec<Bed> {
+    [.Chapel, .Crypt, .Battle, .Fire]
+}
+
+/// Krótki angielski klucz pliku dla efektu (bez spacji i polskich znaków).
+pub fn cue_id(cue: Cue) -> str {
+    match cue {
+        .StepStone => "step_stone"
+        .StepRubble => "step_rubble"
+        .Hit => "hit"
+        .Miss => "miss"
+        .Crit => "crit"
+        .ArrowLoose => "arrow_loose"
+        .ArrowHit => "arrow_hit"
+        .FireBolt => "fire_bolt"
+        .Shatter => "shatter"
+        .CircleTelegraph => "circle_telegraph"
+        .CircleDrop => "circle_drop"
+        .Shove => "shove"
+        .LockOpen => "lock_open"
+        .LockGrind => "lock_grind"
+        .Bash => "bash"
+        .Door => "door"
+        .TombStone => "tomb_stone"
+        .Ignite => "ignite"
+        .Snuff => "snuff"
+        .Fall => "fall"
+        .StandUp => "stand_up"
+        .DiceRoll => "dice_roll"
+        .DiceLand => "dice_land"
+        .Spark => "spark"
+        .Remembered => "remembered"
+        .Click => "click"
+        .BattleStart => "battle_start"
+        .Victory => "victory"
+        .Defeat => "defeat"
+        .WallCrack => "wall_crack"
+    }
+}
+
+/// Polska nazwa efektu dla strony odsłuchowej i raportów.
+pub fn cue_label(cue: Cue) -> str {
+    match cue {
+        .StepStone => "Krok po kamieniu"
+        .StepRubble => "Krok po gruzie"
+        .Hit => "Cios"
+        .Miss => "Pudło"
+        .Crit => "Trafienie krytyczne"
+        .ArrowLoose => "Strzał"
+        .ArrowHit => "Trafienie strzały"
+        .FireBolt => "Pocisk ognia"
+        .Shatter => "Roztrzaskanie"
+        .CircleTelegraph => "Zapowiedź kręgu"
+        .CircleDrop => "Krąg spada"
+        .Shove => "Odepchnięcie"
+        .LockOpen => "Zamek ustępuje"
+        .LockGrind => "Zamek zgrzyta"
+        .Bash => "Wyważanie"
+        .Door => "Drzwi"
+        .TombStone => "Kamień grobowca"
+        .Ignite => "Zapalenie"
+        .Snuff => "Zgaszenie"
+        .Fall => "Upadek"
+        .StandUp => "Wstanie"
+        .DiceRoll => "Kość toczy się"
+        .DiceLand => "Kość staje"
+        .Spark => "Iskra"
+        .Remembered => "Bran to zapamięta"
+        .Click => "Przycisk"
+        .BattleStart => "Początek walki"
+        .Victory => "Zwycięstwo"
+        .Defeat => "Klęska"
+        .WallCrack => "Zegar „Mur pęka”"
+    }
+}
+
+/// Krótki angielski klucz pliku dla pętli.
+pub fn bed_id(bed: Bed) -> str {
+    match bed {
+        .Chapel => "bed_chapel"
+        .Crypt => "bed_crypt"
+        .Battle => "bed_battle"
+        .Fire => "bed_fire"
+    }
+}
+
+/// Polska nazwa pętli dla strony odsłuchowej.
+pub fn bed_label(bed: Bed) -> str {
+    match bed {
+        .Chapel => "Kaplica"
+        .Crypt => "Krypta"
+        .Battle => "Walka"
+        .Fire => "Ogień"
+    }
+}
+
+/// Ile osobno strojonych wariantów ma efekt. Kroki i ciosy mają co najmniej 4.
+pub fn cue_variants(cue: Cue) -> u32 {
+    match cue {
+        .StepStone => 4u32
+        .StepRubble => 4u32
+        .Hit => 4u32
+        _ => 1u32
+    }
+}
+
+/// Stabilny numer efektu do wyliczania deterministycznego ziarna.
+priv fn cue_code(cue: Cue) -> u32 {
+    match cue {
+        .StepStone => 1u32
+        .StepRubble => 2u32
+        .Hit => 3u32
+        .Miss => 4u32
+        .Crit => 5u32
+        .ArrowLoose => 6u32
+        .ArrowHit => 7u32
+        .FireBolt => 8u32
+        .Shatter => 9u32
+        .CircleTelegraph => 10u32
+        .CircleDrop => 11u32
+        .Shove => 12u32
+        .LockOpen => 13u32
+        .LockGrind => 14u32
+        .Bash => 15u32
+        .Door => 16u32
+        .TombStone => 17u32
+        .Ignite => 18u32
+        .Snuff => 19u32
+        .Fall => 20u32
+        .StandUp => 21u32
+        .DiceRoll => 22u32
+        .DiceLand => 23u32
+        .Spark => 24u32
+        .Remembered => 25u32
+        .Click => 26u32
+        .BattleStart => 27u32
+        .Victory => 28u32
+        .Defeat => 29u32
+        .WallCrack => 30u32
+    }
+}
+
+priv fn bed_code(bed: Bed) -> u32 {
+    match bed {
+        .Chapel => 101u32
+        .Crypt => 102u32
+        .Battle => 103u32
+        .Fire => 104u32
+    }
+}
