@@ -275,7 +275,8 @@ pub fn walk(w: World, mut p: Play, unit: u64, tiles: Vec<Pos>, loud: i32, led: b
         // Rozmowa wstrzymuje wszystko od razu, a nowy wróg i początek walki dopiero tam, gdzie da się stanąć.
         // Nasłuchujący, który zauważył drużynę, też już nie idzie: walczy od swojej tury.
         halt = halt || (party && met_foe(p, since)) || (calm && p.state.units[unit].fighting()) || (!fight && p.state.units.any({ u => u.fighting() }))
-        if p.state.talk is .Some(_) || (halt && free) { break }
+        // Nie przejdą i Linka kończą ruch od razu, choćby na cudzym polu.
+        if stopped || p.state.talk is .Some(_) || (halt && free) { break }
     }
     // Scena przestawiła wszystkich na inne wejście: tam kończy się droga i nie ma do czego wracać.
     if p.travelled(start) { return false }

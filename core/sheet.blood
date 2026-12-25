@@ -60,7 +60,7 @@ priv fn unit_view(w: World, s: State, i: u64) -> UnitView {
         stance: u.stance, lit: s.boards[s.place].lit[w.grids[s.place].index(u.at)], torch: u.torch, helped: u.helped, by: u.by
         attacks: [AttackView { key: a.id.key(), name: a.id.name(), ranged: a.ranged, range: a.range, long: a.long, dice: a.dice } for a in stats.attacks]
         threat: live_threat(u)
-        intent: if u.read && u.by == .Bot && u.up() && s.battle is .Some(_) { intent(w, s, i) } else { "" }
+        intent: if u.read && u.by == .Bot && s.battle is .Some(_) { intent(w, s, i) } else { "" }
     }
     for hero in w.scenario.heroes {
         if hero.id != u.id { continue }

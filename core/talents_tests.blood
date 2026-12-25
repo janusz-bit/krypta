@@ -530,14 +530,17 @@ test "zamiar nazywa cios, strzał i krąg" {
     assert someone(g, "mag").intent == "zapowie: Zimny krąg"
 }
 
-test "zamiar wroga, który nie widzi drużyny, to szukanie" {
-    let sc = hall("##############\n#...#........#\n#...#........#\n#...+........#\n##############", at(1, 1), [hero("bran", .Fighter)], [foe("wrog", .SkeletonCaptain, 9, 2, .Alert)])
-    sc.places[0].props = []
-    let (g, _) = fresh(sc, Setup { seed: 2 })
-    g.state.units[1].read = true
-    g.state.units[1].lure = .None
+test "zamiar wroga, który nie widzi drużyny, to szukanie, a kto nie walczy, żadnego nie ma" {
+    let sc = hall(OPEN, at(1, 3), [hero("bran", .Fighter)], [foe("wrog", .SkeletonCaptain, 9, 3, .Alert), foe("spi", .Skeleton, 10, 6, .Asleep)])
+    sc.places[0].dark = true
+    let g = duel(sc, "bran")
+    // Bran stoi w ciemności daleko od obu.
+    for u in mut g.state.units { u.read = u.side == .Foes }
+    // Huk początku walki go obudził, więc kładzie go test.
+    g.state.units[2].stance = .Asleep
     let _ = run(mut g, .Control { who: "enemies", by: .Bot })
-    assert g.view(.Director).units[1].intent == "" || g.view(.Director).units[1].intent == "szuka was"
+    let v = g.view(.Director)
+    assert v.units[1].intent == "szuka was" && v.units[2].stance == .Asleep && v.units[2].intent == ""
 }
 
 // --- Z cienia ---------------------------------------------------------------------
@@ -613,7 +616,7 @@ test "w marszu za Mirą o Lekkich stopach hałasuje tylko reszta" {
         // Gdy prowadzi Bran, Mira idzie za nim bezgłośnie.
         assert g.step_noise("bran", at(5, 1), true) == if light { 1 } else { 3 }
         let log = act_now(mut g, .March { unit: "mira", to: at(5, 1) })
-        assert noises(log) == if light { ["1 [3, 1]", "1 [4, 1]", "1 [5, 1]"].clone() } else { ["3 [3, 1]", "5 [4, 1]", "3 [5, 1]"] } || log.count({ r => r.event is .Noise { .. } }) > 0
+        assert noises(log) == if light { ["1 [2, 1]", "3 [3, 1]", "1 [4, 1]", "1 [5, 1]"] } else { ["3 [2, 1]", "5 [3, 1]", "3 [4, 1]", "3 [5, 1]"] }
     }
 }
 
@@ -703,6 +706,21 @@ test "Linka przerywa drogę w połowie, także nasłuchującemu i poza walką, a
         if log.any({ r => r.event is .Tripped { .. } }) { break }
     }
     assert log.any({ r => r.event is .Tripped { .. } }) && someone(g, "kosc").at == at(3, 1) && g.view(.Party).wires.is_empty()
+}
+
+test "linka zatrzymuje także tego, kto przechodzi przez pole, na którym ktoś stoi" {
+    let sc = hall("##########\n#........#\n##########", at(1, 1), [hero("mira", .Rogue)], [foe("kosc", .Skeleton, 6, 1, .Asleep), foe("wojt", .Villager, 5, 1, .Watching)])
+    sc.places[0].dark = true
+    let (g, _) = fresh(sc, Setup { seed: 1 })
+    // Wieśniak stoi na lince, którą drużyna rozciągnęła wcześniej: postronny jej nie zrywa.
+    g.state.boards[0].wires = [at(5, 1)]
+    g.state.units[1].stance = .Wary
+    g.state.units[1].lure = .Some(at(1, 1))
+    let log = act_now(mut g, .Throw { unit: "mira", at: at(1, 1) })
+    // Jeden krok na linkę i powrót, bez drugiego kroku dalej.
+    assert log.any({ r => r.event is .Tripped { .. } }) && log.count({ r => r.event is .Step { unit, .. } && unit == "kosc" }) == 2
+    // Na zajętym polu nie zostaje, więc wraca na ostatnie wolne.
+    assert someone(g, "kosc").at == at(6, 1)
 }
 
 test "Linka wymaga wolnego sąsiedniego pola, a ogień ją przepala" {

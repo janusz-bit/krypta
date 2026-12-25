@@ -218,6 +218,8 @@ priv fn readings(w: World, s: State, unit: u64, mut out: Vec<Deed>) {
 
 /// Co rozpoznany wróg zrobiłby, gdyby teraz zaczynała się jego tura: ta sama decyzja, którą podejmie bot.
 pub fn intent(w: World, s: State, foe: u64) -> str {
+    // Śpiący i czuwający nie mają tury, a nasłuchujący tylko idzie za hałasem.
+    if !s.units[foe].fighting() { return if s.units[foe].up() && s.units[foe].stance == .Wary { "szuka was" } else { "" } }
     let then = s.clone()
     let u = then.units[foe].clone()
     if then.current() != .Some(foe) {
