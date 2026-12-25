@@ -304,6 +304,7 @@
     {"do": {"type": "control", "who": "bran", "by": "agent"}, "expect": [{"type": "no_foes"}], "events": ["controlled"]},
     {"do": {"type": "control", "who": "bran", "by": "bot"}, "refused": "Bohaterem gra człowiek albo agent"},
     {"do": {"type": "control", "who": "nikt", "by": "agent"}, "refused": "Nie ma bohatera `nikt`"},
+    {"do": {"type": "control", "who": "bran", "by": "player"}, "expect": [{"type": "no_foes"}], "events": ["controlled"]},
     {"do": {"type": "control", "who": "enemies", "by": "agent"}, "expect": [{"type": "no_foes"}], "events": ["controlled"]},
     {"do": {"type": "direct", "effects": [{"type": "rouse", "unit": "klatkowy"}]}, "unless": [{"type": "no_foes"}]},
     {"do": {"type": "act", "action": {"type": "end_turn", "unit": "klatkowy"}}, "unless": [{"type": "no_foes"}], "events": ["turn_started"]},
