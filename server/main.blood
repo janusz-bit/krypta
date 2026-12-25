@@ -15,10 +15,24 @@ pub fn server_config(port: u16) -> http.ServerConfig {
     }
 }
 
+/// Numer portu z `KRYPTA_PORT`. Nic, gdy to nie numer od 1 do 65535: serwer pod innym adresem, niż
+/// ktoś prosił, tylko by mylił.
+pub fn port_from(setting: Option<str>) -> Option<u16> {
+    let .Some(text) = setting else { return .Some(DEFAULT_PORT) }
+    let number: u64 = try { std.num.parse_u64(text)? } catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }
+    if number == 0 || number > 65_535 { return .None }
+    .Some(number.to_u16())
+}
+
 pub fn main() -> u8 {
     provide { std.sys.Host } {
+        let setting = std.sys.Env.var("KRYPTA_PORT")
+        let .Some(port) = port_from(setting.clone()) else {
+            std.sys.Stdio.eprintln("Serwer nie działa: KRYPTA_PORT to nie numer portu od 1 do 65535: ${setting ?? ""}")
+            return 1
+        }
         try {
-            serve()?
+            serve(port)?
             0
         } catch {
             std.sys.IoError { path, kind } => {
@@ -33,18 +47,7 @@ pub fn main() -> u8 {
     }
 }
 
-priv fn serve() needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.sys.Signals, std.sys.Random } fails { std.sys.IoError, http.RouteConflict } {
-    let port = match std.sys.Env.var("KRYPTA_PORT") {
-        .Some(text) => try {
-            std.num.parse_u64(text)?.to_u16()
-        } catch {
-            _ => {
-                std.sys.Stdio.eprintln("KRYPTA_PORT to nie numer portu: $text")
-                DEFAULT_PORT
-            }
-        }
-        .None => DEFAULT_PORT
-    }
+priv fn serve(port: u16) needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.sys.Signals, std.sys.Random } fails { std.sys.IoError, http.RouteConflict } {
     let root: str = std.sys.Env.var("KRYPTA_ROOT") ?? "."
     let signals = std.sys.Signals.open([.Int, .Term])?
     defer signals.close() ?? ()

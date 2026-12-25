@@ -170,3 +170,10 @@ test "zły JSON dostaje odpowiedź, która mówi, co poprawić" {
         assert note.status == 202 && note.body == ""
     }
 }
+
+test "KRYPTA_PORT przyjmuje tylko prawdziwy numer portu" {
+    assert port_from(.None) == .Some(8787)
+    assert port_from(.Some("9000")) == .Some(9000)
+    assert port_from(.Some("65535")) == .Some(65535)
+    for bad in ["0", "65536", "70000", "abc", "", "-1", "99999999999999999999"] { assert port_from(.Some(bad.clone())) == .None }
+}
