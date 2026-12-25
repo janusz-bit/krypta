@@ -126,25 +126,25 @@ pub enum PropKind {
 @std.Json(deny_unknown_fields)
 pub struct PropSpec {
     /// Identyfikator.
-    @Described(most: 60) pub id: str
+    @Described(least: 1, most: 60) pub id: str
     /// Rodzaj.
     pub kind: PropKind
     /// Pole.
     pub at: Pos
     /// Nazwa dla gracza; pusta to domyślna dla rodzaju.
     @std.Json(omit_empty) @Described(most: 60) pub name: str = ""
-    /// Znicz pali się od początku.
-    pub lit: bool = false
+    /// Pali się od początku.
+    @Described(kinds: "brazier") pub lit: bool = false
     /// Otwarte od początku.
-    pub open: bool = false
+    @Described(kinds: "door chest tomb") pub open: bool = false
     /// Próg zamka; 0 to brak zamka.
-    @Described(min: 0, max: 30) pub lock: i32 = 0
-    /// Czujność potrzebna, żeby zauważyć rzecz; 0 to jawna. Nie dla skrzyń, beczki, oliwy, pajęczyny i znicza.
-    @Described(min: 0, max: 30) pub hidden: i32 = 0
-    /// Schody: miejsce, do którego prowadzą.
-    @std.Json(omit_empty) @Described(refers: .Place) pub to: str = ""
-    /// Schody: wejście w tamtym miejscu.
-    @std.Json(omit_empty) @Described(refers: .Entry) pub entry: str = ""
+    @Described(kinds: "door chest tomb", min: 0, max: 30) pub lock: i32 = 0
+    /// Próg ukrycia: bohater zauważa rzecz z bliska, gdy 10 + czujność ≥ `hidden` (bohaterowie mają +1..+3, więc sami nie zauważą nic powyżej 13); 0 to jawna.
+    @Described(kinds: "door chest tomb stairs lever altar inscription", min: 0, max: 30) pub hidden: i32 = 0
+    /// Miejsce, do którego prowadzą schody.
+    @std.Json(omit_empty) @Described(refers: .Place, kinds: "stairs") pub to: str = ""
+    /// Wejście w tamtym miejscu.
+    @std.Json(omit_empty) @Described(refers: .Entry, kinds: "stairs") pub entry: str = ""
 }
 
 /// Istota inna niż bohater.
@@ -152,7 +152,7 @@ pub struct PropSpec {
 @std.Json(deny_unknown_fields)
 pub struct Spawn {
     /// Identyfikator, inny niż u każdej istoty i rzeczy.
-    @Described(most: 60) pub id: str
+    @Described(least: 1, most: 60) pub id: str
     /// Rodzaj.
     pub kind: Kind
     /// Imię; puste to nazwa rodzaju.
@@ -170,7 +170,7 @@ pub struct Spawn {
 @std.Json(deny_unknown_fields)
 pub struct Zone {
     /// Identyfikator.
-    @Described(most: 60) pub id: str
+    @Described(least: 1, most: 60) pub id: str
     /// Lewy górny róg.
     pub at: Pos
     /// Szerokość i wysokość `[w, h]`, co najmniej 1.
@@ -186,7 +186,7 @@ pub fn Zone.contains(z: Zone, p: Pos) -> bool {
 @std.Json(deny_unknown_fields)
 pub struct Entry {
     /// Identyfikator.
-    @Described(most: 60) pub id: str
+    @Described(least: 1, most: 60) pub id: str
     /// Pole.
     pub at: Pos
 }
@@ -196,17 +196,17 @@ pub struct Entry {
 @std.Json(deny_unknown_fields)
 pub struct Place {
     /// Identyfikator.
-    @Described(most: 60) pub id: str
+    @Described(least: 1, most: 60) pub id: str
     /// Nazwa dla gracza, niepusta.
-    @Described(most: 60) pub name: str
+    @Described(least: 1, most: 60) pub name: str
     /// Równe wiersze od góry, 8-32 na 8-32: `#` ściana, `.` podłoga, `~` gruz, `o` skrzynie, `%` oliwa, `+` drzwi, `*` palący się znicz.
-    @Described(most: 32) pub map: Vec<str>
+    @Described(least: 8, most: 32) pub map: Vec<str>
     /// Kaplica, obóz: tu się nocuje i wybiera talenty.
     pub safe: bool = false
     /// Widać tylko to, co oświetlają pochodnie, znicze i ogień.
     pub dark: bool = false
-    /// Wejścia, co najmniej jedno; pierwsze jest domyślne.
-    pub entries: Vec<Entry>
+    /// Wejścia; pierwsze jest domyślne.
+    @Described(least: 1) pub entries: Vec<Entry>
     /// Rzeczy; razem ze znakami mapy do 64.
     @std.Json(omit_empty) @Described(most: 64) pub props: Vec<PropSpec> = []
     /// Istoty.
@@ -220,7 +220,7 @@ pub struct Place {
 @std.Json(deny_unknown_fields)
 pub struct Value {
     /// Identyfikator.
-    @Described(most: 60) pub id: str
+    @Described(least: 1, most: 60) pub id: str
     /// Nazwa dla gracza.
     @Described(most: 60) pub name: str
 }
@@ -230,11 +230,11 @@ pub struct Value {
 @std.Json(deny_unknown_fields)
 pub struct HeroSpec {
     /// Identyfikator.
-    @Described(most: 60) pub id: str
+    @Described(least: 1, most: 60) pub id: str
     /// Rodzaj.
     pub kind: Kind
     /// Imię, niepuste.
-    @Described(most: 60) pub name: str
+    @Described(least: 1, most: 60) pub name: str
     /// Wartość, której bohater broni; pusta w misji bez sporu.
     @std.Json(omit_empty) @Described(refers: .Value) pub value: str = ""
     /// Jedno zdanie o tym, kim jest.
@@ -250,7 +250,7 @@ pub enum Cond {
     /// Fakt w podanym zakresie; bez zakresu różny od zera.
     Fact {
         /// Nazwa faktu.
-        @Described(refers: .Fact, most: 60) id: str
+        @Described(refers: .Fact, least: 1, most: 60) id: str
         /// Najmniej tyle.
         @std.Json(omit_empty) at_least: Option<i32> = .None
         /// Najwyżej tyle.
@@ -316,21 +316,21 @@ pub enum Effect {
     /// Kwestia bez wyborów.
     Say {
         /// Istota albo dowolna nazwa, np. `Narrator`.
-        @Described(refers: .Speaker, most: 60) who: str
+        @Described(refers: .Unit, open: true, most: 60) who: str
         /// Treść.
         @Described(most: 400) text: str
     }
     /// Ustawia fakt.
     Set {
         /// Nazwa faktu.
-        @Described(most: 60) fact: str
+        @Described(refers: .Fact, open: true, least: 1, most: 60) fact: str
         /// Wartość.
         value: i32 = 1
     }
     /// Zmienia fakt.
     Add {
         /// Nazwa faktu.
-        @Described(most: 60) fact: str
+        @Described(refers: .Fact, open: true, least: 1, most: 60) fact: str
         /// O ile; może być ujemne.
         by: i32 = 1
     }
@@ -358,7 +358,7 @@ pub enum Effect {
     /// Usuwa istotę, nie bohatera.
     Remove {
         /// Kto.
-        @Described(refers: .Unit) unit: str
+        @Described(refers: .Npc) unit: str
     }
     /// Wróg odstępuje od walki.
     StandDown {
@@ -405,14 +405,14 @@ pub enum Effect {
     /// Zapala albo gasi znicz w bieżącym miejscu.
     Light {
         /// Znicz.
-        @Described(refers: .Prop) prop: str
+        @Described(refers: .Prop, kinds: "brazier") prop: str
         /// Zapalić.
         lit: bool = true
     }
     /// Otwiera albo zamyka drzwi, skrzynię, grobowiec w bieżącym miejscu.
     Open {
         /// Rzecz.
-        @Described(refers: .Prop) prop: str
+        @Described(refers: .Prop, kinds: "door chest tomb") prop: str
         /// Otworzyć.
         open: bool = true
     }
@@ -421,7 +421,7 @@ pub enum Effect {
         /// Rzecz.
         @Described(refers: .Prop) prop: str
     }
-    /// Podpala pole.
+    /// Podpala palną rzecz na polu; gdzie nic się nie pali, nie robi nic.
     Ignite {
         /// Pole.
         at: Pos
@@ -519,7 +519,7 @@ pub enum Moment {
         /// Zegar.
         @Described(refers: .Clock) clock: str
     }
-    /// Wszyscy bohaterowie leżą; bez takiej sceny budzą się w bezpiecznym miejscu.
+    /// Wszyscy bohaterowie leżą; gdy scena nie ma `travel` ani `finish`, budzą się w bezpiecznym miejscu.
     PartyDown
 }
 
@@ -536,7 +536,7 @@ pub fn Moment.local(m: Moment) -> bool {
 @std.Json(deny_unknown_fields)
 pub struct Line {
     /// Istota albo dowolna nazwa, np. `Narrator`.
-    @Described(refers: .Speaker, most: 60) pub who: str
+    @Described(refers: .Unit, open: true, most: 60) pub who: str
     /// Treść.
     @Described(most: 400) pub text: str
     /// Tylko gdy wszystkie prawdziwe.
@@ -626,7 +626,7 @@ pub struct Choice {
 @std.Json(deny_unknown_fields)
 pub struct Node {
     /// Identyfikator w scenie.
-    @Described(most: 60) pub id: str
+    @Described(least: 1, most: 60) pub id: str
     /// Kwestie.
     pub say: Vec<Line>
     /// Odpowiedzi; bez nich rozmowa idzie do `next` albo się kończy.
@@ -642,7 +642,7 @@ pub struct Node {
 @std.Json(deny_unknown_fields)
 pub struct Scene {
     /// Identyfikator.
-    @Described(most: 60) pub id: str
+    @Described(least: 1, most: 60) pub id: str
     /// Kiedy gra ją sprawdza.
     pub on: Moment
     /// Rusza, gdy wszystkie prawdziwe.
@@ -664,7 +664,7 @@ pub struct Scene {
 @std.Json(deny_unknown_fields)
 pub struct Goal {
     /// Identyfikator.
-    @Described(most: 60) pub id: str
+    @Described(least: 1, most: 60) pub id: str
     /// Treść na pasku.
     @Described(most: 120) pub text: str
     /// Spełnia się sam, gdy zajdą wszystkie; pusta lista czeka na `finish_goal`.
@@ -676,7 +676,7 @@ pub struct Goal {
 @std.Json(deny_unknown_fields)
 pub struct Clock {
     /// Identyfikator.
-    @Described(most: 60) pub id: str
+    @Described(least: 1, most: 60) pub id: str
     /// Nazwa dla gracza.
     @Described(most: 60) pub name: str
     /// Ile kresek do zapełnienia.
@@ -702,7 +702,7 @@ pub struct Epilogue {
 @std.Json(deny_unknown_fields)
 pub struct Ending {
     /// Identyfikator.
-    @Described(most: 60) pub id: str
+    @Described(least: 1, most: 60) pub id: str
     /// Tytuł.
     @Described(most: 60) pub title: str
     /// Epilog.
@@ -714,17 +714,17 @@ pub struct Ending {
 @std.Json(deny_unknown_fields)
 pub struct Scenario {
     /// Nazwa pliku bez `.json`: a-z, 0-9 i myślniki.
-    @Described(most: 60) pub id: str
+    @Described(least: 1, most: 60) pub id: str
     /// Tytuł w menu, niepusty.
-    @Described(most: 60) pub title: str
+    @Described(least: 1, most: 60) pub title: str
     /// Wprowadzenie, 1-3 zdania.
     @Described(most: 600) pub intro: str
     /// Wartości, o które spiera się drużyna.
     @std.Json(omit_empty) pub values: Vec<Value> = []
     /// Drużyna, 1-4; ktoś musi być od początku.
-    @Described(most: 4) pub heroes: Vec<HeroSpec>
+    @Described(least: 1, most: 4) pub heroes: Vec<HeroSpec>
     /// Miejsca, 1-12; gra zaczyna się w pierwszym.
-    @Described(most: 12) pub places: Vec<Place>
+    @Described(least: 1, most: 12) pub places: Vec<Place>
     /// Sceny, sprawdzane po kolei.
     @std.Json(omit_empty) @Described(most: 200) pub scenes: Vec<Scene> = []
     /// Cele od początku.

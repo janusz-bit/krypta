@@ -1013,3 +1013,25 @@ test "mistrz gry nie liczy na mapie schodów, których już nie ma" {
     let after = g.view(.Director).stops.find { s => s.place == "krypta" }
     assert after is .Some(s) && s.depth == 2
 }
+
+test "rodzaj rzeczy mówi, co robi na mapie" {
+    // Chwile ognia, pole, osłona, wzrok, światło i czasowniki ze wszystkich stanów, wypisane z zasad.
+    let table: Vec<(PropKind, u8, bool, bool, bool, bool, Vec<Verb>)> = [
+        (.Crates, 3, true, true, false, false, [.Push, .Light])
+        (.Barrel, 1, true, true, false, false, [.Push, .Light])
+        (.Oil, 2, false, false, false, false, [.Light])
+        (.Web, 1, false, false, false, false, [.Light])
+        (.Door, 3, true, false, true, false, [.Open, .Light, .Unlock, .Bash, .Close])
+        (.Brazier, 0, true, false, false, true, [.Light, .Snuff])
+        (.Chest, 0, true, false, false, false, [.Open, .Unlock, .Bash, .Close])
+        (.Tomb, 0, true, false, false, false, [.Push])
+        (.Lever, 0, false, false, false, false, [.Pull])
+        (.Altar, 0, true, false, false, false, [.Search])
+        (.Inscription, 0, false, false, false, false, [.Read])
+        (.Stairs, 0, false, false, false, false, [.Go])
+    ]
+    for (kind, fuel, solid, covers, blind, lights, verbs) in table {
+        let t = kind.traits()
+        assert "$kind ${t.fuel} ${t.solid} ${t.covers} ${t.blocks_sight} ${t.lights} ${t.verbs}" == "$kind $fuel $solid $covers $blind $lights $verbs"
+    }
+}

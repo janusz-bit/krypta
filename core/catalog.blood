@@ -12,7 +12,7 @@ pub struct Dice { pub count: i32, pub sides: i32, pub bonus: i32 = 0 }
 
 pub fn Dice.average(d: Dice) -> i32 { d.count * (d.sides + 1) / 2 + d.bonus }
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, std.Variants)
 pub enum AttackId {
     Longsword, Javelin, FireBolt, Quarterstaff, Dagger, ThrownKnife, Fists, Stone
     Shortsword, Shortbow, BoneChill, BoneStaff, BoneAxe, ShieldBash

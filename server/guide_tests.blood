@@ -52,8 +52,8 @@ test "granice, domyślne i listy stoją przy swoich polach" {
     let text = page("scenario")
     let root = chapter(text, "Scenario")
     assert line_of(root, "candles? ").contains("0..20") && line_of(root, "candles? ").contains("=3")
-    assert line_of(root, "heroes ").contains("[HeroSpec]") && line_of(root, "heroes ").contains("≤4")
-    assert line_of(root, "title ").contains("≤60")
+    assert line_of(root, "heroes ").contains("[HeroSpec]") && line_of(root, "heroes ").contains("1..4")
+    assert line_of(root, "title ").contains("1..60")
     assert line_of(chapter(text, "HeroSpec"), "value? ").contains("→value")
     assert line_of(chapter(text, "Effect"), "- noise{").contains("1..12")
 }
@@ -110,6 +110,7 @@ test "katalog podaje liczby każdej istoty i każdej rzeczy, i talenty" {
             if line.contains("zajmuje pole") != traits.solid { wrong.push("${v.tag}: pole") }
             if line.contains("daje osłonę") != traits.covers { wrong.push("${v.tag}: osłona") }
             if line.contains("zasłania") != traits.blocks_sight { wrong.push("${v.tag}: wzrok") }
+            if line.contains("świeci") != traits.lights { wrong.push("${v.tag}: światło") }
         } catch { e => wrong.push(e.format()) }
     }
     for v in (book.find("Talent") ?? krypta.core.TypeDoc { name: "", doc: "", fields: [], variants: [] }).variants {
@@ -124,7 +125,105 @@ test "katalog podaje liczby każdej istoty i każdej rzeczy, i talenty" {
 test "zasady mówią o wszystkim, co autor musi wiedzieć o starciu" {
     let text = page("rules")
     for part in ["## Próba", "## Światło", "## Hałas", "## Ogień", "## Zapasy", "## Boty", "## Walka"] { assert "$part ${text.contains(part)}" == "$part true" }
-    assert text.contains("Roztrzaskanie ${krypta.core.SHATTER.loud}")
+    // Każda liczba stoi przy tym, czego dotyczy, i pochodzi z rdzenia.
+    let said: Vec<str> = [
+        "Brak najwyżej ${krypta.core.COST_MARGIN} to", "najwyżej ${krypta.core.MAX_SPARKS},", "premią co najmniej +${krypta.core.HELPER_SKILL}"
+        "do ${krypta.core.HELPER_RANGE} pól", "daje +${krypta.core.ASSIST},", "wrogów do ${krypta.core.ALARM} pól", "przez ${krypta.core.TRAIL_ROUNDS} rundy"
+        "(-${krypta.core.WOUND_COST} do maksimum PW", "bohatera (${krypta.core.TORCH_LIGHT} pól)", "znicz (${krypta.core.BRAZIER_LIGHT}), ogień (${krypta.core.FIRE_LIGHT})"
+        "do ${krypta.core.NEAR} pól widać", "w świetle do ${krypta.core.NOTICE} pól", "w ciemności do ${krypta.core.NEAR}", "sam z ${krypta.core.SPOT_RANGE} pól"
+        "(+${krypta.core.MUFFLE} za ścianą", "do ${krypta.core.PROWL} pól na chwilę", "krok ${krypta.core.STEP_NOISE},", "drużyna razem ${krypta.core.PARTY_NOISE},"
+        "gruz +${krypta.core.RUBBLE_NOISE},", "dźwignia ${krypta.core.DOOR_NOISE},", "zły zamek ${krypta.core.LOCK_NOISE},", "(rzut do ${krypta.core.STONE_RANGE} pól) ${krypta.core.STONE_NOISE},"
+        "płyta ${krypta.core.PUSH_NOISE},", "strzał ${krypta.core.SHOT_NOISE},", "wręcz ${krypta.core.MELEE_NOISE},", "wyważanie ${krypta.core.BASH_NOISE},"
+        "początek walki ${krypta.core.BATTLE_NOISE},", "Roztrzaskanie ${krypta.core.SHATTER.loud}.", "dostaje ${krypta.core.BURN.count}k${krypta.core.BURN.sides};", "albo ${krypta.core.STEPS_PER_MOMENT} kroków"
+        "dodaje ${krypta.core.SNEAK.count}k${krypta.core.SNEAK.sides} celowi"
+    ]
+    for m in krypta.core.edge_list() { said.push("${m.text} ${if m.by > 0 { "+" } else { "" }}${m.by}") }
+    let wits: Vec<i32> = []
+    for kind in krypta.core.ALL_KINDS { if kind.stats().side == .Party { wits.push(kind.stats().skills.wits) } }
+    wits.sort()
+    said.push("czujność od +${wits[0]} do +${wits[wits.len() - 1]}")
+    said.push("`hidden` powyżej ${10 + wits[wits.len() - 1]}")
+    let missing: Vec<str> = [phrase.clone() for phrase in said if !text.contains(phrase)]
+    assert "$missing" == "[]"
+}
+
+test "format nazywa rzeczy ze znaków mapy tak jak gra" {
+    let text = page("scenario")
+    let row = "\"........\""
+    let rows = std.text.join([row.clone() for _ in 0..7], ",")
+    let json = "{\"id\":\"z\",\"title\":\"z\",\"intro\":\"\",\"heroes\":[{\"id\":\"bran\",\"kind\":\"fighter\",\"name\":\"B\"}],\"places\":[{\"id\":\"p\",\"name\":\"P\",\"map\":[\".o%+*...\",$rows],\"entries\":[{\"id\":\"a\",\"at\":[1,2]}]}]}"
+    let scenario: krypta.core.Scenario = std.json.decode(json)?
+    let (game, _) = krypta.core.Game.new(move scenario, krypta.core.Setup { seed: 1 })?
+    let things = game.view(.Director).things
+    assert things.len() == 4
+    for t in things {
+        let prefix = t.id.split("-")[0].clone()
+        assert "$prefix ${text.contains("`$prefix-x-y`")}" == "$prefix true"
+    }
+}
+
+priv fn refers_word(r: krypta.core.Refers) -> str {
+    match r {
+        .Nothing => "", .Unit => "unit", .Npc => "npc", .Hero => "hero", .Foe => "foe", .Target => "target", .Controlled => "controlled"
+        .Prop => "prop", .Zone => "zone", .Place => "place", .Entry => "entry", .Scene => "scene", .Node => "node", .Goal => "goal"
+        .Clock => "clock", .Ending => "ending", .Value => "value", .Fact => "fact", .Attack => "attack"
+    }
+}
+
+/// Co musi stać w wierszu pola: rodzaj, granice, domyślna i rodzaje rzeczy.
+priv fn expected_marks(f: krypta.core.FieldDoc) -> Vec<str> {
+    let out: Vec<str> = []
+    if f.refers != .Nothing { out.push("→${refers_word(f.refers)}${if f.open { "+" } else { "" }}") }
+    let low: Option<i64> = f.min
+    let high: Option<i64> = f.max
+    if f.least is .Some(n) { low = .Some(n.to_i64()) }
+    if f.most is .Some(n) { high = .Some(n.to_i64()) }
+    match (low, high) {
+        (.Some(l), .Some(h)) => out.push("$l..$h")
+        (.Some(l), .None) => out.push("≥$l")
+        (.None, .Some(h)) => out.push("≤$h")
+        (.None, .None) => {}
+    }
+    let unsaid: Vec<str> = ["", "\"\"", "[]", "null", "false"]
+    if !unsaid.contains(f.default) { out.push("=${f.default.replace("\"", "")}") }
+    if !f.kinds.is_empty() { out.push("tylko:${std.text.join(f.kinds, ",")}") }
+    out
+}
+
+/// Opis jednego pola w wierszu rekordu albo wewnątrz `{…}` wariantu.
+priv fn field_text(part: str, t: krypta.core.TypeDoc, tag: str, key: str) -> str {
+    if !t.tagged() {
+        let plain = line_of(part, "$key ")
+        return if plain.is_empty() { line_of(part, "$key? ") } else { move plain }
+    }
+    let line = line_of(part, "- $tag{")
+    let from = (line.find("{") catch { NotFound => line.len() }) + 1
+    let to = line.find("} —") catch { NotFound => line.len() }
+    if from > to { return "" }
+    let inside = line[from..to].clone()
+    for piece in inside.split(", ") { if piece.starts_with("$key ") || piece.starts_with("$key? ") { return piece.clone() } }
+    ""
+}
+
+test "każde pole ma przy sobie granice, domyślną, listę i rodzaje z księgi" {
+    let book = krypta.core.Book.game()
+    let text = page("scenario")
+    let wrong: Vec<str> = []
+    for name in book.reachable("Scenario") {
+        let t = book.find(name) ?? krypta.core.TypeDoc { name: "", doc: "", fields: [], variants: [] }
+        let part = chapter(text, name)
+        let groups: Vec<(str, Vec<krypta.core.FieldDoc>)> = [("", t.fields.clone())]
+        for v in t.variants { groups.push((v.tag.clone(), v.fields.clone())) }
+        for (tag, fields) in groups {
+            for f in fields {
+                let found = field_text(part, t, tag, f.key)
+                // Opis po kresce mówi słowami, więc znaki liczą się tylko przed nią.
+                let head = found[0..found.find(" — ") catch { NotFound => found.len() }].clone()
+                for mark in expected_marks(f) { if !head.contains(mark) { wrong.push("$name $tag.${f.key}: brak `$mark` w `$head`") } }
+            }
+        }
+    }
+    assert "$wrong" == "[]"
 }
 
 /// Wartości w cudzysłowach, rozdzielone przecinkami: tak stoją w `enum` schematu.
@@ -155,6 +254,24 @@ test "schemat act zna każdą czynność, pole, czasownik i talent" {
             assert "$name ${list.contains(quoted([v.tag.clone() for v in t.variants]))}" == "$name true"
         }
         assert list.contains(quoted(["scenario", "catalog", "rules", "example"]))
+        let action = book.find("Action") ?? krypta.core.TypeDoc { name: "", doc: "", fields: [], variants: [] }
+        for v in action.variants {
+            for f in v.fields {
+                // Pole, które w wariantach znaczy co innego, nie ma typu w schemacie.
+                let mixed = action.variants.any { other => other.fields.any({ g => g.key == f.key && g.form != f.form }) }
+                let kind = match f.form {
+                    .Number => "\"type\":\"integer\""
+                    .Flag => "\"type\":\"boolean\""
+                    .Tile => "\"type\":\"array\",\"items\":{\"type\":\"integer\"}"
+                    .Text | .Named(_) => "\"type\":\"string\""
+                }
+                let head = "\"${f.key}\":{${if mixed { "\"description\"" } else { kind }}"
+                assert "${v.tag}.${f.key} ${act.contains(head)}" == "${v.tag}.${f.key} true"
+            }
+        }
+        // Granice komend też idą z księgi.
+        assert between(list, "direct", "control").contains("\"minItems\":1,\"maxItems\":10")
+        assert between(list, "start_mission", "koniec").contains("\"seed\":{\"type\":\"integer\",\"minimum\":0")
     }
 }
 

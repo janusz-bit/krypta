@@ -93,8 +93,8 @@ priv fn base(key: str) -> Vec<str> {
 priv fn sample_name(refers: Refers, variant: str) -> str {
     match refers {
         .Nothing => ""
-        .Unit | .Foe | .Speaker => "kosc"
-        .Hero => "bran"
+        .Unit | .Npc | .Foe | .Target => "kosc"
+        .Hero | .Controlled => "bran"
         .Prop => match variant { "light" => "znicz", "open" => "drzwi", "reveal" => "tajne", _ => "znicz" }
         .Zone => "kat"
         .Place => "sala"
@@ -106,15 +106,17 @@ priv fn sample_name(refers: Refers, variant: str) -> str {
         .Ending => "koniec"
         .Value => "przysiega"
         .Fact => "fakt"
+        .Attack => "longsword"
     }
 }
 
-/// Nazwa, która istnieje, ale na innej liście. Wieśniak jest istotą, a nie wrogiem.
+/// Nazwa, która istnieje, ale na innej liście. Wieśniak jest istotą, a nie wrogiem, a bohater nie jest
+/// istotą spoza drużyny.
 priv fn stranger(refers: Refers) -> str {
     match refers {
         .Foe => "chlop"
         .Hero => "kosc"
-        .Unit | .Speaker => "zegar"
+        .Unit => "zegar"
         _ => "bran"
     }
 }
@@ -280,7 +282,9 @@ priv fn scenario(book: Book, key: str, child: str, whole: str) -> str {
     let members: Vec<str> = []
     for f in type_of(book, "Scenario").fields {
         let own = member(whole, f.key)
-        if f.many {
+        if f.many && f.key == key && child.starts_with("[") {
+            members.push(pair(f.key, child))
+        } else if f.many {
             let items = base(f.key)
             if f.key == key { items.push(child.clone()) }
             if !own.is_empty() { for item in parts(own) { items.push(item.clone()) } }
@@ -557,11 +561,13 @@ priv fn cases(book: Book, pick: str) -> Vec<Case> {
     for t in objects(book) {
         for tag in tags(t) {
             for f in fields_of(t, tag) {
+                let sized = f.least.is_some() || f.most.is_some()
                 let wanted = match pick {
                     "refers" => f.refers != .Nothing
                     "numbers" => f.min.is_some() || f.max.is_some()
-                    "texts" => f.most.is_some() && !f.many
-                    _ => f.most.is_some() && f.many
+                    "texts" => sized && !f.many
+                    "lists" => sized && f.many
+                    _ => true
                 }
                 if !wanted { continue }
                 for site in sites(book, t.name) {
@@ -607,7 +613,7 @@ test "nazwa, której nie ma na wskazanej liście, daje uwagę" {
         if fine.any({ n => n.contains("`${sample_name(c.field.refers, c.variant)}`, a nie ma") || n.contains("nieznan") }) { wrong.push("${label(c)}: dobra nazwa z uwagą $fine") }
         // Nazwy dozwolone, choć nie stoją na żadnej liście.
         let free = c.field.refers.builtins()
-        if c.field.refers == .Speaker { free.push("Narrator") }
+        if c.field.open && c.field.refers == .Unit { free.push("Narrator") }
         for name in free {
             let notes = with(book, c, quote(name))
             expect(mut wrong, "${label(c)} = $name", notes, true)
@@ -615,7 +621,9 @@ test "nazwa, której nie ma na wskazanej liście, daje uwagę" {
         }
         for name in ["nie-ma", stranger(c.field.refers)] {
             let bad = with(book, c, quote(name))
-            if !bad.any({ n => n.contains("`$name`") }) { wrong.push("${label(c)}: brak uwagi o `$name`, $bad") }
+            // Lista otwarta przyjmuje nową nazwę: kontrola może o niej wspomnieć, ale jej nie odrzuca.
+            if c.field.open { expect(mut wrong, "${label(c)} = $name", bad, true) }
+            else if !bad.any({ n => n.contains("`$name`") }) { wrong.push("${label(c)}: brak uwagi o `$name`, $bad") }
         }
     }
     assert "$wrong" == "[]"
@@ -637,13 +645,18 @@ test "liczba na granicy przechodzi, a o jeden dalej jest błędem" {
     assert "$wrong" == "[]"
 }
 
-test "tekst o dozwolonej długości przechodzi, a dłuższy o znak jest błędem" {
+test "tekst o dozwolonej długości przechodzi, a o znak za krótki albo za długi jest błędem" {
     let book = Book.game()
     let wrong: Vec<str> = []
     for c in cases(book, "texts") {
-        let most = c.field.most ?? 0
-        expect(mut wrong, "${label(c)}: $most znaków", with(book, c, letters(most)), true)
-        expect(mut wrong, "${label(c)}: ${most + 1} znaków", with(book, c, letters(most + 1)), false)
+        if c.field.most is .Some(most) {
+            expect(mut wrong, "${label(c)}: $most znaków", with(book, c, letters(most)), true)
+            expect(mut wrong, "${label(c)}: ${most + 1} znaków", with(book, c, letters(most + 1)), false)
+        }
+        if c.field.least is .Some(least) {
+            expect(mut wrong, "${label(c)}: $least znaków", with(book, c, letters(least)), true)
+            expect(mut wrong, "${label(c)}: ${least - 1} znaków", with(book, c, letters(least - 1)), false)
+        }
     }
     assert "$wrong" == "[]"
 }
@@ -658,8 +671,7 @@ priv fn many(book: Book, c: Case, count: u64) -> str {
         let n = 100 + i
         let set: Vec<str> = []
         for f in t.fields { if f.key == "at" { set.push(pair("at", tile(24 + i, 32))) } }
-        // Nowe miejsce ma wejście w rogu, żeby nic na nim nie stało.
-        items.push(build(book, name, "", Want { set: move set }, n))
+        items.push(build(book, name, tags(t)[0], Want { set: move set }, n))
     }
     array(items)
 }
@@ -668,46 +680,208 @@ priv fn many(book: Book, c: Case, count: u64) -> str {
 /// miejsca potrzebuje mapy, na której zmieści się tyle pól.
 priv fn crowded(book: Book, c: Case, total: u64) -> Vec<str> {
     if c.site.path.is_empty() {
-        let already = base(c.field.key).len()
-        let target = object([pair(c.field.key, many(book, c, total - already))])
-        return reviewed(document(book, c.site, target))
+        let world = base(c.field.key)
+        let kept = std.num.min(world.len(), total)
+        let items = [world[i].clone() for i in 0..kept]
+        for item in parts(many(book, c, total - kept)) { items.push(item.clone()) }
+        return reviewed(scenario(book, c.field.key, array(items), ""))
     }
     let set: Vec<str> = [pair(c.field.key, many(book, c, total))]
     if c.owner == "Place" && c.field.key != "map" {
         set.push(pair("map", array([row(32) for _ in 0..8])))
-        set.push(pair("entries", r#"[{"id":"a","at":[0,0]}]"#))
+        if c.field.key != "entries" { set.push(pair("entries", r#"[{"id":"a","at":[0,0]}]"#)) }
     }
     reviewed(document(book, c.site, build(book, c.owner, c.variant, Want { set: move set }, 1)))
 }
 
-test "lista o dozwolonej długości przechodzi, a dłuższa o element jest błędem" {
+test "lista o dozwolonej długości przechodzi, a o element za krótka albo za długa jest błędem" {
     let book = Book.game()
     let wrong: Vec<str> = []
     for c in cases(book, "lists") {
-        let most = c.field.most ?? 0
-        expect(mut wrong, "${label(c)}: $most elementów", crowded(book, c, most), true)
-        expect(mut wrong, "${label(c)}: ${most + 1} elementów", crowded(book, c, most + 1), false)
+        if c.field.most is .Some(most) {
+            expect(mut wrong, "${label(c)}: $most elementów", crowded(book, c, most), true)
+            expect(mut wrong, "${label(c)}: ${most + 1} elementów", crowded(book, c, most + 1), false)
+        }
+        if c.field.least is .Some(least) {
+            expect(mut wrong, "${label(c)}: $least elementów", crowded(book, c, least), true)
+            expect(mut wrong, "${label(c)}: ${least - 1} elementów", crowded(book, c, least - 1), false)
+        }
     }
     assert "$wrong" == "[]"
 }
 
+// --- W drugą stronę: czego księga nie ogranicza, tego nie ogranicza kontrola -------------------
+
+/// Więcej niż największa lista, jaką kontrola w ogóle ogranicza.
+const PLENTY: u64 = 201
+
+/// Uwaga, która mówi, że nazwa niczego nie wskazuje.
+priv fn misses(note: str, name: str) -> bool {
+    note.contains("`$name`") && (note.contains("nieznan") || note.contains("a nie ma takiej") || note.contains("którego nic nie ustawia"))
+}
+
+test "liczba i tekst bez atrybutu przyjmują skrajne wartości" {
+    let book = Book.game()
+    let wrong: Vec<str> = []
+    for c in cases(book, "all") {
+        let f = c.field.clone()
+        if f.form == .Number {
+            if f.min.is_none() { expect(mut wrong, "${label(c)} bez `min`", with(book, c, "-2147483648"), true) }
+            if f.max.is_none() { expect(mut wrong, "${label(c)} bez `max`", with(book, c, "2147483647"), true) }
+        }
+        if f.form != .Text || f.many || f.refers != .Nothing { continue }
+        if f.most.is_none() { expect(mut wrong, "${label(c)} bez `most`", with(book, c, letters(1000)), true) }
+        if f.least.is_none() { expect(mut wrong, "${label(c)} bez `least`", with(book, c, "\"\""), true) }
+        let notes = with(book, c, quote("nie-ma-takiego"))
+        if notes.any({ n => misses(n, "nie-ma-takiego") }) || !only_notes(notes) { wrong.push("${label(c)} bez `refers`: $notes") }
+    }
+    assert "$wrong" == "[]"
+}
+
+/// Najmniejszy scenariusz, który kończy się na dwa sposoby, więc każdą listę korzenia można w nim opróżnić.
+priv fn bare_scenario(empty: str) -> str {
+    let map = array([row(8) for _ in 0..8])
+    let members: Vec<str> = [
+        pair("id", quote("proba")), pair("title", quote("x")), pair("intro", quote("x"))
+        pair("heroes", r#"[{"id":"bran","kind":"fighter","name":"x"}]"#)
+        pair("places", "[{\"id\":\"sala\",\"name\":\"x\",\"map\":$map,\"entries\":[{\"id\":\"a\",\"at\":[1,1]}]}]")
+    ]
+    if empty != "scenes" { members.push(pair("scenes", r#"[{"id":"s","on":{"type":"start"},"do":[{"type":"finish","ending":"victory"}]}]"#)) }
+    if empty != "goals" { members.push(pair("goals", r#"[{"id":"cel","text":"x","done":[{"type":"at","place":"sala"}]}]"#)) }
+    if empty != "scenes" && empty != "goals" { members.push(pair(empty, "[]")) }
+    object(members)
+}
+
+test "lista bez atrybutu może być pusta" {
+    let book = Book.game()
+    let wrong: Vec<str> = []
+    for c in cases(book, "all") {
+        if !c.field.many || c.field.least.is_some() { continue }
+        let notes = if c.site.path.is_empty() { reviewed(bare_scenario(c.field.key)) } else { with(book, c, "[]") }
+        expect(mut wrong, "${label(c)} bez `least`", notes, true)
+    }
+    assert "$wrong" == "[]"
+}
+
+test "lista bez atrybutu może być długa" {
+    let book = Book.game()
+    let wrong: Vec<str> = []
+    for c in cases(book, "all") {
+        if !c.field.many || c.field.most.is_some() { continue }
+        expect(mut wrong, "${label(c)} bez `most`", crowded(book, c, PLENTY), true)
+    }
+    assert "$wrong" == "[]"
+}
+
+// --- Pola zależne od rodzaju rzeczy --------------------------------------------------------------
+
+/// Wartość pola `PropSpec` inna niż domyślna.
+priv fn switched(key: str) -> str {
+    match key { "lit" | "open" => "true", "lock" | "hidden" => "5", "to" => quote("sala"), "entry" => quote("a"), _ => "" }
+}
+
+/// Uwagi o rzeczy `p` rodzaju `kind` z dodatkowym polem, dopisanej do świata.
+priv fn odd_thing(book: Book, kind: str, move extra: Vec<str>) -> Vec<str> {
+    let set: Vec<str> = [pair("id", quote("p")), pair("kind", quote(kind)), pair("at", "[1,3]")]
+    set.append_move(move extra)
+    // Schody bez celu to błąd, który zasłoniłby to, o co pyta test.
+    if kind == "stairs" && !set.any({ m => m.starts_with("\"to\":") }) { set.push(pair("to", quote("sala"))) }
+    let place = build(book, "Place", "", Want { set: [pair("map", array([row(8) for _ in 0..8])), pair("entries", r#"[{"id":"b","at":[1,1]}]"#), pair("props", array([object(set)]))] }, 1)
+    reviewed(scenario(book, "places", place, ""))
+}
+
+test "pole rzeczy działa dokładnie przy rodzajach z księgi, a gdzie indziej dostaje uwagę" {
+    let book = Book.game()
+    let kinds = tags(type_of(book, "PropKind"))
+    let wrong: Vec<str> = []
+    let gated: u64 = 0
+    for f in type_of(book, "PropSpec").fields {
+        let value = switched(f.key)
+        if value.is_empty() { continue }
+        if !f.kinds.is_empty() { gated += 1 }
+        for name in f.kinds { if !kinds.contains(name) { wrong.push("${f.key}: nie ma rodzaju `$name`") } }
+        for kind in kinds {
+            let notes = odd_thing(book, kind, [pair(f.key, value)])
+            let works = f.kinds.is_empty() || f.kinds.contains(kind)
+            let told = notes.any { n => n.contains("pole `${f.key}`") }
+            if told == works { wrong.push("$kind.${f.key}: ${if works { "uwaga o polu, które działa" } else { "cisza o martwym polu" }} $notes") }
+        }
+    }
+    assert "$wrong" == "[]"
+    assert gated == 6
+}
+
+test "skutek na rzeczy przyjmuje tylko rodzaje, które podaje księga" {
+    let book = Book.game()
+    let wrong: Vec<str> = []
+    let gated: u64 = 0
+    for v in type_of(book, "Effect").variants {
+        for f in v.fields {
+            if f.refers != .Prop || f.kinds.is_empty() { continue }
+            gated += 1
+            for kind in tags(type_of(book, "PropKind")) {
+                let scene = "{\"id\":\"t\",\"on\":{\"type\":\"start\"},\"do\":[{\"type\":\"${v.tag}\",\"${f.key}\":\"p\"}]}"
+                let set: Vec<str> = [pair("id", quote("p")), pair("kind", quote(kind)), pair("at", "[1,3]")]
+                if kind == "stairs" { set.push(pair("to", quote("sala"))) }
+                let place = build(book, "Place", "", Want { set: [pair("map", array([row(8) for _ in 0..8])), pair("entries", r#"[{"id":"b","at":[1,1]}]"#), pair("props", array([object(set)]))] }, 1)
+                let notes = reviewed(scenario(book, "scenes", scene, "").replace("\"places\":[", "\"places\":[$place,"))
+                let told = notes.any { n => n.contains("`p`") && n.contains("nieznan") }
+                if told == f.kinds.contains(kind) { wrong.push("${v.tag} na $kind: $notes") }
+            }
+        }
+    }
+    assert "$wrong" == "[]"
+    assert gated == 2
+}
+
+test "opis `hidden` mówi, ile sięga czujność bohaterów z katalogu" {
+    let wits: Vec<i32> = []
+    for kind in ALL_KINDS { if kind.stats().side == .Party { wits.push(kind.stats().skills.wits) } }
+    wits.sort()
+    let doc = hidden_doc()
+    assert doc.contains("+${wits[0]}..+${wits[wits.len() - 1]}") && doc.contains("powyżej ${10 + wits[wits.len() - 1]}")
+}
+
+priv fn hidden_doc() -> str {
+    for f in type_of(Book.game(), "PropSpec").fields { if f.key == "hidden" { return f.doc.clone() } }
+    ""
+}
+
+test "z komendy widać w księdze wszystko, co może w niej stać" {
+    let found = Book.game().reachable("Command")
+    // `Spawn` i `Goal` stoją tylko w wariantach, więc bez nich rozejście po samych polach wygląda dobrze.
+    for name in ["Command", "Action", "Verb", "Talent", "Controller", "Effect", "Spawn", "Kind", "Stance", "Side", "Goal", "Cond"] { assert "$name ${found.contains(name)}" == "$name true" }
+    assert !found.contains("Scenario") && found.len() == 12
+}
+
 // --- Adresy edytora ---------------------------------------------------------------------
 
-/// Pole pod adresem z `docs/edytor.md` 2: nazwy pól JSON, a po liście identyfikator albo numer elementu.
-priv fn addressed(book: Book, path: str) -> Option<FieldDoc> {
+/// Pole pod adresem z `docs/edytor.md` 2 w dokumencie `json`: nazwy pól, a po liście identyfikator albo
+/// numer elementu (`-` to nowy na końcu). Wariant obiektu wskazuje jego `type`.
+priv fn addressed(book: Book, json: str, path: str) -> Option<FieldDoc> {
     let at = "Scenario"
+    let value = json.clone()
     let found: Option<FieldDoc> = .None
     let element = false
     for step in path.split("/") {
-        if element { element = false; continue }
-        let t = type_of(book, at)
-        found = .None
-        for tag in tags(t) {
-            for f in fields_of(t, tag) { if f.key == step { found = .Some(f.clone()) } }
+        if element {
+            element = false
+            let items = parts(value)
+            let next = ""
+            for i in 0..items.len() {
+                if member(items[i], "id") == quote(step) || "$i" == step { next = items[i].clone() }
+            }
+            value = move next
+            continue
         }
+        let t = type_of(book, at)
+        let tag = if t.tagged() { member(value, "type").replace("\"", "") } else { "" }
+        found = .None
+        for f in fields_of(t, tag) { if f.key == step { found = .Some(f.clone()) } }
         let .Some(f) = found else { return .None }
         element = f.many
         if f.form is .Named(name) { at = name.clone() }
+        value = member(value, step)
     }
     found
 }
@@ -715,20 +889,28 @@ priv fn addressed(book: Book, path: str) -> Option<FieldDoc> {
 /// Co można wpisać w polu o typie z księgi.
 priv fn choices_of(book: Book, form: Form) -> Vec<str> { if form is .Named(name) { [tag.clone() for tag in tags(type_of(book, name))] } else { [] } }
 
+const DRAFT: str = r#"{"id":"m","title":"x","intro":"x","heroes":[],"places":[{"id":"kruchta","name":"x","map":["........"],"entries":[],"units":[{"id":"straznik","kind":"skeleton","at":[1,1]}],"props":[{"id":"znicz","kind":"brazier","at":[2,2]}]}],"scenes":[{"id":"odzwierny","on":{"type":"start"},"do":[{"type":"spawn","unit":{"id":"u","kind":"skeleton","at":[1,1]}},{"type":"add_goal","goal":{"id":"g","text":"x","done":[{"type":"round","at_least":2}]}},{"type":"stand_down","unit":"u"}],"nodes":[{"id":"pytanie","say":[{"who":"x","text":"x"}],"choices":[{"text":"x","then":{}},{"text":"y","then":{"do":[]}}]}]}]}"#
+
+priv fn draft_field(book: Book, path: str) -> FieldDoc { addressed(book, DRAFT, path) ?? blank() }
+
 test "adres z edytora rozwiązuje się do typu, granic i możliwych wartości" {
     let book = Book.game()
-    let tile = addressed(book, "places/kruchta/units/straznik/at")
-    assert (tile ?? blank()).form == .Tile
-    let effects = addressed(book, "scenes/odzwierny/nodes/pytanie/choices/1/then/do/0") ?? blank()
-    assert effects.form == .Named("Effect") && choices_of(book, effects.form).contains("noise")
-    let lock = addressed(book, "places/kruchta/props/znicz/lock") ?? blank()
+    assert draft_field(book, "places/kruchta/units/straznik/at").form == .Tile
+    let added = draft_field(book, "scenes/odzwierny/nodes/pytanie/choices/1/then/do/-")
+    assert added.form == .Named("Effect") && added.many && choices_of(book, added.form).contains("noise")
+    let lock = draft_field(book, "places/kruchta/props/znicz/lock")
     assert lock.form == .Number && lock.min == .Some(0) && lock.max == .Some(30)
-    let stance = addressed(book, "places/kruchta/units/straznik/stance") ?? blank()
-    assert choices_of(book, stance.form) == ["asleep", "watching", "wary", "alert", "yielded"]
-    assert addressed(book, "places/kruchta/potwory").is_none()
-    // Dwie listy, które nie są zamknięte: mówcą może być dowolna nazwa, a dwa zakończenia zna sama gra.
-    assert (addressed(book, "scenes/odzwierny/nodes/pytanie/say/0/who") ?? blank()).refers == .Speaker
-    assert Refers.Ending.builtins() == ["victory", "defeat"]
+    assert choices_of(book, draft_field(book, "places/kruchta/units/straznik/stance").form) == ["asleep", "watching", "wary", "alert", "yielded"]
+    assert addressed(book, DRAFT, "places/kruchta/potwory").is_none()
+    // To samo pole `unit` i `at_least` znaczy co innego w różnych wariantach.
+    assert draft_field(book, "scenes/odzwierny/do/0/unit").form == .Named("Spawn")
+    assert draft_field(book, "scenes/odzwierny/do/0/unit/at").form == .Tile
+    assert draft_field(book, "scenes/odzwierny/do/2/unit").refers == .Foe
+    assert draft_field(book, "scenes/odzwierny/do/1/goal/done/0/at_least").max == .Some(50)
+    // Listy, które nie są zamknięte: mówcą może być dowolna nazwa, a dwa zakończenia zna sama gra.
+    let who = draft_field(book, "scenes/odzwierny/nodes/pytanie/say/0/who")
+    assert who.refers == .Unit && who.open
+    assert Refers.Ending.builtins() == ["victory", "defeat"] && Refers.Controlled.builtins() == ["enemies"]
 }
 
 priv fn blank() -> FieldDoc { FieldDoc { key: "", doc: "", form: .Text, many: false, required: false, default: "" } }

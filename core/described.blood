@@ -6,22 +6,48 @@
 /// pola powtarza się w `rename`, bo atrybutów `@std.Json` wyprowadzenie nie widzi; test porównuje oba.
 namespace krypta.core
 
-/// Lista, na którą wskazuje identyfikator. `Speaker` to istota albo dowolna nazwa, więc jego lista to tylko podpowiedź.
+/// Lista, na którą wskazuje identyfikator. `Unit` to bohater albo istota, `Npc` istota spoza drużyny, `Foe` wróg,
+/// `Target` cel ataku (istota albo rzecz), `Controlled` ten, komu zmienia się grającego, a `Attack` atak z katalogu.
 @derive(Copy, Eq, Show)
-pub enum Refers { Nothing, Unit, Speaker, Hero, Foe, Prop, Zone, Place, Entry, Scene, Node, Goal, Clock, Ending, Value, Fact }
+pub enum Refers { Nothing, Unit, Npc, Hero, Foe, Target, Controlled, Prop, Zone, Place, Entry, Scene, Node, Goal, Clock, Ending, Value, Fact, Attack }
+
+/// Listy, w których scenariusz definiuje nazwy, a które pole może wskazywać. Po tym `rename` poznaje,
+/// czy zmiana nazwy w danej liście dotyczy pola.
+pub fn Refers.lists(r: Refers) -> Vec<Refers> {
+    match r {
+        .Nothing | .Attack => []
+        .Unit => [.Hero, .Npc]
+        .Npc | .Foe => [.Npc]
+        .Target => [.Hero, .Npc, .Prop]
+        .Controlled => [.Hero]
+        _ => [r]
+    }
+}
 
 /// Nazwy, które wolno wpisać, choć żaden scenariusz ich nie definiuje.
-pub fn Refers.builtins(r: Refers) -> Vec<str> { if r == .Ending { [VICTORY, DEFEAT] } else { [] } }
+pub fn Refers.builtins(r: Refers) -> Vec<str> {
+    match r {
+        .Ending => [VICTORY, DEFEAT]
+        .Controlled => [ENEMIES]
+        .Attack => [a.key() for a in AttackId.values()]
+        _ => []
+    }
+}
 
 /// Atrybuty pól: `@Described(refers: .Hero, most: 60)`.
 pub struct DescribedAttrs {
     /// Klucz w JSON-ie, gdy jest inny niż nazwa pola.
     pub rename: str = ""
     pub refers: Refers = .Nothing
+    /// Obok listy z `refers` wolno wpisać nową nazwę.
+    pub open: bool = false
+    /// Rodzaje rzeczy, oddzielone spacją: przy których pole działa albo na które może wskazywać.
+    pub kinds: str = ""
     /// Granice liczby, te same co w `review`.
     pub min: i64 = 0
     pub max: i64 = 0
-    /// Najwięcej znaków tekstu albo elementów listy.
+    /// Najmniej i najwięcej znaków tekstu albo elementów listy.
+    pub least: u64 = 0
     pub most: u64 = 0
     /// Domyślna wartość wyliczenia jako napis; inne domyślne wyprowadzenie widzi samo.
     pub default: str = ""
@@ -49,8 +75,11 @@ pub struct FieldDoc {
     /// Wartość pominiętego pola jako JSON; pusta u wymaganego.
     pub default: str
     pub refers: Refers = .Nothing
+    pub open: bool = false
+    pub kinds: Vec<str> = []
     pub min: Option<i64> = .None
     pub max: Option<i64> = .None
+    pub least: Option<u64> = .None
     pub most: Option<u64> = .None
 }
 
@@ -114,7 +143,8 @@ priv fn nested(f: FieldDoc, mut out: Vec<str>) { if f.form is .Named(name) && !o
     attrs: DescribedAttrs,
     uses: [
         krypta.core.Book.holds, krypta.core.Book.open, krypta.core.Book.variant, krypta.core.Book.field, krypta.core.Book.list
-        krypta.core.Book.refers, krypta.core.Book.min, krypta.core.Book.max, krypta.core.Book.most
+        krypta.core.Book.refers, krypta.core.Book.free, krypta.core.Book.kinds
+        krypta.core.Book.min, krypta.core.Book.max, krypta.core.Book.least, krypta.core.Book.most
         krypta.core.Form.named, krypta.core.Refers
     ],
 )
@@ -157,39 +187,33 @@ pub fn Book.field(mut b: Book, owner: str, key: str, doc: str, form: Form, requi
 }
 
 /// Ostatnio dopisane pole typu; atrybuty idą zaraz po nim.
-priv fn latest(b: Book, owner: str) -> (u64, Option<u64>, u64) {
+priv fn latest(b: Book, owner: str) -> FieldDoc {
+    let t = b.types[place_of(b, owner)]
+    if t.variants.is_empty() { return t.fields[t.fields.len() - 1].clone() }
+    let v = t.variants[t.variants.len() - 1]
+    v.fields[v.fields.len() - 1].clone()
+}
+
+priv fn amend(mut b: Book, owner: str, move field: FieldDoc) {
     let i = place_of(b, owner)
-    if b.types[i].variants.is_empty() { return (i, .None, b.types[i].fields.len() - 1) }
-    let v = b.types[i].variants.len() - 1
-    (i, .Some(v), b.types[i].variants[v].fields.len() - 1)
-}
-
-/// Co atrybuty i `Vec` dodają do pola; puste nic nie zmienia.
-@derive(Copy)
-priv struct Extra { many: bool = false, refers: Refers = .Nothing, min: Option<i64> = .None, max: Option<i64> = .None, most: Option<u64> = .None }
-
-priv fn amend(mut b: Book, owner: str, extra: Extra) {
-    let (i, variant, k) = latest(b, owner)
-    let old = match variant { .Some(v) => b.types[i].variants[v].fields[k].clone(), .None => b.types[i].fields[k].clone() }
-    let new = FieldDoc {
-        many: old.many || extra.many
-        refers: if extra.refers == .Nothing { old.refers } else { extra.refers }
-        min: if extra.min is .Some(_) { extra.min } else { old.min }
-        max: if extra.max is .Some(_) { extra.max } else { old.max }
-        most: if extra.most is .Some(_) { extra.most } else { old.most }
-        ..move old
-    }
-    match variant {
-        .Some(v) => b.types[i].variants[v].fields[k] = move new
-        .None => b.types[i].fields[k] = move new
+    if b.types[i].variants.is_empty() {
+        let k = b.types[i].fields.len() - 1
+        b.types[i].fields[k] = move field
+    } else {
+        let v = b.types[i].variants.len() - 1
+        let k = b.types[i].variants[v].fields.len() - 1
+        b.types[i].variants[v].fields[k] = move field
     }
 }
 
-pub fn Book.list(mut b: Book, owner: str) { amend(mut b, owner, Extra { many: true }) }
-pub fn Book.refers(mut b: Book, owner: str, refers: Refers) { amend(mut b, owner, Extra { refers }) }
-pub fn Book.min(mut b: Book, owner: str, min: i64) { amend(mut b, owner, Extra { min: .Some(min) }) }
-pub fn Book.max(mut b: Book, owner: str, max: i64) { amend(mut b, owner, Extra { max: .Some(max) }) }
-pub fn Book.most(mut b: Book, owner: str, most: u64) { amend(mut b, owner, Extra { most: .Some(most) }) }
+pub fn Book.list(mut b: Book, owner: str) { amend(mut b, owner, FieldDoc { many: true, ..latest(b, owner) }) }
+pub fn Book.refers(mut b: Book, owner: str, refers: Refers) { amend(mut b, owner, FieldDoc { refers, ..latest(b, owner) }) }
+pub fn Book.free(mut b: Book, owner: str) { amend(mut b, owner, FieldDoc { open: true, ..latest(b, owner) }) }
+pub fn Book.kinds(mut b: Book, owner: str, kinds: str) { amend(mut b, owner, FieldDoc { kinds: [k.clone() for k in kinds.split(" ")], ..latest(b, owner) }) }
+pub fn Book.min(mut b: Book, owner: str, min: i64) { amend(mut b, owner, FieldDoc { min: .Some(min), ..latest(b, owner) }) }
+pub fn Book.max(mut b: Book, owner: str, max: i64) { amend(mut b, owner, FieldDoc { max: .Some(max), ..latest(b, owner) }) }
+pub fn Book.least(mut b: Book, owner: str, least: u64) { amend(mut b, owner, FieldDoc { least: .Some(least), ..latest(b, owner) }) }
+pub fn Book.most(mut b: Book, owner: str, most: u64) { amend(mut b, owner, FieldDoc { most: .Some(most), ..latest(b, owner) }) }
 
 pub fn Form.named(name: str) -> Form { .Named(name.clone()) }
 
@@ -257,6 +281,13 @@ priv fn note(mut b: std.meta.Builder, s: std.meta.Schema, book: std.meta.Expr, o
     if std.meta.attr_variant(f.attrs, "refers")? is .Some(list) {
         let value = std.meta.enum_unit(mut b, used(s, "krypta.core.Refers")?, list)
         steps.push(call(mut b, s, "krypta.core.Book.refers", book, [std.meta.str_lit(mut b, owner), value])?)
+    }
+    if std.meta.attr_bool(f.attrs, "open")? { steps.push(call(mut b, s, "krypta.core.Book.free", book, [std.meta.str_lit(mut b, owner)])?) }
+    let kinds = std.meta.attr_str(f.attrs, "kinds", "")?
+    if !kinds.is_empty() { steps.push(call(mut b, s, "krypta.core.Book.kinds", book, [std.meta.str_lit(mut b, owner), std.meta.str_lit(mut b, kinds)])?) }
+    if std.meta.has_attr(f.attrs, "least")? {
+        let value = std.meta.u64_lit(mut b, std.meta.attr_int(f.attrs, "least", 0)?.to_u64())
+        steps.push(call(mut b, s, "krypta.core.Book.least", book, [std.meta.str_lit(mut b, owner), value])?)
     }
     if std.meta.has_attr(f.attrs, "min")? {
         let value = std.meta.push_expr(mut b, std.meta.ExprNode.LitI64 { value: std.meta.attr_int(f.attrs, "min", 0)? })

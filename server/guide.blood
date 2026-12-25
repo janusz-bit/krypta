@@ -23,12 +23,15 @@ const TOPICS: str = "Tematy `mission_guide {topic}`: `scenario` (sam format), `c
 const FORMAT_HEAD: str = """
     # Format scenariusza
     Scenariusz to jeden plik JSON: obiekt `Scenario`. Nieznane pole jest błędem.
-    Wiersz pola to `klucz rodzaj — opis`; `?` po kluczu znaczy, że pole można pominąć, `=` to wartość domyślna,
-    `a..b` granice liczby, `≤n` najwięcej znaków albo elementów, `[T]` lista, `→x` identyfikator z listy x
-    (unit: bohater albo istota, foe: wróg, prop: rzecz, także ze znaku mapy, np. `drzwi-3-4`).
+    Wiersz pola to `klucz rodzaj — opis`; `?` po kluczu znaczy, że pole można pominąć, `=` to wartość domyślna.
+    `a..b` to od–do: wartość liczby, długość tekstu albo liczba elementów listy (`≥a` co najmniej, `≤b` najwyżej).
+    `[T]` lista, `→x` identyfikator z listy x, `→x+` z listy x albo nowa nazwa. Listy: unit bohater albo istota,
+    npc istota spoza drużyny, foe wróg, hero bohater, prop rzecz. `tylko:…` to rodzaje rzeczy, przy których pole
+    działa albo na które wskazuje.
     Identyfikatory i nazwy faktów: 1-60 znaków a-z, 0-9 i myślniki. Nie powtarzają się: istoty z bohaterami
     w całym scenariuszu (rzecz nie bierze ich nazw), wejścia, strefy i rzeczy w miejscu, węzły w scenie,
     a miejsca, sceny, cele, zegary, zakończenia i wartości każde na swojej liście. Teksty bez końców wiersza.
+    Rzeczy ze znaków mapy nazywają się `skrzynie-x-y`, `oliwa-x-y`, `drzwi-x-y` i `znicz-x-y` (x, y to ich pole).
     Wejścia, rzeczy i istoty stoją na mapie, nie na ścianie; istoty i rzeczy każda na swoim polu, a wejście nie
     pod rzeczą, która zajmuje pole. Strefa mieści się na mapie i nie jest samą ścianą.
     Pola w `spawn`, `ignite` i `noise` leżą na mapie miejsca, w którym rusza scena.
@@ -46,9 +49,9 @@ const FORMAT_TAIL: str = """
 
 priv fn list_name(r: krypta.core.Refers) -> str {
     match r {
-        .Nothing => "", .Unit => "unit", .Speaker => "unit|tekst", .Hero => "hero", .Foe => "foe", .Prop => "prop", .Zone => "zone", .Place => "place"
-        .Entry => "entry", .Scene => "scene", .Node => "node", .Goal => "goal", .Clock => "clock", .Ending => "ending"
-        .Value => "value", .Fact => "fact"
+        .Nothing => "", .Unit => "unit", .Npc => "npc", .Hero => "hero", .Foe => "foe", .Target => "target", .Controlled => "controlled"
+        .Prop => "prop", .Zone => "zone", .Place => "place", .Entry => "entry", .Scene => "scene", .Node => "node", .Goal => "goal"
+        .Clock => "clock", .Ending => "ending", .Value => "value", .Fact => "fact", .Attack => "attack"
     }
 }
 
@@ -63,18 +66,32 @@ priv fn unstopped(doc: str) -> str {
 /// Klucz, rodzaj i ograniczenia pola, np. `candles? liczba 0..20 =3`.
 priv fn signature(f: krypta.core.FieldDoc) -> str {
     let held = match f.form {
-        .Text => if f.refers == .Nothing { "tekst" } else { "→${list_name(f.refers)}" }
+        .Text => if f.refers == .Nothing { "tekst" } else { "→${list_name(f.refers)}${if f.open { "+" } else { "" }}" }
         .Number => "liczba"
         .Flag => "tak/nie"
         .Tile => "[x,y]"
         .Named { name } => name.clone()
     }
     let out = "${f.key}${if f.required { "" } else { "?" }} ${if f.many { "[$held]" } else { move held }}"
-    if f.min is .Some(low) && f.max is .Some(high) { out.push(" $low..$high") }
-    if f.most is .Some(most) { out.push(" ≤$most") }
+    out.push(bounds(f))
     // Puste, `false` i brak to domyślne domyślne.
     if !(f.default.is_empty() || f.default == "\"\"" || f.default == "[]" || f.default == "null" || f.default == "false") { out.push(" =${f.default.replace("\"", "")}") }
+    if !f.kinds.is_empty() { out.push(" tylko:${std.text.join(f.kinds, ",")}") }
     out
+}
+
+/// Granice liczby albo długość tekstu i listy, np. ` 0..20`, ` ≥1`, ` ≤60`.
+priv fn bounds(f: krypta.core.FieldDoc) -> str {
+    let low: Option<i64> = f.min
+    let high: Option<i64> = f.max
+    if f.least is .Some(n) { low = .Some(n.to_i64()) }
+    if f.most is .Some(n) { high = .Some(n.to_i64()) }
+    match (low, high) {
+        (.Some(from), .Some(to)) => " $from..$to"
+        (.Some(from), .None) => " ≥$from"
+        (.None, .Some(to)) => " ≤$to"
+        (.None, .None) => ""
+    }
 }
 
 priv fn variant_line(v: krypta.core.VariantDoc) -> str {
@@ -164,9 +181,10 @@ priv fn creature(k: krypta.core.Kind) -> str {
 priv fn thing(k: krypta.core.PropKind) -> str {
     let t = k.traits()
     let does: Vec<str> = []
-    if t.solid { does.push("zajmuje pole") }
+    // Tylko drzwi przestają zajmować pole po otwarciu, i tylko one zasłaniają.
+    if t.blocks_sight { does.push("gdy zamknięte, zajmuje pole i zasłania wzrok (otwarte nie)") }
+    else if t.solid { does.push("zajmuje pole") }
     if t.covers { does.push("daje osłonę przed strzałem") }
-    if t.blocks_sight { does.push("gdy zamknięte, zasłania wzrok") }
     if t.lights { does.push("świeci, gdy się pali") }
     if t.fuel > 0 { does.push("płonie (${t.fuel} chw.)") }
     let verbs = if t.verbs.is_empty() { "brak" } else { std.text.join([tag(v) for v in t.verbs], ", ") }
@@ -198,6 +216,13 @@ priv fn catalog_text() -> str {
 
 // --- Zasady ----------------------------------------------------------------------------
 
+/// Najniższa i najwyższa czujność w drużynie, z katalogu.
+priv fn party_wits() -> (i32, i32) {
+    let all = [k.stats().skills.wits for k in krypta.core.ALL_KINDS if k.stats().side == .Party]
+    all.sort()
+    (all[0], all[all.len() - 1])
+}
+
 priv fn rules_text() -> str {
     let edges = std.text.join(["${m.text} ${signed(m.by)}" for m in krypta.core.edge_list()], ", ")
     let out = "## Próba\n"
@@ -209,15 +234,17 @@ priv fn rules_text() -> str {
     out.push("\n## Walka\n")
     out.push("Zaczyna się, gdy wróg zauważy drużynę, oberwie albo coś go poderwie; kolejność to k20 + czujność. Cios: k20 + premia ataku + okoliczności ≥ KP celu, 20 podwaja kości. ")
     out.push("Okoliczności: $edges. Tarczę daje walczący kapitan szkieletów obok celu, osłonę skrzynie i beczka na linii strzału. Łotrzyk dodaje ${dice(krypta.core.SNEAK)} celowi osaczonemu albo zaskoczonemu. ")
-    out.push("Atak na kogoś, kto nie walczy, to zasadzka: rozstrzyga się przed inicjatywą. Kto zauważy drużynę, podrywa wrogów do ${krypta.core.ALARM} pól w linii wzroku, i tak dalej łańcuchem. ")
+    out.push("Atak na kogoś, kto nie walczy, to zasadzka: rozstrzyga się przed inicjatywą. Kto zaczyna walczyć (zauważył drużynę, oberwał albo poderwała go scena), podrywa też wrogów do ${krypta.core.ALARM} pól w linii wzroku, i tak dalej łańcuchem. ")
     out.push("Z walki można wyjść schodami obok bohatera. ")
     out.push("Gdy przez ${krypta.core.TRAIL_ROUNDS} rundy wrogowie nie widzą nikogo, gubią trop i walka kończy się bez `battle_won`. ")
     out.push("Bohater z 0 PW leży i wstaje po walce z 1 PW i raną (-${krypta.core.WOUND_COST} do maksimum PW do noclegu); inni giną. ")
-    out.push("Klęska całej drużyny: scena `party_down`, a bez niej pobudka w ostatnim miejscu `safe` (przepada świeca); gdy takiego nie ma, koniec `defeat`.\n")
+    out.push("Klęska całej drużyny: ruszają sceny `party_down`; jeśli żadna nie przeniesie drużyny (`travel`) ani nie skończy opowieści (`finish`), budzi się ona w ostatnim miejscu `safe` i przepada świeca; gdy takiego nie ma, koniec `defeat`.\n")
     out.push("\n## Światło\n")
     out.push("Bez `dark` jasno jest wszędzie. W ciemnym miejscu świecą: pochodnia bohatera (${krypta.core.TORCH_LIGHT} pól), zapalony znicz (${krypta.core.BRAZIER_LIGHT}), ogień (${krypta.core.FIRE_LIGHT}); ")
-    out.push("do ${krypta.core.NEAR} pól widać i bez światła. Czuwający i nasłuchujący wróg zauważa bohatera w świetle do ${krypta.core.NOTICE} pól, a śpiący nie widzi nic. ")
-    out.push("Rzecz z `hidden` bohater zauważa sam z ${krypta.core.SPOT_RANGE} pól, gdy widzi jej pole i 10 + czujność ≥ `hidden`; do tego czasu rzecz, która zajmuje pole, jest dla wszystkich ścianą.\n")
+    out.push("do ${krypta.core.NEAR} pól widać i bez światła. Czuwający i nasłuchujący wróg zauważa bohatera w świetle do ${krypta.core.NOTICE} pól, w ciemności do ${krypta.core.NEAR}; śpiący nie widzi nic. ")
+    out.push("Rzecz z `hidden` bohater zauważa sam z ${krypta.core.SPOT_RANGE} pól, gdy widzi jej pole i 10 + czujność ≥ `hidden`; do tego czasu rzecz, która zajmuje pole, jest dla wszystkich ścianą. ")
+    let (dull, sharp) = party_wits()
+    out.push("Bohaterowie mają czujność od ${signed(dull)} do ${signed(sharp)}, więc rzecz z `hidden` powyżej ${10 + sharp} odsłoni tylko skutek `reveal` (drzwi także `open`).\n")
     out.push("\n## Hałas\n")
     out.push("Wróg słyszy, gdy odległość (+${krypta.core.MUFFLE} za ścianą lub zamkniętymi drzwiami) ≤ siła; śpiący i czuwający idą wtedy sprawdzić, do ${krypta.core.PROWL} pól na chwilę. ")
     out.push("Siła: krok ${krypta.core.STEP_NOISE}, drużyna razem ${krypta.core.PARTY_NOISE}, gruz +${krypta.core.RUBBLE_NOISE}, drzwi i dźwignia ${krypta.core.DOOR_NOISE}, zły zamek ${krypta.core.LOCK_NOISE}, ")
@@ -301,6 +328,17 @@ priv fn schema_type(book: krypta.core.Book, form: krypta.core.Form) -> str {
     }
 }
 
+/// Pole z księgi; w rekordzie `tag` jest pusty.
+priv fn field_of(book: krypta.core.Book, name: str, tag: str, key: str) -> Option<krypta.core.FieldDoc> {
+    let .Some(t) = book.find(name) else { return .None }
+    for f in t.fields { if f.key == key { return .Some(f.clone()) } }
+    for v in t.variants { if v.tag == tag { for f in v.fields { if f.key == key { return .Some(f.clone()) } } } }
+    .None
+}
+
+/// Słowo kluczowe schematu z liczbą z księgi, np. `"maxItems":10,`; puste, gdy księga jej nie ma.
+priv fn limit<T: Show>(word: str, n: Option<T>) -> str { match n { .Some(v) => "\"$word\":$v,", .None => "" } }
+
 /// Warianty, które mówią o polu to samo.
 priv struct Said { doc: str, by: Vec<str> }
 
@@ -353,13 +391,15 @@ priv fn tool(name: str, description: str, input: Input) -> mcp.Tool fails { mcp.
 /// Narzędzia z P13.
 pub fn catalog() -> mcp.Catalog fails { mcp.Error } {
     let book = krypta.core.Book.game()
+    let effects = match field_of(book, "Command", "direct", "effects") { .Some(f) => "${limit("minItems", f.least)}${limit("maxItems", f.most)}", .None => "" }
+    let seed = match field_of(book, "Setup", "", "seed") { .Some(f) => limit("minimum", f.min), .None => "" }
     let mission = r#""mission":{"type":"object","description":"Scenariusz; opis pól i przykład daje mission_guide."}"#
     mcp.Catalog.new(tools: [
         tool("get_state", "Stan wspólnego stołu: miejsce, mapa i to, co można zrobić.", Input { fields: PERSPECTIVE.clone() })?,
         tool("act", "Wykonuje jedną czynność istoty. Zwraca jej przebieg i nowy stan stołu.",
             Input { fields: "\"action\":{\"type\":\"object\",\"description\":\"Czynność z polami zależnymi od `type`.\",\"properties\":{${action_fields(book)}},\"required\":[\"type\"]},${PERSPECTIVE}", required: "\"action\"" })?,
         tool("direct", "Ingerencja mistrza gry: kwestie, posiłki w ramach budżetu, cele i zmiany w świecie. Błąd w jednym skutku cofa wszystkie.",
-            Input { fields: r#""effects":{"type":"array","items":{"type":"object","properties":{"type":{"type":"string"}},"required":["type"]},"description":"Skutki wykonywane po kolei; rodzaje opisuje mission_guide."}"#, required: "\"effects\"" })?,
+            Input { fields: "\"effects\":{\"type\":\"array\",${effects}\"items\":{\"type\":\"object\",\"properties\":{\"type\":{\"type\":\"string\"}},\"required\":[\"type\"]},\"description\":\"Skutki wykonywane po kolei; rodzaje opisuje mission_guide.\"}", required: "\"effects\"" })?,
         tool("control", "Wybiera, kto gra wrogami albo bohaterem.",
             Input { fields: "\"who\":{\"type\":\"string\",\"description\":\"`enemies` albo identyfikator bohatera.\"},\"by\":{\"type\":\"string\",${enum_of(tags(book, "Controller"))},\"description\":\"Człowiek, ty albo wbudowany bot.\"}", required: "\"who\",\"by\"" })?,
         tool("wait_for_change", "Czeka, aż stół się zmieni, i opisuje, co się stało. Używaj zamiast odpytywania get_state.",
@@ -371,6 +411,6 @@ pub fn catalog() -> mcp.Catalog fails { mcp.Error } {
         tool("save_mission", "Zapisuje scenariusz, jeśli przejdzie kontrolę. Od razu widać go w menu gry.",
             Input { fields: "${mission},\"overwrite\":{\"type\":\"boolean\",\"description\":\"Zastąp scenariusz o tym samym id.\"}", required: "\"mission\"" })?,
         tool("start_mission", "Zaczyna zapisany scenariusz na wspólnym stole. Przerywa obecną rozgrywkę wszystkim graczom.",
-            Input { fields: "\"id\":{\"type\":\"string\",\"description\":\"Identyfikator z list_missions.\"},\"seed\":{\"type\":\"integer\",\"minimum\":0,\"description\":\"To samo ziarno daje te same rzuty. Domyślnie losowe.\"},\"challenge\":{\"type\":\"string\",${enum_of(tags(book, "Challenge"))},\"description\":\"Poziom wyzwania; domyślnie journey.\"}", required: "\"id\"" })?,
+            Input { fields: "\"id\":{\"type\":\"string\",\"description\":\"Identyfikator z list_missions.\"},\"seed\":{\"type\":\"integer\",${seed}\"description\":\"To samo ziarno daje te same rzuty. Domyślnie losowe.\"},\"challenge\":{\"type\":\"string\",${enum_of(tags(book, "Challenge"))},\"description\":\"Poziom wyzwania; domyślnie journey.\"}", required: "\"id\"" })?,
     ])?
 }

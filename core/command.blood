@@ -31,7 +31,7 @@ pub enum Challenge {
 @std.Json(deny_unknown_fields)
 pub struct Setup {
     /// To samo ziarno daje te same rzuty.
-    pub seed: u32
+    @Described(min: 0) pub seed: u32
     /// Poziom wyzwania.
     @Described(default: "journey") pub challenge: Challenge = .Journey
 }
@@ -71,62 +71,62 @@ pub enum Action {
     /// Idzie najkrótszą drogą; przerywa ją zauważenie wroga.
     Move {
         /// Kto działa.
-        unit: str
+        @Described(refers: .Unit) unit: str
         /// Dokąd [x, y].
         to: Pos
     }
     /// Poza walką: bohater prowadzi, drużyna idzie za nim.
     March {
         /// Kto działa.
-        unit: str
+        @Described(refers: .Hero) unit: str
         /// Dokąd [x, y].
         to: Pos
     }
     /// Zużywa akcję; poza walką to zasadzka, od której zaczyna się walka.
     Attack {
         /// Kto działa.
-        unit: str
+        @Described(refers: .Unit) unit: str
         /// Nazwa ataku, np. longsword.
-        attack: str
+        @Described(refers: .Attack) attack: str
         /// Cel.
-        target: str
+        @Described(refers: .Target) target: str
         /// Wydaj iskrę: dwa rzuty, liczy się lepszy.
         spark: bool = false
     }
     /// Roztrzaskanie na polu; zużywa akcję i komórkę, rani też swoich.
     Cast {
         /// Kto działa.
-        unit: str
+        @Described(refers: .Unit) unit: str
         /// Pole [x, y].
         at: Pos
     }
     /// Sprint: akcja daje ruch równy szybkości.
     Dash {
         /// Kto działa.
-        unit: str
+        @Described(refers: .Unit) unit: str
     }
     /// Odpycha sąsiada o pole; zużywa akcję.
     Shove {
         /// Kto działa.
-        unit: str
+        @Described(refers: .Unit) unit: str
         /// Cel.
-        target: str
+        @Described(refers: .Unit) target: str
         /// Wydaj iskrę: dwa rzuty, liczy się lepszy.
         spark: bool = false
     }
     /// Stawia leżącego sąsiada albo daje sąsiadowi +4; zużywa akcję.
     Help {
         /// Kto działa.
-        unit: str
+        @Described(refers: .Unit) unit: str
         /// Cel.
-        target: str
+        @Described(refers: .Unit) target: str
     }
     /// Używa rzeczy na swoim lub sąsiednim polu.
     Use {
         /// Kto działa.
-        unit: str
+        @Described(refers: .Hero) unit: str
         /// Identyfikator rzeczy.
-        thing: str
+        @Described(refers: .Prop) thing: str
         /// Co zrobić z rzeczą.
         verb: Verb
         /// Wydaj iskrę: dwa rzuty, liczy się lepszy.
@@ -135,25 +135,25 @@ pub enum Action {
     /// Rzuca kamyk, który hałasuje; w walce zużywa akcję.
     Throw {
         /// Kto działa.
-        unit: str
+        @Described(refers: .Hero) unit: str
         /// Pole [x, y].
         at: Pos
     }
     /// Własna pochodnia.
     Torch {
         /// Kto działa.
-        unit: str
+        @Described(refers: .Hero) unit: str
         /// Zapalić albo zgasić.
         lit: bool
     }
     /// Czynność z talentu z celem: `command`, `bone_reader` albo `tripwire`.
     Trick {
         /// Kto działa.
-        unit: str
+        @Described(refers: .Hero) unit: str
         /// Talent.
         talent: Talent
         /// Cel.
-        target: str = ""
+        @Described(refers: .Unit) target: str = ""
         /// Pole [x, y].
         at: Option<Pos> = .None
         /// Wydaj iskrę: dwa rzuty, liczy się lepszy.
@@ -162,16 +162,16 @@ pub enum Action {
     /// Zaczyna rozmowę z istotą obok albo w obozie z towarzyszem.
     Talk {
         /// Kto działa.
-        unit: str
+        @Described(refers: .Hero) unit: str
         /// Z kim rozmawiać.
-        to: str
+        @Described(refers: .Unit) to: str
     }
     /// Odpowiedź w trwającej rozmowie.
     Choose {
         /// Numer odpowiedzi od 0.
-        choice: i32
+        @Described(min: 0) choice: i32
         /// Bohater.
-        hero: str = ""
+        @Described(refers: .Hero) hero: str = ""
         /// Wydaj iskrę: dwa rzuty, liczy się lepszy.
         spark: bool = false
     }
@@ -183,14 +183,14 @@ pub enum Action {
     /// Wybór talentu w bezpiecznym miejscu.
     Learn {
         /// Bohater.
-        hero: str
+        @Described(refers: .Hero) hero: str
         /// Talent.
         talent: Talent
     }
     /// Koniec tury.
     EndTurn {
         /// Kto działa.
-        unit: str
+        @Described(refers: .Unit) unit: str
     }
 }
 
@@ -206,12 +206,12 @@ pub enum Command {
     /// Ingerencja mistrza gry; błąd w jednym skutku cofa wszystkie.
     Direct {
         /// Skutki po kolei.
-        effects: Vec<Effect>
+        @Described(least: 1, most: 10) effects: Vec<Effect>
     }
     /// Zmiana grającego.
     Control {
         /// `enemies` albo identyfikator bohatera.
-        who: str
+        @Described(refers: .Controlled) who: str
         /// Kto teraz gra.
         by: Controller
     }

@@ -276,8 +276,11 @@ priv fn mapped(prefix: str, kind: PropKind, at: Pos) -> Thing {
 
 // --- Komendy --------------------------------------------------------------------
 
+/// W `control.who` znaczy wszystkich wrogów.
+pub const ENEMIES: str = "enemies"
+
 priv fn control(mut p: Play, who: str, by: Controller) fails { Refusal } {
-    if who == "enemies" {
+    if who == ENEMIES {
         p.state.enemies = by
         for u in mut p.state.units { if u.side == .Foes { u.by = by } }
         for board in mut p.state.boards {

@@ -224,6 +224,7 @@ priv fn review_place(place: Place, mut out: Vec<str>) {
         within_range(mut out, what, "lock", prop.lock, 0, 30)
         within_range(mut out, what, "hidden", prop.hidden, 0, 30)
         if prop.hidden > 0 && prop.kind is .Crates | .Barrel | .Oil | .Web | .Brazier { out.push("$what: pole `hidden` mają tylko drzwi, skrzynia, grobowiec, schody, dźwignia, ołtarz i inskrypcja. Usuń je.") }
+        idle_fields(mut out, what, prop)
     }
     if place.entries.is_empty() { out.push("$here nie ma żadnego wejścia (`entries`).") }
     for unit in place.units {
@@ -247,6 +248,23 @@ priv fn review_place(place: Place, mut out: Vec<str>) {
         }
     }
     if whole && out.len() == before { crowding(place, here, mut out) }
+}
+
+/// Pola, z którymi przy tym rodzaju rzeczy silnik nic nie robi. Te same rodzaje stoją w `@Described(kinds:)`,
+/// z którego korzystają przewodnik i edytor, a test pilnuje, żeby się zgadzały.
+priv fn idle_fields(mut out: Vec<str>, what: str, p: PropSpec) {
+    let opens = p.kind is .Door | .Chest | .Tomb
+    let stairs = p.kind == .Stairs
+    let fields: Vec<(str, bool, str)> = [
+        ("lit", p.lit && p.kind != .Brazier, "zniczu (`brazier`)")
+        ("open", p.open && !opens, "drzwiach, skrzyni i grobowcu")
+        ("lock", p.lock != 0 && !opens, "drzwiach, skrzyni i grobowcu")
+        ("to", !p.to.is_empty() && !stairs, "schodach (`stairs`)")
+        ("entry", !p.entry.is_empty() && !stairs, "schodach (`stairs`)")
+    ]
+    for (field, idle, place) in fields {
+        if idle { out.push("$NOTE$what: pole `$field` nic nie robi, bo działa tylko przy $place. Usuń je.") }
+    }
 }
 
 /// Rzeczy, które powstają ze znaków mapy (tak jak w `World.board`).
