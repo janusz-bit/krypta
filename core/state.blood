@@ -20,8 +20,12 @@ pub struct Unit {
     pub stance: Stance
     /// Stoi na mapie. Bohater, który nie dołączył, odszedł albo wycofał się z walki, nie stoi.
     pub present: bool = true
+    /// Bohater wyszedł z walki schodami i czeka za progiem na resztę. Nie stoi wtedy na mapie.
+    pub out: bool = false
     /// Drużyna widzi tę istotę.
     pub seen: bool = false
+    /// Co robił wróg, gdy drużyna widziała go ostatnio. Pusto, gdy go nie zna albo widziała, jak ginie.
+    pub recalled: Option<Stance> = .None
     pub movement: i32 = 0
     pub action: bool = false
     pub reaction: bool = true
@@ -53,6 +57,11 @@ pub fn Unit.fallen(u: Unit) -> bool { u.present && u.hp <= 0 && u.side == .Party
 /// Wróg, który walczy z drużyną.
 pub fn Unit.fighting(u: Unit) -> bool { u.up() && u.side == .Foes && u.stance == .Alert }
 
+/// Zapamiętuje, co robi wróg, na którego drużyna właśnie patrzy. O niewidzianym zostaje to, co wiedziała.
+pub fn Unit.remember(mut u: Unit) {
+    if u.seen && u.side == .Foes { u.recalled = if u.up() { .Some(u.stance) } else { .None } }
+}
+
 /// Identyfikator do zdarzenia, które drużyna widzi: pusty, gdy nie widzi samego sprawcy.
 pub fn Unit.tag(u: Unit) -> str { if u.seen { u.id.clone() } else { "" } }
 
@@ -80,6 +89,14 @@ pub fn Thing.shut(t: Thing) -> bool { !t.gone && t.kind == .Door && !t.open }
 
 /// Daje osłonę przed strzałem.
 pub fn Thing.covers(t: Thing) -> bool { !t.gone && t.kind is .Crates | .Barrel }
+
+/// Drzwi, które wróg otworzy sobie po drodze: zamknięte, ale nie na zamek.
+pub fn Thing.unbarred(t: Thing) -> bool { t.shut() && t.lock == 0 }
+
+/// Ile chwil rzecz płonie; 0 oznacza, że się nie zapali.
+pub fn PropKind.fuel(k: PropKind) -> u8 { match k { .Web | .Barrel => 1, .Oil => 2, .Crates | .Door => 3, _ => 0 } }
+
+pub fn Thing.flammable(t: Thing) -> bool { !t.gone && t.kind.fuel() > 0 }
 
 /// Zajmuje całe pole, więc nikt na nim nie stanie.
 pub fn Thing.solid(t: Thing) -> bool {
@@ -110,6 +127,8 @@ pub struct Battle {
     pub round: i32 = 1
     /// Trwa tura istoty `order[turn]`.
     pub acting: bool = false
+    /// Ostatnia runda, w której walczący wrogowie widzieli kogoś z drużyny.
+    pub sighted: i32 = 0
 }
 
 @derive(Eq, Show, bind.Pack)

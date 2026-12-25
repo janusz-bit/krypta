@@ -28,6 +28,12 @@ pub fn Play.emit(mut p: Play, move event: Event, seen: bool, move line: str) {
 /// trzeba o to zapytać: w nowym miejscu numery istot i rzeczy znaczą co innego.
 pub fn Play.left(p: Play, place: u64) -> bool { p.state.place != place || !p.state.ending.is_empty() }
 
+/// Czy od wpisu `since` drużyna podróżowała, choćby na inne wejście tego samego miejsca.
+pub fn Play.travelled(p: Play, since: u64) -> bool {
+    for i in since..p.log.len() { if p.log[i].event is .Travelled(_) { return true } }
+    false
+}
+
 /// Szuka scen na moment, który właśnie nadszedł. W trakcie rozmowy albo za starszymi momentami
 /// czeka na swoją kolej w `State.due`, a po końcu opowieści już się nie liczy.
 pub fn trigger(w: World, mut p: Play, move moment: Moment) {
@@ -75,7 +81,7 @@ pub fn Game.apply(mut g: Game, command: Command) -> Vec<Record> fails { Refusal 
 pub fn begin(w: World, setup: Setup) -> Play fails { Refusal } {
     for place in w.scenario.places { for u in place.units { not_a_hero(u)? } }
     let p = Play { state: opening(w, setup) }
-    let _ = look(w, mut p)
+    look(w, mut p)
     let place = p.state.place
     trigger(w, mut p, .Start)
     // Po podróży w pierwszej scenie wejście do nowego miejsca ma już za sobą.
@@ -124,9 +130,10 @@ priv fn opening(w: World, setup: Setup) -> State {
         u.action = true
         s.units.push(move u)
     }
-    gather(w, mut s, [hero.present for hero in sc.heroes], door)
+    // Najpierw istoty miejsca, żeby nikt z drużyny nie stanął na zajętym polu.
     let first = std.mem.take(mut s.boards[0].away)
     s.units.append_move(move first)
+    gather(w, mut s, [hero.present for hero in sc.heroes], door)
     s.boards[0].visited = true
     s
 }
@@ -179,7 +186,7 @@ pub fn arrive(w: World, mut p: Play, spawn: Spawn) -> u64 fails { Refusal } {
     let i = p.state.units.len()
     let fights = u.stance != .Yielded
     p.state.units.push(move u)
-    let _ = look(w, mut p)
+    look(w, mut p)
     if fights { rouse(w, mut p, i) }
     i
 }
@@ -247,14 +254,17 @@ priv fn act(w: World, mut p: Play, action: Action) fails { Refusal } {
     if p.state.talk is .Some(_) { fail Refusal { why: "Najpierw dokończcie rozmowę." } }
     let fight = p.state.battle is .Some(_)
     let place = p.state.place
+    let since = p.log.len()
     match action {
         .Rest(long) => return rest(w, mut p, long)?
         .Learn { hero, talent } => return learn(w, mut p, hero, talent)?
         _ => deed(w, mut p, action)?
     }
-    // Kroki liczą się osobno, co szósty, a rozmowa i podróż nie zużywają chwili.
+    // Kroki liczą się osobno, co szósty, a rozmowa, podróż i czynność, która zaczęła walkę, nie zużywają chwili.
+    // Gdy nikt z drużyny nie stoi, zaraz przyjdzie klęska.
     let counts = !(action is .Move { .. } | .March { .. } | .Talk { .. })
-    if counts && !fight && !p.left(place) && p.state.talk is .None { moment_passes(w, mut p) }
+    let standing = p.state.units.any({ u => u.side == .Party && u.up() })
+    if counts && !fight && standing && !p.left(place) && !p.travelled(since) && p.state.talk is .None && !p.state.units.any({ u => u.fighting() }) { moment_passes(w, mut p) }
 }
 
 /// Czynność jednej istoty.
@@ -371,17 +381,22 @@ priv fn can_help(w: World, s: State, unit: u64, id: str) -> u64 fails { Refusal 
 }
 
 priv fn go(w: World, mut p: Play, unit: u64, to: Pos) fails { Refusal } {
-    let g = w.grids[p.state.place]
+    let tiles = route(w, p.state, unit, to)?
+    let _ = walk(w, mut p, unit, tiles, if p.state.units[unit].side == .Party { STEP_NOISE } else { 0 })
+}
+
+/// Droga na pole bez pola startu. Marsz i ruch jednego bohatera odmawiają tak samo.
+priv fn route(w: World, s: State, unit: u64, to: Pos) -> Vec<Pos> fails { Refusal } {
+    let g = w.grids[s.place]
     if !g.contains(to) { fail Refusal { why: "Pole ${to.label()} jest poza mapą." } }
-    let me = p.state.units[unit]
+    let me = s.units[unit]
     if me.at == to { fail Refusal { why: "${me.name} już tam stoi." } }
-    let fight = p.state.battle is .Some(_)
-    let ways = reach(w, p.state, unit, if fight { me.movement } else { ANY_DISTANCE })
+    let fight = s.battle is .Some(_)
+    let ways = reach(w, s, unit, if fight { me.movement } else { ANY_DISTANCE })
     if !ways.stops(g.index(to)) {
         fail Refusal { why: if fight { "Nie da się dojść na ${to.label()}. Zostało ruchu: ${me.movement}." } else { "Nie da się dojść na ${to.label()}." } }
     }
-    let loud: i32 = if me.side == .Party { 1 } else { 0 }
-    walk(w, mut p, unit, [g.pos(i) for i in ways.path(g.index(to))], loud)
+    [g.pos(i) for i in ways.path(g.index(to))]
 }
 
 priv fn aim_attack(w: World, mut p: Play, unit: u64, key: str, target: str, spark: bool) fails { Refusal } {
@@ -436,7 +451,7 @@ priv fn torch(w: World, mut p: Play, unit: u64, lit: bool) fails { Refusal } {
     let id = me.id.clone()
     p.state.units[unit].torch = lit
     p.emit(.TorchChanged { unit: move id, lit }, true, move line)
-    let _ = look(w, mut p)
+    look(w, mut p)
 }
 
 // --- Kolejność po czynności -------------------------------------------------------

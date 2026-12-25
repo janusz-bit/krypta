@@ -44,11 +44,11 @@ Typy są gotowe i stanowią kontrakt: `content`, `command`, `state`, `view`, `ta
 | Plik | Odpowiada za | Główne funkcje |
 |---|---|---|
 | `engine` | rozgrywka, kolejność w komendzie, kolejka momentów | `Game.new(move scenario, setup)`, `Game.apply(mut g, command) -> Vec<Record>`, `begin` i `perform` dla symulacji, `trigger(w, mut p, moment)`, `Game.checksum` |
-| `sight` | wzrok, światło, mgła, zauważanie, alarm | `sees(w, s, a, b)`, `known(w, s, side)`, `look(w, mut p) -> bool`, `rouse(w, mut p, foe)` |
+| `sight` | wzrok, światło, mgła, zauważanie, alarm | `sees(w, s, a, b)`, `known(w, s, side)`, `look(w, mut p)`, `rouse(w, mut p, foe)` |
 | `path` | zasięg, drogi i jedyny sposób chodzenia | `reach(w, s, unit, budget) -> Reach`, `Reach.stops`, `walk` |
 | `attempt` | próby poza walką: rachunek, pomoc towarzysza, rzut, iskra za porażkę | `attempt_odds`, `attempt` |
-| `battle` | inicjatywa, tury, ciosy, czar, pomoc, odpychanie, zapowiedzi, powalenie | `attack_odds`, `strike`, `cast`, `hurt`, `shove`, `next_turn` |
-| `field` | marsz, chwila, hałas, nasłuchujący | `march`, `moment_passes`, `noise` |
+| `battle` | inicjatywa, tury, ciosy, czar, pomoc, odpychanie, zapowiedzi, powalenie, odwrót, zgubiony trop | `attack_odds`, `strike`, `cast`, `hurt`, `shove`, `next_turn`, `withdraw` |
+| `field` | marsz, chwila, hałas, nasłuchujący | `march`, `moment_passes`, `noise`, `Game.hearers(g, at, loud)`, `Game.step_noise(g, at, together)`, `Game.throws(g, unit)` |
 | `things` | czasowniki rzeczy, ogień, schody i podróż | `verbs`, `use_thing`, `ignite`, `burn`, `set_lit`, `set_open`, `reveal`, `travel` |
 | `story` | warunki, skutki, sceny, rozmowy, cele, zegary, zakończenia | `holds`, `affect`, `happen(w, mut p, moment)`, `choose` |
 | `camp` | postój, nocleg, talenty, klęska | `rest`, `learn`, `defeat` |

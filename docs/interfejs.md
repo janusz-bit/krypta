@@ -53,7 +53,7 @@ Scena ciemnieje do 60%, kamera zwraca się na rozmówcę. Od 860 px kolumna 480 
 **Kaplica.** W pierwszej sekundzie: tu jest bezpiecznie, są trzy osoby i jedna droga w dół.
 Trzy wysokie wnęki (280×420 px): portret, imię, wartość (`Przysięga`, `Prawda`, `Wolność`), PW, lista `Pamięta` i do dwóch przycisków, `Porozmawiaj: o …` i `Wybierz talent`. Pod nimi `Nocleg` z ceną `Rany znikną. Mur pęka: 1 z 3.` i główny `Zejdź niżej`. Na telefonie wnęki to wiersze po 96 px, które się rozwijają. Talent to arkusz z dwiema regułami po jednym zdaniu i `Wybierz`; `Zmień talent` jest tu darmowe.
 
-**Mapa zejścia.** Pionowy przekrój krypty: kaplica na górze, niżej wnęki miejsc połączone schodami. Przy każdym słowami to, co wiadomo: `ciemno · dwóch strażników śpi`; reszta `nieznane`. Miejsce bez powrotu mówi o tym nad przyciskiem.
+**Mapa zejścia.** Pionowy przekrój krypty: kaplica na górze, niżej wnęki miejsc połączone schodami. Przy każdym słowami to, co wiadomo: `ciemno · śpi: 2, czuwa: 1`, a gdy drużyna nikogo tam nie zna, sama jasność; miejsce, w którym nie była, ma napis `nieznane`. Miejsce bez powrotu mówi o tym nad przyciskiem. Dane daje `View.stops`.
 
 **Początek.** Napis `Krypta` w lewym dolnym rogu, pod nim `Kontynuuj` (główny, gdy jest zapis), `Nowa gra`, `Misje`, `Ustawienia`, `Źródła`. Bez hasła.
 
@@ -67,9 +67,11 @@ Jeden wzór dla ciosu, zamka i perswazji.
 2. **Szansa:** `65%` (2rem), obok `potrzeba 8 na k20`.
 3. **Pasek wyniku** 12 px: kreskowany `nie uda się`, kropkowany `uda się z kosztem`, pełny `uda się`. Przy ciosie `pudło`, `trafienie`, `trafienie krytyczne`.
 4. **Okoliczności**, najwyżej cztery: `▲ osaczony +2`, `▼ ciemno −4`, `Bran nie pomaga: złamane słowo`.
-5. **Stawka:** rodzaj skutku, nie treść: `Z kosztem: zamek zgrzytnie.` `Hałas obudzi strażnika przy bramie.` Przy ciosie `ok. 7 obrażeń`.
+5. **Stawka:** rodzaj skutku, nie treść: `Z kosztem: zamek zgrzytnie.` `Z kosztem: 1k4 obrażeń.` `Usłyszy: Strażnik, Łucznik.` (tylko ci, których widać) `Zapali się też: Skrzynie.` Przy ciosie `ok. 7 obrażeń`.
 6. **Iskra:** przełącznik `Użyj iskry (masz 2)`; po włączeniu `Dwa rzuty, liczy się lepszy: 88%`. Stoi obok przycisku głównego.
 7. **`Rzuć`**, przy ciosie `Uderz`.
+
+**Napisy czynności** mają dwukropek i nazwę bez odmiany: `Otwórz: Krata`, `Otwórz zamek: Krata`, `Wyważ: Krata`, `Podpal: Oliwa`, `Przejdź: Schody`, `Odepchnij: Szkielet`. Czynność bez próby (szansa 100) nie ma kości ani przełącznika iskry, tylko stawkę.
 
 Od 860 px karta ma 340 px szerokości i stoi z prawej nad paskiem, nigdy na celu. Na telefonie to arkusz w miejscu paska, a kamera odsuwa cel nad niego: cios ma do 280 px, próba z wyborem osoby i ostrzeżeniami do 460 px. W rozmowie karta stoi obok niej od 1024 px, a niżej ją zastępuje i pokazuje wtedy całą wybraną odpowiedź.
 Bez iskier przełącznika nie ma.
@@ -83,9 +85,9 @@ Bez iskier przełącznika nie ma.
 | Zasada | Co widać |
 |---|---|
 | światło | przy bohaterze płomień i `w świetle` albo kaptur i `w cieniu`; pochodnia rysuje krąg na posadzce |
-| hałas | krąg, dokąd słychać drużynę: szeroki razem, wąski osobno; wróg w kręgu ma podpis `usłyszy` |
+| hałas | krąg, dokąd słychać drużynę: szeroki razem, wąski osobno (`Game.step_noise`); wróg, który usłyszy (`Game.hearers`), ma podpis `usłyszy` |
 | wrogowie | znak i słowo: zamknięte oko `śpi`, otwarte `czuwa`, ucho `nasłuchuje` |
-| ogień | gdy ktoś trzyma albo celuje ogniem, palne rzeczy mają obrys i `zapali się`; płonące pola są kreskowane |
+| ogień | gdy ktoś trzyma albo celuje ogniem, palne rzeczy (`flammable`) mają obrys i `zapali się`; płonące pola (`fires`) są kreskowane |
 
 Nie ma osobnych liczników. Te same słowa są w karcie próby.
 

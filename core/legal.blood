@@ -175,14 +175,15 @@ priv fn teamwork(w: World, s: State, u: u64, ways: Reach, mut deeds: Vec<Deed>) 
         if !enemy && !friend { continue }
         let from = beside(g, ways, other.at)
         let reason = if !me.action { tired.clone() } else if from is .None { "Za daleko." } else if friend && other.helped { "${other.name} ma już pomoc." } else { "" }
+        let provokes = match from { .Some(at) => ways.provokes[g.index(at)], .None => 0 }
         if enemy {
             deeds.push(Deed {
                 action: .Shove { unit: me.id.clone(), target: other.id.clone() }, label: "Odepchnij: ${other.name}", from: from ?? me.at, reason
-                preview: .Some(preview(me.id, shove_odds(s, u, t)))
+                preview: warned(me.id, .Some(preview(me.id, shove_odds(s, u, t))), [], provokes)
             })
         } else {
             let label = if other.fallen() { "Podnieś: ${other.name}" } else { "Pomóż: ${other.name}" }
-            deeds.push(Deed { action: .Help { unit: me.id.clone(), target: other.id.clone() }, label, from: from ?? me.at, reason })
+            deeds.push(Deed { action: .Help { unit: me.id.clone(), target: other.id.clone() }, label, from: from ?? me.at, reason, preview: warned(me.id, .None, [], provokes) })
         }
     }
 }

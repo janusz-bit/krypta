@@ -118,3 +118,12 @@ test "wydana iskra znika i daje dwa rzuty" {
     assert roll.dice.len() == 2 && roll.kept == std.num.max(roll.dice[0], roll.dice[1])
     assert p.state.sparks == (if roll.grade == .Failure { 2 } else { 1 })
 }
+
+test "w walce towarzysz pomaga tylko czynnością, a nie samą obecnością" {
+    let (w, p) = at_the_lock()
+    p.state.battle = .Some(Battle { order: [2] })
+    remember(mut p, "bran", false, "Złamaliście słowo dane Odźwiernemu.")
+    assert attempt_odds(w, p.state, 2, .Might, 14, [], true).modifiers.is_empty()
+    p.state.units[2].helped = true
+    assert texts(attempt_odds(w, p.state, 2, .Might, 14, [], true)) == "pomoc"
+}

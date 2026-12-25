@@ -10,8 +10,10 @@ const ASSIST: i32 = 2
 /// Czy bohater trzyma urazę: jego wartość złamano więcej razy, niż uszanowano.
 pub fn State.resents(s: State, hero: str) -> bool { s.remembered(hero, false) > s.remembered(hero, true) }
 
-/// Kto pomoże w próbie i kto by pomógł, gdyby nie uraza. Z równie dobrych pierwszeństwo ma wcześniejszy.
-priv fn helpers(w: World, s: State, unit: u64, skill: Skill) -> (Option<u64>, Option<u64>) {
+/// Kto pomoże w próbie z pola `from` i kto by pomógł, gdyby nie uraza. Z równie dobrych pierwszeństwo ma wcześniejszy.
+priv fn helpers(w: World, s: State, unit: u64, from: Pos, skill: Skill) -> (Option<u64>, Option<u64>) {
+    // W walce pomaga się czynnością, która kosztuje akcję.
+    if s.battle is .Some(_) { return (.None, .None) }
     let safe = w.scenario.places[s.place].safe
     let willing: Option<u64> = .None
     let resentful: Option<u64> = .None
@@ -20,7 +22,7 @@ priv fn helpers(w: World, s: State, unit: u64, skill: Skill) -> (Option<u64>, Op
     for i in 0..w.scenario.heroes.len() {
         let u = s.units[i]
         let bonus = u.kind.stats().skills.of(skill)
-        if i == unit || !u.up() || (!safe && u.at.dist(s.units[unit].at) > HELPER_RANGE) { continue }
+        if i == unit || !u.up() || (!safe && u.at.dist(from) > HELPER_RANGE) { continue }
         if s.resents(u.id) {
             if bonus > refused { resentful = .Some(i); refused = bonus }
         } else if bonus > best {
@@ -35,9 +37,14 @@ priv fn helpers(w: World, s: State, unit: u64, skill: Skill) -> (Option<u64>, Op
 /// Rachunek próby. `factors` to okoliczności samej sytuacji, np. „znacie hasło” +4, a `cost` mówi,
 /// czy zabraknięcie najwyżej 5 daje sukces z kosztem.
 pub fn attempt_odds(w: World, s: State, unit: u64, skill: Skill, dc: i32, factors: Vec<Modifier>, cost: bool) -> Odds {
+    attempt_odds_from(w, s, unit, s.units[unit].at, skill, dc, factors, cost)
+}
+
+/// Ten sam rachunek po dojściu na pole `from`: od niego zależy, czy ktoś będzie dość blisko, żeby pomóc.
+pub fn attempt_odds_from(w: World, s: State, unit: u64, from: Pos, skill: Skill, dc: i32, factors: Vec<Modifier>, cost: bool) -> Odds {
     let modifiers = factors.clone()
     if s.units[unit].helped { modifiers.push(helped_edge()) }
-    let (willing, resentful) = helpers(w, s, unit, skill)
+    let (willing, resentful) = helpers(w, s, unit, from, skill)
     if willing is .Some(i) { modifiers.push(Modifier { text: "${s.units[i].name} pomaga", by: ASSIST }) }
     if resentful is .Some(i) {
         let u = s.units[i]
