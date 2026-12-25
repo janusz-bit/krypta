@@ -18,4 +18,4 @@ Czego nie zrobi agent ani CI: prawdziwe urządzenia, ludzie i ucho. Usuń wpis, 
 
 ## Dźwięk
 
-- **Głośność i barwa** na słuchawkach i głośniku telefonu: kroki, ciosy, ogień, muzyka kaplicy i krypty.
+- **Głośność i barwa** na słuchawkach i głośniku telefonu: kroki, ciosy, ogień, muzyka kaplicy i krypty. Wszystkie próbki z odtwarzaczami: `blood run --release krypta.sound.preview.main -- KATALOG`, potem `KATALOG/index.html`.

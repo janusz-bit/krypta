@@ -34,6 +34,7 @@ Pułapki, które już kosztowały czas:
 - Domyślny `blood build` optymalizuje, a `blood test` nie. Pętle na 200 gier mierz z `--release`.
 - W powłoce Nix musi być ustawione `BLOOD_CC` (robi to `shell.nix`); pliku kompilatora nie wolno łatać.
 - `run`, `test` i `build` sprawdzają tylko osiągalny kod. Przed PR-em zawsze `blood check`.
+- Jeden test ma limit 30 s, a CI jest 2-3 razy wolniejsze od zwykłego komputera. Rozbij każdy, który `blood test --slowest 10` pokazuje powyżej 8 s.
 - `omit_empty` w `@std.Json` działa tylko dla `Option`, `str`, `Vec` i `Map`. Enum z `tag` nie może być rekurencyjny.
 - Warstwa ze stanem z obcego pakietu, która woła usługę systemu, kończy się błędem `unsigned_dep` bez miejsca. Przenieś wywołania systemu do wolnych funkcji.
 - `u16`-`u64` w `bind.Pack` to liczby zmiennej długości: tablic nie da się oglądać wprost w pliku.
