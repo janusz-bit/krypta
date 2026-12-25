@@ -1,0 +1,55 @@
+/// Narzędzie do scenariuszy: argumenty, kod wyjścia i to, co wypisuje.
+namespace krypta.tools.scenario
+
+/// Bran, sala i cel, który da się spełnić od razu. `@` to miejsce na zepsucie.
+const GOOD: str = """
+    {"id":"proba","title":"Próba","intro":"","heroes":[{"id":"bran","kind":"fighter","name":"Bran"}],
+     "places":[{"id":"sala","name":"Sala","entries":[{"id":"a","at":[1,1]}],"zones":[{"id":"kat","at":[6,1],"size":[1,6]}],
+       "map":["########","#......#","#......#","#......#","#......#","#......#","#......#","########"]}],
+     "goals":[{"id":"cel","text":"Przejdźcie salę.","done":[{"type":"party_in","zone":"kat"}]}]}
+    """
+
+priv fn options(args: Vec<str>) -> str {
+    try { "${parse(args)?}" } catch { BadArgument { why } => why }
+}
+
+test "argumenty: plik, liczba gier, ziarno, wyzwanie i jedna gra" {
+    let all = parse(["a.json", "--gry", "5", "--ziarno", "7", "--wyzwanie", "trial"])?
+    assert all == Options { path: "a.json", games: 5, seed: 7, challenge: .Trial }
+    assert parse(["--zagraj", "3", "a.json"])? == Options { path: "a.json", replay: .Some(3) }
+    assert parse(["a.json"])?.games == 200
+}
+
+test "zły argument mówi, co poprawić" {
+    assert options([]) == "Brakuje pliku ze scenariuszem."
+    assert options(["a", "b"]) == "Nadmiarowy argument: b."
+    assert options(["a", "--gra", "1"]) == "Nieznana flaga: --gra."
+    assert options(["a", "--gry"]) == "Po --gry brakuje wartości."
+    assert options(["a", "--gry", "0"]) == "--gry: od 1 do 100000, a jest 0."
+    assert options(["a", "--ziarno", "x"]) == "--ziarno: to nie jest liczba: `x`."
+    assert options(["a", "--ziarno", "4294967296"]) == "--ziarno: za duża liczba: 4294967296."
+    assert options(["a", "--wyzwanie", "hard"]) == "--wyzwanie: `story`, `journey` albo `trial`, a jest `hard`."
+}
+
+test "dobry scenariusz daje raport i kod 0, a jego gra przebieg" {
+    let got = judge(GOOD, Options { path: "", games: 4 })
+    assert got.code == 0 && got.lines[0] == "Kontrola: bez uwag." && got.lines[1].starts_with("Da się przejść: każda gra doszła do końca (rozegrane: 4).")
+    let story = judge(GOOD, Options { path: "", replay: .Some(2) })
+    assert story.code == 0 && story.lines.any({ l => l.starts_with("> {") }) && story.lines[story.lines.len() - 1] == "  Koniec: Zwycięstwo."
+}
+
+test "błędy dają kod 1 i żadnej gry, a uwagi nie przeszkadzają grać" {
+    let wrong = judge(GOOD.replace("\"zone\":\"kat\"", "\"zone\":\"kot\""), Options { path: "" })
+    assert wrong == Verdict { lines: ["- Cel `cel`: nieznana strefa `kot`. Do wyboru: `kat`.", "Popraw błędy, żeby zagrać."], code: 1 }
+    let typo = judge(GOOD.replace("\"title\"", "\"tytul\""), Options { path: "" })
+    assert typo.code == 1 && typo.lines.len() == 1 && typo.lines[0].contains("tytul")
+    let noted = judge(GOOD.replace("\"goals\":[", "\"goals\":[{\"id\":\"b\",\"text\":\"\",\"done\":[{\"type\":\"party_in\",\"zone\":\"kat\"}]},").replace("[1,6]}]", "[1,6]}],\"props\":[{\"id\":\"x\",\"kind\":\"lever\",\"at\":[3,3],\"hidden\":20}]"), Options { path: "", games: 2 })
+    assert noted.code == 0 && noted.lines[0].starts_with("- Uwaga: ")
+}
+
+test "gra, która utknęła, daje kod 2 i swoje ziarno" {
+    // Strefa na jednym polu, a drużyna liczy dwoje: kontrola daje tylko uwagę.
+    let tight = GOOD.replace("\"size\":[1,6]", "\"size\":[1,1]").replace("\"name\":\"Bran\"}", "\"name\":\"Bran\"},{\"id\":\"ilsa\",\"kind\":\"wizard\",\"name\":\"Ilsa\"}")
+    let got = judge(tight, Options { path: "", games: 1, seed: 11 })
+    assert got.code == 2 && got.lines[got.lines.len() - 1].contains("Utknęły gry o ziarnach: 11.")
+}

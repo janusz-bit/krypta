@@ -1,0 +1,110 @@
+/// Program `krypta.tools.scenario PLIK`: kontrola scenariusza i próbne gry botów.
+///
+/// Użycie:
+///   blood run --release krypta.tools.scenario.main -- PLIK [--gry N] [--ziarno N] [--wyzwanie story|journey|trial]
+///   blood run --release krypta.tools.scenario.main -- PLIK --zagraj ZIARNO
+///
+/// Kod wyjścia: 0, gdy scenariusz jest w porządku, 1 przy błędach, 2, gdy któraś gra utknęła albo sceny się zapętliły.
+namespace krypta.tools.scenario
+
+const USAGE: str = "Użycie: krypta.tools.scenario PLIK [--gry N] [--ziarno N] [--wyzwanie story|journey|trial] [--zagraj ZIARNO]"
+/// Więcej gier niczego już nie powie, a trwałoby godzinami.
+const MAX_GAMES: u32 = 100_000
+
+@derive(Eq, Show)
+priv struct Options {
+    path: str = ""
+    games: u32 = krypta.core.GAMES
+    /// Ziarno pierwszej gry; następne mają kolejne.
+    seed: u32 = 0
+    challenge: krypta.core.Challenge = .Journey
+    /// Ziarno jednej gry do wypisania zamiast raportu.
+    replay: Option<u32> = .None
+}
+
+/// Zły argument i co z nim zrobić.
+@derive(Eq, Show)
+priv struct BadArgument { why: str }
+
+/// Wynik programu: wiersze do wypisania i kod wyjścia.
+@derive(Eq, Show)
+priv struct Verdict { lines: Vec<str>, code: u8 }
+
+priv fn parse(args: Vec<str>) -> Options fails { BadArgument } {
+    let out = Options {}
+    let flags: Vec<str> = ["--gry", "--ziarno", "--wyzwanie", "--zagraj"]
+    let i: u64 = 0
+    while i < args.len() {
+        let flag = args[i]
+        if !flag.starts_with("--") {
+            if !out.path.is_empty() { fail BadArgument { why: "Nadmiarowy argument: $flag." } }
+            out.path = flag.clone()
+            i += 1
+            continue
+        }
+        if !flags.contains(flag) { fail BadArgument { why: "Nieznana flaga: $flag." } }
+        if i + 1 >= args.len() { fail BadArgument { why: "Po $flag brakuje wartości." } }
+        let value = args[i + 1]
+        match flag {
+            "--gry" => {
+                out.games = number(flag, value)?
+                if out.games == 0 || out.games > MAX_GAMES { fail BadArgument { why: "$flag: od 1 do $MAX_GAMES, a jest $value." } }
+            }
+            "--ziarno" => out.seed = number(flag, value)?
+            "--zagraj" => out.replay = .Some(number(flag, value)?)
+            _ => out.challenge = match value {
+                "story" => .Story, "journey" => .Journey, "trial" => .Trial
+                _ => fail BadArgument { why: "$flag: `story`, `journey` albo `trial`, a jest `$value`." }
+            }
+        }
+        i += 2
+    }
+    if out.path.is_empty() { fail BadArgument { why: "Brakuje pliku ze scenariuszem." } }
+    out
+}
+
+priv fn number(flag: str, value: str) -> u32 fails { BadArgument } {
+    let n = std.num.parse_u64(value) catch { _ => fail BadArgument { why: "$flag: to nie jest liczba: `$value`." } }
+    if n > 4_294_967_295 { fail BadArgument { why: "$flag: za duża liczba: $value." } }
+    n.to_u32()
+}
+
+/// Kontrola i gry dla treści pliku.
+priv fn judge(text: str, options: Options) -> Verdict {
+    let scenario: krypta.core.Scenario = std.json.decode(text) catch { e => return Verdict { lines: ["Błąd w pliku: ${e.format_in(text)}"], code: 1 } }
+    let notes = krypta.core.review(scenario)
+    let lines = ["- $n" for n in notes]
+    if notes.is_empty() { lines.push("Kontrola: bez uwag.") }
+    if !krypta.core.only_notes(notes) {
+        lines.push("Popraw błędy, żeby zagrać.")
+        return Verdict { lines, code: 1 }
+    }
+    let world = krypta.core.World.new(move scenario)
+    if options.replay is .Some(seed) {
+        lines.append_move(krypta.core.replay(world, krypta.core.Setup { seed, challenge: options.challenge }))
+        return Verdict { lines, code: 0 }
+    }
+    let report = krypta.core.Report {}
+    // Ziarno blisko końca zakresu przewija się na początek.
+    for i in 0..options.games.to_u64() { report.play(world, krypta.core.Setup { seed: ((options.seed.to_u64() + i) % 4_294_967_296).to_u32(), challenge: options.challenge }) }
+    lines.push(report.text())
+    Verdict { lines, code: if report.stuck.is_empty() && report.looped.is_empty() { 0 } else { 2 } }
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
+    let options = parse(std.os.args()) catch {
+        BadArgument { why } => {
+            std.sys.Stdio.eprintln("$why\n$USAGE")
+            return 1
+        }
+    }
+    let text = std.sys.Fs.read_text(options.path) catch {
+        _ => {
+            std.sys.Stdio.eprintln("Nie da się przeczytać pliku ${options.path}.")
+            return 1
+        }
+    }
+    let verdict = judge(text, options)
+    try { std.sys.Stdio.write_out("${std.text.join(verdict.lines, "\n")}\n")? } catch { std.sys.IoError { .. } => return 1 }
+    verdict.code
+}
