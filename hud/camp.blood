@@ -1,0 +1,152 @@
+/// Kaplica: trzy wnęki, nocleg i droga w dół. Do tego arkusz talentu i mapa zejścia.
+namespace krypta.hud
+
+/// Pierwsza czynność bohatera, która spełnia warunek.
+priv fn own(f: Frame, hero: str, want: krypta.core.Action -> bool) -> Option<krypta.core.Deed> {
+    for l in f.legal {
+        if l.unit != hero { continue }
+        for d in l.deeds { if want(d.action) { return .Some(d.clone()) } }
+    }
+    .None
+}
+
+priv fn alcove(mut h: Html, f: Frame, u: krypta.core.UnitView, play: krypta.desk.Play) {
+    let id = slug(u.id)
+    let lead = u.id == play.leader
+    h.open_id("li", "camp-$id", if lead { "alcove lead" } else { "alcove" })
+    h.button_open(Button {
+        id: "camp-lead-$id", label: "", decision: .Lead { hero: u.id.clone() }, class: "alcove-head", state: .Some(lead), expanded: .Some(lead)
+    })
+    h.niche(u.kind, u.side, u.name, "")
+    h.el("span", "who", u.name)
+    h.el("span", "value", capital(u.value))
+    h.el("span", "stat", "PW ${std.num.max(u.hp, 0)}/${u.max_hp}")
+    if u.wounds > 0 { h.el("span", "stat", "rany: ${u.wounds}") }
+    if u.by == .Agent { h.el("span", "tag", "agent") }
+    h.raw("</button><div class=\"alcove-body\">")
+    if !u.about.is_empty() { h.el("p", "about", u.about) }
+    if !u.memories.is_empty() {
+        h.el("h3", "", "Pamięta")
+        h.raw("<ul class=\"memories\">")
+        let from = if u.memories.len() > 3 { u.memories.len() - 3 } else { 0 }
+        for i in from..u.memories.len() { h.el("li", "", u.memories[i].text) }
+        h.raw("</ul>")
+    }
+    h.raw("<div class=\"alcove-acts\">")
+    if own(f, u.id, { a => a is .Talk { .. } }) is .Some(d) {
+        h.button(Button { id: "camp-talk-$id", label: d.label.clone(), decision: .Play { action: d.action.clone() }, icon: "talk", why: d.reason.clone() })
+    }
+    if !u.talents.is_empty() {
+        let open = u.talents.any { t => t.taken.is_none() }
+        h.button_open(Button { id: "camp-talent-$id", label: "", decision: .Show { panel: .Talent { hero: u.id.clone() } } })
+        h.icon("talent")
+        h.el("span", "label", if open { "Wybierz talent" } else { "Zmień talent" })
+        h.unseen(": ${u.name}")
+        h.close("button")
+    }
+    h.raw("</div></div></li>")
+}
+
+/// Cena noclegu słowami: rany znikają (na poziomie Próba jedna), a pierwszy jawny zegar przesuwa się o jeden.
+priv fn rest_price(f: Frame, v: krypta.core.View) -> str {
+    let out = if f.challenge == .Trial { "Zniknie jedna rana." } else { "Rany znikną." }
+    for c in v.clocks {
+        out.push(" ${c.name}: ${std.num.min(c.value + 1, c.size)} z ${c.size}.")
+        break
+    }
+    out
+}
+
+/// Powód, dla którego nie można zejść; pusty, gdy ktoś może.
+priv fn descend_reason(f: Frame) -> Option<str> {
+    let first: Option<str> = .None
+    for l in f.legal {
+        for d in l.deeds {
+            if !(d.action is .Use { verb: .Go, .. }) { continue }
+            if d.reason.is_empty() { return .Some("") }
+            if first.is_none() { first = .Some(d.reason.clone()) }
+        }
+    }
+    first
+}
+
+priv fn camp(f: Frame, v: krypta.core.View, play: krypta.desk.Play) -> str {
+    if !camping(v) { return "" }
+    let h = Html {}
+    h.raw("<ul class=\"alcoves\">")
+    for u in v.units { if u.side == .Party { alcove(mut h, f, u, play) } }
+    h.raw("</ul><div class=\"camp-foot\">")
+    for l in f.legal {
+        let .Some(i) = l.deeds.find_index { d => d.action is .Rest { long: true } } else { continue }
+        let d = l.deeds[i]
+        h.button(Button {
+            id: "camp-rest", label: "Nocleg", decision: .Play { action: d.action.clone() }, class: "btn priced", icon: "long_rest"
+            note: rest_price(f, v), why: d.reason.clone()
+        })
+        break
+    }
+    if descend_reason(f) is .Some(why) {
+        h.button(Button { id: "camp-descend", label: "Zejdź niżej", decision: .Show { panel: .Descent }, class: "btn main", icon: "stairs", why })
+    }
+    h.raw("</div>")
+    h.finish()
+}
+
+/// Dwie reguły po jednym zdaniu i „Wybierz”. Wybrany talent jest wciśnięty; zmiana nic nie kosztuje.
+priv fn talent_sheet(mut h: Html, f: Frame, v: krypta.core.View, hero: str) {
+    let .Some(i) = unit_at(v, hero) else { return }
+    let u = v.units[i]
+    for t in u.talents {
+        if u.talents.len() > 1 { h.el("h3", "tier", "Próg ${t.tier}") }
+        h.raw("<div class=\"talents\">")
+        for option in t.options {
+            let text = option.text()
+            h.raw("<article class=\"talent\">")
+            h.el("h3", "", text.name)
+            h.el("p", "", text.rule)
+            if own(f, hero, { a => if a is .Learn { talent, .. } { talent == option } else { false } }) is .Some(d) {
+                let taken = if t.taken is .Some(now) { now == option } else { false }
+                h.button_open(Button {
+                    id: "talent-${key(option)}", label: "", decision: .Play { action: d.action.clone() }, why: d.reason.clone()
+                    state: .Some(taken)
+                })
+                h.el("span", "label", "Wybierz")
+                h.unseen(": ${text.name}")
+                if !d.reason.is_empty() { h.unseen(" ${d.reason}") }
+                h.close("button")
+            }
+            h.raw("</article>")
+        }
+        h.raw("</div>")
+    }
+}
+
+/// Pionowy przekrój krypty: każdy poziom to rząd wnęk, niżej znaczy głębiej.
+priv fn descent_sheet(mut h: Html, f: Frame) {
+    h.raw("<ol class=\"descent\">")
+    let depth = -1
+    for s in f.stops {
+        if s.depth != depth {
+            if depth >= 0 { h.raw("</ul></li>") }
+            depth = s.depth
+            h.raw("<li class=\"level\"><ul class=\"stops\">")
+        }
+        let id = slug(s.place)
+        h.open_id("li", "stop-$id", if s.here { "stop here" } else { "stop" })
+        h.el("h3", "", s.name)
+        if s.here { h.el("p", "stop-here", "tu jesteście") }
+        h.el("p", "known", if s.known.is_empty() { "nieznane" } else { s.known.clone() })
+        if s.one_way { h.el("p", "warn", "Stąd nie ma powrotu.") }
+        if s.go is .Some(action) {
+            h.button_open(Button { id: "go-$id", label: "", decision: .Play { action: action.clone() }, class: "btn small" })
+            h.el("span", "label", "Zejdź")
+            h.unseen(": ${s.name}")
+            h.close("button")
+        } else if !s.why.is_empty() {
+            h.el("p", "why", s.why)
+        }
+        h.close("li")
+    }
+    if depth >= 0 { h.raw("</ul></li>") }
+    h.raw("</ol>")
+}

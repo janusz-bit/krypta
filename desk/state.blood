@@ -1,0 +1,269 @@
+/// Stan ekranu: wszystko, co gracz wybrał, a czego nie ma w stanie gry.
+/// Typy są ułożone tak, żeby nie dało się zapisać stanu bez sensu: cel istnieje tylko przy stole,
+/// karta próby przyjmuje wyłącznie czynności z rzutem, a mapa zejścia i czekanie na agenta są tylko przy stole.
+namespace krypta.desk
+
+/// Idą gęsiego za prowadzącym albo każdy osobno i ciszej.
+@derive(std.Json, Copy, Eq, Show)
+@std.Json(rename_all: "snake_case")
+pub enum Formation { Together, Apart }
+
+/// Czynność z paska, która potrzebuje celu, zanim powstanie komenda.
+@derive(std.Json, Eq, Show)
+@std.Json(tag: "type", rename_all: "snake_case")
+pub enum Tool {
+    Attack { attack: str }
+    Cast
+    Shove
+    Help
+    Throw
+    Trick { talent: krypta.core.Talent }
+}
+
+/// Próba, którą da się wskazać i zatwierdzić: tylko czynności z rzutem. Niesie bohatera i iskrę,
+/// więc karta próby nie trzyma ich osobno. Ruchu, sprintu ani noclegu nie da się tu zapisać.
+@derive(std.Json, Eq, Show)
+@std.Json(tag: "type", rename_all: "snake_case")
+pub enum Trial {
+    Attack { unit: str, attack: str, target: str, spark: bool = false }
+    Shove { unit: str, target: str, spark: bool = false }
+    Use { unit: str, thing: str, verb: krypta.core.Verb, spark: bool = false }
+    /// Czynność z talentu, która ma rachunek, np. rozpoznanie wroga.
+    Trick { unit: str, talent: krypta.core.Talent, target: str }
+    Choose { choice: i32, hero: str, spark: bool = false }
+}
+
+pub fn Trial.action(t: Trial) -> krypta.core.Action {
+    match t {
+        .Attack { unit, attack, target, spark } => .Attack { unit: unit.clone(), attack: attack.clone(), target: target.clone(), spark }
+        .Shove { unit, target, spark } => .Shove { unit: unit.clone(), target: target.clone(), spark }
+        .Use { unit, thing, verb, spark } => .Use { unit: unit.clone(), thing: thing.clone(), verb, spark }
+        .Trick { unit, talent, target } => .Trick { unit: unit.clone(), talent, target: target.clone() }
+        .Choose { choice, hero, spark } => .Choose { choice, hero: hero.clone(), spark }
+    }
+}
+
+/// Próba dla czynności, jeśli ta w ogóle może mieć rzut.
+pub fn Trial.from_action(a: krypta.core.Action) -> Option<Trial> {
+    match a {
+        .Attack { unit, attack, target, spark } => .Some(.Attack { unit: unit.clone(), attack: attack.clone(), target: target.clone(), spark })
+        .Shove { unit, target, spark } => .Some(.Shove { unit: unit.clone(), target: target.clone(), spark })
+        .Use { unit, thing, verb, spark } => .Some(.Use { unit: unit.clone(), thing: thing.clone(), verb, spark })
+        .Trick { unit, talent, target, at } => if at.is_none() && !target.is_empty() { .Some(.Trick { unit: unit.clone(), talent, target: target.clone() }) } else { .None }
+        .Choose { choice, hero, spark } => .Some(.Choose { choice, hero: hero.clone(), spark })
+        _ => .None
+    }
+}
+
+/// Imię istoty z widoku; nieznany identyfikator zostaje sobą.
+pub fn name_of(v: krypta.core.View, id: str) -> str {
+    for u in v.units { if u.id == id { return u.name.clone() } }
+    id.clone()
+}
+
+/// Nazwa ataku tak, jak ją pisze katalog: małą literą.
+pub fn attack_word(v: krypta.core.View, unit: str, attack: str) -> str {
+    for u in v.units {
+        if u.id != unit { continue }
+        for a in u.attacks { if a.key == attack { return a.name.clone() } }
+    }
+    attack.clone()
+}
+
+/// Na czym jest próba: cel ciosu z bronią, rzecz albo treść odpowiedzi.
+pub fn Trial.subject(t: Trial, v: krypta.core.View) -> str {
+    match t {
+        .Attack { unit, attack, target, .. } => "${name_of(v, target)} · ${attack_word(v, unit, attack)}"
+        .Shove { target, .. } => name_of(v, target)
+        .Trick { target, .. } => name_of(v, target)
+        .Use { thing, .. } => {
+            for other in v.things { if other.id == thing { return other.name.clone() } }
+            thing.clone()
+        }
+        .Choose { choice, .. } => {
+            if v.talk is .Some(talk) {
+                for c in talk.choices { if c.index == choice { return c.text.clone() } }
+            }
+            ""
+        }
+    }
+}
+
+/// Na co patrzy gracz.
+@derive(Eq, Show)
+pub enum Aim {
+    Idle
+    /// Podgląd czynności bez rachunku: droga ruchu i marszu, zasięg czaru, lot kamyka, cel pomocy.
+    /// Karta próby się nie otwiera, a pasek zostaje na ekranie.
+    Glance { action: krypta.core.Action }
+    /// Cel próby wskazany: karta jest otwarta. Czy komenda już poszła, mówi `Desk.sent`.
+    Pointed { trial: Trial }
+    /// Wynik rzutu na karcie. `subject` pochodzi sprzed rzutu (`Trial.subject`), bo pokonanego wroga
+    /// i zużytej rzeczy nie ma już w widoku; `line` to jedno zdanie skutku, to samo co w dzienniku.
+    Resolved { trial: Trial, subject: str, roll: krypta.core.Roll, line: str }
+}
+
+/// „Podejdź i zrób”: czynność czeka, aż bohater dojdzie na pole, z którego da się ją wykonać.
+/// W drodze karta próby jest zamknięta (`aim` pokazuje drogę) i otwiera się dopiero z wynikiem.
+@derive(Eq, Show)
+pub struct Plan { pub action: krypta.core.Action, pub from: krypta.core.Pos }
+
+@derive(std.Json, Copy, Eq, Show)
+@std.Json(rename_all: "snake_case")
+pub enum Tab { Events, Facts, Rules }
+
+/// Arkusz, który ma sens tylko przy stole.
+@derive(std.Json, Eq, Show)
+@std.Json(tag: "type", rename_all: "snake_case")
+pub enum Panel {
+    Menu
+    Journal { tab: Tab }
+    /// Talenty bohatera: wszystkie progi, które już ma.
+    Talent { hero: str }
+    /// Mapa zejścia z kaplicy.
+    Descent
+}
+
+/// Co gracz trzyma w ręku przy stole.
+@derive(Eq, Show)
+pub struct Play {
+    /// Bohater, który prowadzi marsz i którego czynności są na pasku poza walką.
+    pub leader: str
+    pub formation: Formation = .Together
+    /// Narzędzie wybrane na pasku. Żyje niezależnie od celu: podgląd celu go nie gubi.
+    pub tool: Option<Tool> = .None
+    /// Pole pod myszą, po pierwszym dotknięciu albo pod kursorem ze strzałek.
+    pub cursor: Option<krypta.core.Pos> = .None
+    pub aim: Aim = .Idle
+    pub plan: Option<Plan> = .None
+    pub panel: Option<Panel> = .None
+    /// Agent każe na siebie czekać ponad 8 sekund, więc pasek pokazuje „Przejmij”. Na kogo czeka gra, mówi widok.
+    pub slow: bool = false
+}
+
+/// Ta sama ręka, gdy tura należy do kogoś innego: bez narzędzia, celu i planu.
+pub fn Play.idle(p: Play) -> Play {
+    Play { leader: p.leader.clone(), formation: p.formation, panel: p.panel.clone(), slow: p.slow }
+}
+
+@derive(Eq, Show)
+pub enum Screen {
+    /// Początek; `saved` mówi, czy jest zapis do kontynuowania.
+    Start { saved: bool }
+    Missions
+    Table { play: Play }
+}
+
+/// Arkusz dostępny wszędzie, także przed grą. Leży nad arkuszem stołu.
+@derive(std.Json, Copy, Eq, Show)
+@std.Json(rename_all: "snake_case")
+pub enum Sheet { Settings, Credits }
+
+/// Wskazówki pierwszych dziesięciu minut, w kolejności z `docs/interfejs.md`.
+@derive(Copy, Eq, Show)
+pub enum Hint { Walk, Gate, Retry, Dark, Noise, Turn, Candle, Fire, Stake, Spark, Flank, Chapel }
+
+pub const HINTS: [Hint; 12] = [.Walk, .Gate, .Retry, .Dark, .Noise, .Turn, .Candle, .Fire, .Stake, .Spark, .Flank, .Chapel]
+
+/// Wiersz nad paskiem: najwyżej jedna rzecz naraz.
+@derive(Eq, Show)
+pub enum Tip {
+    Quiet
+    Teach { hint: Hint }
+    /// Powód przy niedostępnym przycisku, „Bran ma jeszcze atak.” albo „Bran to zapamięta.”
+    Say { text: str }
+}
+
+@derive(std.Json, Copy, Eq, Show)
+@std.Json(rename_all: "snake_case")
+pub enum Scale { Normal, Large, Largest }
+
+pub fn Scale.percent(s: Scale) -> i32 {
+    match s { .Normal => 100, .Large => 125, .Largest => 150 }
+}
+
+@derive(std.Json, Copy, Eq, Show)
+@std.Json(rename_all: "snake_case")
+pub enum Pace { Single, Double }
+
+/// Dostępność i wyzwanie. Wyzwanie stoi osobno: nie zmienia czytelności.
+@derive(Copy, Eq, Show)
+pub struct Settings {
+    pub text: Scale = .Normal
+    pub calm: bool = false
+    pub contrast: bool = false
+    /// Dymki czekają na kliknięcie.
+    pub hold: bool = false
+    pub pace: Pace = .Single
+    /// Głośność od 0 do 4.
+    pub volume: i32 = 3
+    pub challenge: krypta.core.Challenge = .Journey
+}
+
+pub const MAX_VOLUME: i32 = 4
+
+/// Jedna zmiana ustawień.
+@derive(std.Json, Copy, Eq, Show)
+@std.Json(tag: "type", rename_all: "snake_case")
+pub enum Change {
+    Text { scale: Scale }
+    Calm { on: bool }
+    Contrast { on: bool }
+    Hold { on: bool }
+    Speed { pace: Pace }
+    Volume { level: i32 }
+    Challenge { level: krypta.core.Challenge }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Link { Up, Lost }
+
+/// Czym gracz ostatnio wskazywał: od tego zależy „Kliknij” albo „Dotknij”.
+@derive(Copy, Eq, Show)
+pub enum Pointer { Mouse, Touch }
+
+@derive(Eq, Show)
+pub struct Desk {
+    pub screen: Screen
+    pub sheet: Option<Sheet> = .None
+    /// Prośba wysłana do serwera, na którą nie ma jeszcze odpowiedzi: komenda z karty, z paska albo nowa gra.
+    /// Po zerwaniu połączenia stół wie, co powtórzyć albo cofnąć.
+    pub sent: Option<krypta.core.Ask> = .None
+    pub tip: Tip = .Quiet
+    pub settings: Settings = Settings {}
+    pub link: Link = .Up
+    pub pointer: Pointer = .Mouse
+}
+
+/// Decyzja, którą niesie przycisk w `data-do`. Stół zamienia ją na zmianę stanu ekranu albo komendę.
+@derive(std.Json, Eq, Show)
+@std.Json(tag: "type", rename_all: "snake_case")
+pub enum Decision {
+    /// Czynność bez próby i bez celu: od razu komenda.
+    Play { action: krypta.core.Action }
+    /// Czynność z paska czeka na cel.
+    Arm { tool: Tool }
+    /// Otwiera kartę próby albo zmienia w niej osobę.
+    Point { trial: Trial }
+    /// „Rzuć” albo „Uderz”.
+    Confirm
+    Cancel
+    /// Przełącza iskrę na karcie próby.
+    Spark
+    Lead { hero: str }
+    Form { formation: Formation }
+    Show { panel: Panel }
+    Open { sheet: Sheet }
+    /// Zamyka arkusz leżący na wierzchu.
+    Close
+    /// Zamyka dymek, gdy dymki czekają na kliknięcie.
+    Dismiss
+    Home
+    Missions
+    Continue
+    /// Nowa gra; pusty `scenario` to kampania.
+    Begin { scenario: str }
+    Set { change: Change }
+    /// Kto gra bohaterem albo wrogami (`enemies`); „Przejmij” to `by: player`.
+    Seat { who: str, by: krypta.core.Controller }
+}

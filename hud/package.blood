@@ -1,0 +1,6 @@
+/// Pasek i ekrany: widok rdzenia i stan stołu zamienione na HTML. Bez skutków ubocznych.
+Package {
+    name: "krypta.hud"
+    caps: []
+    deps: [Dep { name: "krypta.core" }, Dep { name: "krypta.desk" }]
+}

@@ -1,0 +1,145 @@
+/// Wejście i wyjście paska: jedna klatka danych daje HTML stałych obszarów strony.
+namespace krypta.hud
+
+/// Miejsce na mapie zejścia. Tego widok rdzenia jeszcze nie podaje, więc klient składa listę sam.
+@derive(Eq, Show)
+pub struct Stop {
+    pub place: str
+    pub name: str
+    /// Co drużyna wie, słowami: „ciemno · dwóch strażników śpi”. Puste znaczy `nieznane`.
+    pub known: str = ""
+    /// Poziom pod kaplicą; kaplica ma 0.
+    pub depth: i32
+    pub here: bool = false
+    /// Zejście tam jest teraz możliwe tą czynnością.
+    pub go: Option<krypta.core.Action> = .None
+    /// Powód, dla którego zejść nie można.
+    pub why: str = ""
+    /// Stamtąd nie ma powrotu.
+    pub one_way: bool = false
+}
+
+/// Punkt na ekranie nad głową figurki, w promilach szerokości i wysokości. Podaje go scena.
+@derive(Copy, Eq, Show)
+pub struct Point { pub x: i32, pub y: i32 }
+
+/// Gdzie na ekranie stoi istota albo rzecz. Brak punktu znaczy, że jest za kamerą.
+@derive(Eq, Show)
+pub struct Spot { pub id: str, pub at: Option<Point> }
+
+pub struct Frame {
+    pub desk: krypta.desk.Desk
+    /// Brak widoku przed rozpoczęciem gry.
+    pub view: Option<krypta.core.View> = .None
+    /// Czynności bohaterów, którymi teraz można grać: w walce jednego, poza nią każdego.
+    pub legal: Vec<krypta.core.Legal> = []
+    /// Wiersze dziennika, od najstarszego.
+    pub log: Vec<str> = []
+    /// Kwestia wypowiedziana poza rozmową: dymek nad paskiem.
+    pub said: Option<krypta.core.Spoken> = .None
+    pub library: Vec<krypta.core.ScenarioInfo> = []
+    pub stops: Vec<Stop> = []
+    /// Wrogowie w kręgu hałasu drużyny.
+    pub heard: Vec<str> = []
+    pub spots: Vec<Spot> = []
+    /// Położenie rzeczy, nad którymi może stanąć podpis.
+    pub thing_spots: Vec<Spot> = []
+    /// Palne rzeczy, które zajmą się od ognia trzymanego albo wycelowanego przez drużynę.
+    pub kindling: Vec<str> = []
+    /// Poziom wyzwania trwającej gry: od niego zależy cena noclegu.
+    pub challenge: krypta.core.Challenge = .Journey
+}
+
+/// Zawartość elementu o stałym `id`. Pusty `html` znaczy, że obszar jest teraz pusty.
+@derive(Eq, Show)
+pub struct Region { pub id: str, pub html: str }
+
+/// Kolejność obszarów na stronie, a więc i kolejność fokusu.
+pub const REGIONS: [str; 15] = [
+    "alert", "place", "tools", "order", "turn", "labels", "targets", "talk", "camp", "card", "bubble", "tip", "bar", "cover", "sheet",
+]
+
+/// Ręka gracza. W turze agenta nic z niej nie widać, choćby stół nie zdążył jej jeszcze opróżnić.
+priv fn in_turn(v: krypta.core.View, play: krypta.desk.Play) -> krypta.desk.Play { if awaited(v).is_empty() { play.clone() } else { play.idle() } }
+
+/// Obszar przy stole; poza stołem i bez widoku wszystkie są puste.
+priv fn table(f: Frame, id: str) -> str {
+    let .Table { play: held } = f.desk.screen else { return "" }
+    let .Some(v) = f.view else { return "" }
+    if v.mode == .Over { return "" }
+    let play = in_turn(v, held)
+    let field = v.mode != .Talk && !camping(v)
+    match id {
+        "place" => place(v)
+        "tools" => tools()
+        "order" => order(v)
+        "turn" => turn(v)
+        "labels" => if field { labels(f, v, play) } else { "" }
+        "targets" => if field { targets(f, v, play) } else { "" }
+        "talk" => talk(v)
+        "camp" => camp(f, v, play)
+        "card" => if camping(v) { "" } else { card(f, v, play) }
+        "bubble" => if v.mode == .Talk { "" } else { bubble(f, v) }
+        "bar" => bar(f, v, play)
+        _ => ""
+    }
+}
+
+/// HTML wszystkich stałych obszarów, zawsze w tej samej kolejności.
+pub fn regions(f: Frame) -> Vec<Region> {
+    let out: Vec<Region> = []
+    for id in REGIONS {
+        let html = match id {
+            "alert" => alert(f)
+            "tip" => tip(f)
+            "cover" => cover(f)
+            "sheet" => sheet(f)
+            _ => table(f, id)
+        }
+        out.push(Region { id: id.clone(), html: move html })
+    }
+    out
+}
+
+/// Znacznik na elemencie `<html>`. `value` puste (`.None`) znaczy, że atrybutu ma nie być.
+@derive(Eq, Show)
+pub struct Mark { pub name: str, pub value: Option<str> }
+
+priv fn flag(name: str, on: bool) -> Mark { Mark { name: name.clone(), value: if on { .Some("") } else { .None } } }
+
+/// Znaczniki strony, zawsze ta sama lista nazw: po nich styl rozpoznaje ekran, tryb i ustawienia dostępności.
+pub fn marks(f: Frame) -> Vec<Mark> {
+    let screen = match f.desk.screen { .Start { .. } => "start", .Missions => "missions", .Table { .. } => "table" }
+    let mode: Option<str> = .None
+    let card = false
+    if f.desk.screen is .Table { play } {
+        if f.view is .Some(v) {
+            mode = .Some(match v.mode { .Explore => if v.safe { "camp" } else { "explore" }, .Battle => "battle", .Talk => "talk", .Over => "over" })
+            card = carded(in_turn(v, play)).is_some() && !camping(v) && v.mode != .Over
+        }
+    }
+    let sheet = open_key(f)
+    [
+        Mark { name: "data-screen", value: .Some(screen) },
+        Mark { name: "data-mode", value: move mode },
+        Mark { name: "data-sheet", value: move sheet },
+        flag("data-card", card),
+        Mark { name: "data-text", value: .Some("${f.desk.settings.text.percent()}") },
+        flag("data-calm", f.desk.settings.calm),
+        flag("data-contrast", f.desk.settings.contrast),
+        flag("data-touch", f.desk.pointer == .Touch),
+        flag("data-lost", f.desk.link == .Lost),
+        flag("data-busy", f.desk.sent.is_some()),
+    ]
+}
+
+/// Te same znaczniki jako tekst atrybutów, dla stron składanych w całości.
+pub fn root(f: Frame) -> str {
+    let h = Html {}
+    for m in marks(f) {
+        if m.value is .Some(value) {
+            if value.is_empty() { h.raw(" ${m.name}") } else { h.attr(m.name, value) }
+        }
+    }
+    h.finish().trim()
+}

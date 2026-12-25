@@ -1,0 +1,68 @@
+/// Rozmowa: kto mówi, czego chce i co można odpowiedzieć. Przy odpowiedzi widać, czyja to sprawa,
+/// nigdy co ta osoba pomyśli.
+namespace krypta.hud
+
+priv fn choice(mut h: Html, v: krypta.core.View, c: krypta.core.ChoiceView, number: u64) {
+    let decision: krypta.desk.Decision = if c.previews.is_empty() { .Play { action: .Choose { choice: c.index } } }
+        else { .Point { trial: .Choose { choice: c.index, hero: c.previews[0].who.clone() } } }
+    h.raw("<li>")
+    h.button_open(Button { id: "choice-${c.index}", label: "", decision: move decision, class: "choice", why: c.locked.clone() })
+    h.raw("<span class=\"num\">$number</span>")
+    h.el("span", "say", c.text)
+    if !c.previews.is_empty() { h.el("span", "try", "${krypta.desk.name_of(v, c.previews[0].who)} · ${c.previews[0].chance}%") }
+    if !c.stakes.is_empty() {
+        h.raw("<span class=\"stakes\">")
+        for s in c.stakes {
+            h.raw("<span class=\"stake-of\">")
+            h.niche_of(v, s.hero, s.hero, "")
+            h.text("${krypta.desk.name_of(v, s.hero)} · ${s.value}")
+            h.raw("</span>")
+        }
+        h.raw("</span>")
+    }
+    if !c.locked.is_empty() { h.el("span", "why", c.locked) }
+    h.raw("</button></li>")
+}
+
+priv fn talk(v: krypta.core.View) -> str {
+    let .Some(t) = v.talk else { return "" }
+    let h = Html {}
+    h.raw("<header class=\"talk-head\">")
+    h.niche_of(v, t.with, t.with, "")
+    h.open_id("h2", "talk-name", "")
+    h.text(krypta.desk.name_of(v, t.with))
+    h.raw("</h2></header><div id=\"talk-said\" class=\"said\">")
+    for s in t.said {
+        // Wtrąca się drużyna, ale nie ten, z kim toczy się rozmowa: jego kwestie są główne.
+        let aside = if unit_at(v, s.who) is .Some(i) { v.units[i].side == .Party && s.who != t.with } else { false }
+        if aside {
+            h.raw("<p class=\"aside\">")
+            h.niche_of(v, s.who, s.name, "")
+            h.el("b", "", s.name)
+            h.el("span", "", s.text)
+            h.raw("</p>")
+        } else {
+            h.el("p", "line", s.text)
+        }
+    }
+    h.raw("</div><ol class=\"choices\">")
+    for i in 0..t.choices.len() { choice(mut h, v, t.choices[i], i + 1) }
+    h.raw("</ol>")
+    h.button(Button { id: "talk-earlier", label: "Wcześniej", decision: .Show { panel: .Journal { tab: .Events } }, class: "link" })
+    h.finish()
+}
+
+/// Kwestia poza rozmową: dymek nad paskiem.
+priv fn bubble(f: Frame, v: krypta.core.View) -> str {
+    let .Some(s) = f.said else { return "" }
+    let h = Html {}
+    h.raw("<div id=\"bubble-box\" class=\"bubble\">")
+    h.niche_of(v, s.who, s.name, "")
+    h.raw("<p>")
+    h.el("b", "", s.name)
+    h.el("span", "", s.text)
+    h.raw("</p>")
+    if f.desk.settings.hold { h.button(Button { id: "bubble-next", label: "Dalej", decision: .Dismiss, class: "btn small" }) }
+    h.raw("</div>")
+    h.finish()
+}

@@ -1,0 +1,179 @@
+/// `blood run krypta.hud.preview.main -- KATALOG [REPOZYTORIUM]`
+///
+/// Bierze `web/index.html` i `web/style.css` takie, jakie pójdą do gry, wkłada w stałe obszary HTML
+/// z przykładowych klatek i zapisuje po jednej stronie na ekran. Wygenerowane strony nie należą do repozytorium.
+namespace krypta.hud.preview
+
+/// Szablonowi brakuje stałego obszaru albo znacznika, w który podgląd wkłada treść.
+pub struct Missing { pub what: str }
+
+/// Wstawia `html` zaraz po znaczniku otwierającym, który kończy się na `marker`.
+priv fn put(page: str, marker: str, html: str) -> str fails { Missing } {
+    if page.count(marker) != 1 { fail Missing { what: marker.clone() } }
+    page.replace(marker, "$marker$html")
+}
+
+/// Strona jednego ekranu: szablon gry z wypełnionymi obszarami i tłem zamiast sceny.
+pub fn page(template: str, f: krypta.hud.Frame) -> str fails { Missing } {
+    let out = put(template, "<html lang=\"pl\"", " ${krypta.hud.root(f)}")?
+    out = put(out, "<body", " data-ready")?
+    out = put(out, "</title>", "<style>#stage{background:#11181a url(walka.png) 50% 30%/max(150vw,240vh) auto}</style>")?
+    for r in krypta.hud.regions(f) { out = put(out, " id=\"${r.id}\">", r.html)? }
+    out
+}
+
+/// Ekran wczytywania jest w szablonie na stałe; podgląd ustawia tylko postęp albo błąd.
+priv fn loading(template: str, failed: bool) -> str fails { Missing } {
+    if !failed { return put(template, " value=\"0\"", " data-preview")?.replace(" value=\"0\" data-preview", " value=\"0.4\"") }
+    let out = put(template, "<main", " data-error")?
+    out.replace("Wczytuję grę…", "Nie udało się uruchomić gry: serwer odpowiedział 404")
+}
+
+priv struct Shot { name: str, title: str, frame: krypta.hud.Frame }
+
+priv fn shot(name: str, title: str, move frame: krypta.hud.Frame) -> Shot { Shot { name: name.clone(), title: title.clone(), frame: move frame } }
+
+priv fn sheet(move f: krypta.hud.Frame, sheet: krypta.desk.Sheet) -> krypta.hud.Frame {
+    f.desk.sheet = .Some(sheet)
+    f
+}
+
+priv fn play(move aim: krypta.desk.Aim) -> krypta.desk.Play { krypta.desk.Play { leader: "bran", aim: move aim } }
+
+priv fn shots() -> Vec<Shot> {
+    let armed = krypta.hud.sample.with_play(krypta.hud.sample.battle(), krypta.desk.Play { leader: "bran", tool: .Some(.Attack { attack: "longsword" }) })
+    let sparked = krypta.hud.sample.with_play(krypta.hud.sample.trial(), play(.Pointed { trial: .Use { unit: "mira", thing: "krata", verb: .Unlock, spark: true } }))
+    let result = krypta.hud.sample.with_play(krypta.hud.sample.strike(), play(.Resolved {
+        trial: .Attack { unit: "bran", attack: "longsword", target: "straznik-1" }, subject: "Strażnik · długi miecz"
+        roll: krypta.core.Roll { dice: [14], kept: 14, total: 19, dc: 14, grade: .Success }, line: "Strażnik rozsypuje się."
+    }))
+    let rolling = krypta.hud.sample.strike()
+    rolling.desk.sent = .Some(.Play { command: .Act { action: .Attack { unit: "bran", attack: "longsword", target: "straznik-1" } } })
+    let theirs = krypta.hud.sample.waiting("straznik-1", false)
+    if theirs.view is .Some(v) {
+        let turn = v.clone()
+        for u in mut turn.units { if u.id == v.current { u.by = .Bot } }
+        theirs.view = .Some(move turn)
+    }
+    let answer = krypta.hud.sample.with_play(krypta.hud.sample.talk(), play(.Pointed { trial: .Choose { choice: 1, hero: "ilsa" } }))
+    let long_answer = krypta.hud.sample.with_play(krypta.hud.sample.long_talk(), play(.Pointed { trial: .Choose { choice: 1, hero: "ilsa" } }))
+    let said = krypta.hud.sample.explore()
+    said.said = .Some(krypta.core.Spoken { who: "bran", name: "Bran", text: "Wieko jest odsunięte. Od środka." })
+    let held = krypta.hud.sample.explore()
+    held.said = .Some(krypta.core.Spoken { who: "bran", name: "Bran", text: "Wieko jest odsunięte. Od środka." })
+    held.desk.settings = krypta.desk.Settings { hold: true }
+    let lost = krypta.hud.sample.battle()
+    lost.desk.link = .Lost
+    let missions = krypta.hud.sample.start(true)
+    missions.desk.screen = .Missions
+    let contrast = krypta.hud.sample.strike()
+    contrast.desk.settings = krypta.desk.Settings { contrast: true }
+    [
+        shot("poczatek", "Początek", krypta.hud.sample.start(true)),
+        shot("poczatek-bez-zapisu", "Początek bez zapisu", krypta.hud.sample.start(false)),
+        shot("misje", "Misje", move missions),
+        shot("eksploracja", "Eksploracja", krypta.hud.sample.explore()),
+        shot("dymek", "Dymek poza rozmową", move said),
+        shot("dymek-czeka", "Dymek czeka na kliknięcie", move held),
+        shot("proba", "Karta próby: zamek", krypta.hud.sample.trial()),
+        shot("proba-iskra", "Karta próby z iskrą", move sparked),
+        shot("walka", "Walka", krypta.hud.sample.battle()),
+        shot("walka-cel", "Walka: wybrany atak", move armed),
+        shot("walka-czar", "Walka: tura Ilsy z czarem", krypta.hud.sample.casting()),
+        shot("cios", "Karta próby: cios", krypta.hud.sample.strike()),
+        shot("cios-kontrast", "Karta ciosu, wysoki kontrast", move contrast),
+        shot("rzut", "Rzut w toku", move rolling),
+        shot("wynik", "Wynik rzutu", move result),
+        shot("tura-wroga", "Tura wroga", move theirs),
+        shot("agent", "Czekanie na agenta", krypta.hud.sample.waiting("ilsa", false)),
+        shot("agent-przejmij", "Czekanie na agenta po 8 s", krypta.hud.sample.waiting("ilsa", true)),
+        shot("wrogowie", "Wrogowie wybierają", krypta.hud.sample.waiting("straznik-1", false)),
+        shot("polaczenie", "Utrata połączenia", move lost),
+        shot("rozmowa", "Rozmowa", krypta.hud.sample.talk()),
+        shot("rozmowa-proba", "Rozmowa: odpowiedź z próbą", move answer),
+        shot("rozmowa-dluga", "Rozmowa: kwestie po 400 znaków", krypta.hud.sample.long_talk()),
+        shot("rozmowa-dluga-proba", "Długa rozmowa z próbą", move long_answer),
+        shot("rozmowa-towarzysz", "Rozmowa z towarzyszem", krypta.hud.sample.companion()),
+        shot("kaplica", "Kaplica", krypta.hud.sample.chapel()),
+        shot("talent", "Talenty", krypta.hud.sample.with_panel(krypta.hud.sample.chapel(), .Talent { hero: "bran" })),
+        shot("zejscie", "Mapa zejścia", krypta.hud.sample.with_panel(krypta.hud.sample.chapel(), .Descent)),
+        shot("menu", "Menu", krypta.hud.sample.with_panel(krypta.hud.sample.explore(), .Menu)),
+        shot("dziennik", "Dziennik: zdarzenia", krypta.hud.sample.with_panel(krypta.hud.sample.explore(), .Journal { tab: .Events })),
+        shot("dziennik-fakty", "Dziennik: fakty", krypta.hud.sample.with_panel(krypta.hud.sample.explore(), .Journal { tab: .Facts })),
+        shot("dziennik-zasady", "Dziennik: zasady", krypta.hud.sample.with_panel(krypta.hud.sample.explore(), .Journal { tab: .Rules })),
+        shot("ustawienia", "Ustawienia", sheet(krypta.hud.sample.battle(), .Settings)),
+        shot("zrodla", "Źródła", sheet(krypta.hud.sample.start(false), .Credits)),
+        shot("koniec", "Koniec", krypta.hud.sample.ending()),
+    ]
+}
+
+/// Ta sama klatka z tekstem 125 albo 150%.
+priv fn scaled(f: krypta.hud.Frame, scale: krypta.desk.Scale) -> krypta.hud.Frame {
+    let desk = f.desk.clone()
+    desk.settings.text = scale
+    krypta.hud.Frame {
+        desk: move desk, view: f.view.clone(), legal: f.legal.clone(), log: f.log.clone(), said: f.said.clone(), library: f.library.clone()
+        stops: f.stops.clone(), heard: f.heard.clone(), spots: f.spots.clone(), thing_spots: f.thing_spots.clone()
+        kindling: f.kindling.clone(), challenge: f.challenge
+    }
+}
+
+priv fn copy(from: str, to: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write(to, std.sys.Fs.read(from)?)?
+}
+
+priv fn copy_dir(from: str, to: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(to)?
+    for entry in std.sys.Fs.list(from)? {
+        if entry.kind is .File { copy(std.path.join(from, entry.name), std.path.join(to, entry.name))? }
+    }
+}
+
+priv fn build(out: str, repo: str) -> u64 needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, Missing } {
+    std.sys.Fs.make_dir_all(out)?
+    copy(std.path.join(repo, "web/style.css"), std.path.join(out, "style.css"))?
+    copy(std.path.join(repo, "docs/walka.png"), std.path.join(out, "walka.png"))?
+    copy_dir(std.path.join(repo, "assets/ui"), std.path.join(out, "assets/ui"))?
+    copy_dir(std.path.join(repo, "assets/fonts"), std.path.join(out, "assets/fonts"))?
+    let template = std.sys.Fs.read_text(std.path.join(repo, "web/index.html"))?
+    let list = "<!doctype html><html lang=\"pl\"><meta charset=\"utf-8\"><title>Krypta: podgląd ekranów</title><h1>Krypta: podgląd ekranów</h1><ul>"
+    let all = shots()
+    for s in all {
+        std.sys.write_text(std.path.join(out, "${s.name}.html"), page(template, s.frame)?)?
+        std.sys.write_text(std.path.join(out, "${s.name}-125.html"), page(template, scaled(s.frame, .Large))?)?
+        std.sys.write_text(std.path.join(out, "${s.name}-150.html"), page(template, scaled(s.frame, .Largest))?)?
+        list.push("<li><a href=\"${s.name}.html\">${krypta.hud.escape(s.title)}</a> · <a href=\"${s.name}-125.html\">125%</a> · <a href=\"${s.name}-150.html\">150%</a></li>")
+    }
+    std.sys.write_text(std.path.join(out, "wczytywanie.html"), loading(template, false)?)?
+    std.sys.write_text(std.path.join(out, "blad.html"), loading(template, true)?)?
+    list.push("<li><a href=\"wczytywanie.html\">Wczytywanie</a> · <a href=\"blad.html\">błąd</a></li></ul></html>")
+    std.sys.write_text(std.path.join(out, "index.html"), list)?
+    all.len() * 3 + 3
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
+    let args = std.os.args()
+    if args.is_empty() {
+        std.sys.Stdio.eprintln("Podaj katalog na strony podglądu: blood run krypta.hud.preview.main -- KATALOG [REPOZYTORIUM]")
+        return 2
+    }
+    let repo = if args.len() > 1 { args[1].clone() } else { "." }
+    try {
+        let pages = build(args[0], repo)?
+        std.sys.Stdio.eprintln("Zapisano $pages stron w ${args[0]}.")
+        0
+    } catch {
+        std.sys.IoError { path, .. } => {
+            std.sys.Stdio.eprintln("Nie udało się odczytać albo zapisać pliku: $path")
+            1
+        }
+        std.Malformed { .. } => {
+            std.sys.Stdio.eprintln("web/index.html nie jest tekstem UTF-8.")
+            1
+        }
+        Missing { what } => {
+            std.sys.Stdio.eprintln("W web/index.html nie ma dokładnie jednego miejsca na: $what")
+            1
+        }
+    }
+}
