@@ -223,3 +223,37 @@ test "nagłówek podwojony albo nieczytelny to nie to samo co brak: odmowa" {
         assert absolute == 403 || absolute == 400
     }
 }
+
+test "plików ukrytych strona nie podaje" {
+    provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
+        put("dist/index.html", "strona")
+        for file in [".env", ".git/config", "a/.haslo", ".env.gz", ".well-known/x"] { put("dist/$file", "TAJNE") }
+        let lab = Lab.open()?
+        defer lab.close()
+        for path in ["/.env", "/%2eenv", "/%2Eenv", "/.git/config", "/a/.haslo", "/a/%2ehaslo", "/.env.gz", "/.well-known/x"] {
+            let got = lab.call("GET $path HTTP/1.1\r\nHost: 127.0.0.1:8787\r\nAccept-Encoding: gzip\r\n\r\n")?
+            assert "$path: ${got.status} ${got.body.contains("TAJNE")}" == "$path: 404 false"
+        }
+    }
+}
+
+test "teksty mówią, w jakim są kodowaniu, także ściśnięte" {
+    provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
+        for file in ["index.html", "style.css", "host.js"] {
+            put("dist/$file", "zażółć")
+            put("dist/$file.gz", "ściśnięte")
+        }
+        put("dist/client.wasm", "moduł")
+        put("dist/client.wasm.gz", "ściśnięty")
+        let lab = Lab.open()?
+        defer lab.close()
+        for (file, kind) in [("index.html", "text/html"), ("style.css", "text/css"), ("host.js", "text/javascript")] {
+            for encoding in ["identity", "gzip"] {
+                let got = lab.call("GET /$file HTTP/1.1\r\nHost: 127.0.0.1:8787\r\nAccept-Encoding: $encoding\r\n\r\n")?
+                assert got.status == 200 && got.head.contains("Content-Type: $kind; charset=utf-8\r\n")
+            }
+        }
+        let wasm = lab.call("GET /client.wasm HTTP/1.1\r\nHost: 127.0.0.1:8787\r\nAccept-Encoding: gzip\r\n\r\n")?
+        assert wasm.head.contains("Content-Type: application/wasm\r\n")
+    }
+}

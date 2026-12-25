@@ -157,13 +157,14 @@ priv fn is_json(req: http.Request) -> bool {
 
 /// Pliki z `dist/`. Gotowy `.gz` obok oryginału idzie do przeglądarki, która go przyjmuje.
 priv fn static_file(config: Config, req: http.Request, path: str) -> http.Response needs { std.sys.Fs } {
+    if hidden(path) { return http.Response.status(404) }
     let dist = "${config.root}/dist"
     let wanted = if path.ends_with("/") { "${path}index.html" } else { path.clone() }
     if wanted == "/index.html" && !(try { std.sys.Fs.exists(dist)? } catch { std.sys.IoError { .. } => false }) {
         return http.Response.text(200, UNBUILT.clone()).with_content_type("text/html; charset=utf-8").with_header("Cache-Control", "no-cache")
     }
     let root = std.path.OsPath.from_str(dist)
-    let kind: str = std.mime.from_path(wanted) ?? "application/octet-stream"
+    let kind = content_type(wanted)
     let accepted: str = (req.header("accept-encoding") ?? "").clone()
     if accepted.contains("gzip") && req.header("range") is .None {
         let packed = http.serve_file(root, "${wanted}.gz", req, file_options())
@@ -176,6 +177,22 @@ priv fn static_file(config: Config, req: http.Request, path: str) -> http.Respon
     let plain = http.serve_file(root, path, req, file_options())
     if plain.status == 200 { return plain.with_content_type(kind).with_header("Vary", "Accept-Encoding") }
     plain
+}
+
+/// Plik albo katalog z kropką na początku to nie część gry, np. `.env`. Kropka może przyjść jako `%2e`.
+priv fn hidden(path: str) -> bool {
+    for segment in path.split("/") {
+        let name: str = ""
+        try { std.url.decode_segment(segment, mut name)? } catch { std.Malformed { .. } => return true }
+        if name.starts_with(".") { return true }
+    }
+    false
+}
+
+/// Typ po rozszerzeniu; tekst zawsze jest u nas w UTF-8 i przeglądarka ma to wiedzieć.
+priv fn content_type(path: str) -> str {
+    let kind: str = std.mime.from_path(path) ?? "application/octet-stream"
+    if kind.starts_with("text/") && !kind.contains("charset") { "$kind; charset=utf-8" } else { kind }
 }
 
 priv fn file_options() -> http.FileOptions {
