@@ -1,10 +1,12 @@
-/// Synteza efektów dźwiękowych i pętli tła Krypty.
-/// Zdarzeń gry pakiet nie zna: przyjmuje `Cue` albo `Bed`, wariant i próbkowanie.
+/// Synteza efektów dźwiękowych i pętli tła Krypty (zawsze 48 kHz).
+/// Zdarzeń gry pakiet nie zna: przyjmuje `Cue` albo `Bed` i wariant.
 namespace krypta.sound
 
-/// Syntetyzuje krótki efekt jako mono w zakresie `[-1.0, 1.0]`.
-/// Kroki są o 8 dB cichsze (-26 dB) od pozostałych efektów (-18 LUFS / RMS najgłośniejszych 100 ms).
-pub fn render(cue: Cue, variant: u32, sample_rate: u32) -> Vec<f32> {
+/// Syntetyzuje krótki efekt mono (48 kHz) w zakresie `[-1.0, 1.0]`.
+/// Wszystkie efekty wyrównane są jedną miarą: maksymalny poziom z ważeniem K w oknie 100 ms
+/// (liczonym jak dla dwóch jednakowych kanałów; `ffmpeg` dla mono pokaże ok. 3 dB mniej).
+/// Kroki celują w `-26`, pozostałe efekty w `-18`, szczyt prawdziwy do `-1,5 dBTP`.
+pub fn render(cue: Cue, variant: u32) -> Vec<f32> {
     let seed = seed_for(cue_code(cue), variant)
     let raw = match cue {
         .StepStone => synth_step_stone(variant, seed)
@@ -43,18 +45,19 @@ pub fn render(cue: Cue, variant: u32, sample_rate: u32) -> Vec<f32> {
     let fade_in: f32 = match cue {
         .CircleTelegraph => 12.0
         .Miss => 6.0
-        _ => 2.0
+        _ => 1.2
     }
-    finalize_cue(move raw, target, fade_in, 16.0, sample_rate)
+    finalize_cue(move raw, target, fade_in, 16.0)
 }
 
-/// Syntetyzuje pętlę tła jako stereo z przeplotem `[L0, R0, L1, R1, ...]` w zakresie `[-1.0, 1.0]`.
-pub fn render_bed(bed: Bed, variant: u32, sample_rate: u32) -> Vec<f32> {
+/// Syntetyzuje pętlę tła stereo z przeplotem (48 kHz) w zakresie `[-1.0, 1.0]`,
+/// wyrównaną do zintegrowanych `-28 LUFS`.
+pub fn render_bed(bed: Bed, variant: u32) -> Vec<f32> {
     let raw = match bed {
         .Chapel => synth_bed_chapel(variant)
         .Crypt => synth_bed_crypt(variant)
         .Battle => synth_bed_battle(variant)
         .Fire => synth_bed_fire(variant)
     }
-    finalize_bed(move raw, sample_rate)
+    finalize_bed(move raw)
 }

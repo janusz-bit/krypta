@@ -1,6 +1,9 @@
 /// Typy publiczne, stałe akustyczne i wspólne narzędzia DSP dla syntezy Krypty.
 namespace krypta.sound
 
+/// Jedyne próbkowanie pakietu (48 kHz). Klient zakłada `AudioContext({ sampleRate: 48000 })`.
+pub const RATE: u32 = audio.SR
+
 /// Krótki efekt dźwiękowy. Klient sam decyduje, kiedy go policzyć i zagrać.
 @derive(Copy, Eq, Show)
 pub enum Cue {

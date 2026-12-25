@@ -28,7 +28,7 @@ Każdy katalog to osobny pakiet Blood z własnym `package.blood` i osobny zakres
 | `desk/` | `krypta.desk` | co gracz wybrał i co z tego wynika; wejście → komenda, wskazówki, ustawienia | `core` | brak |
 | `hud/` | `krypta.hud` | `View` + stan `desk` → HTML; bez skutków ubocznych | `core`, `desk` | brak |
 | `hud/preview/` | `krypta.hud.preview` | zapisuje wszystkie ekrany jako strony do obejrzenia | `hud` | pliki |
-| `sound/` | `krypta.sound` | synteza efektów i tła (bez plików i bez zdarzeń gry) | `audio` | `Fs` (wymóg `audio`) |
+| `sound/` | `krypta.sound` | synteza efektów i tła w 48 kHz (bez plików i bez zdarzeń gry); klient liczy je w Web Workerze z drugą instancją modułu | `audio` | `Fs` (wymóg `audio`) |
 | `sound/preview/` | `krypta.sound.preview` | zapisuje wszystkie efekty i pętle jako WAV i stronę do odsłuchu | `sound`, `audio` | pliki |
 | `client/` | `krypta.client` | moduł WASM: łączy powyższe, odtwarza zdarzenia, łączy się z serwerem albo gra lokalnie | wszystkie | brak, `ffi` |
 | `server/` | `krypta.server` | wspólny stół na `127.0.0.1`: strona, wypychanie zmian, MCP | `core`, `http`, `mcp` | sieć, pliki, zegar |

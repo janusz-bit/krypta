@@ -1,10 +1,10 @@
 /// Wspólne klocki DSP dla syntezy Krypty: pogłos krypty i kaplicy, filtry, modal,
-/// normalizacja głośności, usuwanie składowej stałej, wygładzanie końców i resampling.
+/// jedna miara głośności efektów (maksymalne 100 ms ważone K dla dwóch jednakowych kanałów),
+/// normalizacja, usuwanie składowej stałej i wygładzanie końców.
 namespace krypta.sound
 
 priv const SR: u32 = audio.SR
 priv const SR_F: f32 = audio.SR_F32
-priv const SR_D: f64 = audio.SR_F64
 
 priv fn frames_of(sec: f32) -> u64 {
     let n = (audio.clamp_f32(sec, 0.01, 60.0) * SR_F + 0.5).to_u64()
@@ -139,15 +139,6 @@ priv fn add_thump(
     }
 }
 
-/// Składa źródło `src` do `dst` z przesunięciem i wzmocnieniem.
-priv fn mix_into(mut dst: Vec<f32>, src: [f32], offset: u64, gain: f32) {
-    if offset >= dst.len() { return }
-    let n = std.num.min(src.len(), dst.len() - offset)
-    for i in 0..n {
-        dst[offset + i] = dst[offset + i] + src[i] * gain
-    }
-}
-
 /// Filtr górnoprzepustowy 1. rzędu (~16 Hz) usuwający składową stałą z sygnału mono.
 priv fn dc_block_mono(mut s: Vec<f32>) {
     if s.len() == 0 { return }
@@ -210,31 +201,47 @@ priv fn apply_fades_mono(mut s: Vec<f32>, fade_in_ms: f32, fade_out_ms: f32) {
     s[n - 1] = 0.0
 }
 
-priv fn mono_peak_100ms_rms_db(samples: [f32]) -> f32 {
-    let win: u64 = 4800
-    let n = samples.len()
+/// Największy poziom z ważeniem K (ITU-R BS.1770-4, 48 kHz) w oknie 100 ms,
+/// liczony jak dla dwóch jednakowych kanałów `(x, x)`.
+/// Dla samego mono `ffmpeg` pokaże wartość o ok. 3 dB niższą.
+priv fn peak_100ms_k_lufs(mono: [f32]) -> f32 {
+    let n = mono.len()
     if n == 0 { return -120.0 }
+    // Dokładne współczynniki BS.1770-4 dla 48 kHz (zgodne z `pkg/audio`).
+    let s1_z1: f64 = 0.0
+    let s1_z2: f64 = 0.0
+    let s2_z1: f64 = 0.0
+    let s2_z2: f64 = 0.0
+    let kw: Vec<f64> = Vec.with_capacity(n)
+    for i in 0..n {
+        let x = mono[i].to_f64()
+        let y1 = 1.53512485958697 * x + s1_z1
+        s1_z1 = -2.69169618940638 * x + 1.69065929318241 * y1 + s1_z2
+        s1_z2 = 1.19839281085285 * x - 0.73248077421585 * y1
+        let y2 = y1 + s2_z1
+        s2_z1 = -2.0 * y1 + 1.99004745483398 * y2 + s2_z2
+        s2_z2 = y1 - 0.99007225036621 * y2
+        kw.push(y2 * y2)
+    }
+    let win: u64 = 4800
+    let best_ms: f64 = 0.0
     if n <= win {
-        let s: f64 = 0.0
-        for i in 0..n {
-            let v = samples[i].to_f64()
-            s = s + v * v
+        let acc: f64 = 0.0
+        for i in 0..n { acc = acc + kw[i] }
+        best_ms = acc / n.to_f64()
+    } else {
+        let acc: f64 = 0.0
+        for i in 0..win { acc = acc + kw[i] }
+        best_ms = acc / win.to_f64()
+        for i in win..n {
+            acc = acc + kw[i] - kw[i - win]
+            let ms = acc / win.to_f64()
+            if ms > best_ms { best_ms = ms }
         }
-        return audio.lin_to_db(std.f64.sqrt(s / n.to_f64()))
     }
-    let acc: f64 = 0.0
-    for i in 0..win {
-        let v = samples[i].to_f64()
-        acc = acc + v * v
-    }
-    let best = acc
-    for i in win..n {
-        let old = samples[i - win].to_f64()
-        let cur = samples[i].to_f64()
-        acc = acc + cur * cur - old * old
-        if acc > best { best = acc }
-    }
-    audio.lin_to_db(std.f64.sqrt(best / win.to_f64()))
+    // Dwa jednakowe kanały: suma mocy L+R = 2 * mean(y^2).
+    let lr_ms = 2.0 * best_ms
+    if lr_ms <= 1.0e-12 { -120.0 } else { (-0.691 + 10.0 * std.f64.log10(lr_ms)).to_f32() }
 }
 
 priv fn mono_as_stereo(mono: [f32]) -> Vec<f32> {
@@ -247,65 +254,14 @@ priv fn mono_as_stereo(mono: [f32]) -> Vec<f32> {
     out
 }
 
-/// Resampling sygnału mono z 48 kHz na `out_sr` za pomocą `audio.MonoResampler`.
-priv fn resample_mono(src: [f32], out_sr: u32) -> Vec<f32> {
-    if out_sr == 0u32 || out_sr == SR { return src.to_vec() }
-    let rs = audio.MonoResampler.new(SR, out_sr)
-    let est = audio.resampled_frames(src.len(), SR, out_sr)
-    let out: Vec<f32> = Vec.filled(est + 4, 0.0)
-    let out_s = out.slice_mut(0, out.len())
-    let counts = rs.process(src, mut out_s)
-    let written = counts.written
-    let tail_out: Vec<f32> = Vec.filled(256, 0.0)
-    let tail_s = tail_out.slice_mut(0, tail_out.len())
-    let drained = rs.flush(mut tail_s)
-    let res: Vec<f32> = Vec.with_capacity(written + drained)
-    for i in 0..written { res.push(out[i]) }
-    for i in 0..drained { res.push(tail_out[i]) }
-    let target = if est == 0 { res.len() } else { est }
-    while res.len() > target {
-        res.truncate(res.len() - 1)
-    }
-    if res.len() >= 2 {
-        res[0] = 0.0
-        res[res.len() - 1] = 0.0
-    }
-    res
-}
-
-/// Resampling cyklicznej pętli stereo z 48 kHz na `out_sr` przez `audio.PolyphaseResampler`
-/// z zawinięciem bufora na krawędziach, żeby zachować ciągły szew.
-priv fn resample_stereo_cyclic(src: [f32], out_sr: u32) -> Vec<f32> {
-    if out_sr == 0u32 || out_sr == SR { return src.to_vec() }
-    let in_frames = src.len() / 2
-    if in_frames < 128 { return src.to_vec() }
-    let out_frames = audio.resampled_frames(in_frames, SR, out_sr)
-    let pad: u64 = 128
-    let ext_frames = in_frames + 2 * pad
-    let ext: Vec<f32> = Vec.filled(ext_frames * 2, 0.0)
-    for i in 0..ext_frames {
-        let si = (i + in_frames - pad) % in_frames
-        ext[i * 2] = src[si * 2]
-        ext[i * 2 + 1] = src[si * 2 + 1]
-    }
-    let bank = audio.PolyphaseResampler.new(SR, out_sr)
-    let out_pad = audio.resampled_frames(pad, SR, out_sr)
-    let out: Vec<f32> = Vec.with_capacity(out_frames * 2)
-    for i in 0..out_frames {
-        let (l, r) = bank.sample_stereo(ext.view_of(), 0, ext_frames, out_pad + i)
-        out.push(audio.clamp_f32(l, -1.0, 1.0))
-        out.push(audio.clamp_f32(r, -1.0, 1.0))
-    }
-    out
-}
-
-/// Finalizuje efekt mono: usuwa DC, wygładza końce, wyrównuje głośność, ogranicza szczyt prawdziwy
-/// do `-1.5 dBTP` i dopasowuje do `sample_rate`.
-priv fn finalize_cue(move raw: Vec<f32>, target_db: f32, fade_in_ms: f32, fade_out_ms: f32, sample_rate: u32) -> Vec<f32> {
+/// Finalizuje efekt mono: usuwa DC, wygładza końce, wyrównuje **wszystkie** efekty tą samą
+/// miarą (maksymalne 100 ms ważone K dla dwóch jednakowych kanałów) i ogranicza szczyt prawdziwy
+/// do `-1,5 dBTP`.
+priv fn finalize_cue(move raw: Vec<f32>, target_db: f32, fade_in_ms: f32, fade_out_ms: f32) -> Vec<f32> {
     dc_block_mono(mut raw)
     apply_fades_mono(mut raw, fade_in_ms, fade_out_ms)
 
-    // Przepuszcza przez miękkie nasycenie (jak taśma), żeby krótkie uderzenia nie zbijały głośności przez sam szczyt.
+    // Miękkie nasycenie (jak taśma), żeby ostre szczyty nie ograniczały postrzeganej głośności.
     let pre_pk: f32 = 0.0
     for i in 0..raw.len() {
         let a = raw[i].abs()
@@ -319,41 +275,38 @@ priv fn finalize_cue(move raw: Vec<f32>, target_db: f32, fade_in_ms: f32, fade_o
         }
     }
 
-    let dur_s = raw.len().to_f32() / SR_F
-    let st = mono_as_stereo(raw.view_of())
-    let raw_m = audio.measure_lufs(st.view_of(), SR)
-    let cur_db: f32 = if dur_s >= 0.45 {
-        raw_m.integrated_lufs
-    } else {
-        mono_peak_100ms_rms_db(raw.view_of())
-    }
+    let cur_db = peak_100ms_k_lufs(raw.view_of())
     if cur_db <= -100.0 {
-        return if sample_rate == SR || sample_rate == 0u32 { raw } else { resample_mono(raw.view_of(), sample_rate) }
+        return raw
     }
 
+    let st = mono_as_stereo(raw.view_of())
+    let raw_m = audio.measure_lufs(st.view_of(), SR)
     let gain_db = audio.clamp_f32(target_db - cur_db, -36.0, 30.0)
-    let gain = audio.db_to_lin(gain_db)
     let lim_ceil_db: f32 = -1.55
     let pred_tp_db = raw_m.true_peak_dbtp + gain_db
 
     let mono_out: Vec<f32> = Vec.with_capacity(raw.len())
     if pred_tp_db > lim_ceil_db {
         let ceil_lin = std.f64.pow(10.0, (lim_ceil_db.to_f64() - 0.08) / 20.0)
-        // Przy podniesieniu przez limiter dokładamy lekki zapas, żeby głośność pozostała blisko celu.
-        let boost = audio.clamp_f32(pred_tp_db - lim_ceil_db, 0.0, 4.0) * 0.55
-        let drive_mul = std.f64.pow(10.0, audio.clamp_f32(gain_db + boost, -36.0, 30.0).to_f64() / 20.0)
+        let drive_db = gain_db
         let limited: Vec<f32> = Vec.filled(st.len(), 0.0)
-        audio.apply_true_peak_limiter(st.view_of(), mut limited, SR, drive_mul, ceil_lin)
-        let post = audio.measure_lufs(limited.view_of(), SR)
-        let trim = if post.true_peak_dbtp > -1.52 {
-            audio.db_to_lin(-1.55 - post.true_peak_dbtp)
-        } else {
-            1.0
+        // Do dwóch drobnych poprawek, żeby po limiterze poziom mieścił się w ±1 dB od celu.
+        for iter in 0..3 {
+            let drive_mul = std.f64.pow(10.0, audio.clamp_f32(drive_db, -36.0, 30.0).to_f64() / 20.0)
+            audio.apply_true_peak_limiter(st.view_of(), mut limited, SR, drive_mul, ceil_lin)
+            if iter == 2 { break }
+            let probe: Vec<f32> = Vec.with_capacity(raw.len())
+            for i in 0..raw.len() { probe.push(limited[i * 2]) }
+            let err = target_db - peak_100ms_k_lufs(probe.view_of())
+            if err.abs() <= 0.25 { break }
+            drive_db = audio.clamp_f32(drive_db + err * 1.15, -36.0, 30.0)
         }
         for i in 0..raw.len() {
-            mono_out.push(audio.clamp_f32(limited[i * 2] * trim, -0.99, 0.99))
+            mono_out.push(audio.clamp_f32(limited[i * 2], -0.99, 0.99))
         }
     } else {
+        let gain = audio.db_to_lin(gain_db)
         for i in 0..raw.len() {
             mono_out.push(audio.clamp_f32(raw[i] * gain, -0.99, 0.99))
         }
@@ -364,7 +317,7 @@ priv fn finalize_cue(move raw: Vec<f32>, target_db: f32, fade_in_ms: f32, fade_o
     for i in 0..mono_out.len() { sum = sum + mono_out[i].to_f64() }
     let mean = (sum / mono_out.len().to_f64()).to_f32()
     for elem in mut mono_out { elem = elem - mean }
-    apply_fades_mono(mut mono_out, 1.5, 6.0)
+    apply_fades_mono(mut mono_out, 1.0, 6.0)
     // Bezpieczny zapas na ewentualne drobne przesunięcie DC (tylko gdy blisko progu).
     if pred_tp_db > lim_ceil_db - 0.15 {
         let fin_st = mono_as_stereo(mono_out.view_of())
@@ -374,5 +327,5 @@ priv fn finalize_cue(move raw: Vec<f32>, target_db: f32, fade_in_ms: f32, fade_o
             for elem in mut mono_out { elem = elem * trim }
         }
     }
-    if sample_rate == SR || sample_rate == 0u32 { mono_out } else { resample_mono(mono_out.view_of(), sample_rate) }
+    mono_out
 }
