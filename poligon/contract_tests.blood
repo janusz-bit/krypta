@@ -1,0 +1,121 @@
+/// Umowa poligonu z `docs/testy.md`: miejsca, tablice i nazwy przejść. Test w przeglądarce robi z niej zrzuty stanowisk.
+namespace krypta.poligon
+
+const STATIONS: [str; 9] = ["plac", "rzeczy", "ogien", "walka", "rozmowa", "skutki", "warunki", "talenty", "konce"]
+
+/// Z tylu pól od wejścia widać tablicę bez światła i bez szukania.
+const NEAR_ENTRY: i32 = 2
+
+/// Co mówi rzecz, gdy jej użyć: kwestie ze sceny.
+priv fn told(sc: krypta.core.Scenario, prop: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for scene in sc.scenes {
+        if !(scene.on is .Use(id) && id == prop) { continue }
+        for e in scene.effects { if e is .Say { text, .. } { out.push(text.clone()) } }
+    }
+    out
+}
+
+/// Ile zdań ma tekst.
+priv fn sentences(text: str) -> u64 {
+    let n: u64 = 0
+    for i in 0..text.len() { if text.byte(i) is '.' | '!' | '?' && (i + 1 == text.len() || text.byte(i + 1) == ' ') { n += 1 } }
+    n
+}
+
+test "kontrola nie ma do trzech scenariuszy uwag, a do przejść też nie" {
+    provide { std.sys.Host } {
+        for id in FILES {
+            let sc = scenario(id)
+            assert sc.id == id && std.text.join(krypta.core.review(sc), "\n") == ""
+            assert std.text.join(krypta.core.review_walks(sc, walks(id)), "\n") == ""
+        }
+    }
+}
+
+test "jest dziewięć stanowisk, a z bezpiecznego placu schody prowadzą na każde i z powrotem" {
+    provide { std.sys.Host } {
+        let sc = scenario("poligon")
+        assert [p.id.clone() for p in sc.places] == [id.clone() for id in STATIONS]
+        assert sc.places[0].safe
+        for i in 1..STATIONS.len() {
+            let there = STATIONS[i]
+            assert sc.places[0].props.any { t => t.kind == .Stairs && t.to == there }
+            assert sc.places[i].props.any { t => t.kind == .Stairs && t.to == "plac" }
+        }
+    }
+}
+
+test "przy wejściu na każde stanowisko stoi tablica: co zrobić i co ma się stać, najwyżej w trzech zdaniach" {
+    provide { std.sys.Host } {
+        let sc = scenario("poligon")
+        for p in sc.places {
+            let .Some(i) = p.props.find_index({ t => t.id == "tablica-${p.id}" }) else { std.test.fail_msg("`${p.id}` nie ma tablicy."); continue }
+            let board = p.props[i]
+            assert board.kind == .Inscription && board.name == "Stanowisko: ${p.name}" && board.at.dist(p.entries[0].at) <= NEAR_ENTRY
+        }
+        // Każda inskrypcja coś mówi, i to krótko.
+        for p in sc.places {
+            for t in p.props {
+                if t.kind != .Inscription || t.id == "licznik" { continue }
+                let texts = told(sc, t.id)
+                if texts.is_empty() { std.test.fail_msg("Napis `${t.id}` milczy.") }
+                for text in texts { if sentences(text) == 0 || sentences(text) > 3 { std.test.fail_msg("Napis `${t.id}` ma ${sentences(text)} zdań: $text") } }
+            }
+        }
+    }
+}
+
+test "każde przejście poligonu nazywa się od stanowiska, a pierwsze kroki robi na nim" {
+    provide { std.sys.Host } {
+        let sc = scenario("poligon")
+        let all = walks("poligon")
+        for t in all {
+            let .Some(i) = STATIONS.find_index({ id => t.name.starts_with("$id-") }) else { std.test.fail_msg("Przejście `${t.name}` nie zaczyna się od nazwy stanowiska."); continue }
+            // Ogień z linką zaczyna na placu, bo tylko tam wybiera się talent.
+            let stops: Vec<bool> = [i == 0]
+            for e in t.setup.start { if e is .Travel { place, .. } { stops.push(place == STATIONS[i]) } }
+            for s in t.steps { if s.command is .Act(.Use { thing, verb: .Go, .. }) { stops.push(sc.places[0].props.any { x => x.id == thing && x.to == STATIONS[i] }) } }
+            if !stops.contains(true) { std.test.fail_msg("Przejście `${t.name}` nie trafia na swoje stanowisko.") }
+        }
+        for id in STATIONS { assert all.any { t => t.name.starts_with("$id-") } }
+    }
+}
+
+test "dźwignie, napisy i zadania są kompletne: skutek na dźwigni, warunek na napisie, talent w zadaniu" {
+    provide { std.sys.Host } {
+        let sc = scenario("poligon")
+        let pulled: Vec<str> = []
+        let asked: Vec<str> = []
+        for scene in sc.scenes {
+            let .Use(prop) = scene.on else { continue }
+            if sc.places[5].props.any({ t => t.id == prop && t.kind == .Lever }) {
+                let all = scene.effects.clone()
+                for n in scene.nodes { for c in n.choices { all.append_move(c.then.effects.clone()) } }
+                for e in all { pulled.push(e.tag().clone()) }
+            }
+            if sc.places[6].props.any({ t => t.id == prop && t.kind == .Inscription }) {
+                for c in scene.needs { asked.push("${c.tag()} tak") }
+                for c in scene.unless { asked.push("${c.tag()} nie") }
+            }
+        }
+        for tag in krypta.core.Effect.tags() { if !pulled.contains(tag) { std.test.fail_msg("Na stanowisku `skutki` nie ma dźwigni na skutek `$tag`.") } }
+        for tag in krypta.core.Cond.tags() { for way in ["tak", "nie"] { if !asked.contains("$tag $way") { std.test.fail_msg("Na stanowisku `warunki` nie ma napisu na warunek `$tag` ($way).") } } }
+        for tag in krypta.core.Talent.tags() {
+            let shown = walks("poligon").any { t => t.name.starts_with("talenty-") && t.steps.any { s => s.command is .Act(.Learn { talent, .. }) && talent.tag() == tag } }
+            if !shown { std.test.fail_msg("Na stanowisku `talenty` nie ma przejścia z talentem `$tag`.") }
+        }
+    }
+}
+
+/// Nocne sprawdzenia grają botami tysiące razy, tu wystarczy próbka: nikt nie utknął, sceny się nie zapętliły, a bot nie dostał odmowy.
+test "boty przechodzą każdy z trzech scenariuszy do końca" {
+    provide { std.sys.Host } {
+        for id in FILES {
+            let w = krypta.core.World.new(scenario(id))
+            let r = krypta.core.Report {}
+            for seed in 0..12u32 { r.play(w, krypta.core.Setup { seed }) }
+            if !r.stuck.is_empty() || !r.looped.is_empty() || r.refused > 0 { std.test.fail_msg("$id: ${r.text()}") }
+        }
+    }
+}

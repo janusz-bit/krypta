@@ -56,3 +56,24 @@ test "każda funkcja silnika jest w plikach, zaszła w którymś przejściu i kt
         if !gaps.is_empty() { std.test.fail_msg(gaps.text()) }
     }
 }
+
+// Przejścia każdego stanowiska osobno: zepsuta reguła wywraca test, który nazywa stanowisko.
+test "Plac: nocleg, talenty, rozmowa z towarzyszem i powrót po klęsce" { provide { std.sys.Host } { station("plac", 7) } }
+test "Rzeczy: każdy rodzaj, zamki, wyważanie i to, co ukryte" { provide { std.sys.Host } { station("rzeczy", 10) } }
+test "Ogień: światło, łańcuch, wybuch, linka i hałas" { provide { std.sys.Host } { station("ogien", 8) } }
+test "Walka: zasadzka, osłona, krąg, odwrót, trop i poddanie" { provide { std.sys.Host } { station("walka", 20) } }
+test "Rozmowa: tematy, próby na trzy sposoby, stawki i zamknięte odpowiedzi" { provide { std.sys.Host } { station("rozmowa", 9) } }
+test "Skutki: dźwignie, mistrz gry i zmiana grającego" { provide { std.sys.Host } { station("skutki", 20) } }
+test "Warunki: każdy napis raz mówi TAK, a raz NIE" { provide { std.sys.Host } { station("warunki", 8) } }
+test "Talenty: dwanaście zadań" { provide { std.sys.Host } { station("talenty", 12) } }
+test "Zakończenia: epilog mówi o tym, co się stało" { provide { std.sys.Host } { station("konce", 2) } }
+
+test "małe pliki: wygrana samymi celami i klęska, która kończy opowieść" {
+    provide { std.sys.Host } { for id in ["bez-zakonczen", "bez-obozu"] { assert played(id, "$id-").len() == walks(id).len() && !walks(id).is_empty() } }
+}
+
+/// Gra przejścia stanowiska. `least` pilnuje, żeby test nie przeszedł, bo nie znalazł żadnego.
+priv fn station(id: str, least: u64) needs { std.sys.Fs, std.test.Asserts } {
+    let n = played("poligon", "$id-").len()
+    if n < least { std.test.fail_msg("Stanowisko `$id` ma $n przejść, a miało co najmniej $least.") }
+}
