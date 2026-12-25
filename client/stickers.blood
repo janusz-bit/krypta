@@ -1,0 +1,93 @@
+/// Układ napisów nad figurkami: gdzie który stanie, żeby nie zasłaniał innych, paska, karty ani wskazówki.
+/// Same prostokąty w pikselach CSS; rozmiary mierzy strona, a punkty nad głowami podaje scena.
+namespace krypta.client
+
+@derive(Copy, Show)
+pub struct Rect { pub left: f32, pub top: f32, pub right: f32, pub bottom: f32 }
+
+fn Rect.hits(a: Rect, b: Rect) -> bool { a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom }
+
+fn Rect.contains(r: Rect, x: f32, y: f32) -> bool { x >= r.left && x <= r.right && y >= r.top && y <= r.bottom }
+
+@derive(Copy, Show)
+pub struct Sticker {
+    pub width: f32
+    pub height: f32
+    /// Punkt, nad którym ma stać środek dolnej krawędzi. Nie ma go, gdy istota jest za kamerą.
+    pub over: Option<krypta.stage.Spot>
+    pub weight: i32
+}
+
+/// Odstęp napisu od brzegu ekranu i od innych napisów.
+const MARGIN: f32 = 4.0
+const GAP: f32 = 2.0
+/// O tyle własnych wysokości napis wolno podnieść nad głowę. Wyżej nie widać już, czyj jest.
+const LIFT: f32 = 2.5
+const TRIES: u32 = 6
+
+/// Lewy górny róg każdego napisu albo nic, gdy go nie widać. Pierwszeństwo ma większa waga, a przy równej
+/// bliższy kamerze, czyli stojący niżej na ekranie.
+pub fn arrange(stickers: [Sticker], walls: [Rect], width: f32, height: f32) -> Vec<Option<krypta.stage.Spot>> {
+    let out: Vec<Option<krypta.stage.Spot>> = [.None for _ in stickers]
+    let order = [i for i in 0..stickers.len() if visible(stickers[i], width, height)]
+    order.sort_by { a, b =>
+        let s = stickers[a]
+        let t = stickers[b]
+        if s.weight != t.weight { t.weight.cmp(s.weight) } else if low(s) > low(t) { .Less } else if low(s) < low(t) { .Greater } else { a.cmp(b) }
+    }
+    let taken: Vec<Rect> = []
+    for w in walls { taken.push(w) }
+    for i in order {
+        let .Some(at) = fit(stickers[i], taken, width) else { continue }
+        out[i] = .Some(at)
+        taken.push(Rect { left: at.x - GAP, top: at.y - GAP, right: at.x + stickers[i].width + GAP, bottom: at.y + stickers[i].height + GAP })
+    }
+    out
+}
+
+priv fn low(s: Sticker) -> f32 { if s.over is .Some(p) { p.y } else { 0.0 } }
+
+/// Napis istoty, której głowy nie ma na ekranie, wisiałby nad niczym.
+priv fn visible(s: Sticker, width: f32, height: f32) -> bool {
+    let .Some(p) = s.over else { return false }
+    s.width > 0.0 && p.x >= 0.0 && p.x <= width && p.y >= 0.0 && p.y <= height
+}
+
+/// Najbliższe wolne miejsce nad głową, a gdy tam ciasno, z jej prawej albo lewej strony.
+priv fn fit(s: Sticker, taken: [Rect], width: f32) -> Option<krypta.stage.Spot> {
+    let .Some(p) = s.over else { return .None }
+    for left in [p.x - s.width / 2.0, p.x + 10.0, p.x - s.width - 10.0] {
+        let x = std.f32.round(std.f32.clamp(left, MARGIN, std.f32.max(width - s.width - MARGIN, MARGIN)))
+        let y = std.f32.round(std.f32.max(p.y - s.height, MARGIN))
+        for _ in 0..TRIES {
+            let me = Rect { left: x, top: y, right: x + s.width, bottom: y + s.height }
+            let blocked: Option<f32> = .None
+            for r in taken { if r.hits(me) && (if blocked is .Some(b) { r.top < b } else { true }) { blocked = .Some(r.top) } }
+            let .Some(top) = blocked else { return .Some(krypta.stage.Spot { x, y }) }
+            y = std.f32.floor(top - s.height)
+            if y < MARGIN || p.y - s.height - y > LIFT * s.height { break }
+        }
+    }
+    .None
+}
+
+/// Ile ekranu z prawej i od dołu zasłania interfejs: o tyle kamera odsuwa środek obrazu. Liczy się to, co
+/// zajmuje całą kolumnę albo większość dołu, a nie każdy przycisk.
+pub fn cover(walls: [Rect], width: f32, height: f32) -> krypta.stage.Spot {
+    let out = krypta.stage.Spot { x: 0.0, y: 0.0 }
+    for r in walls {
+        let wide = (r.right - r.left) / std.f32.max(width, 1.0)
+        let tall = (r.bottom - r.top) / std.f32.max(height, 1.0)
+        if r.bottom > height * 0.9 && wide > 0.5 { out.y = std.f32.max(out.y, height - r.top) }
+        else if r.right > width * 0.9 && tall > 0.35 && wide < 0.6 { out.x = std.f32.max(out.x, width - r.left) }
+    }
+    krypta.stage.Spot { x: std.f32.min(out.x, width * 0.5), y: std.f32.min(out.y, height * 0.6) }
+}
+
+/// Czy punkt sceny widać: jest na ekranie i nic z interfejsu go nie zasłania.
+pub fn in_sight(at: Option<krypta.stage.Spot>, walls: [Rect], width: f32, height: f32) -> bool {
+    let .Some(p) = at else { return false }
+    if p.x < 0.0 || p.y < 0.0 || p.x > width || p.y > height { return false }
+    for r in walls { if r.contains(p.x, p.y) { return false } }
+    true
+}

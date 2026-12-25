@@ -1,0 +1,80 @@
+/// Trzy stany rozgrywki i zapis.
+namespace krypta.client
+
+/// Misja, którą przechodzi test w przeglądarce.
+fn mission() -> krypta.core.Scenario needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    std.json.decode(std.sys.Fs.read_text("testy/misja.json")?)?
+}
+
+fn torch(unit: str, lit: bool) -> krypta.core.Command { .Act(.Torch { unit: unit.clone(), lit }) }
+
+test "komenda zmienia stan serwera, a gracz widzi stary, dopóki się nie odtworzy" {
+    provide { std.sys.Host } {
+        let (s, _) = Story.new(mission()?, krypta.core.Setup { seed: 1 }, 2)?
+        let before = s.game.checksum()
+        let shown = s.view()
+        let records = s.apply(torch("bran", true))?
+        assert records.len() > 0 && s.version == 3
+        assert s.game.checksum() == before && s.checksum() != before && s.view() == shown
+        s.settle(s.truth.clone())
+        assert s.game.checksum() == s.checksum() && s.view() == s.game.view(.Party) && s.view() != shown
+    }
+}
+
+test "odmowa niczego nie zmienia" {
+    provide { std.sys.Host } {
+        let (s, _) = Story.new(mission()?, krypta.core.Setup { seed: 1 }, 2)?
+        let before = s.session()
+        let why = try { s.apply(torch("bran", false))?; "" } catch { krypta.core.Refusal { why } => why.clone() }
+        assert why == "Pochodnia jest zgaszona." && s.session() == before && s.version == 2
+    }
+}
+
+test "zapis składany po kawałku to ta sama rozgrywka co z kodera i odtwarza się do tego samego stanu" {
+    provide { std.sys.Host } {
+        let (s, _) = Story.new(mission()?, krypta.core.Setup { seed: 7, challenge: .Story }, 2)?
+        let empty: krypta.core.Session = std.json.decode(s.session())?
+        assert empty.commands.is_empty()
+        s.apply(torch("bran", true))?
+        s.apply(torch("mira", true))?
+        let session: krypta.core.Session = std.json.decode(s.session())?
+        assert s.session() == std.json.encode(session) && session.commands.len() == 2
+        assert s.matches(4, session) && !s.matches(3, session)
+        let (back, log, _) = Story.load(session.clone(), 4)?
+        assert back.checksum() == s.checksum() && back.version == 4 && back.session() == s.session()
+        assert back.game.checksum() == back.checksum() && back.view() == back.game.view(.Party)
+        assert log == ["Widać: Wit.", "Mira: „Krata. Zamek stary, ale ktoś go oliwi.”", "Bran zapala pochodnię.", "Mira zapala pochodnię."]
+    }
+}
+
+test "zapis z cudzym skrótem albo z niemożliwą komendą nie daje się wczytać" {
+    provide { std.sys.Host } {
+        let (s, _) = Story.new(mission()?, krypta.core.Setup { seed: 7 }, 2)?
+        s.apply(torch("bran", true))?
+        let session: krypta.core.Session = std.json.decode(s.session())?
+        let forged = session.clone()
+        forged.checksum = "0123456789abcdef"
+        let twice = session.clone()
+        twice.commands.push(torch("bran", true))
+        for bad in [forged.clone(), twice] {
+            let why = try { Story.load(bad.clone(), 3)?; "" } catch { Unreadable { why } => why.clone() }
+            assert !why.is_empty()
+        }
+        assert !s.matches(3, forged) && s.matches(3, session)
+    }
+}
+
+test "mgła liczona z miejsc na ekranie zgadza się z rdzeniem, a pamięć pól tylko rośnie" {
+    provide { std.sys.Host } {
+        let (s, _) = Story.new(mission()?, krypta.core.Setup { seed: 1 }, 2)?
+        s.apply(torch("bran", true))?
+        s.settle(s.truth.clone())
+        assert s.glance() == s.game.fog()
+        // Drużyna przechodzi na ekranie za mur: odkrywa nowe pola, a stare zostają zapamiętane.
+        let known = s.glance().count({ x => x != .Unknown })
+        for i in 0..3u64 { s.mid.state.units[i].at = krypta.core.Pos { x: 9 + i.to_i32(), y: 7 } }
+        let after = s.glance()
+        assert after.count({ x => x == .Visible }) > 0 && after.count({ x => x == .Remembered }) > known / 2
+        assert s.game.fog().count({ x => x != .Unknown }) == known
+    }
+}

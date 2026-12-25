@@ -1,0 +1,13 @@
+/// Klient w przeglądarce: eksporty `app_*`, które woła `web/host.js`, i usługa strony, którą on daje.
+/// Osobny pakiet, bo flaga łącznika dla WASM zepsułaby testy natywne, a sam klient nie potrzebuje FFI.
+Package {
+    name: "krypta.client.web"
+    caps: [.Fs]
+    deps: [
+        Dep { name: "krypta.client", source: .Path { path: ".." }, caps: [.Fs] }
+        Dep { name: "krypta.sound", source: .Path { path: "../../sound" }, caps: [.Fs] }
+        Dep { name: "krypta.stage", source: .Path { path: "../../stage" } }
+        Dep { name: "krypta.stage.web", source: .Path { path: "../../stage/web" }, allow_ffi: true }
+    ]
+    ffi: Ffi { symbols: ["app_*", "page_*"], common: Link { ld_flags: ["--allow-undefined"] } }
+}

@@ -1,0 +1,4 @@
+namespace krypta.client.web
+
+@export("app_new")
+pub fn app_new() -> u64 { 0 }
