@@ -288,6 +288,9 @@ test "naprawa znajduje pierwsze ziarno, które spełnia oczekiwania, a gdy takie
         u.setup.seed = seed
         assert "$seed ${u.play(w).stumble.is_none()}" == "$seed ${seed == found}"
     }
+    // Ziarno 0 też się liczy.
+    t.steps[0].log = ["bran wyważa"]
+    assert t.reseed(w) == .Some(0)
     t.steps[0].log = ["Tego nikt nie powie"]
     assert t.reseed(w).is_none()
     // Reszta `setup` zostaje.

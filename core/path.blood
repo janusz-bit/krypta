@@ -89,11 +89,8 @@ priv fn ground(w: World, s: State, unit: u64, aware: Vec<bool>) -> Ground {
 }
 
 /// Przeciwnicy, którzy wykonaliby okazyjny atak, gdyby `unit` wyszedł z ich zasięgu.
-priv fn reactors(s: State, unit: u64, aware: Vec<bool>) -> Vec<u64> { if s.units[unit].knows(.LightFeet) { [] } else { watchers(s, unit, aware) } }
-
-/// Przeciwnicy z wolną reakcją, bez względu na Lekkie stopy.
-priv fn watchers(s: State, unit: u64, aware: Vec<bool>) -> Vec<u64> {
-    if s.battle is .None { return [] }
+priv fn reactors(s: State, unit: u64, aware: Vec<bool>) -> Vec<u64> {
+    if s.battle is .None || s.units[unit].knows(.LightFeet) { return [] }
     [i for i in 0..s.units.len() if aware[i] && s.units[i].reaction && s.units[i].up() && ready(s.units[i]) && hostile(s.units[i], s.units[unit])]
 }
 
@@ -367,11 +364,6 @@ priv fn provoke(w: World, mut p: Play, unit: u64, from: Pos, to: Pos) -> bool {
     let all = Vec.filled(p.state.units.len(), true)
     let place = p.state.place
     let since = p.log.len()
-    if p.traced && p.state.units[unit].knows(.LightFeet) {
-        let s = p.state
-        let spared = watchers(s, unit, all).any { i => s.units[i].at.dist(from) == 1 && s.units[i].at.dist(to) > 1 && s.units[i].kind.stats().attacks.any({ a => !a.ranged }) }
-        if spared { p.felt(.LightFeet) }
-    }
     for foe in reactors(p.state, unit, all) {
         // Po upadku scena mogła przenieść idącego, także na inne wejście tego samego miejsca.
         if gone(p.state, unit, place) || p.travelled(since) || p.state.talk is .Some(_) { return false }

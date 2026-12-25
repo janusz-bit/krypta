@@ -195,8 +195,8 @@ priv fn mend(world: krypta.core.World, path: str) -> Verdict needs { std.sys.Fs 
         return Verdict { lines, code: 0 }
     }
     let changed = reseeded(walks.text, seeds)
-    let again: Vec<krypta.core.Walkthrough> = std.json.decode(changed) catch { _ => [] }
-    if again != wanted { return Verdict { lines: ["Nie umiem podmienić ziaren w $path. Niczego nie zapisano."], code: 1 } }
+    let again: Vec<krypta.core.Walkthrough> = std.json.decode(changed) catch { std.json.Bad { .. } => return Verdict { lines: ["Nie umiem podmienić ziaren w $path. Niczego nie zapisano."], code: 1 } }
+    if again != wanted { return Verdict { lines: ["Nie umiem podmienić samych ziaren w $path. Niczego nie zapisano."], code: 1 } }
     try { std.sys.Fs.write_durable(path, changed, std.os.SyncMode.Ordered)? } catch { std.sys.IoError { .. } => return Verdict { lines: ["Nie da się zapisać pliku $path."], code: 1 } }
     lines.append_move(move moved)
     lines.push("Zapisano $path.")
