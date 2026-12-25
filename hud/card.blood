@@ -186,9 +186,11 @@ priv fn card(f: Frame, v: krypta.core.View, play: krypta.desk.Play) -> str {
         h.raw("</div></section>")
         return h.finish()
     }
-    verbs(mut h, f, play, a)
+    // Po zatwierdzeniu komenda jest w drodze: karta pokazuje rachunek, ale niczego już nie zmienia.
+    let sent = play.aim is .Confirmed { .. }
+    if !sent { verbs(mut h, f, play, a) }
     let who = takers(f, v, a)
-    if who.len() > 1 {
+    if who.len() > 1 && !sent {
         h.raw("<div class=\"card-who\" role=\"group\" aria-label=\"Kto próbuje\">")
         for t in who {
             h.button_open(Button {
@@ -210,17 +212,17 @@ priv fn card(f: Frame, v: krypta.core.View, play: krypta.desk.Play) -> str {
     for w in p.warnings { h.el("p", "stake", w) }
     if p.damage > 0 { h.el("p", "stake", "ok. ${p.damage} obrażeń") }
     if takes_spark(a) {
-        h.button(Button {
+        if !sent { h.button(Button {
             id: "card-spark", label: "Użyj iskry (masz ${v.sparks})", decision: .Spark, class: "btn switch", icon: "spark"
             why: if v.sparks > 0 || spark { "" } else { "Nie masz iskry." }, state: .Some(spark), role: "switch"
-        })
+        }) }
         if spark {
             h.open_id("p", "card-spark-odds", "spark-odds")
             h.text("Dwa rzuty, liczy się lepszy: ${p.spark_chance}%")
             h.close("p")
         }
     }
-    if play.aim is .Confirmed { .. } {
+    if sent {
         h.raw("<p id=\"card-wait\" class=\"rolling\" role=\"status\"><span class=\"die\" aria-hidden=\"true\"></span>")
         h.unseen("Kość się toczy.")
         h.raw("</p>")

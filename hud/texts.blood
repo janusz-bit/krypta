@@ -63,7 +63,7 @@ pub fn side_key(side: krypta.core.Side) -> str {
 
 /// Strona słowem, bo sama barwa nie wystarcza.
 pub fn side_word(side: krypta.core.Side) -> str {
-    match side { .Party => "drużyna", .Foes => "wróg", .Others => "postronny" }
+    match side { .Party => "drużyna", .Foes => "wróg", .Others => "osoba postronna" }
 }
 
 pub fn challenge_name(level: krypta.core.Challenge) -> str {

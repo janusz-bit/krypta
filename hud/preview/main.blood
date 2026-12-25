@@ -50,6 +50,17 @@ priv fn shots() -> Vec<Shot> {
         action: .Attack { unit: "bran", attack: "longsword", target: "straznik-1" }
         roll: krypta.core.Roll { dice: [14], kept: 14, total: 19, dc: 14, grade: .Success }, line: "Strażnik rozsypuje się."
     } } }
+    let rolling = krypta.hud.sample.strike()
+    rolling.desk.screen = .Table { play: krypta.desk.Play {
+        leader: "bran", aim: .Confirmed { action: .Attack { unit: "bran", attack: "longsword", target: "straznik-1" } }
+    } }
+    let theirs = krypta.hud.sample.waiting(false)
+    theirs.desk.waiting = .Nobody
+    if theirs.view is .Some(v) {
+        let turn = v.clone()
+        turn.current = "straznik-1"
+        theirs.view = .Some(move turn)
+    }
     let answer = krypta.hud.sample.talk()
     answer.desk.screen = .Table { play: krypta.desk.Play { leader: "bran", aim: .Pointed { action: .Choose { choice: 1, hero: "ilsa" } } } }
     let said = krypta.hud.sample.explore()
@@ -74,7 +85,9 @@ priv fn shots() -> Vec<Shot> {
         shot("walka-cel", "Walka: wybrany atak", move armed),
         shot("cios", "Karta próby: cios", krypta.hud.sample.strike()),
         shot("cios-kontrast", "Karta ciosu, wysoki kontrast", move contrast),
+        shot("rzut", "Rzut w toku", move rolling),
         shot("wynik", "Wynik rzutu", move result),
+        shot("tura-wroga", "Tura wroga", move theirs),
         shot("agent", "Czekanie na agenta", krypta.hud.sample.waiting(false)),
         shot("agent-przejmij", "Czekanie na agenta po 8 s", krypta.hud.sample.waiting(true)),
         shot("wrogowie", "Wrogowie wybierają", move foes),

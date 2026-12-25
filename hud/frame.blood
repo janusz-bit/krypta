@@ -48,8 +48,8 @@ pub struct Frame {
 pub struct Region { pub id: str, pub html: str }
 
 /// Kolejność obszarów na stronie, a więc i kolejność fokusu.
-pub const REGIONS: [str; 14] = [
-    "alert", "place", "tools", "order", "labels", "targets", "talk", "camp", "card", "bubble", "tip", "bar", "cover", "sheet",
+pub const REGIONS: [str; 15] = [
+    "alert", "place", "tools", "order", "turn", "labels", "targets", "talk", "camp", "card", "bubble", "tip", "bar", "cover", "sheet",
 ]
 
 /// Obszar przy stole; poza stołem i bez widoku wszystkie są puste.
@@ -62,6 +62,7 @@ priv fn table(f: Frame, id: str) -> str {
         "place" => place(v)
         "tools" => tools()
         "order" => order(v)
+        "turn" => turn(v)
         "labels" => if field { labels(f, v, play) } else { "" }
         "targets" => if field { targets(f, v, play) } else { "" }
         "talk" => talk(v)
@@ -89,23 +90,44 @@ pub fn regions(f: Frame) -> Vec<Region> {
     out
 }
 
-/// Atrybuty elementu `<html>`: po nich styl rozpoznaje ekran, tryb i ustawienia dostępności.
-pub fn root(f: Frame) -> str {
-    let h = Html {}
+/// Znacznik na elemencie `<html>`. `value` puste (`.None`) znaczy, że atrybutu ma nie być.
+@derive(Eq, Show)
+pub struct Mark { pub name: str, pub value: Option<str> }
+
+priv fn flag(name: str, on: bool) -> Mark { Mark { name: name.clone(), value: if on { .Some("") } else { .None } } }
+
+/// Znaczniki strony, zawsze ta sama lista nazw: po nich styl rozpoznaje ekran, tryb i ustawienia dostępności.
+pub fn marks(f: Frame) -> Vec<Mark> {
     let screen = match f.desk.screen { .Start { .. } => "start", .Missions => "missions", .Table { .. } => "table" }
-    h.attr("data-screen", screen)
+    let mode: Option<str> = .None
+    let card = false
     if f.desk.screen is .Table { play } {
         if f.view is .Some(v) {
-            let mode = match v.mode { .Explore => if v.safe { "camp" } else { "explore" }, .Battle => "battle", .Talk => "talk", .Over => "over" }
-            h.attr("data-mode", mode)
-            if carded(play).is_some() && !camping(v) && v.mode != .Over { h.raw(" data-card") }
+            mode = .Some(match v.mode { .Explore => if v.safe { "camp" } else { "explore" }, .Battle => "battle", .Talk => "talk", .Over => "over" })
+            card = carded(play).is_some() && !camping(v) && v.mode != .Over
         }
     }
-    if f.desk.sheet is .Some(sheet) { h.attr("data-sheet", sheet_key(sheet)) }
-    h.attr("data-text", "${f.desk.settings.text.percent()}")
-    if f.desk.settings.calm { h.raw(" data-calm") }
-    if f.desk.settings.contrast { h.raw(" data-contrast") }
-    if f.desk.pointer == .Touch { h.raw(" data-touch") }
-    if f.desk.link == .Lost { h.raw(" data-lost") }
+    let sheet: Option<str> = if f.desk.sheet is .Some(open) { .Some(sheet_key(open)) } else { .None }
+    [
+        Mark { name: "data-screen", value: .Some(screen) },
+        Mark { name: "data-mode", value: move mode },
+        Mark { name: "data-sheet", value: move sheet },
+        flag("data-card", card),
+        Mark { name: "data-text", value: .Some("${f.desk.settings.text.percent()}") },
+        flag("data-calm", f.desk.settings.calm),
+        flag("data-contrast", f.desk.settings.contrast),
+        flag("data-touch", f.desk.pointer == .Touch),
+        flag("data-lost", f.desk.link == .Lost),
+    ]
+}
+
+/// Te same znaczniki jako tekst atrybutów, dla stron składanych w całości.
+pub fn root(f: Frame) -> str {
+    let h = Html {}
+    for m in marks(f) {
+        if m.value is .Some(value) {
+            if value.is_empty() { h.raw(" ${m.name}") } else { h.attr(m.name, value) }
+        }
+    }
     h.finish().trim()
 }

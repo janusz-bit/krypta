@@ -145,6 +145,7 @@ test "pasek walki ma ataki, czar z komórkami i jeden przycisk na czynność" {
     assert bar.contains(doing(.Play { action: .EndTurn { unit: "bran" } }))
     assert bar.contains(doing(.Arm { tool: .Attack { attack: "longsword" } }))
     assert part(f, "order").contains("Runda 2") && part(f, "tip").contains("Bran ma jeszcze atak.")
+    assert part(f, "turn").contains("Teraz tura: Bran.") && part(krypta.hud.sample.explore(), "turn").is_empty()
 }
 
 priv fn reachable(html: str, legal: [krypta.core.Legal], d: krypta.core.Deed) -> bool {
@@ -426,6 +427,12 @@ test "znaczniki strony opisują ekran, tryb i ustawienia" {
     assert root(krypta.hud.sample.talk()).contains("data-mode=\"talk\"")
     assert root(krypta.hud.sample.start(false)).contains("data-screen=\"start\"")
     assert root(with_sheet(krypta.hud.sample.explore(), .Settings)).contains("data-sheet=\"settings\"")
+    // Lista nazw jest stała, żeby klient wiedział, który atrybut zdjąć.
+    let before = marks(krypta.hud.sample.start(false))
+    let after = marks(f)
+    assert before.len() == after.len()
+    for i in 0..before.len() { assert before[i].name == after[i].name }
+    assert before[1].value.is_none() && after[1].value == .Some("battle")
 }
 
 priv const EVIL: str = "<u>&\"'x"
@@ -524,4 +531,28 @@ test "identyfikator ze scenariusza nie wychodzi poza atrybut" {
     f.spots = [Spot { unit: "x\" onclick=\"y", at: Point { x: 1, y: 2 } }]
     let html = page(f)
     assert !html.contains("onclick=\"y") && html.contains("label-x--onclick--y")
+}
+
+test "leżący bohater zamyka zejście z powodem" {
+    let f = krypta.hud.sample.chapel()
+    for l in mut f.legal {
+        for d in mut l.deeds {
+            if d.action is .Use { verb: .Go, .. } { d.reason = "Bran leży. Nikogo nie zostawicie." }
+        }
+    }
+    let descend = ""
+    for b in buttons(part(f, "camp")) { if b.contains(" id=\"camp-descend\"") { descend = b.clone() } }
+    assert descend.contains(" aria-disabled=\"true\"") && descend.contains(" data-why=\"Bran leży. Nikogo nie zostawicie.\"")
+    assert !descend.contains(" data-do=") && !descend.contains("btn main\"")
+}
+
+test "zatwierdzona karta pokazuje rachunek, ale nie ma już czego zmienić" {
+    let f = krypta.hud.sample.trial()
+    f.desk.screen = .Table { play: krypta.desk.Play {
+        leader: "bran", aim: .Confirmed { action: .Use { unit: "mira", thing: "krata", verb: .Unlock, spark: true } }
+    } }
+    let card = part(f, "card")
+    assert card.contains("Mira otwiera zamek") && card.contains("88%") && card.contains("Dwa rzuty, liczy się lepszy: 88%")
+    assert card.contains("Kość się toczy.") && card.contains(doing(.Cancel))
+    assert !card.contains(doing(.Confirm)) && !card.contains(doing(.Spark)) && !card.contains("card-who-") && !card.contains("card-verb-")
 }

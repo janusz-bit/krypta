@@ -59,6 +59,17 @@ priv fn order(v: krypta.core.View) -> str {
     h.finish()
 }
 
+/// Zmiana tury dla czytnika ekranu; obszar ma `role="status"`.
+priv fn turn(v: krypta.core.View) -> str {
+    if v.mode != .Battle { return "" }
+    let .Some(i) = unit_at(v, v.current) else { return "" }
+    let h = Html {}
+    h.open_id("p", "turn-text", "")
+    h.text("Teraz tura: ${v.units[i].name}.")
+    h.close("p")
+    h.finish()
+}
+
 priv fn tip(f: Frame) -> str {
     let text = match f.desk.tip {
         .Quiet => ""

@@ -3,5 +3,6 @@ Package {
     name: "krypta.hud.preview"
     entry: "krypta.hud.preview.main"
     caps: [.Fs, .Env, .Stdio]
+    test_caps: [.Fs]
     deps: [Dep { name: "krypta.core" }, Dep { name: "krypta.desk" }, Dep { name: "krypta.hud" }]
 }

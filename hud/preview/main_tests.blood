@@ -1,6 +1,6 @@
 namespace krypta.hud.preview
 
-priv const TEMPLATE: str = "<html lang=\"pl\"><title>x</title><body><p id=\"alert\"></p><p id=\"place\"></p><p id=\"tools\"></p><p id=\"order\"></p><p id=\"labels\"></p><p id=\"targets\"></p><p id=\"talk\"></p><p id=\"camp\"></p><p id=\"card\"></p><p id=\"bubble\"></p><p id=\"tip\"></p><p id=\"bar\"></p><p id=\"cover\"></p><p id=\"sheet\"></p></body></html>"
+priv const TEMPLATE: str = "<html lang=\"pl\"><title>x</title><body><p id=\"alert\"></p><p id=\"place\"></p><p id=\"tools\"></p><p id=\"order\"></p><p id=\"turn\"></p><p id=\"labels\"></p><p id=\"targets\"></p><p id=\"talk\"></p><p id=\"camp\"></p><p id=\"card\"></p><p id=\"bubble\"></p><p id=\"tip\"></p><p id=\"bar\"></p><p id=\"cover\"></p><p id=\"sheet\"></p></body></html>"
 
 test "strona podglądu wkłada obszary w szablon i opisuje ekran" {
     let html = page(TEMPLATE, krypta.hud.sample.battle())?
@@ -19,4 +19,35 @@ test "każdy ekran podglądu ma własną nazwę pliku" {
     let names: Set<str> = []
     for s in shots() { assert names.insert(s.name.clone()) }
     assert names.len() > 25
+}
+
+/// Nazwy klas o podanym początku, np. ` i-` dla ikon, zebrane z HTML-a.
+priv fn classes(html: str, prefix: str) -> Set<str> {
+    let out: Set<str> = []
+    let at: u64 = 0
+    while (try html.find_from(prefix, at)).ok() is .Some(start) {
+        let from = start + prefix.len()
+        let end = std.text.skip_bytes(html, from) { b => (b >= 'a' && b <= 'z') || b == '_' }
+        if end > from { out.insert(html[from..end].clone()) }
+        at = end
+    }
+    out
+}
+
+test "prawdziwy szablon ma każdy obszar, a styl każdą ikonę i portret z ekranów" {
+    provide { std.sys.Host } {
+        let template = std.sys.Fs.read_text("web/index.html")?
+        let style = std.sys.Fs.read_text("web/style.css")?
+        let icons: u64 = 0
+        for s in shots() {
+            let html = page(template, s.frame)?
+            for name in classes(html, "icon i-").items_view() {
+                assert style.contains(".i-$name {")
+                icons += 1
+            }
+            for name in classes(html, "face k-").items_view() { assert style.contains(".k-$name {") }
+        }
+        assert icons > 50
+        assert !template.contains("user-scalable") && template.contains("viewport-fit=cover")
+    }
 }
