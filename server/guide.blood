@@ -1,0 +1,124 @@
+/// Teksty dla agenta: powitanie, przewodnik po scenariuszu i opisy narzędzi ze schematami wejścia.
+/// Rdzeń opowie o zasadach szerzej, gdy dojdzie kontrola scenariuszy.
+namespace krypta.server
+
+const INSTRUCTIONS: str = """
+    Krypta to małe drużynowe RPG na zasadach SRD 5.2.1. Ludzie widzą ten sam stół w przeglądarce.
+    Granie: `get_state` pokazuje stół, `act` wykonuje czynność bohatera, a kości liczy gra, więc nie wymyślaj wyników.
+    `wait_for_change` czeka na ruch innych; używaj go zamiast odpytywania `get_state`.
+    Wrogami grasz po `control` z `who: enemies` i `by: agent`; mistrz gry zmienia świat przez `direct`.
+    Pisanie scenariusza: `mission_guide`, potem `check_mission` aż do braku uwag, `save_mission` i `start_mission`.
+    Pola to `[x, y]` od lewego górnego rogu, liczone od 0.
+    """
+
+const SCENARIO_GUIDE: str = """
+    Scenariusz to JSON. Nieznane pole jest błędem.
+
+    Scenario: id (a-z, 0-9, myślniki, do 60 znaków; to nazwa pliku), title, intro (1-3 zdania), heroes, places,
+    opcjonalnie values [{id,name}], scenes, goals, clocks [{id,name,size}], endings [{id,title,lines:[{text,hero?,if?,unless?}]}],
+    candles (domyślnie 3), sparks (1), director_budget (0).
+
+    heroes: [{id, kind, name, value?, about?, present?}]. kind: fighter, wizard, rogue, villager, skeleton,
+    skeleton_archer, skeleton_mage, skeleton_captain. Drużyna to tylko bohaterowie.
+
+    places: pierwsze miejsce jest startowe. {id, name, map, entries:[{id,at}], safe?, dark?, props?, units?, zones?}.
+    map to wiersze tej samej długości: `#` ściana, `.` podłoga, `~` gruz, `o` skrzynie, `%` oliwa, `+` drzwi, `*` palący się znicz.
+    units: {id, kind, name?, at, stance?: asleep|watching|wary|alert|yielded, side?: foes|others}.
+    props: {id, kind, at, name?, lit?, open?, lock?, hidden?, to?, entry?}; kind: crates, barrel, oil, web, door, brazier,
+    chest, tomb, lever, altar, inscription, stairs.
+    zones: {id, at, size}.
+
+    Granice: mapa od 8 do 32 pól w każdą stronę; 1-12 miejsc, 1-4 bohaterów; w miejscu do 16 istot i 64 rzeczy
+    (razem ze znakami mapy `o % + *`); do 200 scen; candles 0-20, sparks 0-3, director_budget 0-50; lock i hidden
+    0-30; zegar size 2-12. Wejścia, rzeczy, istoty i strefy leżą na mapie, a pola w spawn, ignite i noise to 0-31.
+
+    scenes: {id, on, if?, unless?, again?, topic?, do?, nodes?}. on: {type:start}, {type:enter,place}, {type:zone,zone},
+    {type:talk,unit}, {type:use,prop}, {type:down,unit}, {type:battle_started,place}, {type:battle_won,place},
+    {type:round,round}, {type:rested}, {type:goal_done,goal}, {type:clock,clock}, {type:party_down}.
+
+    Warunki (if, unless): {type: fact, id, at_least?, at_most?}, down{unit}, no_foes, party_in{zone}, with{hero},
+    honoured{hero,times?}, wronged{hero,times?}, goal_done{goal}, at{place}, round{at_least}, candles{at_least}.
+
+    Skutki (do, direct): say{who,text}, set{fact,value?}, add{fact,by?}, tick{clock,by?}, remember{hero,honoured,text},
+    spawn{unit}, remove{unit}, stand_down{unit?}, rouse{unit?}, add_goal{goal}, finish_goal{goal}, drop_goal{goal},
+    supply{candles?,sparks?}, join{hero}, leave{hero}, light{prop,lit?}, open{prop,open?}, reveal{prop}, ignite{at},
+    noise{at,loud}, hurt{unit?,amount}, milestone, travel{place,entry?}, play{scene}, finish{ending}.
+
+    goals: {id, text, done?: [warunki]}. Cel bez warunków czeka na finish_goal. Bez endings wygrywa się spełnieniem celów.
+
+    nodes (rozmowa): {id, say:[{who,text,if?,unless?}], choices?, do?, next?}. choices: {text, who?, if?, unless?, locked?,
+    stakes?:[{hero,honoured,text}], check?:{skill: might|agility|lore|voice|wits, dc, factors?:[{text,by,if?}]},
+    then:{say?,do?,next?}, cost?, fail?}. Wybór z testem musi mieć fail.
+    """
+
+/// Mały scenariusz, który przechodzi kontrolę. Test pilnuje, żeby tak zostało.
+pub const EXAMPLE: str = """
+    {
+      "id": "przyklad",
+      "title": "Strażnik spiżarni",
+      "intro": "Za drzwiami ktoś chrapie kośćmi. Zapasy są po tamtej stronie.",
+      "heroes": [
+        {"id": "bran", "kind": "fighter", "name": "Bran"},
+        {"id": "ilsa", "kind": "wizard", "name": "Ilsa"}
+      ],
+      "places": [{
+        "id": "spizarnia",
+        "name": "Spiżarnia",
+        "map": [
+          "##########",
+          "#....#...#",
+          "#....#...#",
+          "#....+...#",
+          "#....#.o.#",
+          "#....#...#",
+          "#..*.#...#",
+          "##########"
+        ],
+        "entries": [{"id": "schody", "at": [2, 3]}],
+        "props": [{"id": "napis", "kind": "inscription", "at": [1, 1], "name": "Napis na tynku"}],
+        "units": [{"id": "straznik", "kind": "skeleton", "name": "Strażnik", "at": [8, 2], "stance": "asleep"}]
+      }],
+      "scenes": [
+        {"id": "wejscie", "on": {"type": "start"}, "do": [{"type": "say", "who": "Narrator", "text": "Znicz kopci. Drzwi są zamknięte."}]},
+        {"id": "czytanie", "on": {"type": "use", "prop": "napis"}, "do": [{"type": "say", "who": "Narrator", "text": "„Nie budzić przed świtem”."}]}
+      ],
+      "goals": [{"id": "droga", "text": "Uciszcie strażnika.", "done": [{"type": "down", "unit": "straznik"}]}]
+    }
+    """
+
+pub fn mission_text() -> str { "${SCENARIO_GUIDE}\nPrzykład:\n${EXAMPLE}" }
+
+const PERSPECTIVE: str = r#""perspective":{"type":"string","enum":["party","director"],"description":"party: tylko to, co widzi drużyna. director: wszystko; dla mistrza gry i gry wrogami."}"#
+
+const UNIT_ACTIONS: str = r#""type":{"type":"string","enum":["move","march","attack","cast","dash","shove","help","use","throw","torch","trick","talk","choose","rest","learn","end_turn"],"description":"Rodzaj czynności."},"unit":{"type":"string","description":"Kto działa."},"to":{"description":"move, march: pole [x, y]. talk: identyfikator rozmówcy."},"at":{"type":"array","items":{"type":"integer"},"description":"cast, throw, trick: pole [x, y]."},"attack":{"type":"string","description":"attack: nazwa ataku, np. longsword."},"target":{"type":"string","description":"attack, shove, help, trick: cel."},"thing":{"type":"string","description":"use: identyfikator rzeczy."},"verb":{"type":"string","enum":["open","close","unlock","bash","light","snuff","push","search","read","pull","go"],"description":"use: co zrobić z rzeczą."},"spark":{"type":"boolean","description":"Wydaj iskrę: dwa rzuty, liczy się lepszy."},"lit":{"type":"boolean","description":"torch: zapalić albo zgasić."},"talent":{"type":"string","description":"trick, learn: talent."},"choice":{"type":"integer","description":"choose: numer odpowiedzi od 0."},"hero":{"type":"string","description":"choose, learn: bohater."},"long":{"type":"boolean","description":"rest: nocleg zamiast postoju."}"#
+
+/// Pola argumentów narzędzia i te z nich, których nie wolno pominąć.
+struct Input { fields: str = "", required: str = "" }
+
+priv fn tool(name: str, description: str, input: Input) -> mcp.Tool fails { mcp.Error } {
+    let schema = "{\"type\":\"object\",\"properties\":{${input.fields}},\"required\":[${input.required}],\"additionalProperties\":false}"
+    mcp.Tool.new(name.clone(), description.clone(), mcp.Schema.parse(schema)?)
+}
+
+/// Narzędzia z P13.
+pub fn catalog() -> mcp.Catalog fails { mcp.Error } {
+    let mission = r#""mission":{"type":"object","description":"Scenariusz; opis pól i przykład daje mission_guide."}"#
+    mcp.Catalog.new(tools: [
+        tool("get_state", "Stan wspólnego stołu: miejsce, mapa i to, co można zrobić.", Input { fields: PERSPECTIVE.clone() })?,
+        tool("act", "Wykonuje jedną czynność istoty. Zwraca jej przebieg i nowy stan stołu.",
+            Input { fields: "\"action\":{\"type\":\"object\",\"description\":\"Czynność z polami zależnymi od `type`.\",\"properties\":{${UNIT_ACTIONS}},\"required\":[\"type\"]},${PERSPECTIVE}", required: "\"action\"" })?,
+        tool("direct", "Ingerencja mistrza gry: kwestie, posiłki w ramach budżetu, cele i zmiany w świecie. Błąd w jednym skutku cofa wszystkie.",
+            Input { fields: r#""effects":{"type":"array","items":{"type":"object","properties":{"type":{"type":"string"}},"required":["type"]},"description":"Skutki wykonywane po kolei; rodzaje opisuje mission_guide."}"#, required: "\"effects\"" })?,
+        tool("control", "Wybiera, kto gra wrogami albo bohaterem.",
+            Input { fields: r#""who":{"type":"string","description":"`enemies` albo identyfikator bohatera."},"by":{"type":"string","enum":["player","agent","bot"],"description":"Człowiek, ty albo wbudowany bot."}"#, required: "\"who\",\"by\"" })?,
+        tool("wait_for_change", "Czeka, aż stół się zmieni, i opisuje, co się stało. Używaj zamiast odpytywania get_state.",
+            Input { fields: "\"since\":{\"type\":\"integer\",\"description\":\"Numer wersji z poprzedniej odpowiedzi; bez niego liczy się bieżący.\"},\"timeout_seconds\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":50,\"description\":\"Domyślnie 30.\"},${PERSPECTIVE}" })?,
+        tool("list_missions", "Zapisane scenariusze: identyfikator, tytuł i wstęp.", Input {})?,
+        tool("mission_guide", "Jak napisać scenariusz: pola, warunki, skutki i przykład. Przeczytaj przed check_mission.", Input {})?,
+        tool("check_mission", "Sprawdza scenariusz i rozgrywa 200 próbnych gier botami. Niczego nie zapisuje.", Input { fields: mission.clone(), required: "\"mission\"" })?,
+        tool("save_mission", "Zapisuje scenariusz, jeśli przejdzie kontrolę. Od razu widać go w menu gry.",
+            Input { fields: "${mission},\"overwrite\":{\"type\":\"boolean\",\"description\":\"Zastąp scenariusz o tym samym id.\"}", required: "\"mission\"" })?,
+        tool("start_mission", "Zaczyna zapisany scenariusz na wspólnym stole. Przerywa obecną rozgrywkę wszystkim graczom.",
+            Input { fields: r#""id":{"type":"string","description":"Identyfikator z list_missions."},"seed":{"type":"integer","minimum":0,"description":"To samo ziarno daje te same rzuty. Domyślnie losowe."},"challenge":{"type":"string","enum":["story","journey","trial"],"description":"Poziom wyzwania; domyślnie journey."}"#, required: "\"id\"" })?,
+    ])?
+}

@@ -1,0 +1,247 @@
+/// Zapis i odtwarzanie stołu oraz granica długości rozgrywki.
+namespace krypta.server
+
+priv fn told_after_restart(mut lab: Lab, args: str) -> Told needs { http.Exchange, http.SseHub, http.WorkerLane, http.PipeLane, std.sys.Poll } fails { std.sys.IoError } {
+    use_tool(mut lab, "wait_for_change", args)?
+}
+
+test "po restarcie stół wraca z tą samą rozgrywką, a stary numer wersji nie wisi" {
+    provide { Bench, Nudge.None } {
+        shelve_example()
+        provide { http.SseHub.Memory(hub()), Web(config(), Table {}) } {
+            let lab = Lab.open()?
+            defer lab.close()
+            for _ in 0..3 { let _ = asked(mut lab, START)? }
+            let _ = asked(mut lab, torch("bran", true))?
+        }
+        let before = slurp("saves/stol.json")
+        assert !before.is_empty()
+        provide { http.SseHub.Memory(hub()), Web(config(), restore(ROOT)) } {
+            let lab = Lab.open()?
+            defer lab.close()
+            let watcher = card(mut lab)?
+            let frames = frames_of(lab, watcher)
+            let .Table { version, session } = frames[1] else { assert false; return }
+            assert version == 3
+            assert std.json.encode(session.clone()) == before
+            // Przed restartem stół miał wersję 5: z takim numerem odpowiedź przychodzi od razu.
+            let stale = told_after_restart(mut lab, "{\"since\":5}")?
+            assert stale.text.contains("od nowa") && stale.text.contains("Wersja 3, widok: party.")
+            assert asked(mut lab, torch("ilsa", true))? == .Done { version: 4 }
+        }
+    }
+}
+
+priv fn restored_empty(save: str) -> bool needs { Disk, std.sys.Stdio } {
+    put("saves/stol.json", save)
+    restore(ROOT).game is .None
+}
+
+/// Zapis jednej prawdziwej rozgrywki.
+priv fn good_save() -> str {
+    let t = Table {}
+    try {
+        let scenario: krypta.core.Scenario = std.json.decode(EXAMPLE)?
+        let _ = t.start(move scenario, krypta.core.Setup { seed: 1 })?
+        let _ = t.apply(.Act(.Torch { unit: "bran", lit: true }))?
+    } catch {
+        std.json.Bad { .. } => assert false
+        krypta.core.Refusal { why } => assert why == ""
+    }
+    match t.session() { .Some(s) => std.json.encode(s), .None => "" }
+}
+
+test "uszkodzony zapis idzie pod nową nazwę, dziennik o tym mówi, a gra zaczyna od listy" {
+    provide { Bench } {
+        let good = good_save()
+        put("saves/stol.json", good)
+        assert restore(ROOT).game is .Some(_)
+        let torn: str = good[0..good.len() / 2].clone()
+        let other_hash = good.replace("\"checksum\":\"", "\"checksum\":\"0")
+        let illegal = good.replace("\"lit\":true", "\"lit\":false")
+        let broken: Vec<str> = [move torn, move other_hash, move illegal, "śmieci"]
+        for i in 0..broken.len() {
+            assert restored_empty(broken[i])
+            assert slurp("saves/stol.json") == ""
+            assert slurp("saves/stol.uszkodzony-${i + 1}.json") == broken[i].clone()
+        }
+        let log = std.sys.Stdio.Capture.stderr_text()?
+        assert log.contains("uszkodzony") && log.contains("skrót stanu się nie zgadza")
+    }
+}
+
+/// Dysk, który po `break_after` udanych zapisach urywa plik w połowie, jak zabity proces.
+priv layer TornDisk(whole: u64): Disk needs { std.sys.Fs } {
+    let writes: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0)
+    fn read(path: str) -> Option<str> fails { DiskError } {
+        let text: Option<str> = try std.sys.Fs.read_text(path)
+        text
+    }
+    fn write(path: str, text: str) fails { DiskError } {
+        let full = writes.fetch_add(1, std.sync.Ordering.AcqRel) < whole
+        let kept: str = if full { text.clone() } else { text[0..text.floor_char_boundary(text.len() / 2)].clone() }
+        try { std.sys.Fs.write_durable(path, kept, std.os.SyncMode.Ordered)? } catch { e => fail DiskError { why: "$e" } }
+        if !full { fail DiskError { why: "urwany zapis" } }
+    }
+    fn rename(from: str, to: str) fails { DiskError } {
+        try { std.sys.Fs.rename(from, to)? } catch { e => fail DiskError { why: "$e" } }
+    }
+    fn names(_dir: str) -> Vec<str> { [] }
+}
+
+test "przerwany zapis nie psuje poprzedniego, a gra toczy się dalej" {
+    provide { std.sys.Poll.Test, AllReady, http.WorkerLane.None, http.PipeLane.None, std.sys.MemFs, std.sys.Clock.Test, std.sys.Stdio.Capture, std.sys.Random.Fixed, Nudge.None } {
+        provide { Disk.Live } {
+            try { std.sys.Fs.make_dir_all("$ROOT/saves")? } catch { std.sys.IoError { .. } => assert false }
+            shelve_example()
+        }
+        provide { TornDisk(1), http.SseHub.Memory(hub()), Web(config(), Table {}) } {
+            let lab = Lab.open()?
+            defer lab.close()
+            assert asked(mut lab, START)? == .Done { version: 2 }
+            assert asked(mut lab, torch("bran", true))? == .Done { version: 3 }
+        }
+        let log = std.sys.Stdio.Capture.stderr_text()?
+        assert log.contains("Nie zapisano gry")
+        provide { Disk.Live } {
+            let t = restore(ROOT)
+            assert t.version == 2 && t.commands.is_empty()
+        }
+    }
+}
+
+/// Dysk, który przy każdym zapisie sprawdza, czy karty już coś dostały.
+priv service Early { fn told() -> u64; }
+
+priv layer WatchfulDisk: Disk, Early needs { std.sys.Fs, http.SseHub } {
+    let early: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0)
+    fn read(path: str) -> Option<str> fails { DiskError } {
+        let text: Option<str> = try std.sys.Fs.read_text(path)
+        text
+    }
+    fn write(path: str, text: str) fails { DiskError } {
+        let _ = early.fetch_add(http.SseHub.drain_pending().len(), std.sync.Ordering.AcqRel)
+        try { std.sys.Fs.write_durable(path, text, std.os.SyncMode.Ordered)? } catch { e => fail DiskError { why: "$e" } }
+    }
+    fn rename(from: str, to: str) fails { DiskError } {
+        let _ = early.fetch_add(http.SseHub.drain_pending().len(), std.sync.Ordering.AcqRel)
+        try { std.sys.Fs.rename(from, to)? } catch { e => fail DiskError { why: "$e" } }
+    }
+    fn names(_dir: str) -> Vec<str> { [] }
+    fn told() -> u64 { std.sync.Atomic.load(early, std.sync.Ordering.Acquire) }
+}
+
+test "zmiana jest na dysku, zanim dowie się o niej jakakolwiek karta" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Random.Fixed, http.SseHub.Memory(hub()) } {
+        try { std.sys.Fs.make_dir_all("$ROOT/saves")? } catch { std.sys.IoError { .. } => assert false }
+        provide { WatchfulDisk } {
+            assert http.SseHub.subscribe(http.ConnId { slot: 1, gen: 1 }, CARDS)
+            let t = Table {}
+            let scenario: krypta.core.Scenario = std.json.decode(EXAMPLE)?
+            try {
+                let _ = start(mut t, ROOT, move scenario, krypta.core.Setup { seed: 1 })?
+                assert http.SseHub.drain_pending().len() == 1
+                let _ = play(mut t, ROOT, .Act(.Torch { unit: "bran", lit: true }))?
+                assert http.SseHub.drain_pending().len() == 1
+            } catch {
+                krypta.core.Refusal { why } => assert why == ""
+            }
+            assert Early.told() == 0
+        }
+    }
+}
+
+test "po 20 000 komend stół odmawia czynności, ale nową grę da się zacząć" {
+    provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), full_table()) } {
+        shelve_example()
+        let lab = Lab.open()?
+        defer lab.close()
+        assert asked(mut lab, torch("bran", true))? == .Refused { why: "Ta rozgrywka jest za długa. Zacznijcie nową." }
+        let agent = use_tool(mut lab, "act", r#"{"action":{"type":"torch","unit":"bran","lit":true}}"#)?
+        assert agent == Told { text: "Ta rozgrywka jest za długa. Zacznijcie nową.", failed: true }
+        let .Done(_) = asked(mut lab, START)? else { assert false; return }
+        assert asked(mut lab, torch("bran", true))? is .Done(_)
+    }
+}
+
+/// Stół o jedną komendę od granicy, a potem na niej.
+priv fn full_table() -> Table {
+    let t = Table {}
+    try {
+        let scenario: krypta.core.Scenario = std.json.decode(EXAMPLE)?
+        let _ = t.start(move scenario, krypta.core.Setup { seed: 1 })?
+        for _ in 0..HISTORY_LIMIT - 1 { t.commands.push(.Act(.EndTurn { unit: "bran" })) }
+        let _ = t.apply(.Act(.Torch { unit: "ilsa", lit: true }))?
+    } catch {
+        std.json.Bad { .. } => assert false
+        krypta.core.Refusal { why } => assert why == ""
+    }
+    assert t.commands.len() == HISTORY_LIMIT
+    t
+}
+
+test "długa gra zapomina najstarsze zdarzenia i mówi o tym agentowi" {
+    let t = Table {}
+    try {
+        let scenario: krypta.core.Scenario = std.json.decode(EXAMPLE)?
+        let _ = t.start(move scenario, krypta.core.Setup { seed: 1 })?
+        for i in 0..2_100u64 { let _ = t.apply(.Act(.Torch { unit: "bran", lit: i % 2 == 0 }))? }
+    } catch {
+        std.json.Bad { .. } => assert false
+        krypta.core.Refusal { why } => assert why == ""
+    }
+    assert t.past.len() <= 2_000
+    assert changes(t, 2, .Party).contains("Starszych zdarzeń stół już nie pamięta")
+    assert !changes(t, t.version - 1, .Party).contains("Starszych")
+}
+
+/// Dowiązanie w katalogu serwera.
+priv fn link(path: str, target: str) needs { std.sys.Fs } {
+    try { std.sys.Fs.symlink(target, "$ROOT/$path")? } catch { std.sys.IoError { kind, .. } => assert "$kind" == "" }
+}
+
+priv fn outside(path: str, text: str) needs { std.sys.Fs } {
+    try {
+        std.sys.Fs.make_dir_all("/obcy")?
+        std.sys.write_text("/obcy/$path", text)?
+    } catch {
+        std.sys.IoError { kind, .. } => assert "$kind" == ""
+    }
+}
+
+test "scenariusze i zapis nie idą za dowiązaniem poza swój katalog" {
+    provide { Bench, http.SseHub.Memory(hub()), Nudge.None } {
+        shelve_example()
+        outside("tajny.json", EXAMPLE.replace("\"id\": \"przyklad\"", "\"id\": \"tajny\"").replace("Strażnik spiżarni", "TAJNE"))
+        outside("stol.json", good_save())
+        link("scenarios/tajny.json", "/obcy/tajny.json")
+        // Sąsiedni katalog, którego nazwa tylko zaczyna się tak samo, to też „poza”.
+        put("scenarios-obcy/sasiad.json", EXAMPLE.replace("\"id\": \"przyklad\"", "\"id\": \"sasiad\"").replace("Strażnik spiżarni", "TAJNE"))
+        link("scenarios/sasiad.json", "../scenarios-obcy/sasiad.json")
+        // Dowiązanie do sąsiada w tym samym katalogu jest w porządku.
+        put("scenarios/kopie/brat.json", EXAMPLE.replace("\"id\": \"przyklad\"", "\"id\": \"brat\""))
+        link("scenarios/brat.json", "kopie/brat.json")
+        put("saves/inne.json", "x")
+        link("saves/stol.json", "/obcy/stol.json")
+        assert restore(ROOT).game is .None
+        provide { Web(config(), Table {}) } {
+            let lab = Lab.open()?
+            defer lab.close()
+            let list = use_tool(mut lab, "list_missions", "{}")?
+            assert list.text.contains("`brat`") && list.text.contains("`przyklad`") && !list.text.contains("TAJNE")
+            let began = use_tool(mut lab, "start_mission", r#"{"id":"tajny"}"#)?
+            assert began.failed && !began.text.contains("TAJNE") && began.text.contains("poza katalog")
+            let next_door = use_tool(mut lab, "start_mission", r#"{"id":"sasiad"}"#)?
+            assert next_door.failed && !next_door.text.contains("TAJNE") && next_door.text.contains("poza katalog")
+        }
+        // Zapisem stołu nie nadpisuje się też niczego na zewnątrz.
+        let t = Table {}
+        let scenario: krypta.core.Scenario = std.json.decode(EXAMPLE)?
+        let before = std.sys.Fs.read_text("/obcy/stol.json")?
+        link("saves/stol.json.tmp", "/obcy/stol.json")
+        try { let _ = start(mut t, ROOT, move scenario, krypta.core.Setup { seed: 9 })? } catch { krypta.core.Refusal { why } => assert why == "" }
+        let after = std.sys.Fs.read_text("/obcy/stol.json")?
+        assert !before.is_empty() && before == after
+        assert slurp("saves/stol.json").contains("\"seed\":9")
+    }
+}

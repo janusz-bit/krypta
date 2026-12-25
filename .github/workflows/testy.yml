@@ -28,3 +28,5 @@ jobs:
         run: nix-shell --run 'blood lint'
       - name: Testy
         run: nix-shell --run 'blood test'
+      - name: Serwer na prawdziwym gnieździe
+        run: nix-shell --run 'node testy/mcp.mjs'

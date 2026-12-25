@@ -1,0 +1,64 @@
+/// `blood run krypta.server.main`: wspólny stół na `127.0.0.1`. `KRYPTA_PORT` zmienia port, a
+/// `KRYPTA_ROOT` katalog z `dist/`, `scenarios/` i `saves/`.
+namespace krypta.server
+
+const DEFAULT_PORT: u16 = 8787
+
+/// Granice z `docs/architektura.md`: za duże żądanie dostaje 413, niedokończone po czasie 408.
+pub fn server_config(port: u16) -> http.ServerConfig {
+    http.ServerConfig {
+        port
+        config: http.Config { max_body: 262_144, idle_ms: 15_000, read_progress_ms: 5_000, queue_at_cap: true }
+        max_conns: 256
+        tick_ms: .Some(100)
+        drain_ms: 1_000
+    }
+}
+
+/// Numer portu z `KRYPTA_PORT`. Nic, gdy to nie numer od 1 do 65535: serwer pod innym adresem, niż
+/// ktoś prosił, tylko by mylił.
+pub fn port_from(setting: Option<str>) -> Option<u16> {
+    let .Some(text) = setting else { return .Some(DEFAULT_PORT) }
+    let number: u64 = try { std.num.parse_u64(text)? } catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }
+    if number == 0 || number > 65_535 { return .None }
+    .Some(number.to_u16())
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let setting = std.sys.Env.var("KRYPTA_PORT")
+        let .Some(port) = port_from(setting) else {
+            std.sys.Stdio.eprintln("Serwer nie działa: KRYPTA_PORT to nie numer portu od 1 do 65535: ${setting ?? ""}")
+            return 1
+        }
+        try {
+            serve(port)?
+            0
+        } catch {
+            std.sys.IoError { path, kind } => {
+                std.sys.Stdio.eprintln("Serwer nie działa: ${std.sys.IoError { path: path.clone(), kind }}")
+                1
+            }
+            _ => {
+                std.sys.Stdio.eprintln("Serwer nie działa: sprzeczne ścieżki.")
+                1
+            }
+        }
+    }
+}
+
+priv fn serve(port: u16) needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.sys.Signals, std.sys.Random } fails { std.sys.IoError, http.RouteConflict } {
+    let root: str = std.sys.Env.var("KRYPTA_ROOT") ?? "."
+    let signals = std.sys.Signals.open([.Int, .Term])?
+    defer signals.close() ?? ()
+    let table = provide { Disk.Live } { restore(root) }
+    // Rozsyłacz powstaje przed gniazdem: może odmówić, a wtedy nie ma jeszcze czego zamykać.
+    provide { Disk.Live, http.SseHub.Memory(http.SseHubConfig { max_pending_per_conn: 256 }), http.WorkerLane.None, http.PipeLane.None, http.Ticker.None } {
+        let (server, handle) = http.BoundServer.bind(server_config(port))?
+        defer handle.release()
+        std.sys.Stdio.eprintln("Gra: http://127.0.0.1:$port/  MCP: http://127.0.0.1:$port/mcp")
+        provide { Nudge.Server(handle.share()), Web(Config { port, root: move root }, move table) } {
+            server.run_on_signals(signals)?
+        }
+    }
+}
