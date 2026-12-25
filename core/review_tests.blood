@@ -433,6 +433,34 @@ test "nieznane nazwy wracają z listą tego, co można podać" {
     }
 }
 
+test "warunek lit pyta tylko o znicz, i to taki, który może się zapalić" {
+    let lamp = PropSpec { id: "znicz", kind: .Brazier, at: at(5, 6) }
+    spoiled(["Scena `noc`: nieznany znicz `kufer`. Do wyboru: `znicz`."]) { mut s =>
+        s.places[0].props.push(lamp.clone())
+        s.scenes[2].needs = [.Lit("kufer")]
+    }
+    spoiled(["Zakończenie `koniec`: nieznany znicz `nic`. Scenariusz nie ma żadnych do wyboru."]) { mut s => s.endings[0].lines[0].unless = [.Lit("nic")] }
+    // Znicz ze znaku mapy też się liczy, a zimny zapali ktoś, kto podejdzie.
+    spoiled([]) { mut s =>
+        s.places[0].map[3] = "#....*.....#"
+        s.scenes[1].needs = [.Lit("znicz-5-3")]
+    }
+    spoiled([]) { mut s =>
+        s.places[0].props.push(lamp.clone())
+        s.scenes[1].needs = [.Lit("znicz")]
+    }
+    // Za murem nikt do niego nie podejdzie: świeci tylko wtedy, gdy palił się od początku albo zapala go skutek.
+    for way in ["zimny", "pali się", "skutek"] {
+        let s = chapter()
+        s.places[0].map = "############\n#..........#\n#..........#\n#..........#\n#..........#\n#######....#\n#....##....#\n############".lines()
+        s.places[0].zones = []
+        s.places[0].props.push(PropSpec { lit: way == "pali się", at: at(2, 6), ..lamp.clone() })
+        s.scenes[1].needs = [.Lit("znicz")]
+        if way == "skutek" { s.scenes[0].effects = [.Light { prop: "znicz" }] }
+        assert "$way ${review(s).any({ n => n.contains("Scena `list` nigdy nie ruszy: warunek `{\"type\":\"lit\",\"prop\":\"znicz\"}` nie może zajść.") })}" == "$way ${way == "zimny"}"
+    }
+}
+
 test "odstąpienie i poderwanie kogoś, kto nie jest wrogiem, to martwy skutek" {
     for (effect, name) in [(Effect.StandDown("wojt"), "stand_down"), (Effect.Rouse("wojt"), "rouse")] {
         spoiled(["Uwaga: Scena `noc`: skutek `$name` działa tylko na wrogów, a `wojt` nim nie jest."]) { mut s =>

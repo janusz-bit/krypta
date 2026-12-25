@@ -1,27 +1,178 @@
 /// Kto zginął, ten już nic nie mówi, a nikt nie mówi o nim jak o żywym.
 namespace krypta.scenarios
 
-/// Zdania, które mają sens tylko wtedy, gdy ta osoba żyje. Dopisz tu każde nowe.
-priv fn as_if_alive(id: str) -> Vec<str> {
-    match id {
-        "wiezien" => ["w celi dalej tam siedzi", "dalej ktoś siedzi i liczy", "Warta nie szura", "Imię za darmo"]
-        "sobek" => ["Na górze otwiera wójt", "Wójt na mnie patrzy", "leży u wójta", "Wójt powiedział wsi", "Wójt ćwiczy", "Pytają wójta"]
-        // O Odźwiernym po bramie mówi się tylko w czasie przeszłym, więc pilnuje go samo milczenie.
-        _ => []
+/// Kogo może nie być, gdy pada zdanie, i po jakich słowach poznać, że mowa o nim. Bez słów liczy się tylko to, czy
+/// mówi on sam: o skrybie i kapitanie po ich śmierci mówi się dalej, a Miry i Macieja może nie być w drużynie.
+priv fn mortals() -> Vec<(str, Vec<str>)> {
+    [
+        ("wiezien", ["w celi", "Aresztant", "aresztant"]), ("sobek", ["ójt", "Sobek"]), ("odzwierny", ["Odźwiern"])
+        ("grabarz", ["Maciej", "rabarz"]), ("grabarz-w-kaplicy", []), ("skryba", []), ("wit", []), ("mira", []), ("maciej", [])
+    ]
+}
+
+/// Wzmianki, które są prawdziwe także po śmierci tej osoby: czas przeszły, pradziad wójta, nazwa urzędu.
+/// Nowa kwestia o kimś z listy wyżej ma `down` w `unless` albo w `if`, a jeśli nie musi, trafia tutaj.
+priv fn true_anyway() -> Vec<str> {
+    [
+        "Gromnicę wzięłam ja. Uciąć, zgasić, wynieść, zapłacone z góry. Wójt płacił, żebyście wiedzieli."
+        "Wójt mówił, że kazał ją zgasić. Nie mówił, komu. Mnie. Zapłacone z góry."
+        "Trzy noce na desce, a oni co godzinę: „Aresztant żyje?”. „Żyje”. Prawdziwa troska."
+        "List z pieczęcią wójta. Cała. Nikt jej nigdy nie złamał."
+        "Ludziom powiedz, że za murem są już tylko zmarli. Lżej im będzie stać. Walenty Sobek, wójt."
+        // Odźwierny nie wie, co się stało na górze, a Bran dopowiada.
+        "Prosimy przejść. A wójta prosimy tu przysłać. Mamy pytania."
+        "Wójt jest z góry. Z góry przychodzą rozkazy, nie winni. Prosimy go tu przyprowadzić."
+        // Aresztant to tu Mira, już w drużynie.
+        "Aresztant, który melduje się sam. Tego w regulaminie nie ma."
+        "Prosimy przejść. Aresztant przechodzi ostatni i wraca pierwszy."
+        "Aresztant na warcie. Prosimy nie mówić kapitanowi od razu."
+        // Dawny wójt, dawny list i dawny rozkaz.
+        "Napisali: „Kto złamie, odpowie przed wójtem”. Starsza niż mur. Najpierw zapieczętowano drzwi, potem ludzi."
+        "Wójt, tamten. Żeby się zgadzało. A dziad wyciął na każdym imię, bo pusty grób bez imienia to już tylko dziura."
+        "List od wójta leżał w kufrze na wierzchu, z całą pieczęcią. Nie musiał pan czytać."
+        "Trzy razy zaczynałam. Gromnicę zgasiłam ja, na zamówienie wójta. Został niedopałek."
+        // Meldunek i przysięga były, zanim cokolwiek mogło stać się Odźwiernemu.
+        "Odźwierny zameldował wasze słowo. Stoicie pod murem, więc wiem, ile waży."
+        "Odźwierny zameldował wasze słowo. Wierzył w nie. Nie powiem mu, że was tu widziałem."
+        "Odźwierny zameldował odmowę. Pierwszą od stu lat. Takich słucham do końca."
+        "Odźwierny zameldował fałszywą przysięgę. Nieudaną. Patrzeć mi w oczy."
+        "To samo słyszał Odźwierny. Drugi raz nie przyjmuję."
+        "Mira obiecała Odźwiernemu, że wróci do celi pierwsza, i od tamtej pory ogląda się na schody."
+        // To cela Miry, już po jej wyjściu.
+        "Mira przesiedziała w celi jedną noc, przy otwartych drzwiach, i sama złożyła koc."
+        // Los Macieja jest w fakcie `maciej`, a nie w warunku `down`: zdanie wybiera jego wartość.
+        "Maciej wrócił na cmentarz i przestał chodzić na skróty przez ossuarium."
+        "Maciej opowiada każdemu, jak leżał między wami i udawał zmarłego, a nikt mu nie wierzy."
+        "Maciej wyszedł z ossuarium sam, po dwóch dniach, i nie mówi, którędy."
+        "Macieja pochował chłopak od młynarza, bo innego grabarza we wsi nie było."
+        "Maciej nie wrócił z ossuarium, a jego łopata dalej stoi pod ścianą kaplicy."
+        // Mówi to on sam o sobie, już w kaplicy.
+        "Jak padliście, położyłem się obok i udawałem zmarłego. Grabarza nikt nie sprawdza."
+        // Scena rusza tylko wtedy, gdy Maciej idzie z drużyną, a mówi to fakt `maciej-idzie`.
+        "Dalej trafię. Tędy noszę ludzi od dwudziestu lat, tylko zwykle w dół."
+        "Tam nie pójdę. Tam jest ktoś, kogo mój dziad wpisał i nie pochował."
+        "Dziękuję. Ja pójdę w środku, dobrze?"
+        "Sam. No tak. Pan Bran stawia kroki głęboko, to trafię. Panowie sąsiedzi, przepuśćcie."
+    ]
+}
+
+/// Sceny, które grają, zanim ktokolwiek mógł zginąć: otwarcie i pierwsze wejście do kaplicy.
+const TOO_EARLY: [str; 2] = ["poczatek", "pierwsza-kaplica"]
+
+/// Zdanie i to, co wiadomo o osobach, gdy pada: `alive` to ci, którzy na pewno żyją, `gone` ci, o których śmierci mowa.
+priv struct Spoken { spot: str, who: str, text: str, alive: Vec<str>, gone: Vec<str> }
+
+priv fn downs(conds: Vec<krypta.core.Cond>) -> Vec<str> {
+    let out: Vec<str> = []
+    for c in conds { if c is .Down(unit) { out.push(unit.clone()) } }
+    out
+}
+
+/// Kto na pewno jest w drużynie: warunek `with`.
+priv fn withs(conds: Vec<krypta.core.Cond>) -> Vec<str> {
+    let out: Vec<str> = []
+    for c in conds { if c is .With(hero) { out.push(hero.clone()) } }
+    out
+}
+
+/// Kto na pewno jest przy tej odpowiedzi: nie wyklucza go `unless`, wymaga `if` albo odpowiada sam.
+priv fn surely(c: krypta.core.Choice) -> Vec<str> {
+    let out = joined(downs(c.unless), withs(c.needs))
+    if !c.who.is_empty() { out.push(c.who.clone()) }
+    out
+}
+
+priv fn joined(a: Vec<str>, b: Vec<str>) -> Vec<str> {
+    let out = a.clone()
+    for x in b { out.push(x.clone()) }
+    out
+}
+
+/// Co na pewno wiadomo w każdym węźle: część wspólna tego, co wiadomo na wszystkich drogach do niego.
+priv fn known_in(s: krypta.core.Scene, alive: Vec<str>, gone: Vec<str>) -> Vec<Option<(Vec<str>, Vec<str>)>> {
+    let out: Vec<Option<(Vec<str>, Vec<str>)>> = [.None for _ in s.nodes]
+    if s.nodes.is_empty() { return out }
+    out[0] = .Some((alive.clone(), gone.clone()))
+    // Wiedzy może tylko ubywać, więc tyle obrotów wystarcza.
+    for _ in 0..s.nodes.len() * 2 {
+        for k in 0..s.nodes.len() {
+            let .Some(here) = out[k].clone() else { continue }
+            let ways: Vec<(str, Vec<str>, Vec<str>)> = [(s.nodes[k].next.clone(), here.0.clone(), here.1.clone())]
+            for c in s.nodes[k].choices {
+                for r in results_of(c) { ways.push((r.next.clone(), joined(here.0, surely(c)), joined(here.1, downs(c.needs)))) }
+            }
+            for way in ways {
+                let .Some(to) = s.nodes.find_index({ n => n.id == way.0 }) else { continue }
+                out[to] = match out[to].clone() {
+                    .None => .Some((way.1.clone(), way.2.clone()))
+                    .Some(old) => .Some(([x.clone() for x in old.0 if way.1.contains(x)], [x.clone() for x in old.1 if way.2.contains(x)]))
+                }
+            }
+        }
+    }
+    out
+}
+
+priv fn results_of(c: krypta.core.Choice) -> Vec<krypta.core.Outcome> {
+    let out: Vec<krypta.core.Outcome> = [c.then.clone()]
+    if c.cost is .Some(cost) { out.push(cost.clone()) }
+    if c.failed is .Some(failed) { out.push(failed.clone()) }
+    out
+}
+
+/// Wszystkie zdania kampanii: kwestie, skutki `say` i epilogi, z warunkami sceny, odpowiedzi i wiersza razem.
+priv fn everything_said(sc: krypta.core.Scenario) -> Vec<Spoken> {
+    let out: Vec<Spoken> = []
+    for s in sc.scenes {
+        let alive = joined(downs(s.unless), withs(s.needs))
+        for e in s.effects { if e is .Join(hero) { alive.push(hero.clone()) } }
+        if s.on is .Talk(unit) { alive.push(unit.clone()) }
+        let gone = downs(s.needs)
+        if s.on is .Down(unit) { gone.push(unit.clone()) }
+        lines_of(mut out, s.id, alive, gone, [], s.effects)
+        let known = known_in(s, alive, gone)
+        for k in 0..s.nodes.len() {
+            let .Some(here) = known[k].clone() else { continue }
+            lines_of(mut out, s.id, here.0, here.1, s.nodes[k].say, s.nodes[k].effects)
+            for c in s.nodes[k].choices {
+                for r in results_of(c) { lines_of(mut out, s.id, joined(here.0, surely(c)), joined(here.1, downs(c.needs)), r.say, r.effects) }
+            }
+        }
+    }
+    for e in sc.endings { for l in e.lines { out.push(Spoken { spot: e.id.clone(), who: "", text: l.text.clone(), alive: downs(l.unless), gone: downs(l.needs) }) } }
+    out
+}
+
+priv fn lines_of(mut out: Vec<Spoken>, spot: str, alive: Vec<str>, gone: Vec<str>, say: Vec<krypta.core.Line>, effects: Vec<krypta.core.Effect>) {
+    for l in say { out.push(Spoken { spot: spot.clone(), who: l.who.clone(), text: l.text.clone(), alive: joined(alive, joined(downs(l.unless), withs(l.needs))), gone: joined(gone, downs(l.needs)) }) }
+    for e in effects { if e is .Say { who, text } { out.push(Spoken { spot: spot.clone(), who: who.clone(), text: text.clone(), alive: alive.clone(), gone: gone.clone() }) } }
+}
+
+test "każde zdanie kogoś albo o kimś, kto może zginąć, wie, czy ta osoba żyje" {
+    provide { std.sys.Host } {
+        let loose: Vec<str> = []
+        let used: Set<str> = Set.new()
+        for line in everything_said(load(WARTA)) {
+            if line.spot == TOO_EARLY[0] || line.spot == TOO_EARLY[1] { continue }
+            for (id, words) in mortals() {
+                let speaks = line.who == id
+                if line.alive.contains(id) || (!speaks && (line.gone.contains(id) || !words.any { w => line.text.contains(w) })) { continue }
+                if true_anyway().contains(line.text) { let _ = used.insert(line.text.clone()) } else { loose.push("`${line.spot}`, $id: ${line.text}") }
+            }
+        }
+        assert std.text.join(loose, "\n") == ""
+        // Wyjątek, którego już nikt nie mówi, schodzi z listy.
+        let idle = [x.clone() for x in true_anyway() if !used.contains(x)]
+        assert "$idle" == "[]"
     }
 }
 
-/// Gra do końca tak jak próbne boty i zwraca, kto co powiedział, razem z epilogiem (bez mówiącego).
+/// Gra do końca tak jak próbne boty i zwraca, kto co powiedział.
 priv fn plays_out(mut g: krypta.core.Game, seed: u32) -> Vec<(str, str)> needs { std.test.Asserts } {
-    let mind = krypta.core.Mind.new(g.world, seed)
     let out: Vec<(str, str)> = []
-    for _ in 0..3000 {
-        if !g.state.ending.is_empty() { break }
-        let command = krypta.core.party_command(g.world, g.state, mut mind)
-        let log = try { g.apply(command)? } catch { krypta.core.Refusal { .. } => [] }
-        for r in log { if r.event is .Said { who, text, .. } { out.push((who.clone(), text.clone())) } }
-    }
-    out.push(("", epilogue(g)))
+    let p = krypta.core.Play { state: g.state.clone() }
+    bot_plays(g.world, mut p, seed) { r => if r.event is .Said { who, text, .. } { out.push((who.clone(), text.clone())) } }
+    g.state = p.state.clone()
     out
 }
 
@@ -30,23 +181,33 @@ priv fn assert_gone(id: str, place: str) needs { std.sys.Fs, std.test.Asserts } 
     for seed in 0..8u32 {
         let g = started(WARTA, seed)
         let _ = listen(mut g)
+        if id == "grabarz-w-kaplicy" { conjure(mut g, .Set { fact: "maciej" }) }
         if place != "kruchta" {
             conjure(mut g, .Travel { place: place.clone() })
             let _ = listen(mut g)
-            if talking(g) { let _ = answer(mut g, "Nie. Wieś") }
+            // W co drugiej grze drużyna sprzedała ciszę i wydała Mirę, więc jest o kim mówić.
+            let sold = seed % 2 == 1
+            if talking(g) { let _ = answer(mut g, if sold { "Dobrze. Cisza za świece." } else { "Nie. Wieś" }) }
+            if sold {
+                let facts: Vec<(str, i32)> = [("wyznanie", 1), ("niedopalek", 3), ("mira", 1)]
+                for f in facts { conjure(mut g, .Set { fact: f.0.clone(), value: f.1 }) }
+                conjure(mut g, .Join { hero: "mira" })
+            }
         }
         conjure(mut g, .Hurt { unit: id.clone(), amount: 100 })
         assert !up(g, id)
-        for line in plays_out(mut g, seed) {
-            if line.0 == id { std.test.fail_msg("Martwy mówi: ${line.1}") }
-            for part in as_if_alive(id) { if line.1.contains(part) { std.test.fail_msg("O martwym jak o żywym: ${line.1}") } }
-        }
+        let lines = plays_out(mut g, seed)
+        assert lines.len() > 5
+        for line in lines { if line.0 == id { std.test.fail_msg("Martwy mówi: ${line.1}") } }
         assert id != "wiezien" || !along(g, "mira")
     }
 }
 
 test "zabita więźniarka milczy, a Mira nie dołącza" { provide { std.sys.Host } { assert_gone("wiezien", "kruchta") } }
-test "po śmierci wójta nikt nie mówi o nim jak o żywym, także po klęsce" { provide { std.sys.Host } { assert_gone("sobek", "kaplica") } }
+test "zabity wójt milczy, także po klęsce i gdy drużyna sprzedała mu ciszę" { provide { std.sys.Host } { assert_gone("sobek", "kaplica") } }
+test "zabity w ossuarium Maciej już nikogo nie woła" { provide { std.sys.Host } { assert_gone("grabarz", "ossuarium") } }
+test "zabity w kaplicy Maciej już nie wspomina" { provide { std.sys.Host } { assert_gone("grabarz-w-kaplicy", "kaplica") } }
+test "po śmierci skryby nikt już nie dyktuje" { provide { std.sys.Host } { assert_gone("skryba", "skryptorium") } }
 test "zabity Odźwierny nie wraca do rozmowy" { provide { std.sys.Host } { assert_gone("odzwierny", "sala-strozow") } }
 
 test "więźniarka zabita, zanim ktoś do niej podszedł, nie odzywa się pod celą ani w rozmowach z Branem" {

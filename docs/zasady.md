@@ -190,7 +190,7 @@ Schemat danych: `core/content.blood`.
 - **Odpowiedzi** z niespełnionym warunkiem i polem `locked` widać z powodem, bez niego są ukryte. Odpowiedź z `who` widać też z powodem `Nie ma tu: Mira.` albo `Mira leży.` Numer odpowiedzi to miejsce na liście w pliku.
 - **`Dalej`** z numerem 0 to jedyna odpowiedź węzła, który nie ma odpowiedzi albo w którym żadnej nie da się teraz wybrać. Prowadzi do `next` węzła albo kończy rozmowę, więc nikt nie utknie.
 - **Kto odpowiada:** bohater z `who`, wskazany w komendzie albo ten z najlepszą szansą. Iskra bez próby to odmowa `Tu nie ma rzutu.`
-- **`stakes`** zapisują wspomnienia od razu po wyborze, bez względu na wynik próby. Dziennik mówi tylko `Bran to zapamięta.` To samo zdanie nie zapisuje się u bohatera drugi raz.
+- **`stakes`** zapisują wspomnienia od razu po wyborze, bez względu na wynik próby. Dziennik mówi tylko `Bran to zapamięta.` To samo zdanie nie zapisuje się u bohatera drugi raz. Bohater, którego nie ma w drużynie, zapamiętuje po cichu: ani odpowiedź, ani dziennik o nim nie mówią, bo zdradziłyby, kim jest, a wspomnienie czeka na jego liście, aż dołączy. Tak samo działa skutek `remember`.
 - **Kolejność skutków odpowiedzi:** wspomnienia, próba, kwestie, `do`, przejście do `next`. Rachunek próby powstaje przed wspomnieniami: decyzja, która zraża Brana, odbierze jego pomoc dopiero w następnej próbie, bo inaczej podpowiedź by kłamała.
 - **`play`** uruchamia scenę na tych samych warunkach co moment (`if`, `unless`, raz bez `again`). Naraz rozgrywa się najwyżej 8 scen uruchomionych jedna z drugiej: głębiej `play` nic nie robi, a momenty czekają w kolejce. Sceny, które bez końca budzą się nawzajem albo wołają po wiele razy, po 500 krokach kolejki albo 1000 skutkach milkną do końca czynności, żeby ktoś doszedł do głosu. Skutki ponad limit przepadają, a momenty, które nie dotyczą miejsca, np. spełniony cel albo upadek bohatera, poczekają do następnej czynności. Klęska obudzi wtedy drużynę od razu, a jej sceny zagrają potem.
 - **Kolejność po czynności.** Gra robi po jednej rzeczy i za każdym razem zaczyna od początku listy:
@@ -210,6 +210,7 @@ Schemat danych: `core/content.blood`.
   - `milestone` działa najwyżej do poziomu 2. `add_goal` o znanym identyfikatorze nic nie robi, a `drop_goal` nie skreśla spełnionego celu.
   - `stand_down` i `rouse` bez `unit` dotyczą wszystkich wrogów w miejscu; kto już odstąpił, rusza znów tylko wywołany wprost. `remove` nie dotyczy bohaterów.
 - **Warunek `down`:** bohater leży, a inna istota zginęła, poddała się albo znikła, także w innym miejscu. Kogo nigdy nie było, ten nie przegrał. `no_foes`: nikt w miejscu nie walczy ani nie nasłuchuje.
+- **Warunek `lit`:** znicz w bieżącym miejscu świeci. Zgaszony ręką, Zimnym płomieniem albo skutkiem, rozbity Roztrzaskaniem i stojący w innym miejscu nie świeci. Pyta tylko o znicze; inna rzecz to błąd scenariusza.
 - **Cele** sprawdzają się po każdej komendzie i na początku rundy, w pętli, aż nic się nie zmieni: spełniony cel może dodać następny.
 - **Zwycięstwo** `victory` pada samo tylko w scenariuszu bez `endings`: gdy jest co najmniej jeden cel, wszystkie są spełnione, a żadna rozmowa ani moment nie czeka.
 

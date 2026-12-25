@@ -1,0 +1,207 @@
+/// Ossuarium: Maciej, śpiący sąsiedzi i szpara w murze.
+namespace krypta.scenarios
+
+const SLEEPERS: [str; 6] = ["bednarz", "zielarka", "kolodziej", "piekarz", "dzwonnik", "organista"]
+
+/// Przy schodach, z drużyną, która zna mapę, a nikogo jeszcze nie obudziła.
+priv fn bones(facts: Vec<(str, i32)>) -> krypta.core.Game needs { std.sys.Fs, std.test.Asserts } {
+    let g = below(1)
+    told(mut g, facts)
+    conjure(mut g, .Travel { place: "ossuarium" })
+    learn_map(mut g)
+    g
+}
+
+/// Dołem, z dala od wnęk, na wskazane pole w izbie Macieja.
+priv fn goes_round(mut g: krypta.core.Game, hero: str, to: krypta.core.Pos) needs { std.test.Asserts } { sneaks(mut g, hero, [at(2, 8), at(4, 9), at(16, 9), at(17, 11), to]) }
+
+/// Przy Macieju, z jego pierwszym pytaniem na ekranie. Śpiący odstąpili, bo te testy pytają o rozmowę.
+priv fn meets() -> krypta.core.Game needs { std.sys.Fs, std.test.Asserts } {
+    let g = bones([])
+    clears_way(mut g)
+    goes_round(mut g, "bran", at(21, 11))
+    let _ = does(mut g, "bran", "Porozmawiaj: o drodze na górę")
+    let _ = listen(mut g)
+    g
+}
+
+/// Z powrotem na schody, tą samą drogą.
+priv fn comes_back(mut g: krypta.core.Game, hero: str, to: krypta.core.Pos) needs { std.test.Asserts } { sneaks(mut g, hero, [at(17, 11), at(16, 9), at(4, 9), at(2, 8), to]) }
+
+test "po cichu i osobno: Macieja wyprowadza się dołem i nikt się nie budzi" {
+    provide { std.sys.Host } {
+        let g = bones([])
+        goes_round(mut g, "bran", at(21, 11))
+        assert g.state.battle is .None
+        let lines = does(mut g, "bran", "Porozmawiaj: o drodze na górę")
+        lines.append_move(listen(mut g))
+        assert heard(lines, "Pan bednarz śpi, pani zielarka śpi")
+        assert heard(answer(mut g, "Chodź z nami."), "Sąsiedzi, ja już") && along(g, "maciej") && !up(g, "grabarz")
+        assert remembers(g, "bran", true, "Zabraliście grabarza")
+        comes_back(mut g, "bran", at(2, 3))
+        comes_back(mut g, "maciej", at(2, 2))
+        for id in SLEEPERS { assert "$id ${stance(g, id)}" == "$id Stance.Asleep" }
+        let lines = does(mut g, "bran", "Przejdź: Schody do sali stróżów")
+        assert place_of(g) == "sala-strozow" && heard(lines, "Dalej trafię.") && !along(g, "maciej") && fact(g, "maciej") == 1
+        assert g.state.level == 2 && g.state.quests.any { q => q.goal.id == "maciej" && q.done }
+    }
+}
+
+test "kroki Macieja słychać tak jak wszystkie: razem i po gruzie budzą całą izbę" {
+    provide { std.sys.Host } {
+        let g = bones([])
+        let _ = act(mut g, .March { unit: "bran", to: at(7, 3) })
+        for _ in 0..3 { if g.state.battle is .None { let _ = act(mut g, .March { unit: "bran", to: at(10, 3) }) } }
+        assert stance(g, "bednarz") != .Asleep && stance(g, "zielarka") != .Asleep
+    }
+}
+
+test "hałasem w innym kącie: dzwonek zabiera śpiących na drugi koniec, a drużyna idzie dołem razem" {
+    provide { std.sys.Host } {
+        let g = bones([])
+        // Do sznura idzie jeden: jego krok nikogo nie budzi.
+        for hero in [("mira", at(3, 9)), ("ilsa", at(4, 9)), ("bran", at(6, 11))] { sneaks(mut g, hero.0, [at(2, 8), hero.1]) }
+        for id in SLEEPERS { assert "$id ${stance(g, id)}" == "$id Stance.Asleep" }
+        assert heard(does(mut g, "bran", "Pociągnij: Sznur dzwonka"), "Przepuśćmy organistę")
+        for id in SLEEPERS { assert "$id ${stance(g, id)}" == "$id Stance.Wary" }
+        // Bran czeka we wnęce, przestępując z nogi na nogę, aż organista przejdzie izbę Macieja.
+        for _ in 0..60 { if spot_of(g, "organista").y > 6 { sneaks(mut g, "bran", [if spot_of(g, "bran") == at(6, 11) { at(6, 10) } else { at(6, 11) }]) } }
+        assert spot_of(g, "organista").y <= 6 && stance(g, "organista") == .Wary
+        for to in [at(6, 9), at(12, 9), at(16, 9), at(21, 11)] {
+            for _ in 0..3 { if spot_of(g, "bran") != to && g.state.battle is .None { let _ = act(mut g, .March { unit: "bran", to }) } }
+        }
+        assert g.state.battle is .None && spot_of(g, "bran") == at(21, 11)
+        // Gdy sąsiedzi już nie wstaną, dzwonek dalej dzwoni, a Maciej nie ma się z kim dziwić.
+        let empty = bones([])
+        for id in SLEEPERS { conjure(mut empty, .Hurt { unit: id.clone(), amount: 100 }) }
+        let lines = does(mut empty, "bran", "Pociągnij: Sznur dzwonka")
+        assert heard(lines, "Nikt nie wstaje.") && !heard(lines, "na mszę")
+        goes_round(mut empty, "bran", at(21, 11))
+        let _ = does(mut empty, "bran", "Porozmawiaj: o drodze na górę")
+        let _ = listen(mut empty)
+        let _ = answer(mut empty, "Zostań tu.")
+        assert heard(does(mut empty, "bran", "Porozmawiaj: o tym, że już idziemy"), "z sąsiadami pożegnałem")
+        // Ten sam marsz bez dzwonka budzi organistę.
+        let loud = bones([])
+        for to in [at(2, 8), at(6, 9), at(12, 9)] { let _ = act(mut loud, .March { unit: "bran", to }) }
+        assert stance(loud, "organista") != .Asleep
+    }
+}
+
+test "siłą też się da, a śpiącego można dobić, tylko że Bran to zapamięta" {
+    provide { std.sys.Host } {
+        let g = bones([])
+        let calm = g.state.clone()
+        g.state.units[g.state.find("bednarz") ?? 0].hp = 1
+        sneaks(mut g, "mira", [at(7, 3)])
+        for seed in 0..40u32 {
+            if !up(g, "bednarz") { break }
+            g.state.rng = krypta.core.Rng.new(seed)
+            let keep = g.state.clone()
+            let _ = act(mut g, .Attack { unit: "mira", attack: "thrown_knife", target: "bednarz" })
+            if up(g, "bednarz") { g.state = move keep }
+        }
+        assert fact(g, "dobity") == 1 && remembers(g, "bran", false, "Dobiliście śpiącego")
+        // W walce każdy bije, kogo może, i tego Bran nie wypomina.
+        g.state = move calm
+        let _ = act(mut g, .Torch { unit: "bran", lit: true })
+        for _ in 0..4 { if g.state.battle is .None { let _ = act(mut g, .March { unit: "bran", to: at(10, 3) }) } }
+        assert !(g.state.battle is .None)
+        let _ = wins(mut g)
+        assert fact(g, "dobity") == 0
+    }
+}
+
+test "dobicie każdego ze śpiących liczy się tak samo, a na skraju gruzu Bran ostrzega" {
+    provide { std.sys.Host } {
+        let g = bones([])
+        assert heard(walks(mut g, "mira", at(6, 3)), "Jeden krok po tym gruzie")
+        let start = g.state.clone()
+        for id in SLEEPERS {
+            g.state = start.clone()
+            conjure(mut g, .Hurt { unit: id.clone(), amount: 100 })
+            assert "$id ${fact(g, "dobity")} ${remembers(g, "bran", false, "Dobiliście śpiącego")}" == "$id 1 true"
+        }
+    }
+}
+
+test "Maciej mówi, co widział, a zostawiony czeka i cieszy się z powrotu" {
+    provide { std.sys.Host } {
+        let g = bones([])
+        goes_round(mut g, "bran", at(21, 11))
+        let _ = does(mut g, "bran", "Porozmawiaj: o drodze na górę")
+        let _ = listen(mut g)
+        assert heard(answer(mut g, "Co słychać za tamtą ścianą?"), "Kto rysuje psa w grobie?") && !asked_about(g, "Co słychać")
+        assert g.view(.Party).things.any { t => t.id == "rysunki" }
+        assert heard(answer(mut g, "Zostań tu."), "Ja poczekam.") && remembers(g, "mira", false, "Kazaliście Maciejowi czekać")
+        assert heard(does(mut g, "bran", "Porozmawiaj: o tym, że już idziemy"), "Panie organisto, mówiłem, że wrócą.")
+        let _ = listen(mut g)
+        assert along(g, "maciej")
+    }
+}
+
+test "z Maciejem nie idzie się pod mur: albo wraca z wami, albo sam, po śladach" {
+    provide { std.sys.Host } {
+        for alone in [false, true] {
+            let g = meets()
+            let _ = answer(mut g, "Chodź z nami.")
+            conjure(mut g, .Reveal { prop: "wylom" })
+            for _ in 0..2 {
+                assert heard(does(mut g, "bran", "Przejdź: Wyłom za szparą"), "Tam nie pójdę.") && place_of(g) == "ossuarium"
+                if !alone { let _ = answer(mut g, "Wracamy.") } else { break }
+            }
+            if !alone { continue }
+            assert heard(answer(mut g, "Wróć sam"), "Panowie sąsiedzi, przepuśćcie.") && !along(g, "maciej") && fact(g, "maciej") == 4
+            assert remembers(g, "bran", false, "samego przez ossuarium")
+            assert heard(does(mut g, "bran", "Przejdź: Wyłom za szparą"), "Wrócić się nim nie da.")
+            let _ = answer(mut g, "Jeszcze nie.")
+            let _ = visit(mut g, "kaplica", "")
+            assert heard(does(mut g, "bran", "Porozmawiaj: o drodze na górę"), "Trafiłem po śladach.")
+        }
+    }
+}
+
+test "klęska z Maciejem: on jeden udaje zmarłego, wyciąga drużynę i opowiada to po swojemu" {
+    provide { std.sys.Host } {
+        let g = meets()
+        let _ = answer(mut g, "Chodź z nami.")
+        conjure(mut g, .Rouse { unit: "piekarz" })
+        conjure(mut g, .Rouse { unit: "kolodziej" })
+        conjure(mut g, .Travel { place: "ossuarium" })
+        let _ = act(mut g, .Torch { unit: "bran", lit: true })
+        for _ in 0..6 { if g.state.battle is .None { let _ = act(mut g, .March { unit: "bran", to: at(11, 4) }) } }
+        gives_up(mut g)
+        assert place_of(g) == "kaplica" && fact(g, "maciej") == 2 && !along(g, "maciej") && g.state.clocks[0] == 1
+        // Skoro wyciągnął ich Maciej, wójt nie opowiada, że schodził.
+        assert !heard(on_screen(g), "Zszedłem po was")
+        let _ = listen(mut g)
+        assert heard(does(mut g, "bran", "Porozmawiaj: o drodze na górę"), "udawałem zmarłego")
+    }
+}
+
+test "porzucony Maciej wraca dopiero w epilogu, a każdy jego los ma tam swoje zdanie" {
+    provide { std.sys.Host } {
+        let ways: Vec<(i32, str)> = [(0, "Maciej nie wrócił z ossuarium"), (1, "Maciej wrócił na cmentarz"), (2, "udawał zmarłego"), (3, "Macieja pochował"), (4, "sam, po dwóch dniach")]
+        for way in ways {
+            let g = upstairs([("maciej", way.0), ("tropy", 1), ("trop-list", 1)])
+            let _ = descends(mut g)
+            concludes(mut g, "imiona")
+            assert epilogue_says(g, way.1)
+        }
+    }
+}
+
+test "rysunki to trop, a imiona przepisuje się od razu albo za drugim razem" {
+    provide { std.sys.Host } {
+        let g = bones([])
+        clears_way(mut g)
+        sneaks(mut g, "ilsa", [at(23, 3)])
+        let lines = does(mut g, "ilsa", "Przeczytaj: Szpara w murze")
+        lines.append_move(listen(mut g))
+        assert heard(lines, "Zmarli nie rysują psów.") && heard(lines, "Im dalej, tym niżej.") && fact(g, "tropy") == 1
+        let _ = answer(mut g, "Wystarczy nam pies.")
+        assert fact(g, "imiona") == 0 && !g.view(.Party).things.any { t => t.id == "wylom" }
+        assert heard(does(mut g, "ilsa", "Przeczytaj: Szpara w murze"), "Czterdzieści jeden imion") && fact(g, "imiona") == 2 && fact(g, "tropy") == 1
+        assert g.view(.Party).things.any { t => t.id == "wylom" }
+    }
+}

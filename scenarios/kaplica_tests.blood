@@ -213,7 +213,7 @@ test "kłótnia po pierwszej nocy: trzy odpowiedzi, trzy różne poranki" {
     }
 }
 
-test "druga noc pyli, a trzecia puszcza mur" {
+test "druga noc pyli, a trzecia puszcza mur i przenosi drużynę pod niego" {
     provide { std.sys.Host } {
         let g = asked()
         let _ = answer(mut g, "Nie. Wieś")
@@ -221,7 +221,7 @@ test "druga noc pyli, a trzecia puszcza mur" {
         assert heard(night(mut g), "po dwa razy, nie po trzy")
         assert g.legal("bran").deeds.any { d => d.label == "Nocleg" && d.price == "Rany znikną. Mur pęka: 3 z 3." }
         let _ = night(mut g)
-        assert g.state.ending == "mur-puscil"
+        assert place_of(g) == "mur" && fact(g, "mur-puszcza") == 1 && !(g.state.battle is .None) && g.state.ending.is_empty()
     }
 }
 
@@ -233,7 +233,8 @@ test "rozmowy Brana i Ilsy: każda odpowiedź zostawia ślad" {
             let _ = answer(mut g, "Nie. Wieś")
             assert g.state.candles == 0
             let _ = does(mut g, "bran", "Porozmawiaj: o jego bramie")
-            assert heard(answer(mut g, way.0), way.1) && fact(g, "brama-brana") == way.2
+            let lines = answer(mut g, way.0)
+            assert heard(lines, way.1) && !heard(lines, "Dobra świeca") && fact(g, "brama-brana") == way.2
         }
         for way in [("Rodzina to nie dowód.", "powiecie to ładniej"), ("Może ktoś kazał", "Jak miał rozkaz, to nie zapisał")] {
             let g = asked()
@@ -261,5 +262,117 @@ test "po liście z kufra każdy ma w kaplicy coś nowego do powiedzenia" {
             let _ = does(mut g, "bran", "Porozmawiaj: o ośmiu z tablicy")
             assert heard(answer(mut g, way.0), way.1)
         }
+    }
+}
+
+// --- Dylemat 3: kronika ------------------------------------------------------------------
+
+test "kronika: pokazać, schować albo spalić, a wójt słyszy każdą odpowiedź i inaczej ją znosi" {
+    provide { std.sys.Host } {
+        // Odpowiedź, fakt, kwestia wójta zaraz, kwestia wójta później, okoliczność pod murem i epilog.
+        let ways: Vec<(str, i32, str, str, str, str)> = [
+            ("Przeczytamy ją wsi.", 2, "Mnie i tak już patrzą na ręce.", "Dziwnie się to mówi. Lżej.", "wieś już wie", "przeczytano we wsi na głos")
+            ("Zostanie w twojej torbie.", 3, "to ja mam szufladę", "niech tę torbę trzyma zapiętą", "na górze nikt nie wie", "na dnie torby Ilsy")
+            ("Do świecy z nią.", 4, "I tylko tyle popiołu.", "Zamiotłem popiół do puszki.", "", "garść popiołu")
+        ]
+        for way in ways {
+            let g = upstairs([("kronika", 1), ("trop-kronika", 1), ("tropy", 1), ("imiona", 2)])
+            let _ = does(mut g, "bran", "Porozmawiaj: o tym, kto puka")
+            let _ = listen(mut g)
+            let lines = does(mut g, "bran", "Porozmawiaj: o kronice, którą niesie")
+            lines.append_move(listen(mut g))
+            assert heard(lines, "Tylko nie na głos, proszę pani.") && replies(g).len() == 3
+            assert heard(answer(mut g, way.0), way.2) && fact(g, "kronika") == way.1
+            // Imiona znane skądinąd zostają, także po spaleniu.
+            assert fact(g, "imiona") == 2 && fact(g, "tropy") == 1
+            for topic in ["Porozmawiaj: o tym, kogo tu brakuje"] { let _ = does(mut g, "bran", topic); let _ = listen(mut g) }
+            assert heard(does(mut g, "bran", "Porozmawiaj: o tym, co zostało z kroniki"), way.3)
+            let _ = listen(mut g)
+            let _ = descends(mut g)
+            let sheet = odds(g, "Za murem byli żywi.")
+            for text in ["wieś już wie", "na górze nikt nie wie"] { assert sheet.any({ m => m.text == text }) == (way.4 == text) }
+            concludes(mut g, "imiona")
+            assert epilogue_says(g, way.5)
+        }
+    }
+}
+
+test "schowana kronika zmiękcza wójta, a pokazana nakłania go do zejścia" {
+    provide { std.sys.Host } {
+        for shown in [2i32, 3] {
+            let g = upstairs([("kronika", shown), ("niedopalek", 3), ("wyznanie", 1), ("wojt-wezwany", 1)])
+            for topic in ["Porozmawiaj: o tym, kogo tu brakuje", "Porozmawiaj: o tym, co zostało z kroniki", "Porozmawiaj: o tym, kto pyta o niego na dole"] { let _ = does(mut g, "bran", topic); let _ = listen(mut g) }
+            assert odds(g, "To samo, co nam").any({ m => m.text == "wieś już wie" }) == (shown == 2)
+            let _ = answer(mut g, "Niech pan siedzi.")
+            let _ = does(mut g, "bran", "Porozmawiaj: o niedopałku w szufladzie")
+            assert odds(g, "Bez światła tego nie skończymy.").any({ m => m.text == "schowaliście kronikę" && m.by == 4 }) == (shown == 3)
+        }
+    }
+}
+
+test "każdy trop Ilsa nazywa inaczej" {
+    provide { std.sys.Host } {
+        let ways: Vec<(Vec<str>, str)> = [(["trop-list"], "jeszcze kogoś, kto to słyszał"), (["trop-zeznanie"], "jeszcze papier"), (["trop-kronika"], "sama siebie łapie na kłamstwie"), (["trop-rysunki"], "Mam psa narysowanego węglem."), (["trop-list", "trop-zeznanie"], "jak dwie połowy talerza")]
+        for way in ways {
+            let g = upstairs([("tropy", way.0.len().to_i32())])
+            for id in way.0 { told(mut g, [(id.clone(), 1)]) }
+            let lines = does(mut g, "bran", "Porozmawiaj: o tym, kto puka")
+            for other in ways { assert "${way.1} | ${other.1}: ${heard(lines, other.1)}" == "${way.1} | ${other.1}: ${way.1 == other.1}" }
+        }
+    }
+}
+
+// --- Długi i ludzie, zanim zejdzie się pod mur ----------------------------------------------------
+
+test "obietnicę Miry rozlicza się przy świecy: zwolnić ją albo odprowadzić na jedną noc" {
+    provide { std.sys.Host } {
+        let ways: Vec<(str, i32, str, str)> = [("Nie wrócisz tam.", 1, "mira", "opowiada o tym częściej"), ("Wrócisz na jedną noc.", 2, "bran", "sama złożyła koc")]
+        for way in ways {
+            let g = upstairs([("zakladniczka", 1), ("wyznanie", 2), ("niedopalek", 1), ("po-wyznaniu", 1), ("tropy", 1), ("trop-list", 1)])
+            for topic in ["Porozmawiaj: o tym, co teraz", "Porozmawiaj: o celi"] { let _ = does(mut g, "bran", topic); let _ = listen(mut g) }
+            assert heard(does(mut g, "bran", "Porozmawiaj: o powrocie do celi"), "wierzy na piśmie")
+            let glad = g.state.remembered(way.2, true)
+            let _ = answer(mut g, way.0)
+            assert fact(g, "obietnica") == way.1 && g.state.remembered(way.2, true) == glad + 1
+            let _ = descends(mut g)
+            concludes(mut g, "imiona")
+            assert epilogue_says(g, way.3)
+        }
+        // Kto umarł, ten już nie sprawdzi, a słowo zostaje.
+        let g = upstairs([("zakladniczka", 1)])
+        let _ = visit(mut g, "sala-strozow", "")
+        conjure(mut g, .Hurt { unit: "odzwierny", amount: 100 })
+        let _ = visit(mut g, "kaplica", "")
+        let _ = does(mut g, "bran", "Porozmawiaj: o celi")
+        let _ = listen(mut g)
+        assert heard(does(mut g, "bran", "Porozmawiaj: o powrocie do celi"), "właśnie to mnie swędzi")
+        let _ = answer(mut g, "Nie wrócisz tam.")
+        assert !offers(g, "bran", "Porozmawiaj: o tym, kto pyta o niego na dole")
+    }
+}
+
+test "wójt mówi, kogo brakuje, a Maciej po powrocie zna drugie wejście pod mur" {
+    provide { std.sys.Host } {
+        let g = upstairs([])
+        assert heard(does(mut g, "bran", "Porozmawiaj: o tym, kogo tu brakuje"), "Grabarz zszedł w niedzielę.") && g.state.quests.any { q => q.goal.id == "maciej" && !q.done }
+        let _ = listen(mut g)
+        told(mut g, [("maciej", 1)])
+        let _ = visit(mut g, "kaplica", "")
+        let heard_all: Vec<str> = []
+        for topic in ["Porozmawiaj: o drodze na górę", "Porozmawiaj: o czterdziestu jeden grobach", "Porozmawiaj: o tym, czego nie powiedział"] {
+            heard_all.append_move(does(mut g, "bran", topic))
+            heard_all.append_move(listen(mut g))
+        }
+        for part in ["i w drugą stronę", "Puste, wszystkie.", "Kapitanowi za plecy."] { assert "$part ${heard(heard_all, part)}" == "$part true" }
+        let _ = visit(mut g, "ossuarium", "")
+        assert g.view(.Party).things.any { t => t.id == "wylom" }
+        // Dobitego sąsiada Maciej zapisuje u siebie drugi raz, a własnej śmierci Bran nie zapomni.
+        let sad = upstairs([("maciej", 1), ("dobity", 1)])
+        let _ = visit(mut sad, "kaplica", "")
+        let lines = does(mut sad, "bran", "Porozmawiaj: o drodze na górę")
+        lines.append_move(listen(mut sad))
+        assert heard(lines, "Drugi raz to się rzadko trafia.")
+        conjure(mut sad, .Hurt { unit: "grabarz-w-kaplicy", amount: 100 })
+        assert fact(sad, "maciej") == 3 && remembers(sad, "bran", false, "Maciej zginął w kaplicy")
     }
 }

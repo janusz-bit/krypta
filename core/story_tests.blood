@@ -204,6 +204,71 @@ test "warunki widzą istoty: kto padł, kto walczy, kto jest w drużynie i gdzie
     assert !true_after([.Hurt { unit: "ilsa", amount: 99 }], .PartyIn("nic"))
 }
 
+test "warunek lit: znicz świeci, dopóki ktoś go nie zgasi, nie rozbije albo nie odejdzie gdzie indziej" {
+    // Dwa znicze: palący się i zgaszony. Scena w strefie mówi, który świeci.
+    let sc = stage([])
+    sc.places[0].units = []
+    sc.scenes = [says("swieci", .Zone(LINE)), says("ciemno", .Zone(LINE)), says("drugi", .Zone(LINE))]
+    sc.scenes[0].needs = [.Lit("znicz")]
+    sc.scenes[1].unless = [.Lit("znicz")]
+    sc.scenes[2].needs = [.Lit("zimny")]
+    for i in 0..3u64 { sc.scenes[i].again = true }
+    sc.places[0].props = [PropSpec { id: "znicz", kind: .Brazier, at: at(5, 1), lit: true }, PropSpec { id: "zimny", kind: .Brazier, at: at(5, 6) }]
+    let ways: Vec<(str, Vec<str>)> = [
+        ("nic", ["swieci"]), ("ręką", ["ciemno"]), ("Zimnym płomieniem", ["ciemno"]), ("Roztrzaskaniem", ["ciemno"])
+        ("zgaszony i zapalony", ["swieci"]), ("skutkiem", ["ciemno"]), ("zapalony drugi", ["swieci", "drugi"])
+    ]
+    for way in ways {
+        let (g, _) = fresh(sc, Setup { seed: 3 })
+        know_all(mut g)
+        match way.0 {
+            "ręką" => { let _ = act_now(mut g, .Move { unit: "ilsa", to: at(5, 2) }); let _ = act_now(mut g, .Use { unit: "ilsa", thing: "znicz", verb: .Snuff }) }
+            "Zimnym płomieniem" => {
+                teach(mut g, "ilsa", [.Snuffer])
+                assert someone(g, "ilsa").at.dist(at(5, 1)) > 1
+                let _ = act_now(mut g, .Use { unit: "ilsa", thing: "znicz", verb: .Snuff })
+            }
+            "Roztrzaskaniem" => { let _ = act_now(mut g, .Cast { unit: "ilsa", at: at(6, 2) }) }
+            "zgaszony i zapalony" => {
+                let _ = act_now(mut g, .Move { unit: "ilsa", to: at(5, 2) })
+                for verb in [Verb.Snuff, .Light] { let _ = act_now(mut g, .Use { unit: "ilsa", thing: "znicz", verb }) }
+            }
+            "skutkiem" => { let _ = run(mut g, .Direct([.Light { prop: "znicz", lit: false }])) }
+            "zapalony drugi" => { let _ = run(mut g, .Direct([.Light { prop: "zimny" }])) }
+            _ => {}
+        }
+        assert "${way.0} ${said(step_in(mut g))}" == "${way.0} ${way.1}"
+    }
+    // Znicz z sali nie świeci w kaplicy, choć nikt go nie gasił.
+    let (w, p) = started(sc)
+    assert met(w, p.state, .Lit("znicz")) && travel(w, mut p, "kaplica", "") && !met(w, p.state, .Lit("znicz"))
+}
+
+test "bohater spoza drużyny zapamiętuje po cichu, a wspomnienie widać, gdy dołączy" {
+    // Decyzja waży dla Brana, który tu jest, i dla Miry, której jeszcze nikt nie zna.
+    let scene = cue("proba", [.Remember { hero: "mira", honoured: true, text: "Skutek." }, .Remember { hero: "ilsa", honoured: true, text: "Skutek." }])
+    let stakes: Vec<Stake> = [Stake { hero: "bran", honoured: false, text: "Odpowiedź." }, Stake { hero: "mira", honoured: false, text: "Odpowiedź." }]
+    scene.nodes = [Node { id: "n", say: [], choices: [Choice { text: "tak", stakes: move stakes, then: Outcome {} }] }]
+    let (g, _) = fresh(stage([move scene]), Setup { seed: 3 })
+    let log = step_in(mut g)
+    let card = g.view(.Party).talk
+    assert card is .Some(t) && [k.hero.clone() for k in t.choices[0].stakes] == ["bran"]
+    log.append_move(act_now(mut g, .Choose { choice: 0 }))
+    assert [l.clone() for l in lines(log) if l.contains("zapamięta")] == ["ilsa to zapamięta.", "bran to zapamięta."]
+    // Mistrz gry widzi wszystko, a pamięć działa od razu.
+    assert log.count({ r => r.line == "Mira to zapamięta." && !r.seen }) == 2
+    assert g.state.remembered("mira", true) == 1 && g.state.remembered("mira", false) == 1
+    let _ = run(mut g, .Direct([.Set { fact: "x" }]))
+    let (w, p) = (World.new(g.world.scenario.clone()), Play { state: g.state.clone() })
+    affect(w, mut p, .Join { hero: "mira" })
+    g.state = p.state.clone()
+    assert someone(g, "mira").memories.len() == 2
+    // Kto już jest w drużynie, zapamiętuje na głos.
+    p.log.clear()
+    affect(w, mut p, .Remember { hero: "mira", honoured: true, text: "Później." })
+    assert lines(p.log) == ["Mira to zapamięta."]
+}
+
 test "warunki widzą wspomnienia i rundę walki" {
     let kept = Effect.Remember { hero: "bran", honoured: true, text: "Dotrzymaliście słowa." }
     let broken = Effect.Remember { hero: "bran", honoured: false, text: "Skłamaliście." }

@@ -282,7 +282,20 @@ priv fn Outlook.possible(o: Outlook, sc: Scenario, c: Cond) -> bool {
         .GoalDone(goal) => o.done.contains(goal)
         .At(place) => sc.places.find_index({ p => p.id == place }) is .Some(i) && o.visited(i)
         .Candles(at_least) => at_least <= sc.candles || o.live.any({ x => x.effect is .Supply { candles, .. } && candles > 0 })
+        .Lit(prop) => o.shines(sc, prop)
     }
+}
+
+/// Czy znicz może świecić przy drużynie: pali się od początku, zapali go ktoś z sąsiedniego pola albo skutek.
+priv fn Outlook.shines(o: Outlook, sc: Scenario, lamp: str) -> bool {
+    for i in 0..sc.places.len() {
+        if !o.visited(i) { continue }
+        for t in o.stock[i] {
+            if t.kind != .Brazier || t.id != lamp { continue }
+            if t.lit || o.near(sc, i, t.at) || o.live.any({ x => x.effect is .Light { prop, lit } && lit && prop == lamp }) { return true }
+        }
+    }
+    false
 }
 
 /// Czy cel spełni skutek albo to, co już jest możliwe.

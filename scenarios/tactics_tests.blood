@@ -1,0 +1,187 @@
+/// Wyważenie: starcia są do wygrania i do przegrania, a upór przy jednym sposobie nie jest lepszy od myślenia.
+namespace krypta.scenarios
+
+/// Przy czym upiera się bot. `None` to zwykły bot drużyny.
+@derive(Copy, Eq, Show)
+priv enum Habit { None, Fire, Noise, Melee }
+
+/// Najlepszy cios wręcz, który teraz sięga, razem z dojściem; bez niego krok w stronę najbliższego wroga.
+priv fn melee(g: krypta.core.Game, hero: str) -> krypta.core.Action {
+    let legal = g.legal(hero)
+    let best: i32 = -1
+    let pick: Option<krypta.core.Deed> = .None
+    for d in legal.deeds {
+        if !d.reason.is_empty() || !(d.action is .Attack { attack, .. } && attack is "longsword" | "quarterstaff" | "dagger") { continue }
+        let .Some(p) = d.preview else { continue }
+        if p.chance * p.damage > best { best = p.chance * p.damage; pick = .Some(d.clone()) }
+    }
+    let me = g.state.units[g.state.find(hero) ?? 0]
+    if pick is .Some(d) { return if d.from == me.at { d.action.clone() } else { .Move { unit: hero.clone(), to: d.from } } }
+    let foes = [u.at for u in g.view(.Party).units if u.side == .Foes && u.stance == .Alert]
+    let near = gap(foes, me.at)
+    let to = me.at
+    for m in legal.moves { if m.provokes == 0 && gap(foes, m.to) < near { near = gap(foes, m.to); to = m.to } }
+    if to != me.at { return .Move { unit: hero.clone(), to } }
+    if me.action && !foes.is_empty() { .Dash(hero.clone()) } else { .EndTurn(hero.clone()) }
+}
+
+priv fn gap(foes: Vec<krypta.core.Pos>, at: krypta.core.Pos) -> i32 {
+    let best: i32 = 99
+    for f in foes { best = std.num.min(best, f.dist(at)) }
+    best
+}
+
+/// Ogień zamiast wszystkiego innego: podpala to, przy czym stoi wróg, a Ilsa rzuca tylko ogniste pociski.
+priv fn fire(g: krypta.core.Game, hero: str) -> Option<krypta.core.Action> {
+    let v = g.view(.Party)
+    let me = g.state.units[g.state.find(hero) ?? 0]
+    let foes = [u.at for u in v.units if u.side == .Foes && u.stance == .Alert]
+    let ours = [u.at for u in v.units if u.side == .Party]
+    for t in v.things {
+        if !t.flammable || t.burning || gap(foes, t.at) > 1 || gap(ours, t.at) < 2 { continue }
+        for d in g.legal(hero).deeds {
+            if d.reason.is_empty() && d.from == me.at && d.action is .Use { thing, verb, .. } && thing == t.id && verb == .Light { return .Some(d.action.clone()) }
+        }
+        if me.kind == .Wizard { return .Some(.Attack { unit: hero.clone(), attack: "fire_bolt", target: t.id.clone() }) }
+    }
+    let best: i32 = 0
+    let pick: Option<krypta.core.Action> = .None
+    for d in g.legal(hero).deeds {
+        if !d.reason.is_empty() || d.from != me.at || !(d.action is .Attack { attack, .. } && attack == "fire_bolt") { continue }
+        if d.preview is .Some(p) && p.chance > best { best = p.chance; pick = .Some(d.action.clone()) }
+    }
+    pick
+}
+
+/// Kamyk w najdalszy znany kąt, który usłyszy ktoś, kto jeszcze nie walczy. Dalej niż osiem pól nie doleci.
+priv fn noise(g: krypta.core.Game) -> Option<krypta.core.Action> {
+    let v = g.view(.Party)
+    let lead = g.state.units[g.state.units.find_index({ u => u.side == .Party && u.up() }) ?? 0]
+    let foes = [u.at for u in v.units if u.side == .Foes && u.stance is .Asleep | .Watching]
+    if foes.is_empty() { return .None }
+    let far: i32 = 0
+    let to = lead.at
+    for m in g.legal(lead.id).moves {
+        let d = m.to.dist(lead.at)
+        if d <= 8 && gap(foes, m.to) <= 5 && d > far { far = d; to = m.to }
+    }
+    if far == 0 { .None } else { .Some(.Throw { unit: lead.id.clone(), at: to }) }
+}
+
+/// Czynność zwykłego bota zamieniona na ulubioną, jeśli jest co zamieniać.
+priv fn stubborn(g: krypta.core.Game, habit: Habit, usual: krypta.core.Command, mut thrown: Vec<i32>) -> Option<krypta.core.Action> {
+    if !(g.state.talk is .None) { return .None }
+    let .Act(action) = usual else { return .None }
+    let fight = !(g.state.battle is .None)
+    match habit {
+        .None => .None
+        .Melee => match action {
+            .Attack { unit, attack, .. } => if attack is "longsword" | "quarterstaff" | "dagger" || !fight { .None } else { .Some(melee(g, unit)) }
+            .Cast { unit, .. } => if fight { .Some(melee(g, unit)) } else { .None }
+            _ => .None
+        }
+        .Fire => match action {
+            .Attack { unit, .. } | .Cast { unit, .. } | .Trick { unit, .. } => if fight { fire(g, unit) } else { .None }
+            _ => .None
+        }
+        .Noise => {
+            if fight || thrown[g.state.place] >= 3 { return .None }
+            thrown[g.state.place] += 1
+            noise(g)
+        }
+    }
+}
+
+/// Rozgrywa gry od podanych ziaren i liczy starcia.
+priv fn scored(habit: Habit, from: u32, to: u32) -> (Score, u64) needs { std.sys.Fs, std.test.Asserts } {
+    let g = started(WARTA, from)
+    let score = blank_score(g.world)
+    let swapped: u64 = 0
+    for seed in from..to {
+        let p = try { krypta.core.begin(g.world, krypta.core.Setup { seed })? } catch { krypta.core.Refusal { .. } => krypta.core.Play { state: g.state.clone() } }
+        g.state = p.state.clone()
+        score.place = 0
+        score.open = false
+        let mind = krypta.core.Mind.new(g.world, seed)
+        let thrown: Vec<i32> = [0 for _ in g.world.scenario.places]
+        for _ in 0..4000 {
+            if !g.state.ending.is_empty() { break }
+            let usual = krypta.core.party_command(g.world, g.state, mut mind)
+            let log: Vec<krypta.core.Record> = []
+            let done = false
+            if stubborn(g, habit, usual, mut thrown) is .Some(action) {
+                // Upór bywa niewykonalny, np. coś zasłania cel. Wtedy bot robi to, co zwykle.
+                log = try { let l = g.apply(.Act(action.clone()))?; done = true; l } catch { krypta.core.Refusal { .. } => [] }
+                if done { swapped += 1 }
+            }
+            if !done { log = try { g.apply(usual)? } catch { krypta.core.Refusal { .. } => [] } }
+            let calm = !g.state.units.any { u => u.side == .Foes && u.up() && u.stance == .Alert }
+            for r in log { tallies(mut score, g.world, r, calm) }
+        }
+        assert !g.state.ending.is_empty()
+    }
+    (move score, swapped)
+}
+
+priv fn percent(s: Score) -> i32 {
+    let fought: i32 = 0
+    let won: i32 = 0
+    for i in 0..s.fought.len() { fought += s.fought[i]; won += s.won[i] }
+    100 * won / fought
+}
+
+/// Drużyna po pierwszej połowie, z Mirą i pełnymi siłami, staje w miejscu i gra botem, dopóki tam jest. Zwraca, ile było
+/// starć i ile wygrała.
+priv fn arena(place: str, entry: str, seeds: u32, share: i32) -> (i32, i32) needs { std.sys.Fs, std.test.Asserts } {
+    let base = below(1)
+    let score = blank_score(base.world)
+    let at = base.world.scenario.places.find_index({ p => p.id == place }) ?? 0
+    for seed in 0..seeds {
+        let g = krypta.core.Play { state: base.state.clone() }
+        g.state.rng = krypta.core.Rng.new(seed)
+        krypta.core.affect(base.world, mut g, .Travel { place: place.clone(), entry: entry.clone() })
+        for i in 0..3u64 { g.state.units[i].hp = g.state.units[i].hp * share / 100 }
+        let mind = krypta.core.Mind.new(base.world, seed)
+        score.place = at
+        score.open = false
+        for _ in 0..250 {
+            if !g.state.ending.is_empty() || g.state.place != at { break }
+            let command = krypta.core.party_command(base.world, g.state, mut mind)
+            g.log.clear()
+            krypta.core.perform(base.world, mut g, command) catch { krypta.core.Refusal { why } => std.test.fail_msg(why) }
+            let calm = !g.state.units.any { u => u.side == .Foes && u.up() && u.stance == .Alert }
+            for r in g.log { tallies(mut score, base.world, r, calm) }
+        }
+    }
+    (score.fought[at], score.won[at])
+}
+
+// Zmęczona drużyna to ta, która naprawdę tu przychodzi: na świeżo każde z tych starć wygrywa prawie zawsze. Granice są
+// szersze niż cel 55-85% z `docs/projekt.md`, bo próbka jest mała; cel mierzy raport z 200 gier.
+priv fn assert_arena(place: str, entry: str) needs { std.sys.Fs, std.test.Asserts } {
+    let (fought, won) = arena(place, entry, 60, 65)
+    let rate = 100 * won / fought
+    let label = "$place $entry: $won z $fought"
+    assert fought >= 25
+    assert "$label ${rate >= 45 && rate <= 95}" == "$label true"
+}
+
+test "skryptorium: zmęczona drużyna czasem wygrywa, a czasem nie" { provide { std.sys.Host } { assert_arena("skryptorium", "") } }
+test "ossuarium: zmęczona drużyna czasem wygrywa, a czasem nie" { provide { std.sys.Host } { assert_arena("ossuarium", "") } }
+test "mur, z każdego z trzech wejść: zmęczona drużyna czasem wygrywa, a czasem nie" {
+    provide { std.sys.Host } { for entry in ["od-bramy", "z-boku", "z-tylu"] { assert_arena("mur", entry) } }
+}
+
+/// Bot, który się upiera, na tych samych ziarnach co zwykły, nie wygrywa częściej o więcej niż dziesięć punktów.
+priv fn assert_no_better(habit: Habit, often: u64) needs { std.sys.Fs, std.test.Asserts } {
+    let (usual, _) = scored(.None, 0, 14)
+    let (other, swapped) = scored(habit, 0, 14)
+    let label = "$habit: ${percent(other)}%, zwykły bot: ${percent(usual)}%, zamienionych czynności: $swapped"
+    // Bez zamian byłby to ten sam bot.
+    assert "$label ${swapped >= often}" == "$label true"
+    assert "$label ${percent(other) <= percent(usual) + 10}" == "$label true"
+}
+
+test "sam ogień nie wygrywa częściej niż myślenie" { provide { std.sys.Host } { assert_no_better(.Fire, 50) } }
+test "sam hałas nie wygrywa częściej niż myślenie" { provide { std.sys.Host } { assert_no_better(.Noise, 5) } }
+test "sama walka wręcz nie wygrywa częściej niż myślenie" { provide { std.sys.Host } { assert_no_better(.Melee, 50) } }
