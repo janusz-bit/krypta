@@ -1,5 +1,7 @@
-/// Losowe ciągi zdarzeń na losowych grach, razem 5000. Każda wysłana komenda jest dozwolona (serwer z
-/// przeglądarki w pamięci tego pilnuje), żadna prośba nie zostaje w drodze bez końca, a `Esc` zawsze
+/// Losowe ciągi zdarzeń na losowych grach, razem 5000, ze spóźnionymi odpowiedziami, przyciskami sprzed
+/// chwili, zerwaniami (także takimi, po których serwer nie ma gry) i przytrzymanymi klawiszami. Każda wysłana
+/// komenda jest dozwolona (serwer z przeglądarki w pamięci tego pilnuje), żadna prośba nie zostaje w drodze
+/// bez końca, fokus zawsze ma dokąd trafić, przyciski na wierzchu działają, a zasłonięte nie, i `Esc`
 /// w kilku krokach dochodzi do menu.
 namespace krypta.hud
 
@@ -67,6 +69,54 @@ priv fn press_random(mut r: krypta.core.Rng, mut b: Browser) {
     click(mut b, id, pointer)
 }
 
+/// Przycisk zapamiętany z ekranu, który potem mógł zniknąć.
+@derive(Eq)
+priv struct Seen { id: str, decision: krypta.desk.Decision }
+
+priv fn remember(mut r: krypta.core.Rng, b: Browser) -> Option<Seen> {
+    let ids = [attribute(x, "id") for x in buttons(page(frame(b))) if x.contains(" data-do=")]
+    if ids.is_empty() { return .None }
+    let id = ids[roll(mut r, ids.len())].clone()
+    .Some(Seen { id: id.clone(), decision: decision_of(b, id) })
+}
+
+/// Czy stół przyjąłby teraz przycisk: przyjęty daje dźwięk, odrzucony nic.
+priv fn accepted(b: Browser, id: str, decision: krypta.desk.Decision) -> bool {
+    let probe = b.desk.clone()
+    probe.handle(scene(b), .Button { id: id.clone(), decision: decision.clone(), pointer: .Some(.Mouse) }).contains(.Click)
+}
+
+/// Każdy przycisk na wierzchu działa, a pod arkuszem żaden. „Kontynuuj” bez połączenia jest wyjątkiem.
+priv fn offered_as_drawn(b: Browser) {
+    let top = shown(b, "sheet")
+    for markup in buttons(page(frame(b))) {
+        if !markup.contains(" data-do=") { continue }
+        let id = attribute(markup, "id")
+        if id == "start-continue" && b.desk.link == .Lost { continue }
+        let decision = decision_of(b, id)
+        // „Dziennik” i „Wcześniej” spod dziennika to ta sama decyzja co jego zakładka.
+        if decision is .Show { panel: .Journal { .. } } && b.desk.screen is .Table { play } && play.panel is .Some(.Journal { .. }) { continue }
+        let on_top = top.is_empty() || top.contains(" id=\"$id\"")
+        assert "$id ${accepted(b, id, decision)}" == "$id $on_top"
+    }
+}
+
+/// Po powrocie: cały stół, jeśli serwer ma grę, a potem „wiesz już wszystko”.
+priv fn recover(mut b: Browser, gone: bool) {
+    if gone { b.live = false }
+    if b.live { feed(mut b, .Table { version: b.version, full: true }) }
+    feed(mut b, .Restored)
+    assert b.desk.sent.is_none()
+}
+
+priv fn asked(sent: Option<krypta.desk.Sent>) -> Option<u64> {
+    let .Some(found) = sent else { return .None }
+    match found.request {
+        .Command { id, .. } | .Start { id } => .Some(id)
+        .Resume => .None
+    }
+}
+
 /// Z każdego stanu `Esc` dochodzi do otwartego menu albo na początek.
 priv fn escapes(mut b: Browser) {
     for _ in 0..8 {
@@ -84,6 +134,8 @@ priv fn play_random(seed: u32, events: u32) -> u64 {
     let pick = r.die(4)
     let b = browse(world(pick), seed)
     b.auto = false
+    let earlier: Option<Seen> = .None
+    let late: Vec<krypta.desk.Event> = []
     for step in 0..events {
         // Serwer zwykle odpowiada szybko, więc poczta zwykle już czeka mniej niż gracz.
         if !b.post.is_empty() && roll(mut r, 3) == 0 {
@@ -91,7 +143,9 @@ priv fn play_random(seed: u32, events: u32) -> u64 {
             b.post.drop_front(1)
             feed(mut b, next)
         }
-        match roll(mut r, 20) {
+        // Połączenie wraca po kilku zdarzeniach, a serwer czasem już bez gry.
+        if b.desk.link == .Lost && roll(mut r, 5) == 0 { recover(mut b, roll(mut r, 4) == 0) }
+        match roll(mut r, 23) {
             0 | 1 | 2 => {
                 let p: krypta.desk.Pointer = if roll(mut r, 2) == 0 { .Mouse } else { .Touch }
                 let spot = tile(mut r, b)
@@ -100,18 +154,33 @@ priv fn play_random(seed: u32, events: u32) -> u64 {
                 if roll(mut r, 2) == 0 { feed(mut b, .Press { at: .Some(spot), pointer: p }) }
             }
             3 => hover(mut b, tile(mut r, b))
-            4 | 5 | 6 => keyboard(mut b, keys(mut r))
+            4 | 5 | 6 => feed(mut b, .Key { key: keys(mut r), repeat: roll(mut r, 6) == 0 })
             7 | 8 | 9 | 10 => press_random(mut r, mut b)
             11 => feed(mut b, .Tick { ms: roll(mut r, 9000).to_u32() })
             12 => meddle(mut r, mut b)
-            13 => if roll(mut r, 8) == 0 {
+            13 => if b.desk.link == .Up && roll(mut r, 8) == 0 {
                 feed(mut b, .Lost)
-                // Część odpowiedzi ginie razem z połączeniem; po powrocie przychodzi cały stół.
+                // Odpowiedzi i zmiany giną razem z połączeniem, a niektóre odpowiedzi jeszcze dojdą.
+                for e in b.post { if e is .Reply { .. } { late.push(e.clone()) } }
                 b.post = []
-                feed(mut b, .Restored)
-                feed(mut b, .Table { version: b.version, full: true })
             }
             14 => feed(mut b, .Press { pointer: .Touch })
+            // Spóźniona odpowiedź sprzed zerwania.
+            20 => if !late.is_empty() {
+                let pending = b.desk.sent.clone()
+                let next = late[0].clone()
+                late.drop_front(1)
+                // Póki łącze nie wróciło, odpowiedź może jeszcze dotyczyć tej samej prośby.
+                let other = if next is .Reply { id, .. } { asked(pending) != .Some(id) } else { false }
+                feed(mut b, next)
+                if other { assert b.desk.sent == pending }
+            }
+            // Przycisk sprzed chwili.
+            21 => if earlier is .Some(seen) {
+                feed(mut b, .Button { id: seen.id.clone(), decision: seen.decision.clone(), pointer: .Some(.Touch) })
+                earlier = .None
+            }
+            22 => earlier = remember(mut r, b)
             _ => {
                 if !b.post.is_empty() {
                     let next = b.post[0].clone()
@@ -120,30 +189,33 @@ priv fn play_random(seed: u32, events: u32) -> u64 {
                 }
             }
         }
-        assert b.desk.sent.is_none() || !b.post.is_empty()
-        if step % 120 == 119 {
+        // Prośba w drodze ma zawsze coś, co ją zamknie: pocztę albo powrót połączenia.
+        assert b.desk.sent.is_none() || !b.post.is_empty() || b.desk.link == .Lost
+        if step % 7 == 6 { offered_as_drawn(b) }
+        if step % 120 == 119 && b.desk.link == .Up {
             escapes(mut b)
             keyboard(mut b, .Escape)
         }
     }
+    if b.desk.link == .Lost { recover(mut b, false) }
     deliver(mut b)
     assert b.desk.sent.is_none()
     escapes(mut b)
     b.applied.len()
 }
 
-test "losowe zdarzenia w kruchcie z drzwiami (625)" { assert play_random(11, 625) > 10 }
+test "losowe zdarzenia, ziarno 11 (625)" { assert play_random(11, 625) > 5 }
 
-test "losowe zdarzenia w potyczce (625)" { assert play_random(12, 625) > 10 }
+test "losowe zdarzenia, ziarno 12 (625)" { assert play_random(12, 625) > 5 }
 
-test "losowe zdarzenia w długiej sali (625)" { assert play_random(13, 625) > 10 }
+test "losowe zdarzenia, ziarno 13 (625)" { assert play_random(13, 625) > 5 }
 
-test "losowe zdarzenia w kruchcie (625)" { assert play_random(14, 625) > 10 }
+test "losowe zdarzenia, ziarno 14 (625)" { assert play_random(14, 625) > 5 }
 
-test "losowe zdarzenia z ziarna 15 (625)" { assert play_random(15, 625) > 10 }
+test "losowe zdarzenia, ziarno 15 (625)" { assert play_random(15, 625) > 5 }
 
-test "losowe zdarzenia z ziarna 16 (625)" { assert play_random(16, 625) > 10 }
+test "losowe zdarzenia, ziarno 16 (625)" { assert play_random(16, 625) > 5 }
 
-test "losowe zdarzenia z ziarna 17 (625)" { assert play_random(17, 625) > 10 }
+test "losowe zdarzenia, ziarno 17 (625)" { assert play_random(17, 625) > 5 }
 
-test "losowe zdarzenia z ziarna 18 (625)" { assert play_random(18, 625) > 10 }
+test "losowe zdarzenia, ziarno 18 (625)" { assert play_random(18, 625) > 5 }

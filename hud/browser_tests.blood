@@ -48,8 +48,11 @@ priv fn scene(b: Browser) -> krypta.desk.Scene { if b.live { b.desk.scene(b.game
 /// Zdarzenie bez dostarczania poczty.
 priv fn handle(mut b: Browser, e: krypta.desk.Event) {
     let now = scene(b)
+    let lost = b.desk.link == .Lost && !(e is .Restored)
     let orders = b.desk.handle(now, e)
     checked_focus(b, orders)
+    // Bez połączenia nic nie idzie do serwera.
+    assert !lost || !orders.any({ o => o is .Send { .. } | .Start { .. } | .Resume })
     for o in orders {
         match o {
             .Send { id, ask } => if ask is .Play { command } { serve(mut b, id, command) }
