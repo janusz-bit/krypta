@@ -834,17 +834,17 @@ test "zamiar zgadza się z następną turą bota, gdy nic się między nimi nie 
     let checked: u64 = 0
     let wrong: Vec<str> = []
     let kinds: [u64; 5] = [0, 0, 0, 0, 0]
-    for seed in 0..160u32 {
+    for seed in 0..120u32 {
         let dice = Rng.new(seed + 4100)
         let (g, _) = fresh(crypt(dice, seed % 2 == 0), Setup { seed })
         for _ in 0..90 {
-            let v = g.view(.Director)
-            if v.mode == .Over { break }
-            if v.mode != .Battle {
+            if !g.state.ending.is_empty() { break }
+            // Widok liczy zamiar każdego rozpoznanego, więc rozpoznany jest tylko ten, o którego test pyta.
+            for u in mut g.state.units { u.read = false }
+            if g.state.battle is .None || g.state.talk is .Some(_) {
                 let _ = act_now(mut g, offered(g, mut dice))
                 continue
             }
-            for u in mut g.state.units { u.read = u.side == .Foes }
             let .Some(foe) = up_next(g.state) else {
                 let _ = act_now(mut g, offered(g, mut dice))
                 continue
@@ -855,13 +855,15 @@ test "zamiar zgadza się z następną turą bota, gdy nic się między nimi nie 
             }
             // Tak jak po Echu: wróg nie ruszy się z miejsca.
             if dice.die(6) == 1 { g.state.units[foe].stalled = true }
+            g.state.units[foe].read = true
+            let current = g.state.units[g.state.current() ?? foe].id.clone()
             let id = g.state.units[foe].id.clone()
             let shown = g.view(.Director).units
             let i = shown.find_index({ u => u.id == id }) ?? 0
             let want = shown[i].intent.clone()
             // Pozostałymi wrogami nikt na razie nie gra, więc po tej turze świat staje.
             for u in mut g.state.units { if u.side == .Foes && u.id != id { u.by = .Agent } }
-            let log = act_now(mut g, .EndTurn(v.current))
+            let log = act_now(mut g, .EndTurn(current))
             let mine: Vec<Record> = []
             let inside = false
             for r in log {
@@ -888,7 +890,7 @@ test "zamiar zgadza się z następną turą bota, gdy nic się między nimi nie 
     dbg("sprawdzone $checked, złe ${wrong.len()}, rodzaje ${kinds[0]} ${kinds[1]} ${kinds[2]} ${kinds[3]} ${kinds[4]}")
     assert wrong.is_empty()
     // Każdy rodzaj tury musi się zdarzyć, inaczej test niczego nie mówi.
-    assert checked > 400 && kinds[0] > 0 && kinds[1] > 0 && kinds[2] > 0 && kinds[3] > 0 && kinds[4] > 0
+    assert checked > 500 && kinds[0] > 0 && kinds[1] > 0 && kinds[2] > 0 && kinds[3] > 0 && kinds[4] > 0
 }
 
 // --- Z cienia ---------------------------------------------------------------------
