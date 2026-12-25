@@ -81,23 +81,66 @@ pub layer Web(move config: Config, move table: Table): http.Exchange needs { Dis
 
 // --- Kto może pytać -------------------------------------------------------------
 
+/// Nagłówek, od którego zależy, kto może pytać. Podwojony albo nieczytelny to nie to samo co brak:
+/// bez pewności odpowiedzią jest odmowa.
+priv enum Claim { Absent, Value(str), Doubtful }
+
+/// `req.header` daje pierwsze wystąpienie, za nieczytelne nic, a `Host` potrafi podmienić adresem
+/// z pierwszego wiersza, więc wiersze nagłówków czyta się tutaj.
+priv fn claim(req: http.Request, name: str) -> Claim {
+    let from = req.head.headers.off.to_u64()
+    let to = from + req.head.headers.len.to_u64()
+    let rx: [u8] = req.rx.view_of()
+    let found: u64 = 0
+    let value: Claim = .Absent
+    let start = from
+    for i in from..to {
+        if rx[i] != '\n' { continue }
+        if i - start > name.len() && rx[start + name.len()] == ':' && same_name(rx, start, name) {
+            found += 1
+            value = match try std.bytes.to_str(rx[start + name.len() + 1..i]) {
+                .Ok(text) => .Value(text.trim())
+                .Err(_) => .Doubtful
+            }
+        }
+        start = i + 1
+    }
+    if found > 1 { .Doubtful } else { value }
+}
+
+priv fn same_name(rx: [u8], at: u64, name: str) -> bool {
+    for i in 0..name.len() {
+        if lower(rx[at + i]) != lower(name.byte(i)) { return false }
+    }
+    true
+}
+
+priv fn lower(c: u8) -> u8 { if c >= 'A' && c <= 'Z' { c + 32 } else { c } }
+
 /// Odpowiedź odmowna albo nic. Obca strona otwarta w tej samej przeglądarce nie może ani grać, ani
 /// czytać stołu, także po przekierowaniu nazwy na `127.0.0.1`.
 priv fn refused(req: http.Request, path: str, port: u16) -> Option<http.Response> {
-    let host: str = (req.header("host") ?? "").clone()
+    let .Value(host) = claim(req, "host") else { return .Some(forbidden()) }
     if host != "127.0.0.1:$port" && host != "localhost:$port" { return .Some(forbidden()) }
+    // Pełny adres w pierwszym wierszu przesłania dla reszty serwera nagłówek `Host`, więc oba muszą
+    // mówić to samo.
+    if (req.header("host") ?? "") != host { return .Some(forbidden()) }
     let post = req.method() is .Post
-    match req.header("origin") {
-        .Some(origin) => if origin != "http://$host" { return .Some(forbidden()) }
+    match claim(req, "origin") {
+        .Value(origin) => if origin != "http://$host" { return .Some(forbidden()) }
         // Przeglądarka nie wysyła `Origin` przy czytaniu własnej strony. Zmiany przyjmuje bez niego
         // tylko `/mcp`, a kanału kart obca strona nie otworzy, bo zdradzi ją `Sec-Fetch-Site`.
-        .None => {
+        .Absent => {
             if post && path != "/mcp" { return .Some(forbidden()) }
             if path == "/events" {
-                let site: str = (req.header("sec-fetch-site") ?? "same-origin").clone()
-                if site != "same-origin" && site != "none" { return .Some(forbidden()) }
+                match claim(req, "sec-fetch-site") {
+                    .Absent => {}
+                    .Value(site) => if site != "same-origin" && site != "none" { return .Some(forbidden()) }
+                    .Doubtful => return .Some(forbidden())
+                }
             }
         }
+        .Doubtful => return .Some(forbidden())
     }
     if post && !is_json(req) { return .Some(http.Response.text(415, "Wyślij application/json.\n")) }
     .None

@@ -5,7 +5,7 @@ const LISTENER: i32 = 3
 
 struct Peer {
     /// Wysłane przez klienta i jeszcze nieprzeczytane przez serwer.
-    inbox: str = ""
+    inbox: Vec<u8> = []
     /// Wszystko, co serwer mu zapisał.
     got: Vec<u8> = []
     /// Ile bajtów weźmie jeszcze jego gniazdo, zanim się zapcha.
@@ -28,8 +28,8 @@ impl http.Transport for MemNet {
         let i: u64 = (fd - 100).to_u64()
         let n: u64 = t.peers[i].inbox.len()
         if n > 0 {
-            rx.push_str(t.peers[i].inbox)
-            t.peers[i].inbox = ""
+            rx.push_bytes(t.peers[i].inbox.view_of())
+            t.peers[i].inbox = []
             .Moved { n }
         } else if t.peers[i].gone { .Ended } else { .Blocked }
     }
@@ -97,10 +97,12 @@ pub fn Lab.turn(mut lab: Lab) needs { http.Exchange, http.SseHub, http.WorkerLan
 }
 
 /// Nowy klient z gotowym żądaniem; zwraca jego numer. Obsłuży je następny obrót.
-pub fn Lab.send(mut lab: Lab, request: str) -> u64 {
+pub fn Lab.send(mut lab: Lab, request: str) -> u64 { lab.send_bytes(std.bytes.of_str(request)) }
+
+pub fn Lab.send_bytes(mut lab: Lab, move request: Vec<u8>) -> u64 {
     let i = lab.net.peers.len()
     lab.net.backlog.push(100 + i.to_i32())
-    lab.net.peers.push(Peer { inbox: request.clone() })
+    lab.net.peers.push(Peer { inbox: move request })
     i
 }
 

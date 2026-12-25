@@ -177,3 +177,49 @@ test "KRYPTA_PORT przyjmuje tylko prawdziwy numer portu" {
     assert port_from(.Some("65535")) == .Some(65535)
     for bad in ["0", "65536", "70000", "abc", "", "-1", "99999999999999999999"] { assert port_from(.Some(bad.clone())) == .None }
 }
+
+/// Żądanie z nagłówkiem, którego wartość nie jest tekstem: `?` staje się bajtem 0xFF.
+priv fn status_with_junk(mut lab: Lab, request: str) -> u64 needs { http.Exchange, http.SseHub, http.WorkerLane, http.PipeLane, std.sys.Poll } fails { std.sys.IoError } {
+    let bytes = std.bytes.of_str(request)
+    for i in 0..bytes.len() { if bytes[i] == '?' { bytes[i] = 255 } }
+    let i = lab.send_bytes(move bytes)
+    lab.turn()?
+    lab.answer(i).status
+}
+
+test "nagłówek podwojony albo nieczytelny to nie to samo co brak: odmowa" {
+    provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
+        shelve_example()
+        let lab = Lab.open()?
+        defer lab.close()
+        let own = "http://127.0.0.1:8787"
+        let json = "Content-Type: application/json\r\nContent-Length: 2\r\n"
+        for (line, extra, body) in [("GET /", "", ""), ("GET /events", "", ""), ("POST /ask", json.clone(), "{}"), ("POST /mcp", json.clone(), "{}")] {
+            for origins in ["Origin: $own\r\nOrigin: http://evil.test\r\n", "Origin: http://evil.test\r\nOrigin: $own\r\n",
+                "Origin: $own\r\norigin: $own\r\n", "ORIGIN: http://evil.test\r\nOrigin: http://evil.test\r\n"] {
+                assert status_of(mut lab, "${headers(line, "127.0.0.1:8787", "", "$origins$extra")}$body")? == 403
+            }
+            assert status_with_junk(mut lab, "${headers(line, "127.0.0.1:8787", "", "Origin: http://evil?\r\n$extra")}$body")? == 403
+            // Parser HTTP może odrzucić taki `Host` sam, z 400; ważne, że nic nie przechodzi.
+            for host in ["Host: 127.0.0.1:8787\r\nHost: evil.test\r\n", "Host: evil.test\r\nHost: 127.0.0.1:8787\r\n", "Host: 127.0.0.1:8787\r\nHost: 127.0.0.1:8787\r\n"] {
+                let got = status_of(mut lab, "$line HTTP/1.1\r\n${host}Origin: $own\r\n$extra\r\n$body")?
+                assert got == 403 || got == 400
+            }
+            let got = status_with_junk(mut lab, "$line HTTP/1.1\r\nHost: 127.0.0.1:8787?\r\nOrigin: $own\r\n$extra\r\n$body")?
+            assert got == 403 || got == 400
+        }
+        for site in ["Sec-Fetch-Site: same-origin\r\nSec-Fetch-Site: cross-site\r\n", "Sec-Fetch-Site: cross-site\r\nSec-Fetch-Site: same-origin\r\n"] {
+            assert status_of(mut lab, headers("GET /events", "127.0.0.1:8787", "", site))? == 403
+        }
+        assert status_with_junk(mut lab, headers("GET /events", "127.0.0.1:8787", "", "Sec-Fetch-Site: ?\r\n"))? == 403
+        // Wiersze, które dałoby się czytać na dwa sposoby, nie mogą udawać braku nagłówka.
+        for odd in ["Origin : http://evil.test\r\n", "Origin\t: http://evil.test\r\n", "X-A: 1\r\n Origin: http://evil.test\r\n",
+            "X-A: 1\nOrigin: http://evil.test\r\n", "X-A: 1\rOrigin: http://evil.test\r\n", "Origin:\r\n"] {
+            let got = status_of(mut lab, "${headers("POST /mcp", "127.0.0.1:8787", "", "$odd$json")}{}")?
+            assert "$odd: ${got == 400 || got == 403}" == "$odd: true"
+        }
+        // Adres w całości w pierwszym wierszu nie zastępuje nagłówka `Host`.
+        let absolute = status_of(mut lab, "GET http://127.0.0.1:8787/events HTTP/1.1\r\nHost: evil.test\r\n\r\n")?
+        assert absolute == 403 || absolute == 400
+    }
+}
