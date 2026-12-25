@@ -124,7 +124,8 @@ pub fn Lab.answer(lab: Lab, i: u64) -> Answer {
     let peer = lab.net.peers[i]
     let text = std.text.from_utf8_lossy(peer.got.view_of())
     let at = try { text.find("\r\n\r\n")? } catch { std.NotFound => return Answer { closed: peer.closed } }
-    let head: str = text[0..at].clone()
+    // Z końcem wiersza ostatniego nagłówka, żeby szukanie całego wiersza działało dla każdego.
+    let head: str = text[0..at + 2].clone()
     let rest: str = text[at + 4..].clone()
     let status: u64 = try { std.num.parse_u64(head[9..12])? } catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }
     let body = if head.contains("Transfer-Encoding: chunked") { unchunk(rest) } else { move rest }

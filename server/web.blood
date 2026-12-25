@@ -189,15 +189,20 @@ priv fn static_file(config: Config, req: http.Request, path: str) -> http.Respon
     let accepted: str = (req.header("accept-encoding") ?? "").clone()
     if accepts_gzip(accepted) && req.header("range") is .None {
         let packed = http.serve_file(root, "${wanted}.gz", req, file_options())
-        if packed.status == 200 {
-            return guarded(packed.with_content_type(kind).with_header("Content-Encoding", "gzip").with_header("Vary", "Accept-Encoding"), kind)
-        }
-        if packed.status == 304 { return packed.with_header("Vary", "Accept-Encoding") }
+        if packed.status == 200 { return represented(packed.with_content_type(kind).with_header("Content-Encoding", "gzip"), kind) }
+        if packed.status == 304 { return represented(packed, kind) }
     }
     // Katalog bez ukośnika obsłuży sama `serve_file`, przekierowaniem.
     let plain = http.serve_file(root, path, req, file_options())
-    if plain.status == 200 { return guarded(plain.with_content_type(kind).with_header("Vary", "Accept-Encoding"), kind) }
+    if plain.status == 200 || plain.status == 206 { return represented(plain.with_content_type(kind), kind) }
+    if plain.status == 304 { return represented(plain, kind) }
     plain
+}
+
+/// Nagłówki pliku, który klient dostaje albo już ma (200, 206, 304): zawsze te same, bo pamięć
+/// podręczna przeglądarki bierze je z ostatniej odpowiedzi.
+priv fn represented(move response: http.Response, kind: str) -> http.Response {
+    guarded(response.with_header("Vary", "Accept-Encoding"), kind)
 }
 
 /// Czy `Accept-Encoding` dopuszcza gzip: nazwany z niezerową wagą albo przez `*`.

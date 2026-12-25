@@ -222,6 +222,8 @@ test "nagłówek podwojony albo nieczytelny to nie to samo co brak: odmowa" {
         // Adres w całości w pierwszym wierszu nie zastępuje nagłówka `Host`.
         let absolute = status_of(mut lab, "GET http://127.0.0.1:8787/events HTTP/1.1\r\nHost: evil.test\r\n\r\n")?
         assert absolute == 403 || absolute == 400
+        // I odwrotnie: nasz `Host` nie ratuje prośby o cudzy adres.
+        assert status_of(mut lab, "GET http://evil.test/events HTTP/1.1\r\nHost: 127.0.0.1:8787\r\n\r\n")? == 403
     }
 }
 
@@ -343,5 +345,39 @@ test "pięć sekund ciszy w środku żądania kończy je odpowiedzią 408" {
         lab.net.peers[drip].inbox.push_bytes(".0.0")
         lab.turn()?
         assert lab.answer(drip).status == 408
+    }
+}
+
+/// Znacznik z odpowiedzi, do `If-None-Match`.
+priv fn tag_of(answer: Answer) -> str {
+    for line in answer.head.lines() {
+        if line.starts_with("ETag: ") { return line[6..].clone() }
+    }
+    ""
+}
+
+test "304 i 206 mają te same nagłówki o kodowaniu i ramce co 200" {
+    provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
+        for file in ["index.html", "client.wasm"] {
+            put("dist/$file", "oryginał")
+            put("dist/$file.gz", "ściśnięty")
+        }
+        let lab = Lab.open()?
+        defer lab.close()
+        for (file, page) in [("", true), ("index.html", true), ("client.wasm", false)] {
+            for encoding in ["identity", "gzip"] {
+                let head = "GET /$file HTTP/1.1\r\nHost: 127.0.0.1:8787\r\nAccept-Encoding: $encoding\r\n"
+                let full = lab.call("$head\r\n")?
+                let same = lab.call("${head}If-None-Match: ${tag_of(full)}\r\n\r\n")?
+                let part = lab.call("${head}Range: bytes=0-3\r\n\r\n")?
+                assert "$file $encoding ${full.status} ${same.status} ${part.status}" == "$file $encoding 200 304 206"
+                assert part.head.contains(if page { "Content-Type: text/html; charset=utf-8\r\n" } else { "Content-Type: application/wasm\r\n" })
+                for answer in [full, same, part] {
+                    assert "$file $encoding ${answer.status}: ${answer.head.contains("Vary: Accept-Encoding\r\n")}" == "$file $encoding ${answer.status}: true"
+                    assert answer.head.contains("X-Frame-Options: DENY\r\n") == page
+                    assert answer.head.contains("Content-Security-Policy: frame-ancestors 'none'\r\n") == page
+                }
+            }
+        }
     }
 }
