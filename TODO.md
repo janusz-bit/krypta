@@ -15,22 +15,6 @@ Dokumenty z `docs/` są specyfikacją: pozycja mówi, co i w jakim zakresie, a s
 
 ## Backlog
 
-- **Rdzeń: silnik, wzrok i walka w jednym miejscu** *(orkiestrator, 2026-12-25)*
-  - **Scope:** `core/engine.blood`, nowe `core/{sight,path,battle,bot,legal,sheet}.blood`, puste gniazda `core/{field,things,story,camp,director,text}.blood`, testy obok. Typy kontraktu tylko, gdy to konieczne.
-  - **Requires:** –
-  - **Problem:** `core/` ma typy, katalog i silnik rzutu, ale nie ma rozgrywki. Zachowanie starej wersji opisują `crates/core/src/{game,bot,view}.rs`.
-  - **Done when:** `Game.new` i `Game.apply` prowadzą jedno miejsce od pierwszego kroku do końca walki według `docs/zasady.md` 1, 2, 5 (tylko `move`), 6 (bez talentów) i 11 (bot wrogów); `Game.legal`, `Game.path` i `Game.view` zwracają rachunek, który dokładnie zgadza się z rzutami; `Game.new` zamienia znaki mapy na rzeczy. Gniazda mają sygnatury z `docs/architektura.md`, a silnik woła je we właściwej kolejności, żeby następne pozycje zmieniały tylko swoje pliki. Kontrakty z rozdz. 12 zasad obowiązują.
-  - **Tests:** testy przez `Game.apply` dla każdej okoliczności ciosu, okazyjnego ataku, pomocy, odpychania, zapowiedzi i jej przerwania, powalenia i przybysza w trakcie tury; własność „odrzucona komenda nie zmienia skrótu” na losowych komendach; 200 losowych walk bez pułapki; każdy z błędów 1-7 z `docs/parytet.md` ma test.
-  - **Model:** `claudeAgent/claude-opus-5-6` (effort high); recenzja `antigravity/gemini-4-neon` (high).
-
-- **Modele: format i przygotowanie zasobów w Blood** *(orkiestrator, 2026-12-25)*
-  - **Scope:** `models/`, `tools/*.blood`, `tools/package.blood`, nowe pliki w `assets/models/` i `assets/ui/`, `assets/ZRODLA.md`, wpis w `workspace.blood`. Istniejących plików w `assets/` i `tools/*.mjs` nie ruszaj: używa ich stara gra.
-  - **Requires:** –
-  - **Problem:** modele przygotowuje skrypt Node (`tools/assets.mjs`) do plików GLB z PNG w środku (4,1 MB), które umie czytać tylko Bevy. Brakuje modeli Miry, wieśniaka, drzwi, znicza, skrzyni, grobowca, dźwigni, ołtarza, inskrypcji, schodów i pajęczyny.
-  - **Done when:** `krypta.models` definiuje format przez `@derive(bind.Pack)`: siatki, szkielet z najwyżej 4 kośćmi na wierzchołek, skrócone klipy, osobne tekstury PNG. Program `krypta.tools.assets KATALOG` czyta repozytoria KayKit (CC0, wskaż dokładne) i zapisuje wszystkie istoty z `Kind`, klipy `idle run melee shoot cast hit death spawn`, planszę ze ścianami uciętymi na 1,25 i rzeczy z `PropKind`. Portrety Miry i wieśniaka w stylu obecnych, ikony nowych czynności z game-icons (autor i licencja w `ZRODLA.md`). Pierwsza scena do 2,5 MB. Uruchomienie dwa razy daje te same bajty.
-  - **Tests:** odczyt i zapis formatu; próbka każdej figurki: liczba kości, suma wag 1, nazwy i długości klipów; test na małym GLB zapisanym w teście, bez sieci. W PR-ze zestawienie rozmiarów i zrzut kontrolny każdej figurki w pozie z klipu.
-  - **Model:** `antigravity/gemini-4-neon` (high); recenzja `claudeAgent/claude-sonnet-5-6` (high).
-
 - **Interfejs: ekrany, karta próby i styl** *(orkiestrator, 2026-12-25)*
   - **Scope:** `hud/`, `desk/package.blood`, `desk/state.blood` (same typy stanu ekranu), `web/index.html`, `web/style.css`, `web/podglad/`, wpisy w `workspace.blood`.
   - **Requires:** –
@@ -40,24 +24,24 @@ Dokumenty z `docs/` są specyfikacją: pozycja mówi, co i w jakim zakresie, a s
   - **Model:** `claudeAgent/claude-fable-5-2` (effort medium); recenzja `antigravity/gemini-4-neon` (high).
 
 - **Rdzeń: marsz, hałas, ogień i rzeczy** *(orkiestrator, 2026-12-25)*
-  - **Scope:** `core/field.blood`, `core/things.blood`, testy obok; w `core/legal.blood` tylko czynności na rzeczach.
-  - **Requires:** Rdzeń: silnik, wzrok i walka w jednym miejscu
+  - **Scope:** `core/{field,things}.blood`, nowy `core/attempt.blood`, testy obok; w `core/battle.blood` tylko odwrót i rezygnacja z pościgu; w `core/{path,bot}.blood` tylko drzwi otwierane przez wrogów; w `core/{view,sheet}.blood` tylko `Preview.skill` i mapa zejścia.
+  - **Requires:** –
   - **Problem:** świat nie reaguje: brak marszu drużyny, nasłuchujących, ognia, zamków, zniczy i schodów.
-  - **Done when:** działa `docs/zasady.md` 2 (rzeczy ukryte), 3, 4, 5 i odwrót z 6, z podpowiedzią rachunku i ostrzeżeń o hałasie i ogniu w `Legal`. Schody zapamiętują stan miejsca i przywracają go po powrocie.
-  - **Tests:** sala prób z wrogiem, drzwiami, oliwą, skrzyniami i zniczem ma co najmniej trzy różne wyjścia, każde zagrane komendami; ogień rozchodzi się tak samo przy każdym uruchomieniu; siły hałasu z tabeli; próba zamka z sukcesem, kosztem i porażką; powrót do miejsca zastaje je bez zmian.
+  - **Done when:** działa `docs/zasady.md` 2 (rzeczy ukryte), 3, 4, 5, a z 6 odwrót i wróg, który po dwóch rundach bez widoku drużyny przestaje walczyć. Każda próba poza walką idzie przez `attempt`: jeden rachunek z pomocą towarzysza (rozdz. 1), jeden rzut, iskra za porażkę; skorzysta z niego też rozmowa. Schody zapamiętują stan miejsca i przywracają go po powrocie. Interfejs dostaje z rdzenia to, czego dziś nie ma skąd wziąć: marsz, kamyk i rzeczy w `Legal` z rachunkiem, cechą i ostrzeżeniem o hałasie i ogniu, listę widzianych wrogów, którzy usłyszą krok, oraz mapę zejścia z `docs/interfejs.md` 3, bez zdradzania nieznanego.
+  - **Tests:** sala prób z wrogiem, drzwiami, oliwą, skrzyniami i zniczem ma co najmniej trzy różne wyjścia, każde zagrane komendami; ogień rozchodzi się tak samo przy każdym uruchomieniu; siły hałasu z tabeli; próba zamka z sukcesem, kosztem i porażką, z pomocą i bez; odwrót z leżącym towarzyszem i odmowa ostatniemu przytomnemu; ucieczka w ciemność kończy walkę; powrót do miejsca zastaje je bez zmian.
   - **Model:** `claudeAgent/claude-opus-5-6` (high); recenzja `antigravity/gemini-4-neon` (high).
 
 - **Rdzeń: opowieść, rozmowy, cele i klęska** *(orkiestrator, 2026-12-25)*
-  - **Scope:** `core/story.blood`, `core/camp.blood`, `core/director.blood`, testy obok; w `core/sheet.blood` tylko `TalkView`, cele, zegary i zakończenie.
-  - **Requires:** Rdzeń: silnik, wzrok i walka w jednym miejscu
+  - **Scope:** `core/story.blood`, `core/camp.blood`, `core/director.blood`, testy obok; w `core/sheet.blood` tylko `TalkView`, cele, zegary i zakończenie, a w `core/view.blood` tylko `Deed.price`.
+  - **Requires:** –
   - **Problem:** schemat scen, warunków i skutków jest gotowy, ale nic go nie wykonuje.
-  - **Done when:** działa `docs/zasady.md` 1 (pomoc w próbie, iskra za porażkę), 7, 9, 10 i klęska z 6. Rozmowa trzyma stan w `Talk`, więc odświeżona karta pokazuje to samo. Skutki `ignite`, `noise`, `light`, `open` wołają gniazda z `things` i `field`.
+  - **Done when:** działa `docs/zasady.md` 7, 9, 10 i klęska z 6, a próby w rozmowie idą przez `attempt` z pozycji „Rdzeń: marsz, hałas, ogień i rzeczy”. Rozmowa trzyma stan w `Talk`, więc odświeżona karta pokazuje to samo. Skutki `ignite`, `noise`, `light`, `open`, `reveal` i `travel` wołają gniazda z `things` i `field`. Postój i nocleg mają w `Legal` cenę słowami, z zegarem, który przesuną sceny `rested`; na poziomie „Próba” cena mówi o jednej ranie.
   - **Tests:** każdy warunek i każdy skutek przez małe scenariusze; sukces, koszt i porażka tej samej odpowiedzi; wspomnienia zapisane mimo porażki; scena jednorazowa nie wraca nawet przy zagnieżdżeniu; cel dodający następny cel; granice mistrza gry z cofnięciem całej komendy; klęska z bezpiecznym miejscem i bez niego.
   - **Model:** `claudeAgent/claude-opus-5-6` (high); recenzja `antigravity/gemini-4-neon` (high).
 
 - **Scena 3D: plansza, światło i figurki w WebGL2** *(orkiestrator, 2026-12-25)*
   - **Scope:** `stage/`, `web/host.js`, `web/podglad/scena.html`, wpis w `workspace.blood`.
-  - **Requires:** Modele: format i przygotowanie zasobów w Blood
+  - **Requires:** –
   - **Problem:** obraz robił Bevy. Potrzebna jest własna scena w Blood z cienkim pośrednikiem JS.
   - **Done when:** `krypta.stage` według `docs/architektura.md` rysuje planszę i rzeczy (kopie w grupach), mgłę i światło z płynnym przejściem, cień od światła głównego, do 6 świateł punktowych, ogień, figurki ze szkieletem i przejściem 120 ms między klipami, podstawki, obszary z jednym obrysem (P19), krąg hałasu, pociski i falę czaru (P21), kamerę z P18, pole pod kursorem i położenie punktu na ekranie. Obraz jest nie gorszy niż `docs/walka.png`. Utrata kontekstu WebGL odtwarza scenę.
   - **Tests:** warstwa zapisująca wywołania GPU: liczba rysowań, brak alokacji na klatkę po rozgrzewce; macierze i wybór pola na znanych punktach; zrzuty planszy ze wszystkimi rzeczami i figurkami obok `docs/walka.png`; pomiar czasu klatki.
@@ -65,7 +49,7 @@ Dokumenty z `docs/` są specyfikacją: pozycja mówi, co i w jakim zakresie, a s
 
 - **Serwer: strona, wypychanie zmian i MCP przy jednym stole** *(orkiestrator, 2026-12-25)*
   - **Scope:** `server/`, wpis w `workspace.blood`, `package.lock`.
-  - **Requires:** Rdzeń: silnik, wzrok i walka w jednym miejscu
+  - **Requires:** –
   - **Problem:** wspólny stół i narzędzia agenta istnieją tylko w `crates/server`.
   - **Done when:** `krypta.server` spełnia P9-P14 i protokół z `docs/architektura.md`, używa stosu z rozdz. „Serwer i agent” (wzorce w `~/.cache/krypta-blood-wzorce/`), ma narzędzia z P13 z opisami i schematami wejścia po polsku, zapisuje rozgrywkę na dysk i wraca do niej po restarcie, trzyma limity z błędu 11 i sprawdza cały `Origin` i `Host`. `wait_for_change` nie blokuje innych żądań, a odpowiedź dla agenta opisuje dokładnie jego komendę. Błędy 10-14 z `docs/parytet.md` mają testy.
   - **Tests:** warstwy w pamięci: dołączenie w trakcie gry, wolny klient, dwa żądania naraz, zły `Origin`, za duża wiadomość, restart; skrypt klienta MCP przechodzi pełną turę na prawdziwym gnieździe.
@@ -83,7 +67,7 @@ Dokumenty z `docs/` są specyfikacją: pozycja mówi, co i w jakim zakresie, a s
   - **Scope:** `core/talents.blood`, punkty zaczepienia w `core/{battle,field,things,camp,legal}.blood`, testy obok.
   - **Requires:** Rdzeń: marsz, hałas, ogień i rzeczy; Rdzeń: opowieść, rozmowy, cele i klęska
   - **Problem:** 12 talentów ma opis (`core/talents.blood`), ale żaden nie działa.
-  - **Done when:** każdy talent robi dokładnie to, co mówi jego jedno zdanie; `learn` działa tylko w bezpiecznym miejscu i od progu; `Legal` pokazuje czynności z talentów z rachunkiem.
+  - **Done when:** każdy talent robi dokładnie to, co mówi jego jedno zdanie; `learn` działa tylko w bezpiecznym miejscu i od progu; `Legal` pokazuje czynności z talentów z rachunkiem, a rachunek ciosu podaje szansę na trafienie krytyczne (Z cienia zmienia ją w pewność).
   - **Tests:** dla każdego talentu ta sama sytuacja z nim i bez niego, z różnym wynikiem; Zasłona, Szarża i Linka współdziałają z ogniem i okazyjnym atakiem.
   - **Model:** `claudeAgent/claude-sonnet-5-6` (high); recenzja `antigravity/gemini-4-neon` (high).
 
@@ -96,7 +80,7 @@ Dokumenty z `docs/` są specyfikacją: pozycja mówi, co i w jakim zakresie, a s
   - **Model:** `claudeAgent/claude-opus-5-6` (high); recenzja `antigravity/gemini-4-neon` (high).
 
 - **Stół gracza: wejście, karta próby i wskazówki** *(orkiestrator, 2026-12-25)*
-  - **Scope:** `desk/`, testy obok.
+  - **Scope:** `desk/`, testy obok; w `hud/` tylko przejście `Frame` na pola, które doszły w rdzeniu.
   - **Requires:** Interfejs: ekrany, karta próby i styl; Rdzeń: marsz, hałas, ogień i rzeczy; Rdzeń: opowieść, rozmowy, cele i klęska
   - **Problem:** nie ma logiki między kliknięciem a komendą.
   - **Done when:** maszyna stanów z `docs/interfejs.md` 3, 4, 7 i 8: mysz, dotyk na dwa dotknięcia, klawiatura z kursorem pola, prowadzący, razem i osobno, podejdź i zrób (P8), iskra, powody, wskazówki pierwszych dziesięciu minut, ustawienia, czekanie na agenta. Błędy 15, 17, 18, 22 i 23 z `docs/parytet.md` są niemożliwe.
