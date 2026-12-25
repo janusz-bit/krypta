@@ -106,6 +106,18 @@ test "cela otwarta od razu: Mira pamięta to dobrze, Bran źle, a sama zaczyna w
     }
 }
 
+test "przy celi nic nie zdradza, kim jest więźniarka, dopóki sama się nie przedstawi" {
+    provide { std.sys.Host } {
+        let g = at_the_cell()
+        assert replies(g).all { c => c.stakes.all { k => k.hero != "mira" } }
+        for text in ["Najpierw powiedz", "Zostań tu."] {
+            for r in act(mut g, .Choose { choice: numbered(g, text) }) { assert !r.seen || !r.line.contains("Mira") }
+        }
+        // Pamięta mimo to obie decyzje.
+        assert remembers(g, "mira", false, "przez drzwi") && remembers(g, "mira", false, "Zostawiliście ją")
+    }
+}
+
 test "zamek z kosztem zgrzyta, ale puszcza" {
     provide { std.sys.Host } {
         let g = at_the_cell()

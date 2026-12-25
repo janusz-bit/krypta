@@ -162,13 +162,15 @@ priv fn tick(w: World, mut p: Play, id: str, by: i32) {
 /// Stan zegara słowami, ten sam w dzienniku i w cenie noclegu.
 pub fn clock_line(clock: Clock, value: i32) -> str { "${clock.name}: $value z ${clock.size}." }
 
-/// Bohater zapamiętuje decyzję. Dziennik nie mówi, czy ją pochwala, a to samo zdanie nie waży dwa razy.
+/// Bohater zapamiętuje decyzję. Dziennik nie mówi, czy ją pochwala, a to samo zdanie nie waży dwa razy. O kimś, kto
+/// jeszcze nie dołączył, drużyna nic nie czyta: jego imię zdradziłoby, kim jest.
 priv fn remember_choice(mut p: Play, id: str, honoured: bool, text: str) {
     let .Some(i) = p.state.hero(id) else { return }
     if p.state.memories.any({ m => m.hero == id && m.text == text }) { return }
     p.state.memories.push(Memory { hero: id.clone(), honoured, text: text.clone() })
     let line = "${p.state.units[i].name} to zapamięta."
-    p.emit(.Remembered { hero: id.clone(), honoured, text: text.clone() }, true, move line)
+    let seen = p.state.units[i].along()
+    p.emit(.Remembered { hero: id.clone(), honoured, text: text.clone() }, seen, move line)
 }
 
 /// Nowa istota wychodzi spod ziemi, a nie zza rogu.
@@ -494,7 +496,7 @@ priv fn replies(w: World, s: State, node: Node) -> Vec<ChoiceView> {
                 }
             }
         }
-        out.push(ChoiceView { index: i.to_i32(), text: choice.text.clone(), locked: move locked, stakes: [stake_view(w, k.hero) for k in choice.stakes], previews: move previews })
+        out.push(ChoiceView { index: i.to_i32(), text: choice.text.clone(), locked: move locked, stakes: [stake_view(w, k.hero) for k in choice.stakes if s.hero(k.hero) is .Some(i) && s.units[i].along()], previews: move previews })
     }
     out
 }
