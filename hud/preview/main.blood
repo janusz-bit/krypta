@@ -40,6 +40,17 @@ priv fn sheet(move f: krypta.hud.Frame, sheet: krypta.desk.Sheet) -> krypta.hud.
 
 priv fn play(move aim: krypta.desk.Aim) -> krypta.desk.Play { krypta.desk.Play { leader: "bran", aim: move aim } }
 
+priv fn missions_of(move f: krypta.hud.Frame) -> krypta.hud.Frame {
+    f.desk.screen = .Missions
+    f
+}
+
+priv fn lost_battle() -> krypta.hud.Frame {
+    let f = krypta.hud.sample.battle()
+    f.desk.link = .Lost
+    f
+}
+
 priv fn shots() -> Vec<Shot> {
     let armed = krypta.hud.sample.with_play(krypta.hud.sample.battle(), krypta.desk.Play { leader: "bran", tool: .Some(.Attack { attack: "longsword" }) })
     let sparked = krypta.hud.sample.with_play(krypta.hud.sample.trial(), play(.Pointed { trial: .Use { unit: "mira", thing: "krata", verb: .Unlock, spark: true } }))
@@ -98,6 +109,10 @@ priv fn shots() -> Vec<Shot> {
         shot("rozmowa-dluga", "Rozmowa: kwestie po 400 znaków", krypta.hud.sample.long_talk()),
         shot("rozmowa-dluga-proba", "Długa rozmowa z próbą", move long_answer),
         shot("rozmowa-towarzysz", "Rozmowa z towarzyszem", krypta.hud.sample.companion()),
+        shot("poczatek-odmowa", "Początek z odmową i bez połączenia", krypta.hud.sample.refused_cover(krypta.hud.sample.start(true))),
+        shot("misje-odmowa", "Misje z odmową i bez połączenia", krypta.hud.sample.refused_cover(missions_of(krypta.hud.sample.start(true)))),
+        shot("koniec-odmowa", "Koniec z odmową i bez połączenia", krypta.hud.sample.refused_cover(krypta.hud.sample.ending())),
+        shot("arkusz-bez-polaczenia", "Ustawienia bez połączenia", sheet(lost_battle(), .Settings)),
         shot("kaplica", "Kaplica", krypta.hud.sample.chapel()),
         shot("kaplica-karta", "Kaplica: karta ołtarza", krypta.hud.sample.altar()),
         shot("talent", "Talenty", krypta.hud.sample.with_panel(krypta.hud.sample.chapel(), .Talent { hero: "bran" })),

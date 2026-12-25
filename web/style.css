@@ -197,6 +197,12 @@ body[data-ready] #loading { opacity: 0; visibility: hidden; pointer-events: none
 #alert, #place, #tools, #order, #camp, #foot { position: relative; z-index: 1; }
 /* Narzędzia zostają nad kolumną rozmowy, ale pod okładką i arkuszem. */
 #hud > #tools { z-index: 3; }
+/* Pilny komunikat stoi ponad wszystkim, a okładka i arkusz zaczynają się pod nim, więc niczego im nie zasłania. */
+#hud > #alert { z-index: 7; }
+#cover, #sheet { grid-area: 2 / 1 / -1 / -1; }
+/* Na początku, w misjach i na końcu powód odmowy stoi u góry, nad okładką i z dala od jej przycisków. */
+html:is([data-screen='start'], [data-screen='missions'], [data-mode='over']) #foot { grid-area: 2 / 1 / -1 / -1; align-self: start; z-index: 6; }
+html:is([data-screen='start'], [data-screen='missions'], [data-mode='over']) #hud:has(#tip:not(:empty)) #cover { padding-top: 4rem; }
 
 #alert { grid-area: alert; padding: 0.5rem var(--right) 0.5rem var(--left); background: var(--oxblood); color: #fff; font-weight: 700; text-align: center; }
 #alert + #place { margin-top: 0.75rem; }

@@ -523,3 +523,10 @@ pub fn altar() -> krypta.hud.Frame {
     f.legal = move legal
     with_play(move f, krypta.desk.Play { leader: "bran", aim: .Pointed { trial: .Use { unit: "bran", thing: "oltarz", verb: .Search } } })
 }
+
+/// Ekran przed grą albo po niej z zerwanym połączeniem i powodem odmowy: komunikat i powód muszą być na wierzchu.
+pub fn refused_cover(move f: krypta.hud.Frame) -> krypta.hud.Frame {
+    f.desk.link = .Lost
+    f.desk.tip = .Say { text: "Nie da się zacząć nowej gry: serwer nie zna tego scenariusza." }
+    f
+}
