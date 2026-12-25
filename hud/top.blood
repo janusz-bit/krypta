@@ -70,6 +70,46 @@ priv fn turn(v: krypta.core.View) -> str {
     h.finish()
 }
 
+/// Jak daleko od `from` leży pole: „3 w prawo, 2 w górę”.
+priv fn bearing(from: krypta.core.Pos, to: krypta.core.Pos) -> str {
+    let parts: Vec<str> = []
+    let (dx, dy) = (to.x - from.x, to.y - from.y)
+    if dx != 0 { parts.push("${dx.abs()} w ${if dx > 0 { "prawo" } else { "lewo" }}") }
+    if dy != 0 { parts.push("${dy.abs()} w ${if dy > 0 { "dół" } else { "górę" }}") }
+    if parts.is_empty() { "To samo pole" } else { std.text.join(parts, ", ") }
+}
+
+/// Pole pod kursorem ze strzałek, dla czytnika: gdzie leży, co na nim jest i co zrobi Enter.
+priv fn spot(f: Frame, v: krypta.core.View, play: krypta.desk.Play) -> str {
+    let .Some(why) = play.steered else { return "" }
+    let .Some(at) = play.cursor else { return "" }
+    let from = unit_at(v, if v.mode == .Battle { v.current } else { play.leader })
+    let said: Vec<str> = []
+    if from is .Some(i) { said.push("${bearing(v.units[i].at, at)}.") }
+    for u in v.units {
+        if u.at != at { continue }
+        let stance = stance_word(u.stance)
+        said.push("${u.name}, ${side_word(u.side)}, ${u.hp} z ${u.max_hp} PW${if stance.is_empty() { "" } else { ", $stance" }}.")
+    }
+    for t in v.things { if t.at == at { said.push("${t.name}.") } }
+    let action: Option<krypta.core.Action> = match play.aim { .Pointed { trial, .. } => .Some(trial.action()), .Glance { action } => .Some(action.clone()), _ => .None }
+    if action is .Some(a) {
+        let does = match a {
+            .March { .. } | .Move { .. } => "idź tutaj"
+            .Throw { .. } => "rzuć kamyk"
+            .Cast { .. } => "Roztrzaskanie"
+            .Trick { talent, at: .Some(_), .. } => talent.text().name.clone()
+            _ => if krypta.desk.deed_of(f.legal, a) is .Some(d) { target_name(v, d) } else { "" }
+        }
+        if !does.is_empty() { said.push("Enter: $does.") }
+    } else if !why.is_empty() { said.push(why.clone()) }
+    let h = Html {}
+    h.open_id("p", "spot-text", "")
+    h.text(std.text.join(said, " "))
+    h.close("p")
+    h.finish()
+}
+
 priv fn tip(f: Frame) -> str {
     let text = match f.desk.tip {
         .Quiet => ""

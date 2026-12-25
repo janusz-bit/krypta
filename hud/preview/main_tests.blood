@@ -1,6 +1,6 @@
 namespace krypta.hud.preview
 
-priv const TEMPLATE: str = "<html lang=\"pl\"><title>x</title><body><p id=\"alert\"></p><p id=\"place\"></p><p id=\"tools\"></p><p id=\"order\"></p><p id=\"turn\"></p><p id=\"labels\"></p><p id=\"targets\"></p><p id=\"talk\"></p><p id=\"camp\"></p><p id=\"card\"></p><p id=\"bubble\"></p><p id=\"tip\"></p><p id=\"bar\"></p><p id=\"cover\"></p><p id=\"sheet\"></p></body></html>"
+priv const TEMPLATE: str = "<html lang=\"pl\"><title>x</title><body><p id=\"alert\"></p><p id=\"place\"></p><p id=\"tools\"></p><p id=\"order\"></p><p id=\"turn\"></p><p id=\"spot\"></p><p id=\"labels\"></p><p id=\"targets\"></p><p id=\"talk\"></p><p id=\"camp\"></p><p id=\"card\"></p><p id=\"bubble\"></p><p id=\"tip\"></p><p id=\"bar\"></p><p id=\"cover\"></p><p id=\"sheet\"></p></body></html>"
 
 test "strona podglądu wkłada obszary w szablon i opisuje ekran" {
     let html = page(TEMPLATE, krypta.hud.sample.battle())?

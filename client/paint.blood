@@ -354,29 +354,41 @@ pub struct Stroke {
     pub repeat: bool = false
     /// Fokus stoi na przycisku.
     pub button: bool = false
+    /// Fokus stoi na karcie próby: strzałki ją przewijają, a kursor pola czeka.
+    pub card: bool = false
 }
 
-/// Klawisz. Zwraca `true`, gdy gra go wzięła i przeglądarka nie ma już nic z nim robić.
-pub fn App.key(mut app: App, code: str, stroke: Stroke) -> bool {
+/// Co gra zrobiła z klawiszem.
+@derive(Copy, Eq, Show)
+pub enum Taken {
+    /// Nic: należy do przeglądarki.
+    No
+    Yes
+    /// Ruszył kursor pola, więc fokus ma przejść na planszę: następny Enter dotyczy pola, a nie przycisku.
+    Steered
+}
+
+/// Klawisz.
+pub fn App.key(mut app: App, code: str, stroke: Stroke) -> Taken {
     let repeat = stroke.repeat
     let button = stroke.button
     if !stroke.down {
         let _ = app.stage.key(code, false)
-        return false
+        return .No
     }
     // Przytrzymany Enter klikałby przycisk raz za razem, a Spacja nie znaczy w grze nic.
-    if code == "Space" || (button && repeat && code is "Enter" | "NumpadEnter") { return true }
+    if code == "Space" || (button && repeat && code is "Enter" | "NumpadEnter") { return .Yes }
     let free = app.ready && app.at_table() && krypta.hud.uncovered(app.frame)
     if free && app.stage.key(code, true) {
         if code is "KeyW" | "KeyS" | "KeyA" | "KeyD" { app.loose = true }
-        return true
+        return .Yes
     }
-    let .Some(key) = krypta.desk.Key.from_code(code) else { return false }
-    if !app.ready { return false }
+    let .Some(key) = krypta.desk.Key.from_code(code) else { return .No }
+    if !app.ready { return .No }
     let arrow = key is .Left | .Right | .Up | .Down
-    // Poza planszą strzałki przewijają stronę, a Enter na przycisku naciska go przeglądarka.
-    if (arrow && !free) || (button && key == .Enter) { return false }
+    // Poza planszą i na karcie strzałki przewijają stronę, a Enter na przycisku naciska go przeglądarka.
+    if (arrow && (!free || stroke.card)) || (button && key == .Enter) { return .No }
     if arrow { app.keys = true }
     app.feed(.Key { key, focus: if button { .Button } else { .Page }, repeat })
-    true
+    if arrow { .Steered } else { .Yes }
 }

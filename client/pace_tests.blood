@@ -271,15 +271,36 @@ test "tło: kaplica, krypta i walka" {
     assert fight.app.frame.view is .Some(v) && v.mode == .Battle && (fight.beds.lookup("bed_battle") ?? 0.0) > 0.0
 }
 
-test "klawisze: przytrzymany Enter i Spacja nie naciskają przycisku, a strzałki przewijają arkusz" {
+test "klawisze: przytrzymany Enter i Spacja nie naciskają przycisku, a strzałki przewijają arkusz i kartę" {
     let r = begun(true)
     let press = Stroke { down: true }
-    assert r.app.key("Enter", Stroke { down: true, repeat: true, button: true }) && !r.app.key("Enter", Stroke { down: true, button: true })
-    assert r.app.key("Space", Stroke { down: true, button: true }) && r.app.key("KeyW", press) && r.app.loose
-    assert !r.app.key("KeyW", Stroke { down: false }) && r.app.key("ArrowDown", press) && !r.app.key("KeyZ", press) && !r.app.key("Tab", press)
+    assert r.app.key("Enter", Stroke { down: true, repeat: true, button: true }) == .Yes && r.app.key("Enter", Stroke { down: true, button: true }) == .No
+    assert r.app.key("Space", Stroke { down: true, button: true }) == .Yes && r.app.key("KeyW", press) == .Yes && r.app.loose
+    assert r.app.key("KeyW", Stroke { down: false }) == .No && r.app.key("KeyZ", press) == .No && r.app.key("Tab", press) == .No
+    assert r.app.key("ArrowDown", Stroke { down: true, button: true, card: true }) == .No
     r.click("tool-journal")
     r.tick(0.02)
-    assert !r.app.key("ArrowDown", press) && !r.app.key("KeyW", press) && r.app.key("Escape", press)
+    assert r.app.key("ArrowDown", press) == .No && r.app.key("KeyW", press) == .No && r.app.key("Escape", press) == .Yes
+}
+
+test "strzałka z przycisku oddaje fokus planszy, a czytnik słyszy pole i skutek Entera" {
+    let r = begun(true)
+    assert r.part("spot").is_empty()
+    assert r.app.key("ArrowRight", Stroke { down: true, button: true }) == .Steered
+    r.tick(0.02)
+    assert r.part("spot").contains(">1 w prawo. Ilsa, drużyna, 20 z 20 PW. Enter: prowadzi Ilsa.<")
+    r.app.key("ArrowUp", Stroke { down: true })
+    r.tick(0.02)
+    assert r.part("spot").contains(">1 w prawo, 1 w górę. Enter: idź tutaj.<")
+    let before = r.server.version
+    // Fokus jest już na planszy, więc Enter dotyczy pola.
+    assert r.app.key("Enter", Stroke { down: true }) == .Yes
+    r.settle()
+    assert r.server.version > before && r.agrees() == ""
+    // Mysz i dotyk pokazują pole same, więc czytnik milknie.
+    r.app.touch(.Move, 0, 700.0, 450.0, 0, false)
+    r.tick(0.02)
+    assert r.part("spot").is_empty()
 }
 
 test "fokus trafia na przycisk karty, która właśnie się otworzyła, a po zamknięciu wraca do celu" {

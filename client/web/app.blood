@@ -119,12 +119,13 @@ pub fn app_touch(app: u64, phase: u32, id: i32, x: f32, y: f32, button: u32, fin
 @export("app_wheel")
 pub fn app_wheel(app: u64, lines: f32) { std.hot.with_box_mut<krypta.client.App, ()>(app) { mut a => a.stage.wheel(lines) } }
 
-/// `down`: 0 puszczony, inaczej suma: 1 wciśnięty, 2 powtórka, 4 fokus na przycisku.
+/// `down`: 0 puszczony, inaczej suma: 1 wciśnięty, 2 powtórka, 4 fokus na przycisku, 8 na karcie próby. Zwraca 0, gdy klawisz
+/// należy do przeglądarki, 1, gdy gra go wzięła, a 2, gdy fokus ma jeszcze przejść na planszę.
 @export("app_key")
 pub fn app_key(app: u64, down: u32, code: [u8]) -> u32 {
     let name = std.text.from_utf8_lossy(code)
-    let stroke = krypta.client.Stroke { down: down & 1 != 0, repeat: down & 2 != 0, button: down & 4 != 0 }
-    std.hot.with_box_mut<krypta.client.App, u32>(app) { mut a => if a.key(name, stroke) { 1 } else { 0 } }
+    let stroke = krypta.client.Stroke { down: down & 1 != 0, repeat: down & 2 != 0, button: down & 4 != 0, card: down & 8 != 0 }
+    std.hot.with_box_mut<krypta.client.App, u32>(app) { mut a => match a.key(name, stroke) { .No => 0, .Yes => 1, .Steered => 2 } }
 }
 
 @export("app_blur")

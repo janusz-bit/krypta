@@ -214,3 +214,24 @@ test "w kaplicy rzecz ze sceny ma kartę, także samą klawiaturą" {
         assert got.len() > 0 && got[got.len() - 1] is .Use { verb: .Search, .. }
     }
 }
+
+priv fn spot_text(b: Browser) -> str { plain(shown(b, "spot")) }
+
+test "czytnik mówi o polu pod kursorem: co na nim jest, co zrobi Enter albo czemu nic" {
+    let b = browse(porch(), 5)
+    assert spot_text(b).is_empty()
+    // Krata: karta z rzutem, te same słowa co na liście celów.
+    arrows_to(mut b, at(6, 5))
+    assert spot_text(b).contains("Krata.") && spot_text(b).contains("Enter: Otwórz zamek: Krata, ") && spot_text(b).ends_with("%.")
+    arrows_to(mut b, at(9, 2))
+    assert spot_text(b).contains("Wit, osoba postronna, ") && spot_text(b).contains("Enter: ")
+    // Mysz prowadzi wzrok, więc nic nie mówi.
+    hover(mut b, at(4, 4))
+    assert spot_text(b).is_empty()
+
+    // W walce liczy się od tego, czyja tura; za daleki wróg ma powód.
+    let f = duel("bran")
+    let foe = unit_pos(f, "straznik-1")
+    arrows_to(mut f, foe)
+    assert spot_text(f).contains("wróg, ") && (spot_text(f).contains("Enter: Długi miecz: ") || spot_text(f).contains("Za daleko."))
+}

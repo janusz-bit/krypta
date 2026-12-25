@@ -23,8 +23,8 @@ pub struct Frame {
 pub struct Region { pub id: str, pub html: str }
 
 /// Kolejność obszarów na stronie, a więc i kolejność fokusu.
-pub const REGIONS: [str; 15] = [
-    "alert", "place", "tools", "order", "turn", "labels", "targets", "talk", "camp", "card", "bubble", "tip", "bar", "cover", "sheet",
+pub const REGIONS: [str; 16] = [
+    "alert", "place", "tools", "order", "turn", "spot", "labels", "targets", "talk", "camp", "card", "bubble", "tip", "bar", "cover", "sheet",
 ]
 
 /// Czy widać planszę z figurkami, którym należą się napisy: nie w rozmowie, nie w kaplicy i nie na końcu.
@@ -47,6 +47,7 @@ priv fn table(f: Frame, id: str) -> str {
         "tools" => tools()
         "order" => order(v)
         "turn" => turn(v)
+        "spot" => if v.mode == .Talk { "" } else { spot(f, v, play) }
         "labels" => if field(v) { labels(f, v, play) } else { "" }
         "targets" => if field(v) || krypta.desk.camping(v) { targets(f, v, play) } else { "" }
         "talk" => talk(v)
