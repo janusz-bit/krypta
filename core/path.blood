@@ -353,7 +353,8 @@ priv fn stepped(w: World, mut p: Play, unit: u64, from: Pos, to: Pos) {
     let u = p.state.units[unit]
     let seen = u.side == .Party || (u.seen && party_sees(w, p.state, to))
     let event = Event.Step { unit: u.id.clone(), from, to }
-    p.emit(move event, seen, "")
+    let line = "${u.name} idzie na ${to.label()}."
+    p.emit(move event, seen, move line)
 }
 
 /// Sceny stref, do których bohater właśnie wszedł z pola `from`.

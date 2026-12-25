@@ -177,7 +177,7 @@ priv fn true_after(effects: Vec<Effect>, need: Cond) -> bool {
     talk.choices[0].text == "tak"
 }
 
-priv fn lines(log: Vec<Record>) -> Vec<str> { [r.line.clone() for r in log if r.seen && !r.line.is_empty()] }
+priv fn lines(log: Vec<Record>) -> Vec<str> { [r.line.clone() for r in log if r.seen && !r.line.is_empty() && !(r.event is .Step { .. })] }
 
 test "warunki widzą fakty, zapasy, miejsce i cele" {
     assert !true_after([], .Fact { id: "x" }) && true_after([.Set { fact: "x" }], .Fact { id: "x" })
