@@ -190,6 +190,17 @@ priv fn crypt(rng: Rng, dark: bool) -> Scenario {
     }
     let sc = hall(MAZE, at(3, 9), [hero("bran", .Fighter), hero("ilsa", .Wizard), hero("mira", .Rogue)], move units)
     sc.places[0].dark = dark
+    sc.places[0].props = [
+        PropSpec { id: "w-dol", kind: .Stairs, at: at(1, 7), to: "dol" }, PropSpec { id: "krata", kind: .Door, at: at(4, 6), lock: 12 }
+        PropSpec { id: "beczka", kind: .Barrel, at: at(4, 8) }, PropSpec { id: "siec-1", kind: .Web, at: at(5, 8) }, PropSpec { id: "siec-2", kind: .Web, at: at(6, 8) }
+        PropSpec { id: "grob", kind: .Tomb, at: at(1, 1), lock: 10 }, PropSpec { id: "tajna", kind: .Lever, at: at(2, 5), hidden: 12 }, PropSpec { id: "kufer", kind: .Chest, at: at(14, 1), lock: 14 }
+    ]
+    let below = sc.places[0].clone()
+    below.id = "dol"
+    below.dark = !dark
+    below.units = [foe("dol-0", .Skeleton, 6, 9, .Watching), foe("dol-1", .SkeletonArcher, 5, 3, .Asleep)]
+    below.props = [PropSpec { id: "w-gore", kind: .Stairs, at: at(1, 7), to: "sala" }, PropSpec { id: "drzwi-dolne", kind: .Door, at: at(4, 6) }]
+    sc.places.push(move below)
     sc
 }
 
@@ -202,9 +213,19 @@ priv fn offered(g: Game, mut dice: Rng) -> Action {
     let unit = if v.mode == .Battle { v.current.clone() } else { party[pick(mut dice, party.len())].clone() }
     let legal = g.legal(unit)
     let here = [d.action.clone() for d in legal.deeds if d.reason.is_empty() && !(d.action is .Cast { .. } | .March { .. }) && d.from == someone(g, unit).at]
-    let roll = dice.die(10)
-    if roll <= 4 && !legal.moves.is_empty() { return .Move { unit, to: legal.moves[pick(mut dice, legal.moves.len())].to } }
+    let roll = dice.die(12)
+    if roll <= 4 && !legal.moves.is_empty() {
+        let to = legal.moves[pick(mut dice, legal.moves.len())].to
+        return if v.mode == .Explore && roll <= 2 { .March { unit, to } } else { .Move { unit, to } }
+    }
     if roll == 5 && !legal.aims.is_empty() { return .Cast { unit, at: legal.aims[pick(mut dice, legal.aims.len())] } }
+    if roll == 6 && legal.deeds.any({ d => d.action is .Throw { .. } && d.reason.is_empty() }) {
+        let spots = g.throws(unit)
+        return .Throw { unit, at: spots[pick(mut dice, spots.len())] }
+    }
+    // Podejdź i zrób: rzecz stoi przy polu, na które da się dojść.
+    let far = [d.from for d in legal.deeds if d.reason.is_empty() && d.action is .Use { .. } && d.from != someone(g, unit).at]
+    if roll == 7 && !far.is_empty() { return .Move { unit, to: far[pick(mut dice, far.len())] } }
     if here.is_empty() { return .EndTurn(unit) }
     here[pick(mut dice, here.len())].clone()
 }
@@ -220,9 +241,15 @@ priv fn assert_sane(g: Game) {
         for j in 0..i { assert all.units[j].at != u.at }
     }
     let fog = g.fog()
-    let w = g.world.grids[0].w
+    let w = g.world.grids[g.state.place].w
     for u in party.units { assert fog[(u.at.y * w + u.at.x).to_u64()] == .Visible || u.hp == 0 }
     assert all.mode != .Battle || (!all.current.is_empty() && all.units.any({ u => u.side == .Foes && u.stance == .Alert }))
+    // Poza walką nikt nie czeka za progiem, a co stoi na planszy, stoi na podłodze.
+    assert all.waiting.is_empty() || all.mode == .Battle || all.mode == .Over
+    for t in all.things { assert g.world.grids[g.state.place].tile(t.at) != .Wall }
+    // Widok drużyny nie mówi nic o rzeczach i ogniu, których nie widać.
+    for p in party.fires { assert fog[(p.y * w + p.x).to_u64()] == .Visible }
+    for t in party.things { assert fog[(t.at.y * w + t.at.x).to_u64()] != .Unknown }
 }
 
 /// Drużyna nie dostaje niczego o kimś, kogo jeszcze nie zobaczyła. `met` to imiona już widzianych.
@@ -234,6 +261,8 @@ priv fn assert_discreet(log: Vec<Record>, mut met: Vec<str>) {
         for i in 0..6 {
             let id = "wrog-$i"
             assert !told.contains(id) || met.contains(id)
+            let below = "dol-$i"
+            assert !told.contains(below) || met.contains(below)
         }
     }
 }
@@ -246,18 +275,25 @@ test "losowe komendy: odmowa nie zmienia skrótu, a podpowiedziane czynności za
     let refused: u64 = 0
     let names: Vec<str> = ["bran", "ilsa", "mira", "wrog-0", "wrog-1", "nikt"]
     let keys: Vec<str> = ["longsword", "fire_bolt", "dagger", "shortbow", "nic"]
+    let things: Vec<str> = ["w-dol", "w-gore", "krata", "beczka", "siec-1", "tajna", "grob", "drzwi-7-2", "oliwa-12-4", "skrzynie-3-3", "znicz-3-5", "nic"]
+    let verbs: Vec<Verb> = [.Open, .Close, .Unlock, .Bash, .Light, .Snuff, .Push, .Search, .Read, .Pull, .Go]
     for _ in 0..120 {
         if g.view(.Party).mode == .Over { break }
         for _ in 0..4 {
             let who = names[pick(mut dice, names.len())].clone()
             let whom = names[pick(mut dice, names.len())].clone()
             let to = at(dice.die(20) - 3, dice.die(16) - 3)
-            let wild: Action = match dice.die(8) {
+            let thing = things[pick(mut dice, things.len())].clone()
+            let wild: Action = match dice.die(12) {
                 1 | 2 => .Move { unit: who, to }
                 3 | 4 => .Attack { unit: who, attack: keys[pick(mut dice, keys.len())].clone(), target: whom, spark: dice.die(2) == 1 }
                 5 => .Cast { unit: who, at: to }
                 6 => .Shove { unit: who, target: whom, spark: dice.die(2) == 1 }
                 7 => .Help { unit: who, target: whom }
+                8 => .March { unit: who, to }
+                9 => .Throw { unit: who, at: to }
+                10 => .Use { unit: who, thing, verb: verbs[pick(mut dice, verbs.len())], spark: dice.die(2) == 1 }
+                11 => .Attack { unit: who, attack: keys[pick(mut dice, keys.len())].clone(), target: thing }
                 _ => .Torch { unit: who, lit: dice.die(2) == 1 }
             }
             let before = g.checksum()
@@ -273,6 +309,32 @@ test "losowe komendy: odmowa nie zmienia skrótu, a podpowiedziane czynności za
         assert_sane(g)
     }
     assert refused > 20
+}
+
+test "losowe podpowiedzi prowadzą przez schody, ogień, zamki, odwrót i zgubiony trop, a gra nigdy nie staje" {
+    // Bez tego poprzedni test mógłby omijać rzeczy i nikt by nie zauważył.
+    let count: [i32; 6] = [0, 0, 0, 0, 0, 0]
+    for seed in 0..60u32 {
+        let dice = Rng.new(seed + 9000)
+        let (g, _) = fresh(crypt(dice, seed % 2 == 0), Setup { seed })
+        for _ in 0..150 {
+            if g.view(.Party).mode == .Over { break }
+            let action = offered(g, mut dice)
+            for r in act_now(mut g, action) {
+                match r.event {
+                    .Travelled(_) => count[0] += 1
+                    .FireSpread(_) => count[1] += 1
+                    .Checked { .. } => count[2] += 1
+                    .TrailLost => count[3] += 1
+                    .Launched { .. } => count[4] += 1
+                    _ => {}
+                }
+            }
+            if !g.view(.Party).waiting.is_empty() { count[5] += 1 }
+            assert_sane(g)
+        }
+    }
+    for n in count { assert n > 0 }
 }
 
 /// Jedna walka: drużyna rozsądnie wybiera z podpowiedzi, a wrogami gra bot. Zwraca liczbę rund.
@@ -301,7 +363,8 @@ priv fn sensible(g: Game, v: View, mut dice: Rng) -> Action {
     let best: i32 = 0
     let choice: Option<Action> = .None
     for d in g.legal(v.current).deeds {
-        if !d.reason.is_empty() || !(d.action is .Attack { .. }) { continue }
+        // Ognisty pocisk trafia w rzeczy zawsze, ale nikogo to nie rani.
+        if !d.reason.is_empty() || !(d.action is .Attack { target, .. } && v.units.any({ u => u.id == target })) { continue }
         let .Some(p) = d.preview else { continue }
         if p.chance <= best { continue }
         best = p.chance

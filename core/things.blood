@@ -115,6 +115,7 @@ priv fn obstacle(w: World, s: State, unit: u64, from: Pos, t: Thing, verb: Verb)
     if s.boards[s.place].fire[w.grids[s.place].index(t.at)] > 0 && party_sees(w, s, t.at) { return "Tu płonie ogień." }
     match verb {
         .Light if !me.torch && me.kind != .Wizard => "Potrzebna pochodnia."
+        .Light if t.flammable() && from == t.at => "Najpierw zejdź z tego pola."
         .Close if taken(s, t.at) => "Ktoś stoi w przejściu."
         .Push if t.kind != .Tomb && !has_room(w, s, t, from) => "Nie ma dokąd przepchnąć."
         .Go if landing(w, t) is .None => "Te schody donikąd nie prowadzą."
@@ -319,8 +320,7 @@ priv fn also_burns(w: World, s: State, at: Pos) -> Vec<str> {
             if reached[i] || !things[i].flammable() || !familiar(w, s, things[i]) { continue }
             for k in 0..things.len() {
                 if !reached[k] || !things[k].flammable() || !familiar(w, s, things[k]) { continue }
-                let near = things[k].at.dist_sq(things[i].at)
-                if near <= 1 || (near == 2 && things[k].kind == .Barrel) {
+                if reaches(w.grids[s.place], things[k], things[i].at) {
                     reached[i] = true
                     grew = true
                     break
@@ -331,6 +331,14 @@ priv fn also_burns(w: World, s: State, at: Pos) -> Vec<str> {
     let names: Vec<str> = []
     for i in 0..things.len() { if reached[i] && things[i].at != at && !names.contains(things[i].name) { names.push(things[i].name.clone()) } }
     if names.is_empty() { [] } else { ["Zapali się też: ${std.text.join(names, ", ")}."] }
+}
+
+/// Czy ogień z rzeczy dojdzie na pole. Beczka zapala też posadzkę wokół siebie, a stamtąd idzie on dalej.
+priv fn reaches(g: Grid, t: Thing, to: Pos) -> bool {
+    if t.at.dist_sq(to) <= 1 { return true }
+    if t.kind != .Barrel || t.at.dist(to) > 2 { return false }
+    for by in AROUND { if t.at.step(by).dist_sq(to) <= 1 && g.tile(t.at.step(by)) != .Wall { return true } }
+    false
 }
 
 /// Odsłania ukryte rzeczy, które właśnie zauważył przytomny bohater (`docs/zasady.md` 2).
@@ -388,7 +396,7 @@ priv fn kindle(w: World, mut p: Play, move queue: Vec<Pos>) {
         }
         if fuel == 0 { continue }
         p.state.boards[place].fire[g.index(at)] = fuel
-        fresh.push((at, if names.is_empty() { "" } else { "${if burst { "Wybucha" } else { "Płonie" }}: ${std.text.join(names, ", ")}." }))
+        fresh.push((at, if names.is_empty() { "" } else { "${if burst { "Wybuch" } else { "W ogniu" }}: ${std.text.join(names, ", ")}." }))
         if !burst { continue }
         for by in AROUND {
             let q = at.step(by)
@@ -565,11 +573,11 @@ pub fn travel(w: World, mut p: Play, to: str, entry: str) -> bool {
 /// Wrogowie opuszczanego miejsca przestają walczyć i szukać, i wracają na posterunki.
 priv fn disband(w: World, mut p: Play, party: u64) {
     let returning = [u.up() && u.side == .Foes && u.stance is .Alert | .Wary for u in p.state.units]
+    for u in mut p.state.units { u.remember() }
     // Najpierw wszyscy schodzą z planszy: na posterunku jednego może właśnie stać drugi.
     for i in party..p.state.units.len() { if returning[i] { p.state.units[i].present = false } }
     for i in party..p.state.units.len() {
         p.state.units[i].calm()
-        p.state.units[i].remember()
         p.state.units[i].seen = false
         if p.state.units[i].recalled is .Some(.Alert) | .Some(.Wary) { p.state.units[i].recalled = .Some(.Watching) }
         if !returning[i] { continue }
