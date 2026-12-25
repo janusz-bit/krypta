@@ -82,6 +82,8 @@ priv fn shots() -> Vec<Shot> {
         shot("walka", "Walka", krypta.hud.sample.battle()),
         shot("walka-cel", "Walka: wybrany atak", move armed),
         shot("walka-czar", "Walka: tura Ilsy z czarem", krypta.hud.sample.casting()),
+        shot("bez-proby", "Karta czynności bez próby", krypta.hud.sample.lighting()),
+        shot("za-progiem", "Bohater za progiem", krypta.hud.sample.retreated()),
         shot("cios", "Karta próby: cios", krypta.hud.sample.strike()),
         shot("cios-kontrast", "Karta ciosu, wysoki kontrast", move contrast),
         shot("rzut", "Rzut w toku", move rolling),
