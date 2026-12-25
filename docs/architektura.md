@@ -56,7 +56,7 @@ Typy są gotowe i stanowią kontrakt: `content`, `command`, `state`, `view`, `ta
 | `bot` | wrogowie i drużyna w symulacji | `foe_action`, `party_command` |
 | `legal`, `sheet` | czynności z rachunkiem, widok | `Game.legal(g, unit)`, `Game.path(g, unit, to)`, `Game.view(g, perspective)` |
 | `text` | opis dla agentów i dziennik | `Game.describe(g, perspective)`, `summarize(records)` |
-| `review`, `sim` | kontrola i symulacja scenariusza | `review(scenario) -> Vec<str>`, `simulate(world, setup, games) -> Report` |
+| `review`, `sim` | kontrola i symulacja scenariusza | `review(scenario) -> Vec<str>`, `Report.play(mut r, world, setup)` po jednej grze, `Report.text` |
 
 Funkcje rdzenia dostają świat do odczytu i komendę w toku do zmiany: `fn strike(w: World, mut p: Play, …)`. `Game.apply` pracuje na kopii stanu i podmienia ją po sukcesie.
 

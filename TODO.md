@@ -59,7 +59,7 @@ Dokumenty z `docs/` są specyfikacją: pozycja mówi, co i w jakim zakresie, a s
   - **Scope:** `core/{text,review,sim}.blood`, drużyna w `core/bot.blood`, `tools/scenario.blood`, testy obok.
   - **Requires:** Rdzeń: marsz, hałas, ogień i rzeczy; Rdzeń: opowieść, rozmowy, cele i klęska
   - **Problem:** autor scenariusza, człowiek albo agent, nie wie, czy jego opowieść da się przejść.
-  - **Done when:** `Game.describe` i `summarize` spełniają P5-P7; `review` spełnia P3 i sprawdza też sceny, węzły bez wyjścia, próby bez `fail`, nieznane identyfikatory i nieosiągalne pola; bot drużyny gra według `docs/zasady.md` 11, bez wiedzy spoza widoku; `simulate` zwraca zakończenia, wynik każdego starcia, noclegi, sceny i odpowiedzi, których nikt nie zobaczył, oraz zapętlenia z ziarnem do odtworzenia. `krypta.tools.scenario PLIK` drukuje raport.
+  - **Done when:** `Game.describe` i `summarize` spełniają P5-P7; `review` spełnia P3 i sprawdza też sceny, węzły bez wyjścia, próby bez `fail`, nieznane identyfikatory i nieosiągalne pola; bot drużyny gra według `docs/zasady.md` 11, bez wiedzy spoza widoku; `Report` zbiera zakończenia, wynik każdego starcia, noclegi, sceny i odpowiedzi, których nikt nie zobaczył, oraz zapętlenia z ziarnem do odtworzenia. `krypta.tools.scenario PLIK` drukuje raport.
   - **Tests:** scenariusze z jednym celowym błędem każdy; misja nie do wygrania i misja ze ślepym zaułkiem są odrzucone; ten sam raport z tego samego ziarna; 200 gier małej misji poniżej 5 s z `--release`.
   - **Model:** `claudeAgent/claude-opus-5-6` (high); recenzja `antigravity/gemini-4-neon` (high).
 
