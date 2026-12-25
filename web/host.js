@@ -224,7 +224,9 @@ function listen(canvas, memory, app, on) {
   const pressable = event => event.target.closest?.('button, a');
   on(window, 'keydown', event => {
     if (event.ctrlKey || event.metaKey || event.altKey || event.target.closest?.('input, textarea, select')) return;
-    if (key(event, 1 | (event.repeat ? 2 : 0) | (pressable(event) ? 4 : 0))) event.preventDefault();
+    const taken = key(event, 1 | (event.repeat ? 2 : 0) | (pressable(event) ? 4 : 0) | (event.target.closest?.('#card') ? 8 : 0));
+    if (taken) event.preventDefault();
+    if (taken === 2) document.getElementById('board').focus({ preventScroll: true });
   });
   // Puszczenie dociera zawsze, bo inaczej kamera jechałaby dalej, gdy fokus przejdzie do pola albo dojdzie Ctrl.
   on(window, 'keyup', event => {
@@ -367,6 +369,8 @@ function pageCalls(memory) {
         next?.focus({ preventScroll: true });
         if (document.activeElement === next) break;
       }
+      // Przestawiony element przeglądarka na chwilę wyjmuje ze strony, a wtedy traci on fokus.
+      else if (focus && document.activeElement !== focus) focus.focus({ preventScroll: true });
     },
     page_mark(name, nameLength, value, valueLength, on) {
       const root = document.documentElement, mark = memory.text(name, nameLength);
@@ -430,15 +434,16 @@ function buttons(on, tell, memory) {
 
 function serverCalls(memory, tell) {
   let channel = null, known = false;
-  return {
+  const close = () => { channel?.close(); channel = null; };
+  const calls = {
     async page_channel(open) {
-      channel?.close();
-      const mine = channel = open ? { close() {} } : null;
+      close();
       if (!open) return;
+      const quit = new AbortController(), mine = channel = { close: () => quit.abort() };
       // Bez serwera pod tym adresem jest zwykły plik. `EventSource` zgłosiłby to w konsoli jako błąd.
       if (!known) {
-        const answer = await fetch('./events').catch(() => null);
-        answer?.body?.cancel();
+        const answer = await fetch('./events', { signal: quit.signal }).catch(() => null);
+        quit.abort();
         if (channel !== mine) return;
         if (!answer?.headers.get('content-type')?.startsWith('text/event-stream')) { channel = null; return tell('broken'); }
         known = true;
@@ -459,16 +464,29 @@ function serverCalls(memory, tell) {
       } catch { tell('unanswered', `${id}`); }
     },
   };
+  return { calls, close };
 }
 
 // --- Dźwięk -----------------------------------------------------------------------
 
 const RATE = 48000;
 
-/// Próbki liczy drugi moduł w Web Workerze. Czego jeszcze nie ma, tego nie słychać: gra nigdy na dźwięk nie czeka.
+/// Próbki liczy drugi moduł w Web Workerze. Czego jeszcze nie ma, tego nie słychać: gra nigdy na dźwięk nie czeka
+/// ani przez niego nie staje. Każdy błąd dźwięku to cisza do końca wizyty i jedno ostrzeżenie w konsoli.
 function soundCalls() {
   let context = null, worker = null;
   const ready = new Map(), beds = new Map();
+  const close = () => {
+    worker?.terminate();
+    context?.close().catch(() => {});
+    context = worker = null;
+  };
+  const safe = act => (...values) => {
+    try { act(...values); } catch (error) {
+      close();
+      console.warn('Gra bez dźwięku:', error);
+    }
+  };
   const loop = code => {
     const bed = beds.get(code), buffer = ready.get(`1/${code}/0`);
     if (!context || !bed || !buffer || bed.source) return;
@@ -499,18 +517,20 @@ function soundCalls() {
     },
   };
   /// Przeglądarka pozwala grać dopiero po geście gracza, więc dopiero wtedy cokolwiek powstaje.
-  const unlock = code => {
+  const unlock = safe(code => {
     context = new AudioContext({ sampleRate: RATE });
     worker = new Worker(import.meta.url, { type: 'module' });
-    worker.onmessage = ({ data: { kind, code, variant, sides } }) => {
+    worker.onerror = safe(event => { throw event.message; });
+    worker.onmessage = safe(({ data: { kind, code, variant, sides } }) => {
       const buffer = context.createBuffer(sides.length, sides[0].length, RATE);
       sides.forEach((side, c) => buffer.copyToChannel(side, c));
       ready.set(`${kind}/${code}/${variant}`, buffer);
       if (kind) loop(code);
-    };
+    });
     worker.postMessage(code);
-  };
-  return { calls, unlock, rest: on => { if (on) context?.suspend(); else context?.resume(); } };
+  });
+  for (const name of Object.keys(calls)) calls[name] = safe(calls[name]);
+  return { calls, unlock, close, rest: on => { (on ? context?.suspend() : context?.resume())?.catch(() => {}); } };
 }
 
 // --- Gra --------------------------------------------------------------------------
@@ -523,9 +543,11 @@ export async function play(module) {
     say(why);
     byId('loading').dataset.error = '';
     delete document.body.dataset.ready;
+    server?.close();
+    sound.close();
     console.error(error);
   };
-  let game;
+  let game, server;
   const tell = (what, text = '') => {
     if (!game || game.signal.aborted) return;
     try { game.memory.lendText(what, (a, n) => game.memory.lendText(text, (b, m) => game.wasm.app_tell(game.app, a, n, b, m))); } catch (error) { game.stop(error); }
@@ -534,9 +556,9 @@ export async function play(module) {
   try {
     game = await start({
       canvas: byId('stage'), module, total: +bar.dataset.bytes || undefined,
-      progress: part => { bar.value = part; }, failed: error => fail('crash', error),
+      progress: part => { bar.value = part; }, failed: error => fail(isReady() ? 'crash' : 'load', error),
       imports: memory => ({
-        ...pageCalls(memory), ...serverCalls(memory, tell), ...sound.calls,
+        ...pageCalls(memory), ...(server = serverCalls(memory, tell)).calls, ...sound.calls,
         page_samples() {},
         page_keep(key, keyLength, text, textLength) { store.write(memory.text(key, keyLength), memory.text(text, textLength)); },
         page_ready() { document.body.dataset.ready = ''; },

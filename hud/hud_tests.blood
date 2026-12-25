@@ -35,7 +35,8 @@ priv fn plain(html: str) -> str {
     for c in html.chars() {
         if c == '<' { inside = true } else if c == '>' { inside = false } else if !inside { out.push_scalar(c) }
     }
-    out.trim()
+    // Miękki łącznik widać dopiero na końcu wiersza.
+    out.replace("\u{ad}", "").trim()
 }
 
 priv fn doing(decision: krypta.desk.Decision) -> str { escape(std.json.encode(decision)) }
@@ -179,11 +180,23 @@ test "wybrana czynność i włączona pochodnia mają aria-pressed" {
     assert bar.contains("spala świecę")
 }
 
+test "każde długie słowo na pasku ma miejsce podziału, a samo słowo się nie zmienia" {
+    let labels: Vec<str> = ["Roztrzaskanie", "Odepchnij", "Podnieś", "Pochodnia", "Zakończ turę"]
+    let hands: Vec<krypta.core.AttackId> = [.Longsword, .Javelin, .FireBolt, .Quarterstaff, .Dagger, .ThrownKnife, .Fists, .Stone, .Shortsword, .Shortbow]
+    for a in hands { labels.push(capital(a.name())) }
+    let talents: Vec<krypta.core.Talent> = [.Guard, .Charge, .Hold, .Command, .Sculpt, .Snuffer, .Echo, .BoneReader, .Ambush, .LightFeet, .Vanish, .Tripwire]
+    for t in talents { labels.push(t.text().name.clone()) }
+    for label in labels {
+        assert soft(label).replace("\u{ad}", "") == label
+        for word in soft(label).split(" ") { assert word.contains("\u{ad}") || [c for c in word.chars()].len() < 9 }
+    }
+}
+
 test "pasek walki ma ataki, czar z komórkami i jeden przycisk na czynność" {
     let f = krypta.hud.sample.battle()
     let bar = part(f, "bar")
     for word in ["Długi miecz", "Oszczep", "Sprint", "Odepchnij", "Podnieś", "Kamyk", "Rozkaz", "Zakończ turę", "leży", "18/28", "KP 18"] {
-        assert bar.contains(word)
+        assert plain(bar).contains(word)
     }
     assert bar.count(" id=\"act-attack-longsword\"") == 1
     assert bar.contains(doing(.Play { action: .EndTurn { unit: "bran" } }))
@@ -469,7 +482,9 @@ test "ustawienia mają dostępność, wyzwanie i stół" {
     }
     assert sheet.contains(doing(.Set { change: .Text { scale: .Largest } }))
     assert sheet.contains(doing(.Seat { who: "enemies", by: .Bot })) && sheet.contains(doing(.Seat { who: "ilsa", by: .Player }))
-    assert !sheet.contains(doing(.Seat { who: "bran", by: .Bot }))
+    // Bohaterem nie gra bot, a wrogami człowiek.
+    assert !sheet.contains(doing(.Seat { who: "bran", by: .Bot })) && !sheet.contains(doing(.Seat { who: "enemies", by: .Player }))
+    assert sheet.contains(doing(.Seat { who: "enemies", by: .Agent })) && sheet.count(">Ty</span>") == 3
     let before = part(with_sheet(krypta.hud.sample.start(false), .Settings), "sheet")
     assert before.contains("Wyzwanie") && !before.contains("Stół")
 }
@@ -668,7 +683,7 @@ test "tura z czarem ma komórki, pomoc stojącemu, kamyk i powód z rdzenia" {
     assert cast.contains(doing(.Arm { tool: .Cast }))
     assert plain(help).contains("Pomóż") && !plain(help).contains("Podnieś") && help.contains(doing(.Arm { tool: .Help }))
     assert help.contains(" aria-pressed=\"false\"") && help.contains("i-help")
-    assert bar.contains(doing(.Arm { tool: .Throw })) && bar.contains("Kamyk") && bar.contains("Ognisty pocisk")
+    assert bar.contains(doing(.Arm { tool: .Throw })) && bar.contains("Kamyk") && plain(bar).contains("Ognisty pocisk")
     assert dash.contains(" data-why=\"Ilsa nie ma już akcji w tej turze.\"") && !dash.contains(" data-do=")
     assert bar.contains(doing(.Play { action: .EndTurn { unit: "ilsa" } }))
     // Wybrany czar zawęża listę celów do czaru, a czar celuje w pole, nie w istotę.

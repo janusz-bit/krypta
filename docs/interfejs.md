@@ -134,7 +134,7 @@ W wierszu stoi najwyżej jedna rzecz: najpierw świeży powód albo `Bran to zap
 
 Klik albo dotyk: patrz karta próby. Poza walką dotknięcie posadzki od razu prowadzi (przy otwartej karcie próby najpierw ją zamyka). Zmiana prowadzącego odkłada narzędzie i gasi drogę. Przeciąganie obraca kamerę, prawy przycisk albo dwa palce przesuwają, kółko i szczypanie przybliżają. `WASD` przesuwa, `Q`/`E` obraca, próg 8 px odróżnia klik od przeciągnięcia.
 
-- Strzałki przesuwają kursor po polach, od pola prowadzącego albo tego, czyja tura, i od razu pokazują to, co mysz. `Enter` to klik w to pole.
+- Strzałki przesuwają kursor po polach, od pola prowadzącego albo tego, czyja tura, i od razu pokazują to, co mysz. `Enter` to klik w to pole. Strzałka przenosi fokus na planszę (rozdz. 9).
 - `1`-`9` to kolejne przyciski paska bez `Zakończ turę` (w eksploracji `1` i `2` to `Razem` i `Osobno`), a w rozmowie kolejne odpowiedzi. `I` przełącza iskrę. `Tab` idzie po celach.
 - `Esc` cofa po jednym: karta, narzędzie, kursor, arkusz, a na końcu otwiera menu.
 - Arkusz zasłania scenę i pasek: ich przyciski pod nim nie działają, a klik albo dotknięcie sceny tylko go zamyka.
@@ -142,14 +142,15 @@ Klik albo dotyk: patrz karta próby. Poza walką dotknięcie posadzki od razu pr
 
 ## 9. Dostępność
 
-- Kolejność fokusu: miejsce, narzędzia, inicjatywa, lista celów, karta próby, pasek. Lista celów to ukryte wizualnie prawdziwe przyciski, np. `Szkielet łucznik, 6 pól, 65%`. Arkusze trzymają fokus i oddają go temu, co je otworzyło. Gdy przycisk z fokusem znika, fokus zostaje w tym samym obszarze (na karcie próby na niej samej), a z pustego schodzi na pasek. Płótno ma `aria-hidden`.
+- Kolejność fokusu: miejsce, narzędzia, inicjatywa, plansza, lista celów, karta próby, pasek. Lista celów to ukryte wizualnie prawdziwe przyciski, np. `Szkielet łucznik, 6 pól, 65%`. Arkusze trzymają fokus i oddają go temu, co je otworzyło. Gdy przycisk z fokusem znika, fokus zostaje w tym samym obszarze (na karcie próby na niej samej), a z pustego schodzi na pasek. Płótno ma `aria-hidden`.
+- **`Plansza`** to osobne miejsce fokusu (`role="application"`, opis `Strzałki wybierają pole, Enter idzie albo działa.`). Prowadzi do niego `Tab` i każda strzałka naciśnięta poza kartą, arkuszem i rozmową, więc następny `Enter` dotyczy pola, a nie przycisku, na którym fokus stał wcześniej. Na karcie strzałki ją przewijają. Czytnik słyszy pole: jak daleko leży od działającego, co na nim jest i co zrobi `Enter`, np. `3 w prawo, 1 w górę. Krata. Enter: Otwórz zamek: Krata, 80%.`, a gdy nic, to powód z rdzenia. Mysz i dotyk tego nie mówią.
 - Dziennik to `role="log"`, wskazówka i zmiana tury `role="status"`. Pilny jest tylko komunikat `Utracono połączenie. Łączę ponownie…`.
 - `prefers-reduced-motion` i `Mniej ruchu`: kamera przeskakuje, płomienie stoją, kość nie wiruje.
 - Skala tekstu 100, 125 i 150%. Strona pozwala na przybliżanie. Przy 150% nic nie jest ucięte.
 - Strona, wynik, stan wroga i światło mają zawsze kształt albo słowo oprócz barwy.
 - `Dostępność`: rozmiar tekstu, mniej ruchu, wysoki kontrast, `Dymki czekają na kliknięcie`, tempo animacji 1× lub 2×, głośność.
 - `Wyzwanie` stoi osobno: `Opowieść` (wrogowie popełniają błędy, dwie iskry więcej), `Wyprawa`, `Próba` (wrogowie współpracują, nocleg leczy jedną ranę).
-- `Stół`: każdy bohater i wrogowie mają przełącznik `Ty` / `Agent`, a wrogowie także `Bot`. Sekcja jest tylko przy stole w trwającej grze z serwerem.
+- `Stół`: każdy bohater ma przełącznik `Ty` / `Agent`, a wrogowie `Agent` / `Bot`; człowiek nimi nie gra. Sekcja jest tylko przy stole w trwającej grze z serwerem.
 
 ## 10. Pozostałe napisy
 
@@ -159,6 +160,7 @@ Klik albo dotyk: patrz karta próby. Poza walką dotknięcie posadzki od razu pr
 - **Arkusze:** `Wróć`, `Zamknij`, `Wyjdź do początku`, `zrobione` przy spełnionym celu, `Bran pamięta`.
 - **Ustawienia:** `Rozmiar tekstu`, `Tempo animacji`, `Głośność`, `Wrogowie`.
 - **Wczytywanie:** `Wczytuję grę…`, `Siadam do stołu…`, a po błędzie `Spróbuj ponownie` i jedno zdanie: `Ta przeglądarka nie obsługuje WebGL2, a bez niego nie da się narysować krypty.`, `Nie udało się wczytać gry. Sprawdź połączenie i spróbuj ponownie.` albo `Gra się zatrzymała. Po ponownym wczytaniu wrócisz do ostatniego ruchu.`
+- **Plansza dla czytnika:** `To samo pole`, `2 w lewo, 1 w dół`, `Enter: idź tutaj.`, `Enter: rzuć kamyk.`, `Enter: prowadzi Ilsa.`, a przy celu jego nazwa z listy celów.
 - **Bez serwera:** `Nie udało się wczytać misji.`
 
 ## 11. Kontrola przed oddaniem

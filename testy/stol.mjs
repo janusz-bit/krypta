@@ -16,6 +16,8 @@ export const MISSION = 'misja-probna';
 /// Buduje serwer i grę z misją próbną; `ready` to gotowe już dist/.
 export async function prepare(ready) {
   cpSync(join(repo, 'testy/misja'), join(root, 'scenarios'), { recursive: true });
+  // Prawdziwa krótka misja, którą da się wygrać w parę minut.
+  cpSync(join(repo, 'scenarios/krypta-strozow.json'), join(root, 'scenarios/krypta-strozow.json'));
   if (ready) cpSync(ready, join(root, 'dist'), { recursive: true });
   else execFileSync(join(repo, 'build-gry.sh'), [join(root, 'scenarios'), join(root, 'dist')], { stdio: 'inherit' });
   execFileSync('blood', ['build', 'krypta.server.main', '-o', binary], { cwd: repo, stdio: ['ignore', 'ignore', 'inherit'] });

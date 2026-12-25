@@ -488,6 +488,153 @@ step('fokus oddany przyciskowi, który jest już niedostępny, nie zatrzymuje gr
   await p.close();
 });
 
+/// Cała krótka misja z kampanii samą klawiaturą, tak jak gra ktoś bez myszy: Tab i strzałki na zmianę. Test tylko
+/// czyta stronę, niczego na niej nie woła. Po klęsce próbuje jeszcze raz, bo o wyniku decydują też kości.
+step('„Krypta stróżów” wygrana samą klawiaturą', async browser => {
+  const p = await browser.page(SMALL);
+  await fix(p, 3);
+  await open(p, table());
+  const pressed = async (id, what, code) => { await tabTo(p, id); await p.key('Enter'); await p.wait(what, code, 60000); };
+  await pressed('start-missions', 'misje', "!!document.getElementById('mission-krypta-strozow')");
+  await pressed('mission-krypta-strozow', 'stół', "!!document.getElementById('act-torch')");
+  await idle(p);
+  const over = async () => await mode(p) === 'over';
+  const focused = () => p.run('document.activeElement?.id');
+  /// Najpierw Tab na jakiś przycisk, potem strzałki: fokus ma wrócić na planszę, a Enter dotyczyć pola.
+  const walk = async (x, y) => {
+    await p.key('Tab');
+    await p.key('Tab');
+    await p.key('ArrowLeft');
+    assert.equal(await focused(), 'board');
+    await walkTo(p, x, y);
+  };
+  const wounded = () => p.run("[...document.querySelectorAll('#labels .hp, #labels > *')].some(e => { const m = /(\\d+)\\/(\\d+)/.exec(e.textContent); return m && !e.classList.contains('foe') && +m[1] < 0.6 * m[2]; })");
+  const rooms = [[5, 9], [7, 9], [8, 9], [9, 8], [11, 7], [11, 6], [11, 5], [11, 4], [9, 3], [7, 3], [6, 3], [4, 3], [3, 2], [4, 5], [4, 7], [7, 9], [9, 9], [12, 8], [11, 6], [11, 3], [12, 2]];
+  for (let game = 0; game < 5; game++) {
+    await tabTo(p, 'act-torch');
+    await p.key('Enter');
+    await idle(p);
+    let next = 0;
+    await until('koniec opowieści', async () => {
+      if (await over()) return true;
+      await idle(p);
+      if (await mode(p) === 'battle') {
+        const foe = await target(p, 'aim-attack');
+        if (foe && !await p.run(`/zapali|Skrzynie|Oliwa/.test(document.getElementById(${JSON.stringify(foe)}).textContent)`)) {
+          await tabTo(p, foe);
+          await p.key('Enter');
+          if (await p.wait('karta ciosu', "document.activeElement?.id === 'card-roll'", 10000).catch(() => false)) await p.key('Enter');
+          await idle(p);
+        }
+        if (await mode(p) === 'battle' && await has(p, 'act-end')) { await tabTo(p, 'act-end'); await p.key('Enter'); }
+        return false;
+      }
+      if (await wounded() && await p.run("!!document.querySelector('#act-rest[data-do]')")) { await tabTo(p, 'act-rest'); await p.key('Enter'); return false; }
+      assert.ok(next < 3 * rooms.length, 'stróże są gdzieś w krypcie');
+      await walk(...rooms[next++ % rooms.length]);
+      return false;
+    }, 600000);
+    if (/Zwycięstwo/.test(await p.text('cover'))) break;
+    assert.ok(game < 4, 'pięć klęsk z rzędu');
+    await pressed('end-again', 'nowa gra', "!!document.getElementById('act-torch')");
+    await idle(p);
+  }
+  clean(p);
+  await p.close();
+});
+
+step('dźwięk, który nie rusza, nie zatrzymuje gry', async browser => {
+  await tool('start_mission', { id: MISSION, seed: 5 });
+  for (const broken of [
+    'window.AudioContext = class { constructor() { throw new DOMException("zablokowany"); } };',
+    'window.Worker = class { constructor() { throw new Error("brak workerów"); } };',
+    'window.AudioBufferSourceNode = class { constructor() { throw new Error("zły bufor"); } };',
+    'AudioContext.prototype.suspend = AudioContext.prototype.resume = () => Promise.reject(new Error("nie teraz"));',
+  ]) {
+    const p = await browser.page(SMALL);
+    await p.send('Page.addScriptToEvaluateOnNewDocument', { source: broken });
+    await open(p, table());
+    await p.press('start-continue');
+    await p.wait('stół', "!!document.getElementById('act-torch')", 60000);
+    await p.press('act-torch');
+    await idle(p);
+    assert.equal(await p.run("'error' in document.getElementById('loading').dataset"), false, broken);
+    // Błąd dźwięku to najwyżej jedno ostrzeżenie.
+    assert.ok(p.errors.length <= 1 && p.errors.every(text => text.startsWith('Gra bez dźwięku')), p.errors.join('\n'));
+    await p.close();
+  }
+});
+
+step('plik figurki, którego nie ma, nie zasypuje serwera ani nie zatrzymuje gry', async browser => {
+  await tool('start_mission', { id: MISSION, seed: 5 });
+  const p = await browser.page(SMALL);
+  await p.send('Page.addScriptToEvaluateOnNewDocument', { source: `window.asked = 0; const real = fetch; window.fetch = (url, ...rest) => {
+    if (!String(url).includes('skeleton_mage.kmod')) return real(url, ...rest); asked++; return Promise.resolve(new Response('', { status: 404 })); };` });
+  await open(p, table());
+  await p.press('start-continue');
+  await p.wait('stół', "!!document.getElementById('act-torch')", 60000);
+  await p.wait('druga próba', 'asked === 2', 60000);
+  // Klatek było już dużo, a następna próba czeka dwa razy dłużej.
+  for (let i = 0; i < 20; i++) await frames(p);
+  assert.ok(await p.run('asked <= 3'));
+  await p.press('act-torch');
+  await idle(p);
+  clean(p);
+  await p.close();
+});
+
+step('przestawiony przycisk nie gubi fokusu', async browser => {
+  await tool('start_mission', { id: MISSION, seed: 5 });
+  const p = await browser.page(SMALL);
+  await open(p, table());
+  await p.press('start-continue');
+  await p.wait('stół', "!!document.getElementById('act-torch')", 60000);
+  await idle(p);
+  // Lista celów idzie od najbliższego, więc cudzy marsz zmienia jej kolejność.
+  const list = () => p.run("[...document.querySelectorAll('#targets button')].map(b => b.id)");
+  let swaps = 0;
+  for (const to of [[5, 5], [2, 1], [5, 2], [1, 5]]) {
+    const before = await list(), id = before.at(-1);
+    await tabTo(p, id);
+    await tool('act', { action: { type: 'march', unit: 'bran', to } });
+    await idle(p);
+    const after = await list();
+    if (!after.includes(id)) continue;
+    if (after.indexOf(id) !== before.indexOf(id)) swaps++;
+    assert.equal(await p.run('document.activeElement.id'), id);
+  }
+  assert.ok(swaps, 'cel z fokusem zmienił miejsce na liście');
+  clean(p);
+  await p.close();
+});
+
+step('po awarii strona zamyka kanał i dźwięk, a wczytanie bez pliku ma własny komunikat', async browser => {
+  await tool('start_mission', { id: MISSION, seed: 5 });
+  const p = await browser.page(SMALL);
+  await p.send('Page.addScriptToEvaluateOnNewDocument', { source: `window.alive = [];
+    const Source = EventSource; window.EventSource = class extends Source { constructor(url) { super(url); alive.push(() => this.readyState !== Source.CLOSED && 'kanał'); } };
+    const Context = AudioContext; window.AudioContext = class extends Context { constructor(...a) { super(...a); alive.push(() => this.state !== 'closed' && 'dźwięk'); } };
+    const Thread = Worker; window.Worker = class extends Thread { constructor(...a) { super(...a); this.on = true; alive.push(() => this.on && 'worker'); } terminate() { this.on = false; super.terminate(); } };` });
+  await open(p, table());
+  await p.press('start-continue');
+  await p.wait('stół', "!!document.getElementById('act-torch')", 60000);
+  await p.press('act-torch');
+  await idle(p);
+  assert.deepEqual(await p.run('alive.map(f => f())'), ['kanał', 'dźwięk', 'worker']);
+  await p.run("WebGL2RenderingContext.prototype.drawElementsInstanced = WebGL2RenderingContext.prototype.drawArraysInstanced = WebGL2RenderingContext.prototype.drawElements = WebGL2RenderingContext.prototype.drawArrays = () => { throw new Error('awaria'); }");
+  await p.wait('komunikat o awarii', "document.getElementById('status').textContent.startsWith('Gra się zatrzymała')", 60000);
+  await p.wait('wszystko zamknięte', 'alive.every(f => !f())', 60000);
+  await p.close();
+  // Serwer, który przyjął połączenie i milczy: gra przechodzi w lokalną i nie zostawia wiszącej prośby.
+  const q = await browser.page(SMALL);
+  await q.send('Page.addScriptToEvaluateOnNewDocument', { source: `const real = fetch; window.fetch = (url, options) => url === './events'
+    ? new Promise((_, no) => options.signal.addEventListener('abort', () => { window.cut = true; no(options.signal.reason); })) : real(url, options);` });
+  await open(q, table());
+  assert.equal(await q.run('window.cut'), true);
+  clean(q);
+  await q.close();
+});
+
 step('błąd startu mówi, co się stało', async browser => {
   const p = await browser.page(SMALL);
   await p.send('Page.addScriptToEvaluateOnNewDocument', { source: 'HTMLCanvasElement.prototype.getContext = () => null;' });
@@ -498,7 +645,7 @@ step('błąd startu mówi, co się stało', async browser => {
   await q.send('Network.setBlockedURLs', { urls: ['*rogue.kmod*'] });
   await q.open(table());
   await q.wait('komunikat o wczytaniu', "document.getElementById('loading').dataset.error === ''", 60000);
-  assert.match(await q.text('status'), /Gra się zatrzymała|Nie udało się wczytać/);
+  assert.match(await q.text('status'), /^Nie udało się wczytać gry\. Sprawdź połączenie/);
   assert.ok(await q.spot('retry'));
   await q.close();
 });

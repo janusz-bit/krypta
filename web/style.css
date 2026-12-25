@@ -196,6 +196,10 @@ body[data-ready] #loading { opacity: 0; visibility: hidden; pointer-events: none
 #hud > #labels, #hud > #floats, #hud > #foot, #hud > #camp { pointer-events: none; }
 /* Między wnękami kaplicy widać planszę i da się na niej coś wskazać. */
 #camp .alcove, .camp-foot .btn { pointer-events: auto; }
+/* Plansza przyjmuje fokus, ale nie wskaźnik: ten należy do płótna pod spodem. */
+#hud > #board { position: absolute; inset: 0; display: none; pointer-events: none; }
+html:is([data-mode='explore'], [data-mode='battle'], [data-mode='camp']) #hud > #board { display: block; }
+#board:focus-visible { outline-offset: -4px; }
 #alert, #place, #tools, #order, #camp, #foot { position: relative; z-index: 1; }
 /* Pilny komunikat stoi ponad wszystkim, a okładka i arkusz zaczynają się pod nim, więc niczego im nie zasłania. */
 #hud > #alert { z-index: 7; }
@@ -623,21 +627,21 @@ html[data-sheet='talent'] :is(#place, #tools, #order, #labels, #camp, #foot), ht
   html[data-mode='talk'] #foot { padding-right: calc(30rem + 1rem); }
 }
 
-/* Wynik niczego nie pyta, więc nie zastępuje rozmowy, która zaczęła się po rzucie: staje nad nią albo obok niej. */
-@container (max-width: 35.99rem) or ((max-width: 53.74rem) and (min-height: 30.01rem)) {
-  html[data-card='result'][data-mode='talk'] #hud { grid-template-rows: auto auto auto minmax(min-content, 1fr) minmax(0, auto); }
-  html[data-card='result'][data-mode='talk'] #foot { grid-area: mid; justify-content: flex-end; margin-bottom: 0.5rem; }
-  html[data-card='result'][data-mode='talk'] #talk { grid-area: foot; position: relative; min-height: 0; max-height: none; }
+/* Tylko pytanie o rzut zastępuje rozmowę. Wynik i wskazówka stoją nad nią, każde w swoim miejscu, więc niczego nie zakrywa. */
+@container (max-width: 53.74rem) {
+  html[data-mode='talk']:not([data-card='']) #hud { grid-template-rows: auto auto auto minmax(min-content, 1fr) minmax(0, auto); }
+  html[data-mode='talk']:not([data-card='']) #foot { grid-area: mid; justify-content: flex-end; margin-bottom: 0.5rem; }
+  html[data-mode='talk']:not([data-card='']) #talk { grid-area: foot; position: relative; min-height: 55cqh; max-height: none; }
+  html[data-mode='talk'][data-card='result'] #talk { min-height: 0; }
 }
 /* Telefon poziomo: kwestie z lewej, odpowiedzi z prawej, żeby długa kwestia nie zepchnęła ich pod ekran. */
 @container (min-width: 36rem) and (max-width: 53.74rem) and (max-height: 30rem) {
-  html:not([data-card]) #talk { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto auto 1fr; gap: 0.75rem 1.25rem; }
-  html:not([data-card]) .choices { grid-area: 1 / 2 / 4 / 3; align-content: start; }
-}
-/* Telefon poziomo: na wynik nad rozmową brakuje wysokości, więc dzielą się szerokością. */
-@container (min-width: 36rem) and (max-width: 53.74rem) and (max-height: 30rem) {
-  html[data-card='result'][data-mode='talk'] #foot { padding-right: calc(50% + 0.5rem); }
-  html[data-card='result'][data-mode='talk'] #talk { left: 50%; border-left: var(--line) solid var(--seam); border-radius: var(--r) 0 0 0; }
+  html[data-mode='talk']:not([data-card='']) #hud { grid-template-rows: auto auto minmax(min-content, 1fr) minmax(0, auto); }
+  html[data-mode='talk']:not([data-card]) #talk { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto auto 1fr; gap: 0.75rem 1.25rem; min-height: 0; }
+  html[data-mode='talk']:not([data-card]) .choices { grid-area: 1 / 2 / 4 / 3; align-content: start; }
+  /* Na wynik nad rozmową brakuje wysokości, więc dzielą się szerokością. */
+  html[data-mode='talk'][data-card='result'] #foot { grid-area: foot; margin-bottom: var(--bottom); padding-right: calc(50% + 0.5rem); }
+  html[data-mode='talk'][data-card='result'] #talk { grid-area: 3 / 1 / -1 / -1; position: absolute; left: 50%; border-left: var(--line) solid var(--seam); border-radius: var(--r) 0 0 0; max-height: calc(100% - 0.5rem); min-height: 60%; }
 }
 @container (min-width: 53.75rem) and (max-width: 63.99rem) {
   html[data-card='result'][data-mode='talk'] #foot { grid-template-columns: minmax(0, 1fr); padding-right: calc(30rem + 1rem); }
@@ -648,6 +652,13 @@ html[data-sheet='talent'] :is(#place, #tools, #order, #labels, #camp, #foot), ht
 
 @container (min-width: 36rem) and (max-width: 53.74rem) {
   #card { align-self: flex-end; max-width: 26rem; }
+}
+
+/* Telefon poziomo: karta jest szersza i układa się w dwie kolumny, żeby decyzja mieściła się bez przewijania. */
+@container (min-width: 36rem) and (max-width: 53.74rem) and (max-height: 30rem) {
+  #card { max-width: none; }
+  .card { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 0.25rem 0.75rem; padding: 0.5rem 0.75rem; }
+  .card > :is(.card-head, .scale, .card-go, .result) { grid-column: 1 / -1; }
 }
 
 /* ---------- telefon poziomo: pasek w jednym rzędzie, bo wysokości jest mało ---------- */
@@ -726,6 +737,23 @@ html[data-sheet='talent'] :is(#place, #tools, #order, #labels, #camp, #foot), ht
   .card-go { grid-template-columns: minmax(0, 1fr); }
   .seg-group { flex-wrap: wrap; gap: 0.25rem; }
   .seg-group .btn, .seg-group .btn:first-child, .seg-group .btn:last-child { margin-left: 0; border-radius: var(--r); }
+}
+
+/* ---------- koniec tury bierze resztę ostatniego rzędu, więc nie stoi sam przy krawędzi ---------- */
+
+@container (min-width: 21.01rem) and (max-width: 53.74rem) and (min-height: 30.01rem) {
+  #act-end:nth-child(4n + 1) { grid-column: span 4; }
+  #act-end:nth-child(4n + 2) { grid-column: span 3; }
+  #act-end:nth-child(4n + 3) { grid-column: span 2; }
+}
+@container (min-width: 17.51rem) and (max-width: 21rem) {
+  #act-end:nth-child(3n + 1) { grid-column: span 3; }
+  #act-end:nth-child(3n + 2) { grid-column: span 2; }
+}
+@container (max-width: 17.5rem) { #act-end:nth-child(2n + 1) { grid-column: span 2; } }
+@container (min-width: 36rem) and (max-width: 53.74rem) and (max-height: 30rem) {
+  .acts:has(> .act:nth-child(7)) #act-end:nth-child(5n + 4) { grid-column: span 2; }
+  .acts:has(> .act:nth-child(7)) #act-end:nth-child(5n + 3) { grid-column: span 3; }
 }
 
 /* ---------- mniej ruchu ---------- */

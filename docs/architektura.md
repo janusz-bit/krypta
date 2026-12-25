@@ -122,15 +122,17 @@ Nowy wariant bez komentarza wywraca test. Do przewodnika i schematów trafia bez
 - Kwestia czeka na przeczytanie tylko wtedy, gdy po niej w tej samej komendzie coś się jeszcze dzieje na planszy. Dymek z końca komendy nie wstrzymuje gracza. Kwestie trwającej rozmowy stoją na jej ekranie, a po ostatniej odpowiedzi w dymku.
 - Kość własnej próby toczy się na karcie 0,7 s, zanim widać skutek; cudza nie czeka.
 
-**Kamera** idzie za tym, kto działa. Przesunięcie przez gracza wyłącza to do następnej tury albo zmiany prowadzącego lub miejsca. Zasłony odsuwają środek obrazu, ale karta spod myszy nie: cel uciekłby spod kursora.
+**Kamera** idzie za tym, kto działa, a po wczytaniu całego stołu staje na drużynie w każdym trybie. Przesunięcie przez gracza wyłącza to do następnej tury albo zmiany prowadzącego lub miejsca. Zasłony odsuwają środek obrazu, ale karta spod myszy nie: cel uciekłby spod kursora.
 
-**Połączenie** (`client/wire.blood`). Kanał nieotwarty przy starcie (odmowa albo 8 s ciszy) to gra lokalna do końca wizyty; później to zerwanie i próba co 1,5 s. Powitanie, które nie skończy się w 15 s, i prośba bez odpowiedzi przez 15 s to też zerwanie. Zły skrót, przeskok wersji i nieczytelna wiadomość łączą od nowa. Po powrocie z tą samą wersją i skrótem odtwarzanie idzie dalej, a stół dostaje `Table { full: true }` i `Restored`, gdy się skończy.
+**Połączenie** (`client/wire.blood`). Kanał nieotwarty przy starcie (odmowa albo 8 s ciszy) to gra lokalna do końca wizyty; później to zerwanie i próba co 1,5 s. Powitanie, które nie skończy się w 15 s, i prośba bez odpowiedzi przez 15 s to też zerwanie; spóźniona wiadomość o prośbie, na którą nikt nie czeka, nic nie znaczy. Zły skrót, przeskok wersji i nieczytelna wiadomość łączą od nowa. Po powrocie z tą samą wersją i skrótem odtwarzanie idzie dalej, a stół dostaje `Table { full: true }` i `Restored`, gdy się skończy.
 
 **Bez serwera** pod adresem `events` leży zwykły plik, więc strona poznaje to bez błędu w konsoli. Zapis (`krypta.core.Session`) idzie do `localStorage` po każdej komendzie. Na czas jego wczytywania staje tam znacznik próby: gdyby zapis przerwał program, następnym razem jest odkładany, tak samo jak zapis nieczytelny albo z innym skrótem.
 
-**Strona.** Moduł zmienia ją raz na klatkę: najpierw znaczniki, potem obszary o nowej treści, na końcu fokus. `data-busy` znaczy prośbę w drodze, a `data-moving`, że coś się jeszcze odtwarza albo jedzie kamera; po nich testy poznają spokój. Kliknięcie liczy się, gdy wskaźnik zaczął się i skończył na tym samym przycisku. Eksporty `app_*` są takie jak w `stage/preview/app.blood`; doszły `app_tell` (wszystko, co strona mówi tekstem) i `app_render` (dźwięk w Web Workerze).
+**Strona.** Moduł zmienia ją raz na klatkę: najpierw znaczniki, potem obszary o nowej treści, na końcu fokus. `data-busy` znaczy prośbę w drodze, a `data-moving`, że coś się jeszcze odtwarza albo jedzie kamera; po nich testy poznają spokój. Gdy moduł w swojej klatce przenosi fokus, strona nie woła go z powrotem (`memory.running`). Kliknięcie liczy się, gdy wskaźnik zaczął się i skończył na tym samym przycisku. Eksporty `app_*` są takie jak w `stage/preview/app.blood`; doszły `app_tell` (wszystko, co strona mówi tekstem) i `app_render` (dźwięk w Web Workerze).
 
-**Budowanie.** `./build-gry.sh [SCENARIUSZE] [KATALOG]` składa `dist/` w powłoce Nix. Moduł, skrypt i styl mają w nazwie skrót treści. Scenariusz z błędem zatrzymuje budowanie, bo karta bez serwera sama ich nie sprawdza.
+**Błędy, które nie zatrzymują gry.** Dźwięk, którego nie da się uruchomić, to cisza i jedno ostrzeżenie w konsoli. O model, którego nie da się pobrać, gra pyta 5 razy, po 2, 4, 8 i 16 s, i idzie bez tej figurki. Po błędzie, który ją zatrzymuje, strona zamyka kanał, worker i dźwięk, a komunikat mówi, czy zawiodło wczytywanie, czy gra.
+
+**Budowanie.** `./build-gry.sh [SCENARIUSZE] [KATALOG]` składa `dist/` w powłoce Nix. Bez potrzebnych narzędzi mówi, czego brakuje, a poprzednie `dist/` podmienia dopiero po udanym budowaniu. Moduł, skrypt i styl mają w nazwie skrót treści. Scenariusz z błędem zatrzymuje budowanie, bo karta bez serwera sama ich nie sprawdza.
 
 ## Stół i klient
 
@@ -196,7 +198,7 @@ Zasady, poziomy i to, co musi być sprawdzone w każdym pakiecie, są w [testy.m
 - **Zgodność:** ta sama lista komend w natywnym programie i w WASM daje ten sam skrót.
 - **Obraz i pasek:** zapis wywołań GPU, HTML z widoku, zrzuty w Chromium.
 - **Klient:** losowe gry na `testy/wszystko.json` (opowieść z każdym skutkiem) sprawdzają, że same zdarzenia prowadzą obraz do stanu po komendzie; kanał przechodzi wszystkie kolejności pięciu zdarzeń.
-- **Gra w Chromium:** `node testy/gra.mjs` (z serwerem, bez niego, zerwania, agent, dwie karty), `node testy/zgodnosc.mjs dist` (50 nagranych gier w WASM), `node testy/ekrany.mjs KATALOG` (zrzuty w pięciu rozmiarach). Czekają na stan strony, nigdy na upływ czasu.
+- **Gra w Chromium:** `node testy/gra.mjs` (z serwerem, bez niego, zerwania, agent, dwie karty), `node testy/zgodnosc.mjs dist` (50 nagranych gier w WASM), `node testy/ekrany.mjs [KATALOG]` (każdy ekran w pięciu rozmiarach: każdy widoczny przycisk dostaje dotknięcie w swoim środku, obszary na siebie nie nachodzą, karta próby mieści się bez przewijania, a słowa nie łamią się bez łącznika; do katalogu trafiają zrzuty). `node testy/budowanie.mjs` pilnuje, że nieudane budowanie mówi dlaczego i nie rusza poprzedniego `dist/`. Czekają na stan strony, nigdy na upływ czasu.
 - **Serwer:** prawdziwy reaktor `pkg/http` z siecią, dyskiem i zegarem w pamięci, a na prawdziwym gnieździe `node testy/mcp.mjs`.
 - **Scenariusz:** `blood run --release krypta.tools.scenario.main -- PLIK [--gry N] [--ziarno N] [--wyzwanie story|journey|trial]` drukuje uwagi, wynik przejść z `tests/<id>.json` obok pliku i raport, a z `--zagraj ZIARNO` przebieg jednej gry. `--napraw` szuka zepsutym przejściom innych ziaren. Kod wyjścia 1 to błędy i zepsute przejście, 2 gry, które utknęły albo się zapętliły.
 - **Całość:** Chromium bez okna przechodzi pierwszą scenę na zbudowanym `dist/`, z serwerem i bez.

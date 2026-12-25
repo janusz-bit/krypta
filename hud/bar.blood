@@ -5,13 +5,23 @@ priv fn armed(play: krypta.desk.Play, a: krypta.core.Action) -> bool {
     if play.tool is .Some(tool) { krypta.desk.fits(tool, a) } else { false }
 }
 
+/// Gdzie wolno złamać słowo, które nie mieści się na wąskim przycisku. Przeglądarki nie znają polskiego dzielenia
+/// i łamią je w dowolnym miejscu bez łącznika. Krótszym słowom miejsca wystarcza, bo duży tekst ma mniej kolumn.
+const BREAKS: [(str, str); 3] = [("Roztrzaskanie", "Roztrza\u{ad}skanie"), ("Odepchnij", "Ode\u{ad}pchnij"), ("Pochodnia", "Pochod\u{ad}nia")]
+
+priv fn soft(label: str) -> str {
+    let out = label.clone()
+    for (word, parts) in BREAKS { out = out.replace(word, parts) }
+    out
+}
+
 /// Przycisk czynności: napis, ikona, cena i stan. Miejsce, decyzję i powód liczy stół.
 priv fn act(v: krypta.core.View, u: krypta.core.UnitView, l: krypta.core.Legal, play: krypta.desk.Play, d: krypta.core.Deed, item: krypta.desk.Item) -> Button {
     let id = "act-${slug(item.key)}"
     let why = item.why.clone()
     let decision = item.decision.clone()
     let pressed: Option<bool> = .Some(armed(play, d.action))
-    match d.action {
+    let b = match d.action {
         .Attack { unit, attack, .. } => Button {
             id, label: attack_name(v, unit, attack), decision, class: "btn act", icon: attack.clone(), why, state: pressed
         }
@@ -34,6 +44,8 @@ priv fn act(v: krypta.core.View, u: krypta.core.UnitView, l: krypta.core.Legal, 
         .Rest { .. } => Button { id, label: "Postój", decision, class: "btn act", icon: "short_rest", note: d.price.clone(), why }
         _ => Button { id, label: "Zakończ turę", decision, class: "btn act", icon: "end_turn", why }
     }
+    b.label = soft(b.label)
+    b
 }
 
 priv fn form(mut h: Html, play: krypta.desk.Play, item: krypta.desk.Item) {
