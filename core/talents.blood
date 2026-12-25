@@ -238,8 +238,6 @@ pub fn intent(w: World, s: State, foe: u64) -> str {
     if p.state.current() != .Some(foe) {
         refresh(mut p, foe)
         p.state.units[foe].action = true
-        // Zapowiedź spadnie na początku tury i zablokuje następną.
-        if p.state.units[foe].threat is .Some(t) && !t.tiles.is_empty() { p.state.units[foe].threat = .Some(Threat { name: COLD_NAME, tiles: [], dice: COLD_DICE }) }
     }
     for _ in 0..INTENT_STEPS {
         let before = p.state.units[foe].clone()
