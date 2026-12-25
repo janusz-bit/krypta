@@ -26,6 +26,8 @@ priv struct Outlook {
     facts: Vec<Range> = []
     /// Decyzje, które bohater może zapamiętać: kto, czy uszanowana i treść.
     memories: Vec<(str, bool, str)> = []
+    /// Cele, które mogą się spełnić. Rosną razem z resztą, więc cele, które czekają na siebie nawzajem, nigdy tu nie trafią.
+    done: Vec<str> = []
     /// Rzeczy każdego miejsca.
     stock: Vec<Vec<PropSpec>>
 }
@@ -59,13 +61,14 @@ priv fn Outlook.of(sc: Scenario, stock: Vec<Vec<PropSpec>>) -> Outlook {
             o.fired[i] = (called || o.obstacle_to(sc, sc.scenes[i].on).is_empty()) && sc.scenes[i].needs.all({ c => o.possible(sc, c) })
         }
         o.gather_live(sc)
+        for g in o.goals(sc) { if !o.done.contains(g.id) && o.reachable_goal(sc, g) { o.done.push(g.id.clone()) } }
         if o.size() == before { break }
     }
     o
 }
 
 priv fn Outlook.size(o: Outlook) -> u64 {
-    let n = o.doors.len() + o.live.len() + o.memories.len() + o.fired.count { on => on }
+    let n = o.doors.len() + o.done.len() + o.live.len() + o.memories.len() + o.fired.count { on => on }
     for g in o.ground { n += g.count { on => on } }
     for list in o.nodes { n += list.count { on => on } }
     for f in o.facts { n += f.set.len() + f.high.to_u64() + (-f.low).to_u64() }
@@ -84,8 +87,9 @@ priv fn Outlook.wits(o: Outlook, sc: Scenario) -> i32 {
 
 priv fn Outlook.joins(o: Outlook, h: HeroSpec) -> bool { h.present || o.live.any({ x => x.effect is .Join(hero) && hero == h.id }) }
 
-/// Czy drużyna może się o rzeczy dowiedzieć.
+/// Czy drużyna może się o rzeczy dowiedzieć. Otwarte drzwi odkrywa każdy, kto zobaczy przejście.
 priv fn Outlook.finds(o: Outlook, sc: Scenario, t: PropSpec) -> bool {
+    if t.kind == .Door && o.live.any({ x => x.effect is .Open { prop, open } && open && prop == t.id }) { return true }
     t.hidden <= 0 || 10 + o.wits(sc) >= t.hidden || o.live.any({ x => x.effect is .Reveal(prop) && prop == t.id })
 }
 
@@ -159,11 +163,14 @@ priv fn Outlook.enter(mut o: Outlook, sc: Scenario, place: str, entry: str) {
     }
 }
 
+/// Czy da się użyć rzeczy: z sąsiedniego pola, a schodów w bezpiecznym miejscu skądkolwiek.
+priv fn Outlook.usable(o: Outlook, sc: Scenario, place: u64, t: PropSpec) -> bool { o.near(sc, place, t.at) || (t.kind == .Stairs && sc.places[place].safe && o.visited(place)) }
+
 /// Schody, do których da się dojść.
 priv fn Outlook.stairs(mut o: Outlook, sc: Scenario) {
     for i in 0..sc.places.len() {
         for t in sc.places[i].props {
-            if t.kind == .Stairs && o.near(sc, i, t.at) && o.finds(sc, t) { o.enter(sc, t.to, t.entry) }
+            if t.kind == .Stairs && o.usable(sc, i, t) && o.finds(sc, t) { o.enter(sc, t.to, t.entry) }
         }
     }
 }
@@ -272,17 +279,15 @@ priv fn Outlook.possible(o: Outlook, sc: Scenario, c: Cond) -> bool {
         .With(hero) => sc.heroes.any { h => h.id == hero && o.joins(h) }
         .Honoured { hero, times } => o.memories.count({ m => m.0 == hero && m.1 }).to_i32() >= times
         .Wronged { hero, times } => o.memories.count({ m => m.0 == hero && !m.1 }).to_i32() >= times
-        .GoalDone(goal) => o.goal_done(sc, goal)
+        .GoalDone(goal) => o.done.contains(goal)
         .At(place) => sc.places.find_index({ p => p.id == place }) is .Some(i) && o.visited(i)
         .Candles(at_least) => at_least <= sc.candles || o.live.any({ x => x.effect is .Supply { candles, .. } && candles > 0 })
     }
 }
 
-/// Czy cel może się spełnić, licząc cele dodane przez sceny.
-priv fn Outlook.goal_done(o: Outlook, sc: Scenario, id: str) -> bool {
-    if o.live.any({ x => x.effect is .FinishGoal(goal) && goal == id }) { return true }
-    for g in o.goals(sc) { if g.id == id { return !g.done.is_empty() && g.done.all({ c => !(c is .GoalDone(other) && other == id) && o.possible(sc, c) }) } }
-    false
+/// Czy cel spełni skutek albo to, co już jest możliwe.
+priv fn Outlook.reachable_goal(o: Outlook, sc: Scenario, g: Goal) -> bool {
+    o.live.any({ x => x.effect is .FinishGoal(goal) && goal == g.id }) || (!g.done.is_empty() && g.done.all({ c => o.possible(sc, c) }))
 }
 
 priv fn Outlook.goals(o: Outlook, sc: Scenario) -> Vec<Goal> {
@@ -310,7 +315,7 @@ priv fn Outlook.obstacle_to(o: Outlook, sc: Scenario, on: Moment) -> str {
         }
         .Use(prop) => {
             for i in 0..sc.places.len() {
-                for t in o.stock[i] { if t.id == prop && o.finds(sc, t) && o.near(sc, i, t.at) { return "" } }
+                for t in o.stock[i] { if t.id == prop && o.finds(sc, t) && o.usable(sc, i, t) { return "" } }
             }
             "do rzeczy `$prop` nie da się dojść"
         }
@@ -321,7 +326,7 @@ priv fn Outlook.obstacle_to(o: Outlook, sc: Scenario, on: Moment) -> str {
             for i in 0..sc.places.len() { if sc.places[i].safe && o.visited(i) { return "" } }
             "nocuje się tylko w bezpiecznym miejscu, a do żadnego nie da się trafić"
         }
-        .GoalDone(goal) => if o.goal_done(sc, goal) { "" } else { "celu `$goal` nie da się spełnić" }
+        .GoalDone(goal) => if o.done.contains(goal) { "" } else { "celu `$goal` nie da się spełnić" }
         .Clock(clock) => {
             let size: i32 = 0
             for c in sc.clocks { if c.id == clock { size = c.size } }
@@ -352,7 +357,7 @@ priv fn dead_places(sc: Scenario, o: Outlook, mut out: Vec<str>) {
         if !lost.is_empty() { out.push("$here: na ${if lost.len() == 1 { "pole" } else { "pola" }} ${spans(lost)} nie da się wejść. Zrób przejście albo zamień na ściany.") }
         for t in things {
             if !o.finds(sc, t) { out.push("$here: rzeczy `${t.id}` nikt nie zauważy: `hidden` ${t.hidden}, a najlepsza czujność daje ${10 + o.wits(sc)}. Zmniejsz próg albo dodaj skutek `reveal`.") }
-            else if !o.near(sc, i, t.at) { out.push("$here: do rzeczy `${t.id}` na polu ${t.at.label()} nie da się dojść.") }
+            else if !o.usable(sc, i, t) { out.push("$here: do rzeczy `${t.id}` na polu ${t.at.label()} nie da się dojść.") }
         }
         for u in place.units { if !o.near(sc, i, u.at) { out.push("$here: do istoty `${u.id}` na polu ${u.at.label()} nie da się dojść.") } }
         for z in place.zones { if o.room(sc, z.id) == 0 { out.push("$here: do strefy `${z.id}` nie da się dojść.") } }
@@ -434,7 +439,7 @@ priv fn endings(sc: Scenario, o: Outlook, mut out: Vec<str>) {
     for x in o.live { if x.effect is .Finish(ending) { reached.push(ending.clone()) } }
     let goals = o.goals(sc)
     for g in goals {
-        if o.goal_done(sc, g.id) || o.live.any({ x => x.effect is .DropGoal(goal) && goal == g.id }) { continue }
+        if o.done.contains(g.id) || o.live.any({ x => x.effect is .DropGoal(goal) && goal == g.id }) { continue }
         let why = if g.done.is_empty() { "nie ma warunków `done`, a żadna scena, która może ruszyć, nie ma dla niego `finish_goal`" } else {
             let bad = ""
             for c in g.done { if bad.is_empty() && !o.possible(sc, c) { bad = std.json.encode(c) } }
@@ -481,13 +486,14 @@ priv fn relentless(s: Scene) -> bool { s.again && s.needs.is_empty() && s.unless
 /// Sceny, które uruchamiają się nawzajem. Liczy tylko te bez warunków: reszta może się w porę zatrzymać,
 /// a jeśli nie, pokaże to symulacja.
 priv fn storms(sc: Scenario, stock: Vec<Vec<PropSpec>>, mut out: Vec<str>) {
-    let before = out.len()
-    let told: Vec<u64> = []
+    // Sceny, o których już mowa: ta, która do nich prowadzi, nie potrzebuje osobnej uwagi.
+    let told: Vec<bool> = [false for _ in sc.scenes]
+    let calls = [forced_calls(sc, s) for s in sc.scenes]
     for i in 0..sc.scenes.len() {
-        if told.contains(i) || !relentless(sc.scenes[i]) { continue }
-        let ring = circle_from(sc, [i])
+        if told[i] || !relentless(sc.scenes[i]) { continue }
+        let ring = way_back(sc, calls, i)
         if ring.is_empty() { continue }
-        for k in ring { told.push(k) }
+        for k in ring { told[k] = true }
         let names = ["`${sc.scenes[k].id}`" for k in ring]
         names.push("`${sc.scenes[i].id}`")
         out.push("Sceny wołają się w kółko przez `play`: ${std.text.join(names, " → ")}. Usuń jedno `play` albo `again`.")
@@ -495,32 +501,77 @@ priv fn storms(sc: Scenario, stock: Vec<Vec<PropSpec>>, mut out: Vec<str>) {
     for i in 0..sc.scenes.len() {
         for k in i..sc.scenes.len() {
             if sends(sc, i) is .Some(b) && sends(sc, k) is .Some(a) && sc.scenes[i].on == .Enter(a.clone()) && sc.scenes[k].on == .Enter(b.clone()) {
+                told[i] = true
+                told[k] = true
                 out.push(if i == k { "Scena `${sc.scenes[i].id}` przenosi drużynę w kółko do miejsca `$a`. Usuń `again` albo dodaj warunek." } else { "Sceny `${sc.scenes[i].id}` i `${sc.scenes[k].id}` przenoszą drużynę tam i z powrotem między `$a` i `$b`. Usuń `again` albo dodaj warunek." })
             }
         }
     }
-    if out.len() > before { return }
     for i in 0..sc.scenes.len() {
-        if !sc.scenes[i].effects.any({ e => e is .Play(_) | .Travel { .. } | .Tick { .. } }) { continue }
+        if told[i] || !sc.scenes[i].effects.any({ e => e is .Play(_) | .Travel { .. } | .Tick { .. } }) { continue }
         let storm = Storm { played: [false for _ in sc.scenes], clocks: [0 for _ in sc.clocks], place: (setting(sc, stock, sc.scenes[i].on) ?? 0) }
         storm.rage(sc, i)
         if storm.steps < MAX_SETTLE && storm.spent < MAX_SPENT { continue }
-        out.push("Scena `${sc.scenes[i].id}` uruchamia lawinę: w jednej czynności ponad $MAX_SPENT skutków albo $MAX_SETTLE kroków, a dalsze sceny milkną. Usuń `again` albo dodaj warunek.")
-        return
+        let known = false
+        for k in 0..told.len() { known = known || (told[k] && storm.played[k]) }
+        for k in 0..told.len() { told[k] = told[k] || storm.played[k] }
+        if !known { out.push("Scena `${sc.scenes[i].id}` uruchamia lawinę: w jednej czynności ponad $MAX_SPENT skutków albo $MAX_SETTLE kroków, a dalsze sceny milkną. Usuń `again` albo dodaj warunek.") }
     }
 }
 
-/// Droga po `play` od ostatniej ze scen z powrotem do pierwszej. Pusta, gdy jej nie ma.
-priv fn circle_from(sc: Scenario, trail: Vec<u64>) -> Vec<u64> {
-    for e in sc.scenes[trail[trail.len() - 1]].effects {
-        let .Play(id) = e else { continue }
-        let .Some(next) = sc.scenes.find_index({ s => s.id == id }) else { continue }
-        if next == trail[0] { return trail.clone() }
-        if trail.contains(next) || !relentless(sc.scenes[next]) || trail.len() >= MAX_NESTED { continue }
-        let longer = trail.clone()
-        longer.push(next)
-        let found = circle_from(sc, longer)
-        if !found.is_empty() { return found }
+/// Sceny, które ta zawoła na pewno: skutkami od razu albo w rozmowie, której nie da się poprowadzić inaczej.
+/// Tam, gdzie rozmowa się rozchodzi, liczy się tylko to, co stoi w każdym z wyników.
+priv fn forced_calls(sc: Scenario, scene: Scene) -> Vec<u64> {
+    let out = played_in(sc, scene.effects)
+    if scene.nodes.is_empty() { return out }
+    let seen = [false for _ in scene.nodes]
+    let k: u64 = 0
+    while !seen[k] {
+        seen[k] = true
+        let node = scene.nodes[k]
+        for i in played_in(sc, node.effects) { out.push(i) }
+        let next = node.next.clone()
+        if !node.choices.is_empty() {
+            // „Dalej” przy samych warunkowych odpowiedziach nic nie woła.
+            if goes_on(node) { return out }
+            let ways: Vec<Outcome> = []
+            for c in node.choices { ways.append_move(results(c)) }
+            for i in played_in(sc, ways[0].effects) { if ways.all({ o => played_in(sc, o.effects).contains(i) }) { out.push(i) } }
+            if ways.len() > 1 { return out }
+            next = ways[0].next.clone()
+        }
+        let .Some(to) = scene.nodes.find_index({ n => !next.is_empty() && n.id == next }) else { return out }
+        k = to
+    }
+    out
+}
+
+priv fn played_in(sc: Scenario, effects: Vec<Effect>) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for e in effects { if e is .Play(id) && sc.scenes.find_index({ s => s.id == id }) is .Some(i) && !out.contains(i) { out.push(i) } }
+    out
+}
+
+/// Najkrótsza droga po wywołaniach od sceny z powrotem do niej, razem z nią. Pusta, gdy jej nie ma. Każdą scenę
+/// odwiedza raz, więc gęsta sieć nie mnoży dróg.
+priv fn way_back(sc: Scenario, calls: Vec<Vec<u64>>, start: u64) -> Vec<u64> {
+    let from: Vec<Option<u64>> = [.None for _ in sc.scenes]
+    let queue: Vec<u64> = [start]
+    let next: u64 = 0
+    while next < queue.len() {
+        let i = queue[next]
+        next += 1
+        for k in calls[i] {
+            if k == start {
+                let out: Vec<u64> = [i]
+                while out[out.len() - 1] != start { out.push(from[out[out.len() - 1]] ?? start) }
+                out.reverse()
+                return out
+            }
+            if from[k] is .Some(_) || !relentless(sc.scenes[k]) { continue }
+            from[k] = .Some(i)
+            queue.push(k)
+        }
     }
     []
 }

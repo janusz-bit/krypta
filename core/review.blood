@@ -187,6 +187,7 @@ priv fn review_place(place: Place, mut out: Vec<str>) {
         let what = "$here, rzecz `${prop.id}`"
         within_range(mut out, what, "lock", prop.lock, 0, 30)
         within_range(mut out, what, "hidden", prop.hidden, 0, 30)
+        if prop.hidden > 0 && prop.kind is .Crates | .Barrel | .Oil | .Web | .Brazier { out.push("$what: pole `hidden` mają tylko drzwi, skrzynia, grobowiec, schody, dźwignia, ołtarz i inskrypcja. Usuń je.") }
     }
     if place.entries.is_empty() { out.push("$here nie ma żadnego wejścia (`entries`).") }
     for unit in place.units {
@@ -279,6 +280,8 @@ priv struct Names {
     scenes: Vec<str>
     endings: Vec<str>
     facts: Vec<str> = []
+    /// Sceny, które woła `play`.
+    called: Vec<str> = []
     /// Rzeczy każdego miejsca. Lista powstaje raz, bo pyta o nią prawie każdy skutek.
     stock: Vec<Vec<PropSpec>>
 }
@@ -301,6 +304,7 @@ priv fn Names.of(sc: Scenario) -> Names {
                     .Set { fact, .. } | .Add { fact, .. } => n.facts.push(fact.clone())
                     .Spawn { unit } => n.cast.push(unit.id.clone())
                     .AddGoal { goal } => n.goals.push(goal.id.clone())
+                    .Play(id) => n.called.push(id.clone())
                     _ => {}
                 }
             }
@@ -452,6 +456,8 @@ priv fn review_scene(sc: Scenario, n: Names, scene: Scene, mut out: Vec<str>) {
     }
     for part in passages(scene) { check_conds(mut out, part.name, n, part.conds) }
     let here = setting(sc, n.stock, scene.on)
+    // Scena wołana przez `play` działa tam, gdzie ją zawołano.
+    if n.called.contains(scene.id) { here = .None }
     check_effects(sc, n, scene.effects, name, mut here, mut out)
     // Rozmowa, która przenosi drużynę, może toczyć się dalej gdzie indziej.
     let roams = scene.nodes.any { x => x.effects.any { e => e is .Travel { .. } } || x.choices.any { c => outcomes(c).any { o => o.effects.any { e => e is .Travel { .. } } } } }
@@ -506,6 +512,7 @@ priv fn check_effects(sc: Scenario, n: Names, effects: Vec<Effect>, name: str, m
             .Remember { hero, .. } | .Join(hero) | .Leave(hero) => known_as(mut out, name, NO_HERO, hero, n.heroes)
             .Spawn(unit) => {
                 check_field(mut out, sc, here, name, "spawn", unit.at)
+                if n.heroes.contains(unit.id) || n.props.contains(unit.id) { out.push("$name: skutek `spawn` ma identyfikator `${unit.id}`, który nosi już ${if n.heroes.contains(unit.id) { "bohater" } else { "rzecz" }}. Podaj inny.") }
                 if !well_named(unit.id) { out.push("$name: identyfikator istoty `${unit.id}` jest zły. To 1-$MAX_NAME znaków: małe litery a-z, cyfry i myślniki.") }
                 if (unit.side ?? unit.kind.stats().side) == .Party { out.push("$name: skutek `spawn` daje istocie `${unit.id}` stronę drużyny, a należą do niej tylko bohaterowie z `heroes`. Podaj `side: others`.") }
             }

@@ -651,3 +651,107 @@ test "uwagi mówią o tym, co martwe, ale nie blokują gry" {
         s.goals.push(Goal { id: "reczny", text: "Czekajcie." })
     }
 }
+
+// --- Po recenzji ------------------------------------------------------------------
+
+/// Cele, z których każdy czeka na następny, a ostatni na pierwszy.
+priv fn ring_of_goals(n: u64) -> Vec<Goal> { [Goal { id: "g$i", text: "Czekajcie.", done: [.GoalDone("g${(i + 1) % n}")] } for i in 0..n] }
+
+test "cele, które czekają na siebie, są nie do spełnienia, a kontrola to przeżywa" {
+    for n in [1u64, 2, 3] {
+        let s = sound()
+        s.goals = ring_of_goals(n)
+        assert review(s) == ["Cel `g$i` jest nie do spełnienia: warunek `{\"type\":\"goal_done\",\"goal\":\"g${(i + 1) % n}\"}` nie może zajść." for i in 0..n]
+    }
+    // Łańcuch, który ma koniec, jest w porządku, choć najdalszy cel stoi na początku listy.
+    let chain = sound()
+    chain.goals = ring_of_goals(3)
+    chain.goals[2].done = [.At("sala")]
+    assert review(chain) == []
+}
+
+test "pętla `play` przez węzeł, jedyną odpowiedź i dowolnie długi pierścień to błąd" {
+    let looped = "Usuń jedno `play` albo `again`."
+    spoiled(["Sceny wołają się w kółko przez `play`: `a` → `b` → `a`. $looped"]) { mut s =>
+        s.scenes.append_move([Scene { id: "a", on: .Start, again: true, nodes: [Node { id: "n", say: [], effects: [.Play("b")] }] }, Scene { id: "b", on: .Start, again: true, effects: [.Play("a")] }])
+    }
+    spoiled(["Sceny wołają się w kółko przez `play`: `a` → `a`. $looped"]) { mut s =>
+        s.scenes.push(Scene { id: "a", on: .Start, again: true, nodes: [Node { id: "n", say: [], next: "m" }, Node { id: "m", say: [], choices: [Choice { text: "Jeszcze raz.", then: Outcome { effects: [.Play("a")] } }] }] })
+    }
+    // Druga odpowiedź jest wyjściem.
+    spoiled([]) { mut s =>
+        s.scenes.push(Scene { id: "a", on: .Start, again: true, nodes: [Node { id: "n", say: [], choices: [Choice { text: "Jeszcze raz.", then: Outcome { effects: [.Play("a")] } }, Choice { text: "Dość.", then: Outcome {} }] }] })
+    }
+    let ring = ["`r$i`" for i in 0..12]
+    ring.push("`r0`")
+    spoiled(["Sceny wołają się w kółko przez `play`: ${std.text.join(ring, " → ")}. $looped"]) { mut s =>
+        for i in 0..12u64 { s.scenes.push(Scene { id: "r$i", on: .Start, again: true, effects: [.Play("r${(i + 1) % 12}")] }) }
+    }
+}
+
+test "gęsta sieć scen, które wołają się nawzajem, nie zatrzymuje kontroli" {
+    let s = chapter()
+    for i in 0..60u64 { s.scenes.push(Scene { id: "s$i", on: .Start, again: true, effects: [Effect.Play("s$k") for k in i + 1..60u64] }) }
+    assert !review(s).any { n => n.contains("w kółko") }
+}
+
+test "zapętlenia w dwóch miejscach wracają naraz" {
+    let s = chapter()
+    s.scenes[2].effects.push(.Play("noc"))
+    s.scenes.push(Scene { id: "wir", on: .Enter("krypta"), again: true, effects: [.Travel { place: "krypta" }] })
+    s.scenes[3].again = true
+    s.scenes[3].effects = [.Tick { clock: "mur", by: -1 }, .Tick { clock: "mur" }]
+    let notes = review(s)
+    assert notes[0].contains("`noc` → `noc`") && notes[1].contains("`wir`") && notes[2].starts_with("Scena `puscil` uruchamia lawinę")
+}
+
+test "skutek spawn nie bierze identyfikatora bohatera ani rzeczy" {
+    for id in ["bran", "kufer"] {
+        spoiled(["Scena `list`: skutek `spawn` ma identyfikator `$id`, który nosi już ${if id == "bran" { "bohater" } else { "rzecz" }}. Podaj inny."]) { mut s => s.scenes[1].effects.push(.Spawn(foe(id, .Skeleton, 3, 3, .Alert))) }
+    }
+}
+
+test "ukryć da się tylko to, czego się szuka" {
+    for kind in [PropKind.Crates, .Barrel, .Oil, .Web, .Brazier] {
+        spoiled(["Miejsce `sala`, rzecz `x`: pole `hidden` mają tylko drzwi, skrzynia, grobowiec, schody, dźwignia, ołtarz i inskrypcja. Usuń je."]) { mut s => s.places[0].props.push(PropSpec { id: "x", kind, at: at(7, 3), hidden: 12 }) }
+    }
+}
+
+/// Dwie izby z tajnymi drzwiami, które otwiera dźwignia, a za nimi schody do krypty.
+priv fn secret_door(s: Scenario) -> Scenario {
+    let out = s.clone()
+    out.places[0].map = SPLIT.lines()
+    out.places[0].map[6] = "#...#......#"
+    out.places[0].map[3] = "#..........#"
+    out.places[0].props[1].at = at(3, 1)
+    out.places[0].props.push(PropSpec { id: "tajne", kind: .Door, at: at(4, 3), hidden: 25 })
+    out.places[0].props.push(PropSpec { id: "dzwignia", kind: .Lever, at: at(1, 3) })
+    out.scenes.push(Scene { id: "wajcha", on: .Use("dzwignia"), effects: [.Open { prop: "tajne" }] })
+    out
+}
+
+test "ukryte drzwi, które otwiera skutek open, to dobra droga" {
+    let s = secret_door(chapter())
+    assert review(s) == []
+    assert trial_of(s, 5).stuck.is_empty()
+    s.scenes[5].effects = [.Open { prop: "tajne", open: false }]
+    assert !playable(s)
+}
+
+test "scena wołana przez play działa tam, gdzie ją zawołano" {
+    let s = chapter()
+    s.places[1].map = floor(20, 20)
+    s.places[1].props.push(PropSpec { id: "brama", kind: .Door, at: at(15, 15) })
+    s.scenes.push(Scene { id: "wejscie", on: .Enter("krypta"), effects: [.Set { fact: "duza" }, .Play("pomoc")] })
+    s.scenes.push(Scene { id: "pomoc", on: .Start, needs: [.Fact { id: "duza" }], effects: [.Ignite(at(15, 14)), .Open { prop: "brama" }] })
+    assert review(s) == []
+}
+
+test "ze schodów w bezpiecznym miejscu korzysta się z każdego pola, więc nie trzeba do nich dojść" {
+    let s = chapter()
+    s.places[0].safe = true
+    s.places[0].props.append_move([PropSpec { id: "o1", kind: .Altar, at: at(9, 5) }, PropSpec { id: "o2", kind: .Altar, at: at(10, 5) }, PropSpec { id: "o3", kind: .Altar, at: at(9, 6) }])
+    assert review(s) == ["Uwaga: Miejsce `sala`: na pole [10, 6] nie da się wejść. Zrób przejście albo zamień na ściany."]
+    s.places[0].safe = false
+    assert !playable(s)
+}
