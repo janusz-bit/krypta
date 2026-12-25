@@ -368,7 +368,9 @@ priv fn battle_turn(w: World, s: State, unit: u64, mut mind: Mind) -> Action {
     if me.action {
         if aid(w, s, unit, ways) is .Some(step) { return step }
         if best_burst(w, s, unit, prey) is .Some(at) { return .Cast { unit: me.id.clone(), at } }
-        if best_attack(w, s, unit, ways, prey, marked, Style { focus: FOCUS }) is .Some(plan) {
+        let plan = best_attack(w, s, unit, ways, prey, marked, Style { focus: FOCUS })
+        if knack(w, s, unit, prey, plan, mut mind) is .Some(step) { return step }
+        if plan is .Some(plan) {
             if plan.from != me.at { return .Move { unit: me.id.clone(), to: plan.from } }
             let odds = attack_odds(w, s, Aim { unit, from: me.at, target: plan.target, attack: attack_of(me, plan.attack) }).chance(false)
             return .Attack { unit: me.id.clone(), attack: plan.attack.key(), target: s.units[plan.target].id.clone(), spark: s.sparks > 1 && odds < 80 }
@@ -378,6 +380,7 @@ priv fn battle_turn(w: World, s: State, unit: u64, mut mind: Mind) -> Action {
         let safe = goal_path(g, ways, [g.pos(i) for i in 0..g.len() if ways.stops(i) && !marked.contains(g.pos(i)) && g.pos(i) != me.at])
         if !safe.is_empty() { return .Move { unit: me.id.clone(), to: g.pos(safe[safe.len() - 1]) } }
     }
+    if !me.action && me.knows(.Vanish) && slip_away(w, s, unit, ways, prey, marked) is .Some(to) { return .Move { unit: me.id.clone(), to } }
     if engaged(w, s, unit, prey) { return .EndTurn(me.id.clone()) }
     let far = reach(w, s, unit, ANY_DISTANCE)
     let way = goal_path(g, far, if prey.is_empty() { search(w, s, unit, far, mut mind) } else { goals(s, unit, prey) })
@@ -385,7 +388,7 @@ priv fn battle_turn(w: World, s: State, unit: u64, mut mind: Mind) -> Action {
         let i = way[way.len() - 1 - k]
         if ways.stops(i) && !marked.contains(g.pos(i)) { return .Move { unit: me.id.clone(), to: g.pos(i) } }
     }
-    if me.action && !way.is_empty() && far.cost[way[way.len() - 1]] > me.movement { return .Dash(me.id.clone()) }
+    if me.action && !me.rooted && !way.is_empty() && far.cost[way[way.len() - 1]] > me.movement { return .Dash(me.id.clone()) }
     // Do wroga nie ma drogi: może za drzwiami.
     if way.is_empty() {
         for d in verbs(w, s, unit) {
@@ -394,6 +397,123 @@ priv fn battle_turn(w: World, s: State, unit: u64, mut mind: Mind) -> Action {
         }
     }
     .EndTurn(me.id.clone())
+}
+
+/// Od tylu PW wróg wytrzyma parę tur, więc rozpoznanie się zwróci.
+const TOUGH: i32 = 16
+/// Poniżej tylu procent szans strzał jest gorszy od linki na drodze wroga.
+const POOR_CHANCE: i32 = 50
+const READING_KEY: u64 = 43
+
+/// Czynność z talentu, jeśli jest teraz lepsza od ciosu `plan`.
+priv fn knack(w: World, s: State, unit: u64, prey: Vec<u64>, plan: Option<Plan>, mut mind: Mind) -> Option<Action> {
+    let me = s.units[unit]
+    if me.knows(.Snuffer) && flicker(w, s, unit, prey) is .Some(step) { return .Some(step) }
+    if me.knows(.BoneReader) && s.units.count({ u => u.side == .Party && u.up() }) > 1 {
+        let best: Option<u64> = .None
+        for t in prey {
+            let foe = s.units[t]
+            // Jedna porażka to jeszcze nie powód, żeby rezygnować, ale dwie tury na to samo wystarczą.
+            if foe.hp < TOUGH || (best is .Some(old) && foe.hp <= s.units[old].hp) || !unreadable(w, s, unit, t).is_empty() || mind.tried(blend_text(READING_KEY, foe.id)).times >= 2 { continue }
+            best = .Some(t)
+        }
+        if best is .Some(t) {
+            mind.note(blend_text(READING_KEY, s.units[t].id))
+            return .Some(.Trick { unit: me.id.clone(), talent: .BoneReader, target: s.units[t].id.clone(), spark: s.sparks > 1 })
+        }
+    }
+    if me.knows(.Command) {
+        let best: Option<u64> = .None
+        let top = match plan { .Some(own) => own.score, .None => 0 }
+        for i in 0..w.scenario.heroes.len() {
+            if i == unit || !s.units[i].up() || !unable(w, s, i).is_empty() { continue }
+            let .Some(blow) = best_blow(w, s, i) else { continue }
+            let worth = blow_worth(w, s, i, blow.0, blow.1)
+            if worth > top { top = worth; best = .Some(i) }
+        }
+        if best is .Some(i) { return .Some(.Trick { unit: me.id.clone(), talent: .Command, target: s.units[i].id.clone() }) }
+    }
+    if me.knows(.Tripwire) && s.boards[s.place].wires.is_empty() {
+        let poor = match plan {
+            .Some(own) => attack_of(me, own.attack).ranged && attack_odds(w, s, Aim { unit, from: own.from, target: own.target, attack: attack_of(me, own.attack) }).chance(false) < POOR_CHANCE
+            .None => true
+        }
+        if (poor || prey.any({ t => brute_coming(s, t) })) && tripping_spot(w, s, unit, prey) is .Some(at) { return .Some(.Trick { unit: me.id.clone(), talent: .Tripwire, at: .Some(at) }) }
+    }
+    .None
+}
+
+/// Ile wart jest cios z pola, na którym istota stoi, w tych samych punktach co w `best_attack`.
+priv fn blow_worth(w: World, s: State, unit: u64, target: u64, attack: Attack) -> i32 {
+    let aim = Aim { unit, from: s.units[unit].at, target, attack }
+    let foe = s.units[target]
+    let damage = expected_damage(s.units[unit], foe, attack, edges(w, s, s.shut_doors(), known(w, s, .Party), aim))
+    let worth = if damage >= foe.hp { foe.hp + KILL_WORTH } else { damage }
+    attack_odds(w, s, aim).chance(false) * worth * 10 + (100 - 100 * foe.hp / foe.max_hp()) * FOCUS
+}
+
+/// Czy silny wróg, który umie tylko bić wręcz, dopiero do kogoś idzie: linka zabierze mu wtedy całą turę.
+priv fn brute_coming(s: State, foe: u64) -> bool {
+    let u = s.units[foe]
+    u.hp >= TOUGH && !u.kind.stats().attacks.any({ a => a.ranged }) && !s.units.any({ h => h.side == .Party && h.up() && h.at.dist(u.at) <= 1 })
+}
+
+/// Sąsiednie pole, przez które podejdzie najbliższy wróg walczący wręcz. Ku niemu prowadzi ta sama droga.
+priv fn tripping_spot(w: World, s: State, unit: u64, prey: Vec<u64>) -> Option<Pos> {
+    let me = s.units[unit]
+    let near: Option<u64> = .None
+    for t in prey {
+        if s.units[t].kind.stats().distant || (near is .Some(old) && s.units[old].at.dist(me.at) <= s.units[t].at.dist(me.at)) { continue }
+        near = .Some(t)
+    }
+    let .Some(foe) = near else { return .None }
+    let g = w.grids[s.place]
+    let way = goal_path(g, reach(w, s, unit, ANY_DISTANCE), [s.units[foe].at.step(by) for by in AROUND])
+    // Wróg obok już nie musi podchodzić.
+    if way.is_empty() || s.units[foe].at.dist(me.at) <= 1 { return .None }
+    let at = g.pos(way[0])
+    if snares(w, s, unit).contains(at) { .Some(at) } else { .None }
+}
+
+/// Zimny płomień z miejsca: gasi ogień pod kimś z drużyny, podpala rzecz pod wrogiem i zapala znicz, przy którym
+/// stoi wróg ukryty w ciemności.
+priv fn flicker(w: World, s: State, unit: u64, prey: Vec<u64>) -> Option<Action> {
+    let me = s.units[unit]
+    let board = s.boards[s.place]
+    let g = w.grids[s.place]
+    for d in verbs(w, s, unit) {
+        let .Use { thing, verb, .. } = d.action else { continue }
+        if !d.reason.is_empty() || d.from != me.at || !(verb is .Light | .Snuff) { continue }
+        let t = board.things[board.things.find_index({ x => x.id == thing }) ?? continue]
+        let ours: i32 = 99
+        for u in s.units { if u.side == .Party && u.present { ours = std.num.min(ours, u.at.dist(t.at)) } }
+        let useful = if verb == .Snuff { board.fire[g.index(t.at)] > 0 && ours == 0 }
+            else if t.kind == .Brazier { prey.any { i => !board.lit[g.index(s.units[i].at)] && s.units[i].at.dist(t.at) <= BRAZIER_LIGHT && sees(w, s, t.at, s.units[i].at) } }
+            else { ours > 1 && prey.any({ i => s.units[i].at.dist(t.at) <= if t.kind == .Barrel { 1 } else { 0 } }) }
+        if useful { return .Some(d.action.clone()) }
+    }
+    .None
+}
+
+/// Znikam: pole najdalej od wrogów, na które dojdzie się bez okazyjnych ataków.
+priv fn slip_away(w: World, s: State, unit: u64, ways: Reach, prey: Vec<u64>, marked: Vec<Pos>) -> Option<Pos> {
+    if prey.is_empty() { return .None }
+    let g = w.grids[s.place]
+    let away = s.units[unit].at
+    let top = nearest(s, prey, away)
+    let from = away
+    for i in 0..g.len() {
+        if !ways.stops(i) || ways.provokes[i] > 0 || marked.contains(g.pos(i)) || nearest(s, prey, g.pos(i)) <= top { continue }
+        away = g.pos(i)
+        top = nearest(s, prey, away)
+    }
+    if away == from { .None } else { .Some(away) }
+}
+
+priv fn nearest(s: State, prey: Vec<u64>, at: Pos) -> i32 {
+    let best = std.i32.MAX
+    for t in prey { best = std.num.min(best, s.units[t].at.dist(at)) }
+    best
 }
 
 /// Dokąd iść, gdy nie widać żadnego wroga: w stronę mgły, a gdy jej nie ma, przez kolejne odległe pola, bo ktoś
@@ -464,7 +584,7 @@ priv fn escape(w: World, s: State, unit: u64, ways: Reach) -> Option<Action> {
         let i = way[way.len() - 1 - k]
         if ways.stops(i) { return .Some(.Move { unit: me.id.clone(), to: g.pos(i) }) }
     }
-    if me.action && !way.is_empty() { .Some(.Dash(me.id.clone())) } else { .None }
+    if me.action && !me.rooted && !way.is_empty() { .Some(.Dash(me.id.clone())) } else { .None }
 }
 
 /// Kto ma tyle ran, zaraz padnie znowu, więc wstanie dopiero po walce.
@@ -482,7 +602,7 @@ priv fn aid(w: World, s: State, unit: u64, ways: Reach) -> Option<Action> {
     .None
 }
 
-/// Środek Roztrzaskania, które obejmie co najmniej dwóch wrogów i nikogo z drużyny.
+/// Środek Roztrzaskania, które zrani co najmniej dwóch wrogów i nikogo z drużyny.
 priv fn best_burst(w: World, s: State, unit: u64, prey: Vec<u64>) -> Option<Pos> {
     let me = s.units[unit]
     let best: Option<Pos> = .None
@@ -499,7 +619,9 @@ priv fn best_burst(w: World, s: State, unit: u64, prey: Vec<u64>) -> Option<Pos>
                 if !g.contains(at) || at.dist(me.at) > spell.range || prey.count({ i => s.units[i].at.dist_sq(at) <= spell.radius * spell.radius }) <= most { continue }
                 let hits = prey.count { i => in_blast(g, shut, spell, at, s.units[i].at) }
                 if hits <= most || !can_aim(w, s, unit, spell, at) { continue }
-                if s.units.any({ u => u.side == .Party && u.present && in_blast(g, shut, spell, at, u.at) }) { continue }
+                let friendly = false
+                for i in 0..s.units.len() { friendly = friendly || (s.units[i].side == .Party && s.units[i].present && !spares(s, unit, i) && in_blast(g, shut, spell, at, s.units[i].at)) }
+                if friendly { continue }
                 most = hits
                 best = .Some(at)
             }
@@ -666,17 +788,20 @@ priv fn errands_of(w: World, s: State, party: Vec<u64>, ways: Reach, home: Optio
         if !d.reason.is_empty() || mind.futile(key) { continue }
         out.push(Errand { action: d.action.clone(), unit: lead, from: d.from, key, rank: if times == 0 { 1 } else { IDLE }, cost: ways.cost[g.index(d.from)] })
     }
-    // Zamki próbuje każdy, resztę robi prowadzący.
+    // Zamki próbuje każdy, znicze z daleka ten, kto ma Zimny płomień, a resztę robi prowadzący.
     let locks = s.boards[here].things.any { t => t.lock > 0 && !t.open && familiar(w, s, t) }
     for h in party {
-        if h != lead && !locks { break }
+        let flame = s.units[h].knows(.Snuffer)
+        if h != lead && !locks && !flame { continue }
         for d in verbs(w, s, h) {
             let .Use { thing, verb, .. } = d.action else { continue }
-            if !d.reason.is_empty() || verb == .Close || (h != lead && !(d.preview is .Some(p) && p.skill is .Some(_))) { continue }
+            if !d.reason.is_empty() || verb == .Close || (h != lead && !(d.preview is .Some(p) && p.skill is .Some(_)) && !(flame && verb is .Light | .Snuff && d.from == s.units[h].at)) { continue }
             let key = blend_text(blend_text(blend(here, 29), thing), "$verb")
             let cost = if h == lead { ways.cost[g.index(d.from)] } else { s.units[h].at.dist(d.from) }
             let rank = if verb == .Go { stairs_rank(w, s, thing, home, mind) } else { verb_rank(d, verb, mind.tried(key).times) }
             let rolls = d.preview is .Some(p) && p.skill is .Some(_)
+            // Zimny płomień nic nie kosztuje, a za zniczem może kryć się scena, więc raz próbuje go od razu.
+            if flame && s.boards[here].things.any({ t => t.id == thing && t.kind == .Brazier }) && d.from == s.units[h].at && mind.tried(key).times == 0 { rank = 3 }
             // Rzut może wyjść inaczej, więc zamka wolno próbować znowu; pewna czynność nie da nic nowego.
             if rolls { key = blend(key, h) } else if mind.futile(key) { continue }
             let action = d.action.clone()

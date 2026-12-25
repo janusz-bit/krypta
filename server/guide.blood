@@ -57,6 +57,7 @@ const SCENARIO_GUIDE: str = """
     rozmowa bez wyjścia, sceny w kółko, schody zamknięte powtarzaną rozmową, brak osiągalnego końca. Wiersz od „Uwaga:”
     mówi, co jest martwe, np. scena, która nigdy nie ruszy; nie blokuje zapisu. Potem boty grają 200 razy, a raport mówi,
     ile kończy się czym, jak idą starcia, czego nikt nie zobaczył i które gry utknęły. Gdy nie uda się żadna, zapisu nie ma.
+    `battle_won` nie pada, gdy ostatni wróg ginie w zasadzce, zanim zacznie się walka: zakończenie wieszaj na `down`.
     Boty znają tylko to, co widać w grze: strefa, o której nic nie mówi, bywa nie do znalezienia.
     """
 

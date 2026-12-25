@@ -34,7 +34,9 @@ pub fn Game.describe(g: Game, perspective: Perspective) -> str {
     let marks = marks_of(v.units)
     let page = Page {}
     page.add("", headline(v), 700)
-    page.add("", g.chart(v, marks, perspective), 2300)
+    // Kto gra wrogami, nie wie o lince, tak jak oni.
+    let wires: Vec<Pos> = if perspective == .Director && v.enemies == .Agent { [] } else { v.wires.clone() }
+    page.add("", g.chart(v, marks, wires, perspective), 2300)
     page.add("Istoty:", unit_rows(v, marks), 5200)
     page.add("Rzeczy:", g.thing_rows(v), 2600)
     page.add("", ledger(v), 1800)
@@ -105,7 +107,7 @@ priv fn glyph(t: ThingView) -> (str, str) {
 }
 
 /// Mapa ze współrzędnymi na brzegach i legendą użytych znaków. Istota zasłania ogień, ogień zapowiedź, a ta rzecz.
-priv fn Game.chart(g: Game, v: View, marks: Vec<Mark>, perspective: Perspective) -> Vec<str> {
+priv fn Game.chart(g: Game, v: View, marks: Vec<Mark>, wires: Vec<Pos>, perspective: Perspective) -> Vec<str> {
     let grid = g.world.grids[g.state.place]
     let fog = g.fog()
     let cells: Vec<str> = []
@@ -121,6 +123,8 @@ priv fn Game.chart(g: Game, v: View, marks: Vec<Mark>, perspective: Perspective)
         let row = "$sign $what"
         if !legend.contains(row) { legend.push(move row) }
     }
+    if !wires.is_empty() { legend.push("/ linka") }
+    for at in wires { cells[grid.index(at)] = "/" }
     let marked = threatened(v)
     if !marked.is_empty() { legend.push("! zapowiedziany cios") }
     for at in marked { if grid.contains(at) { cells[grid.index(at)] = "!" } }
@@ -137,6 +141,7 @@ priv fn Game.chart(g: Game, v: View, marks: Vec<Mark>, perspective: Perspective)
     out.push("Pole to [x, y]: kolumna i wiersz. Litery to istoty. ${std.text.join(legend, ", ")}.")
     if !marked.is_empty() { out.push("Zapowiedź spadnie na: ${spans(marked)}.") }
     if !v.fires.is_empty() { out.push("Płonie: ${spans(v.fires)}.") }
+    if !wires.is_empty() { out.push("Linka: ${spans(wires)}. Pierwszy wróg, który tam wejdzie, kończy ruch.") }
     out
 }
 
@@ -186,7 +191,10 @@ priv fn unit_rows(v: View, marks: Vec<Mark>) -> Vec<str> {
         if v.dark { notes.push(if u.lit { "w świetle" } else { "w ciemności" }) }
         if u.torch { notes.push("z pochodnią") }
         if u.threat is .Some(t) { notes.push("zapowiada ${t.name}") }
+        if !u.intent.is_empty() { notes.push("rozpoznany (+2), zamiar: ${u.intent}") }
         if hero {
+            let known = [t.text().name.clone() for c in u.talents if c.taken is .Some(t)]
+            if !known.is_empty() { notes.push("talenty: ${std.text.join(known, ", ")}") }
             if !u.value.is_empty() { notes.push("broni: ${u.value}") }
             if !u.memories.is_empty() { notes.push("pamięta: ${std.text.join([m.text.clone() for m in u.memories], " ")}") }
             notes.push("gra ${player(u.by)}")
@@ -276,11 +284,15 @@ priv fn called(v: View, id: str) -> str {
     id.clone()
 }
 
+/// Zwykły krytyk to sama naturalna 20, więc o nim opis milczy.
+const NATURAL_CRIT: i32 = 5
+
 /// Szansa słowami, np. „55%, z kosztem jeszcze 25%, z iskrą 80% (ciemno -4)”.
 priv fn odds_words(p: Preview) -> str {
     let out = "${p.chance}%"
     if p.cost_chance > 0 { out.push(", z kosztem jeszcze ${p.cost_chance}%") }
     if p.spark_chance != p.chance { out.push(", z iskrą ${p.spark_chance}%") }
+    if p.crit > NATURAL_CRIT { out.push(", krytyk ${p.crit}%${if p.spark_crit != p.crit { " (z iskrą ${p.spark_crit}%)" } else { "" }}") }
     if !p.modifiers.is_empty() { out.push(" (${std.text.join([if m.by == 0 { m.text.clone() } else if m.by > 0 { "${m.text} +${m.by}" } else { "${m.text} ${m.by}" } for m in p.modifiers], ", ")})") }
     out
 }
@@ -288,7 +300,7 @@ priv fn odds_words(p: Preview) -> str {
 // --- Czynności --------------------------------------------------------------------
 
 /// Czynność jako JSON do `act`. Pola z wartością domyślną tylko wydłużałyby tekst.
-priv fn action_json(action: Action) -> str { std.json.encode(action).replace(",\"spark\":false", "").replace(",\"hero\":\"\"", "") }
+priv fn action_json(action: Action) -> str { std.json.encode(action).replace(",\"spark\":false", "").replace(",\"hero\":\"\"", "").replace(",\"target\":\"\"", "").replace(",\"at\":null", "") }
 
 /// Jeden wiersz czynności, a do wyboru najlepszego bohatera to, jak dobrze mu pójdzie.
 priv struct Offer { key: str, row: str, score: i32 }
@@ -306,7 +318,7 @@ priv fn Game.options(g: Game, v: View, perspective: Perspective, mut page: Page)
     }
     let actors = actors_of(v, perspective)
     if actors.is_empty() {
-        page.add("", ["To nie jest tura drużyny. Poczekaj przez `wait_for_change`."], 200)
+        page.add("", ["${if perspective == .Party { "To nie jest tura drużyny." } else { "Teraz nie działa nikt, kim grasz." }} Poczekaj przez `wait_for_change`."], 200)
         return
     }
     let offers: Vec<Offer> = []
@@ -326,12 +338,13 @@ priv fn Game.options(g: Game, v: View, perspective: Perspective, mut page: Page)
 }
 
 /// Bohater albo istota, której trwa tura. Poza walką działa każdy przytomny, a gdy przy stole siedzi agent,
-/// jego bohaterowie.
+/// jego bohaterowie. Kto gra wrogami, nie dostaje czynności cudzych bohaterów: z listy pól wyczytałby linkę.
 priv fn actors_of(v: View, perspective: Perspective) -> Vec<str> {
-    if v.mode == .Battle { return [u.id.clone() for u in v.units if u.id == v.current && (u.side == .Party || perspective == .Director)] }
+    let foes_only = perspective == .Director && v.enemies == .Agent
+    if v.mode == .Battle { return [u.id.clone() for u in v.units if u.id == v.current && if u.side == .Party { !foes_only || u.by == .Agent } else { perspective == .Director }] }
     let up = [u.clone() for u in v.units if u.side == .Party && u.hp > 0]
     let mine = [u.id.clone() for u in up if u.by == .Agent]
-    if mine.is_empty() { [u.id.clone() for u in up] } else { mine }
+    if mine.is_empty() && !foes_only { [u.id.clone() for u in up] } else { mine }
 }
 
 /// Dopisuje czynności istoty. Tę samą czynność różnych bohaterów reprezentuje ten, komu pójdzie najlepiej.
@@ -351,8 +364,9 @@ priv fn Game.offer(g: Game, v: View, perspective: Perspective, id: str, mut offe
         put(mut offers, "ruch $id", "$row ${action_json(step)}", 0)
     }
     for d in legal.deeds {
+        let lesson = d.action is .Learn { .. }
         if !d.reason.is_empty() {
-            let entry = (d.reason.clone(), d.label.clone())
+            let entry = (d.reason.clone(), if lesson { "${me.name}: ${d.label}" } else { d.label.clone() })
             if !blocked.contains(entry) { blocked.push(move entry) }
             continue
         }
@@ -364,6 +378,11 @@ priv fn Game.offer(g: Game, v: View, perspective: Perspective, id: str, mut offe
         let key = action_json(d.action).replace("\"unit\":\"$id\"", "")
         let score: i32 = 0
         match d.action {
+            .Learn { talent, .. } => words = "Talent ${me.name}: ${d.label}. ${talent.text().rule.strip_suffix(".") ?? ""}"
+            .Trick { at: .Some(spot), .. } => {
+                words.push(" na ${spot.label()}; inne pola: ${spans(g.snares(id))}")
+                key = "linka"
+            }
             .Cast { .. } => {
                 let .Some(at) = best_aim(g, v, me, aims) else { continue }
                 action = .Cast { unit: id.clone(), at }
@@ -392,7 +411,6 @@ priv fn Game.offer(g: Game, v: View, perspective: Perspective, id: str, mut offe
         warnings.push(action_json(action))
         put(mut offers, move key, "- $words. ${std.text.join(warnings, " ")}", score)
     }
-    if v.safe && v.mode == .Explore { g.lessons(me, mut offers) }
 }
 
 priv fn put(mut offers: Vec<Offer>, move key: str, move row: str, score: i32) {
@@ -401,20 +419,6 @@ priv fn put(mut offers: Vec<Offer>, move key: str, move row: str, score: i32) {
         return
     }
     if score > offers[i].score { offers[i] = Offer { key: move key, row: move row, score } }
-}
-
-/// Talenty, które można teraz wziąć. O tym, czy wolno, rozstrzyga próba na kopii.
-priv fn Game.lessons(g: Game, me: UnitView, mut offers: Vec<Offer>) {
-    for choice in me.talents {
-        for talent in choice.options {
-            if choice.taken == .Some(talent) { continue }
-            let action = Action.Learn { hero: me.id.clone(), talent }
-            let copy = Play { state: g.state.clone() }
-            if !(try { perform(g.world, mut copy, .Act(action.clone()))?; true } catch { Refusal { .. } => false }) { continue }
-            let text = talent.text()
-            offers.push(Offer { key: "${me.id} $talent", row: "- Talent ${me.name}: ${text.name}. ${text.rule} ${action_json(action)}", score: 0 })
-        }
-    }
 }
 
 /// Pole czaru, które obejmie najwięcej przeciwników i najmniej swoich. Bez przeciwnika w zasięgu nie ma po co rzucać.

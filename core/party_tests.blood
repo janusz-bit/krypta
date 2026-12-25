@@ -208,3 +208,138 @@ test "bot w ciemności otwiera zamek, znajduje ukryte schody i rozmawia z każdy
     assert r.stuck.is_empty() && r.refused == 0
     assert r.scenes[0].seen == 20 && r.fights.any({ f => f.place == "Krypta" && f.won > 0 })
 }
+
+// --- Talenty ----------------------------------------------------------------------
+
+/// Bran, Ilsa i Mira w walce; tura należy do `first`, który ma podany talent.
+priv fn drilled(first: str, talent: Talent, units: Vec<Spawn>) -> Game {
+    let g = duel(hall(OPEN, at(3, 3), [hero("bran", .Fighter), hero("ilsa", .Wizard), hero("mira", .Rogue)], units.clone()), first)
+    teach(mut g, first, [talent])
+    g
+}
+
+priv fn choice_at(g: Game) -> Action {
+    let t = table_at(g)
+    t.next()
+}
+
+test "Bran rozkazuje, gdy cios towarzysza jest wart więcej niż jego własny" {
+    // Kość stoi obok Ilsy i Miry, a Bran sięga jej tylko oszczepem z daleka.
+    let g = drilled("bran", .Command, [foe("kosc", .Skeleton, 9, 5, .Alert)])
+    g.state.units[0].at = at(1, 1)
+    g.state.units[0].movement = 0
+    g.state.units[1].at = at(10, 6)
+    g.state.units[2].at = at(8, 5)
+    assert choice_at(g) == .Trick { unit: "bran", talent: .Command, target: "mira" }
+    // Gdy sam stoi obok osaczonego wroga, a Mira wydała reakcję, bije sam.
+    g.state.units[0].at = at(8, 4)
+    g.state.units[2].reaction = false
+    assert choice_at(g) is .Attack { .. }
+}
+
+test "Ilsa czyta kości wroga na kilka tur, raz rozpoznanego już nie, a słabego wcale" {
+    let g = drilled("ilsa", .BoneReader, [foe("wit", .SkeletonCaptain, 9, 5, .Alert), foe("kosc", .Skeleton, 9, 2, .Alert)])
+    g.state.units[1].slots = 0
+    assert choice_at(g) is .Trick { talent, target, .. } && talent == .BoneReader && target == "wit"
+    g.state.units[3].read = true
+    assert !(choice_at(g) is .Trick { .. })
+    g.state.units[3].read = false
+    g.state.units[3].hp = 9
+    assert !(choice_at(g) is .Trick { .. })
+}
+
+test "Mira rozciąga linkę na drodze wroga, gdy nie ma dobrego ciosu, i tylko jedną" {
+    let g = drilled("mira", .Tripwire, [foe("wit", .SkeletonCaptain, 10, 3, .Alert)])
+    g.state.units[2].at = at(2, 5)
+    g.state.units[2].movement = 0
+    let .Trick { at: .Some(spot), .. } = choice_at(g) else { assert false; return }
+    assert spot.dist(at(2, 5)) == 1 && spot.x == 3
+    g.state.boards[0].wires = [spot]
+    assert !(choice_at(g) is .Trick { .. })
+    g.state.boards[0].wires = []
+    // Kapitan, który już kogoś bije, donikąd nie idzie, a Mira ma stąd dobry rzut.
+    g.state.units[2].at = at(6, 3)
+    assert choice_at(g) is .Trick { .. }
+    g.state.units[0].at = at(9, 3)
+    assert choice_at(g) is .Attack { .. }
+}
+
+test "z Kształtem czaru Ilsa rzuca także w tłok z towarzyszami" {
+    let crowd: Vec<Spawn> = [foe("a", .Skeleton, 8, 4, .Alert), foe("b", .Skeleton, 8, 6, .Alert)]
+    for talent in [Talent.Snuffer, .Sculpt] {
+        let g = drilled("ilsa", talent, crowd)
+        // Bran stoi między nimi, więc każdy środek, który sięga obu, sięga też jego.
+        g.state.units[0].at = at(8, 5)
+        assert "$talent ${choice_at(g) is .Cast { .. }}" == "$talent ${talent == .Sculpt}"
+    }
+}
+
+test "Zimny płomień z daleka podpala oliwę pod wrogiem, gasi ogień pod towarzyszem i zapala znicz w ciemności" {
+    let sc = hall(OPEN, at(3, 3), [hero("bran", .Fighter), hero("ilsa", .Wizard)], [foe("wit", .SkeletonCaptain, 9, 3, .Alert)])
+    sc.places[0].props = [PropSpec { id: "plama", kind: .Oil, at: at(9, 3) }, PropSpec { id: "znicz", kind: .Brazier, at: at(9, 5) }]
+    let g = duel(sc, "ilsa")
+    teach(mut g, "ilsa", [.Snuffer])
+    assert choice_at(g) == .Use { unit: "ilsa", thing: "plama", verb: .Light }
+    g.state.units[0].at = at(9, 3)
+    g.state.units[2].at = at(9, 4)
+    g.state.boards[0].fire[g.world.grids[0].index(at(9, 3))] = 2
+    assert choice_at(g) == .Use { unit: "ilsa", thing: "plama", verb: .Snuff }
+    sc.places[0].dark = true
+    sc.places[0].props = [sc.places[0].props[1].clone()]
+    let dark = duel(sc, "ilsa")
+    teach(mut dark, "ilsa", [.Snuffer])
+    know_all(mut dark)
+    dark.state.units[0].at = at(8, 3)
+    dark.state.units[2].seen = true
+    dark.state.units[1].torch = true
+    assert choice_at(dark) == .Use { unit: "ilsa", thing: "znicz", verb: .Light }
+}
+
+test "po ciosie Mira ze Znikam odskakuje od wroga" {
+    let g = drilled("mira", .Vanish, [foe("wit", .SkeletonCaptain, 9, 3, .Alert)])
+    g.state.units[2].at = at(6, 3)
+    g.state.units[2].action = false
+    g.state.units[2].movement = 3
+    let .Move { to, .. } = choice_at(g) else { assert false; return }
+    assert to.dist(at(9, 3)) > 3
+}
+
+/// Kaplica, w której drużyna dostaje oba progi, i sala z kapitanem, strażą, oliwą i zniczem.
+priv fn academy() -> Scenario {
+    let guards: Vec<Spawn> = [foe("wit", .SkeletonCaptain, 9, 3, .Watching), foe("kosc", .Skeleton, 8, 5, .Watching), foe("lucznik", .SkeletonArcher, 10, 1, .Asleep)]
+    let sc = hall(OPEN, at(5, 5), [hero("bran", .Fighter), hero("ilsa", .Wizard), hero("mira", .Rogue)], [])
+    sc.places[0].safe = true
+    sc.places[0].props = [PropSpec { id: "w-dol", kind: .Stairs, at: at(10, 6), to: "krypta" }, PropSpec { id: "gromnica", kind: .Brazier, at: at(1, 1) }]
+    sc.places.push(Place {
+        id: "krypta", name: "Krypta", map: OPEN.lines(), dark: true, entries: [Entry { id: "a", at: at(2, 5) }], units: move guards
+        props: [PropSpec { id: "w-gore", kind: .Stairs, at: at(1, 6), to: "sala" }, PropSpec { id: "znicz", kind: .Brazier, at: at(8, 2) }, PropSpec { id: "oliwa", kind: .Oil, at: at(7, 4) }]
+    })
+    sc.scenes = [Scene { id: "nauka", on: .Start, effects: [.Milestone, .Milestone] }]
+    sc.goals = [Goal { id: "cel", text: "Uciszcie krypę.", done: [.Down("wit"), .Down("kosc"), .Down("lucznik")] }]
+    sc
+}
+
+test "dwieście gier z dwoma progami: żadna nie utyka, a każdy talent i każda jego czynność się zdarza" {
+    let sc = academy()
+    assert review(sc) == []
+    let learned: Vec<Talent> = []
+    let used: Set<str> = Set.new()
+    for seed in 0..200u32 {
+        let t = Table.of(sc, seed)
+        let steps: i32 = 0
+        while t.play.state.ending.is_empty() {
+            steps += 1
+            assert steps < 1000
+            let action = t.next()
+            let from = if action is .Use { unit, .. } { t.play.state.units[t.play.state.find(unit) ?? 0].at } else { at(0, 0) }
+            assert "$action ${t.make(action)}" == "$action "
+            if action is .Learn { talent, .. } && !learned.contains(talent) { learned.push(talent) }
+            if action is .Trick { talent, .. } { let _ = used.insert("$talent") }
+            if action is .Use { thing, verb, .. } && verb is .Light | .Snuff {
+                for p in t.world.scenario.places { for x in p.props { if x.id == thing && x.at.dist(from) > 1 { let _ = used.insert("$verb z daleka") } } }
+            }
+        }
+    }
+    assert learned.len() == 12
+    for what in ["${Talent.Command}", "${Talent.BoneReader}", "${Talent.Tripwire}", "${Verb.Light} z daleka", "${Verb.Snuff} z daleka"] { assert "$what ${used.contains(what)}" == "$what true" }
+}

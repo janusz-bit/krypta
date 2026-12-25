@@ -273,7 +273,8 @@ priv fn tally(mut r: Report, w: World, mut watch: Watch, p: Play) {
             .Left(hero) => if heroes.find_index({ h => h.id == hero }) is .Some(i) { watch.up[i] = false }
             .Spotted { unit, .. } => if heroes.find_index({ h => h.id == unit }) is .Some(i) { watch.up[i] = true }
             .Rested(long) => if long { r.nights += 1 } else { r.pauses += 1 }
-            .Checked { roll, .. } => match roll.grade {
+            // Czytanie kości i zamek w środku starcia to część walki.
+            .Checked { roll, .. } if watch.fight is .None => match roll.grade {
                 .Success | .Triumph => r.tries.won += 1
                 .Cost => r.tries.cost += 1
                 .Failure => r.tries.failed += 1
