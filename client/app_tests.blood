@@ -53,6 +53,50 @@ test "Nowa gra i Kontynuuj prowadzą do stołu, a odświeżenie strony wraca do 
     assert r.part("sheet").contains("zapala pochodnię.")
 }
 
+/// Duża sala z wejściem w dalekim rogu; każda wersja od razu stoi w innym trybie.
+priv fn corner(mode: str) -> krypta.core.Scenario {
+    let rows: Vec<str> = ["#".repeat(30)]
+    for _ in 0..18 { rows.push("#${".".repeat(28)}#") }
+    rows.push("#".repeat(30))
+    let place = krypta.core.Place { id: "sala", name: "Sala", safe: mode == "camp", map: move rows, entries: [krypta.core.Entry { id: "rog", at: at(26, 16) }] }
+    if mode == "battle" { place.units = [krypta.core.Spawn { id: "kosc", kind: .Skeleton, at: at(24, 14), stance: .Alert }] }
+    let scenes: Vec<krypta.core.Scene> = []
+    if mode == "talk" { scenes.push(krypta.core.Scene { id: "mowa", on: .Enter { place: "sala" }, nodes: [krypta.core.Node { id: "n", say: [krypta.core.Line { who: "bran", text: "Stać." }] }] }) }
+    if mode == "over" { scenes.push(krypta.core.Scene { id: "koniec", on: .Start, effects: [.Finish { ending: "victory" }] }) }
+    krypta.core.Scenario {
+        id: "rog", title: "Róg", intro: "", heroes: [krypta.core.HeroSpec { id: "bran", kind: .Fighter, name: "Bran" }, krypta.core.HeroSpec { id: "ilsa", kind: .Wizard, name: "Ilsa" }]
+        places: [move place], scenes: move scenes, goals: [krypta.core.Goal { id: "c", text: "Cel" }]
+    }
+}
+
+/// Pusty tekst, gdy kamera stoi na kimś z drużyny.
+priv fn astray(r: Rig) -> str {
+    for u in r.app.story[0].game.view(.Party).units {
+        let there = krypta.stage.Camera.new()
+        there.jump(u.at.x.to_f32(), u.at.y.to_f32())
+        let (x, z) = (r.app.stage.camera.target.x - there.target.x, r.app.stage.camera.target.z - there.target.z)
+        if u.side == .Party && x * x + z * z < 0.1 { return "" }
+    }
+    "kamera na ${r.app.stage.camera.target}"
+}
+
+test "po wczytaniu całego stołu kamera stoi na drużynie: w eksploracji, walce, rozmowie, kaplicy i na zakończeniu" {
+    for mode in ["explore", "battle", "talk", "camp", "over"] {
+        let r = Rig.new([corner(mode)], true)
+        r.boot()
+        r.start("rog", krypta.core.Setup { seed: 3 })
+        r.settle()
+        assert "$mode ${astray(r)}" == "$mode "
+        r.reload()
+        // Już za ekranem początkowym, a potem przy stole.
+        assert "$mode po odświeżeniu ${astray(r)}" == "$mode po odświeżeniu "
+        if mode == "over" { continue }
+        r.click("start-continue")
+        r.settle()
+        assert r.marks.lookup("data-mode") == .Some(mode.clone()) && "$mode po powrocie ${astray(r)}" == "$mode po powrocie "
+    }
+}
+
 test "w trakcie odtwarzania nic nie pokazuje stanu z przyszłości ani nie wraca do przeszłości" {
     let r = online(3)
     r.click("start-continue")
@@ -142,6 +186,55 @@ test "zgubiona odpowiedź ani prośba bez odpowiedzi niczego nie blokują" {
         r.settle()
         assert r.shown() == r.served() && r.agrees() == ""
     }
+}
+
+test "spóźniona wiadomość o dawnej prośbie nie zrywa odzyskanego połączenia" {
+    let r = begun(true)
+    r.server.mute = true
+    r.click("act-torch")
+    r.run(20.0)
+    r.server.mute = false
+    r.settle()
+    assert r.app.wire.phase == .Live && r.app.pending.is_none()
+    let opened = r.opened
+    for id in ["1", "2", "3", "nie liczba"] { r.app.tell("unanswered", id) }
+    r.settle()
+    assert r.opened == opened && r.app.wire.phase == .Live
+    // Prośba, która jeszcze czeka, łączy od nowa, bo nie wiadomo, czy serwer ją wykonał.
+    r.auto = false
+    r.click("act-throw")
+    r.click("act-torch")
+    r.tick(0.02)
+    let .Some(waiting) = r.app.pending else { assert false; return }
+    let mine = waiting.id
+    r.app.tell("unanswered", "${mine - 1}")
+    assert r.app.wire.phase == .Live
+    r.app.tell("unanswered", "$mine")
+    assert r.app.wire.phase != .Live
+    r.auto = true
+    r.settle()
+    assert r.opened == opened + 1 && r.shown() == r.served()
+}
+
+test "brakujący model: kilka coraz rzadszych prób liczonych zegarem gry, a gra idzie dalej" {
+    let r = begun(true)
+    let asks: Vec<f32> = []
+    let time: f32 = 0.0
+    r.app.files = Files { met: true, here: r.app.files.here.clone(), asked: [x.clone() for x in r.app.files.asked if x != "skeleton"] }
+    // Klatek jest dużo, a prób tyle samo co przy wolnym rysowaniu.
+    while time < 90.0 {
+        r.app.advance(0.016)
+        time += 0.016
+        for act in std.mem.take(mut r.app.acts) {
+            if act is .Load { names } && names.contains("/skeleton.kmod") {
+                asks.push(time)
+                r.app.tell("missing", "assets/models/skeleton.kmod")
+            }
+        }
+    }
+    assert asks.len() == 5
+    for i in 1u64..5 { let gap = asks[i] - asks[i - 1]; let want = 2.0 * (1u32 << (i - 1).to_u32()).to_f32(); assert gap >= want - 0.05 && gap < want + 0.2 }
+    assert r.app.ready && r.agrees() == ""
 }
 
 test "zły skrót, przeskok wersji i śmieci w kanale kończą się pełnym stanem" {

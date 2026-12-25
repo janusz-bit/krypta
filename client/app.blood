@@ -156,7 +156,8 @@ pub fn App.tell(mut app: App, what: str, text: str) {
         "frame" => if (try std.json.decode<krypta.core.ToBrowser>(text)).ok() is .Some(message) { app.receive(message) } else { app.resync() }
         "reply" => if (try std.json.decode<Answered>(text)).ok() is .Some(answer) { app.answered(answer.id, answer.reply) } else { app.resync() }
         // Nie wiadomo, czy serwer wykonał prośbę. Powie to cały stan po ponownym połączeniu.
-        "unanswered" => app.resync()
+        // Spóźniona wiadomość o prośbie, na którą nikt już nie czeka, nie zrywa zdrowego połączenia.
+        "unanswered" => if app.pending is .Some(p) && "${p.id}" == text { app.resync() }
         "button" => if (try std.json.decode<Pressed>(text)).ok() is .Some(b) {
             let pointer: Option<krypta.desk.Pointer> = match b.pointer { "mouse" => .Some(.Mouse), "touch" => .Some(.Touch), _ => .None }
             app.feed(.Button { id: b.id.clone(), decision: b.decision.clone(), pointer })
@@ -283,6 +284,23 @@ fn App.replace(mut app: App, move story: Story, move log: Vec<str>) {
     app.frame.heroes = app.story[0].game.world.scenario.heroes.clone()
     app.halt()
     app.settle()
+    app.gather()
+}
+
+/// Kamera staje na drużynie: na tym, czyja jest tura, a poza tym na pierwszym przytomnym. Stół prowadzi ją tylko
+/// za zmianą, a całego stanu nie ma z czym porównać.
+fn App.gather(mut app: App) {
+    let v = app.story[0].view()
+    let best: i32 = 0
+    let spot = krypta.core.Pos { x: 0, y: 0 }
+    for u in v.units {
+        if u.side != .Party { continue }
+        let rank = if u.id == v.current { 3 } else if u.hp > 0 { 2 } else { 1 }
+        if rank > best { best = rank; spot = u.at }
+    }
+    if best == 0 { return }
+    app.loose = false
+    app.stage.camera.jump(spot.x.to_f32(), spot.y.to_f32())
 }
 
 /// Serwer nie ma gry.
@@ -503,6 +521,7 @@ pub fn App.advance(mut app: App, dt: f32) {
     let steps = app.wire.tick(ms)
     app.obey_wire(steps)
     app.watch(ms)
+    app.files.wait(ms)
     if app.unpacking && !app.acts.any({ a => a is .Keep { .. } }) { app.unpack() }
     app.tick += real * 1000.0
     if app.tick >= TICK_MS.to_f32() {

@@ -123,3 +123,30 @@ test "zdarzenia same prowadzą figurki, PW, mgłę i rzeczy do stanu po komendzi
         assert checked > 30
     }
 }
+
+test "w trakcie odtwarzania czynności sprzed komendy znikają po zmianie tury, trybu i miejsca" {
+    // Zmiana trybu: z eksploracji w walkę. Zmiana tury: koniec tury bohatera. Zmiana miejsca: schody w dół.
+    let seen: Set<str> = Set.new()
+    for (name, setup, scene) in [("tryb", "", "kapitan"), ("tura", "kapitan", ""), ("miejsce", "", "w-dol")] {
+        for seed in 0..12u32 {
+            let r = Rig.new([zoo()], true)
+            r.boot()
+            r.start("zoo", krypta.core.Setup { seed })
+            r.settle()
+            if !setup.is_empty() { r.play(.Direct { effects: [.Play { scene: setup.clone() }] }); r.settle() }
+            let .Some(looking) = r.app.scene.view else { assert false; return }
+            let was = looking.clone()
+            if r.app.scene.legal.is_empty() { continue }
+            if scene.is_empty() { r.play(.Act { action: .EndTurn { unit: was.current.clone() } }) } else { r.play(.Direct { effects: [.Play { scene: scene.clone() }] }) }
+            for _ in 0..400 {
+                r.tick(0.02)
+                if !r.app.reel.busy() { continue }
+                let .Some(now) = r.app.frame.view else { continue }
+                if now.mode == was.mode && now.current == was.current && now.place == was.place { continue }
+                assert "$name: ${r.app.frame.legal.len()} rąk w cudzym stanie" == "$name: 0 rąk w cudzym stanie"
+                seen.insert(name.clone())
+            }
+        }
+    }
+    assert seen.len() == 3
+}
