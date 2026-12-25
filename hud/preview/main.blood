@@ -99,6 +99,7 @@ priv fn shots() -> Vec<Shot> {
         shot("rozmowa-dluga-proba", "Długa rozmowa z próbą", move long_answer),
         shot("rozmowa-towarzysz", "Rozmowa z towarzyszem", krypta.hud.sample.companion()),
         shot("kaplica", "Kaplica", krypta.hud.sample.chapel()),
+        shot("kaplica-karta", "Kaplica: karta ołtarza", krypta.hud.sample.altar()),
         shot("talent", "Talenty", krypta.hud.sample.with_panel(krypta.hud.sample.chapel(), .Talent { hero: "bran" })),
         shot("zejscie", "Mapa zejścia", krypta.hud.sample.with_panel(krypta.hud.sample.chapel(), .Descent)),
         shot("menu", "Menu", krypta.hud.sample.with_panel(krypta.hud.sample.explore(), .Menu)),

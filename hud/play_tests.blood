@@ -125,7 +125,10 @@ priv fn chapel_world() -> krypta.core.Scenario {
     let top = krypta.core.Place {
         id: "kaplica", name: "Kaplica", safe: true, entries: [krypta.core.Entry { id: "wejscie", at: at(2, 2) }]
         map: ["########", "#......#", "#......#", "#......#", "#......#", "#......#", "#......#", "########"]
-        props: [krypta.core.PropSpec { id: "w-dol", kind: .Stairs, name: "Schody", at: at(5, 5), to: "piwnica" }]
+        props: [
+            krypta.core.PropSpec { id: "w-dol", kind: .Stairs, name: "Schody", at: at(5, 5), to: "piwnica" },
+            krypta.core.PropSpec { id: "oltarz", kind: .Altar, name: "Ołtarz", at: at(5, 2) },
+        ]
     }
     let below = krypta.core.Place {
         id: "piwnica", name: "Piwnica", dark: true, entries: [krypta.core.Entry { id: "wejscie", at: at(2, 2) }]
@@ -197,4 +200,17 @@ test "czar: pole obejmujące wrogów pokazuje się, a drugie dotknięcie rzuca" 
     tap(mut b, foe)
     assert sends(mut b) == [.Cast { unit: "ilsa", at: foe }]
     assert play_of(b).tool.is_none()
+}
+
+test "w kaplicy rzecz ze sceny ma kartę, także samą klawiaturą" {
+    for keys in [false, true] {
+        let b = browse(chapel_world(), 2)
+        if keys { arrows_to(mut b, at(5, 2)) } else { tap(mut b, at(5, 2)) }
+        assert shown(b, "card").contains("Ołtarz") && shown(b, "card").contains(">Przeszukaj<")
+        assert marks(frame(b)).any({ m => m.name == "data-card" && m.value.is_some() })
+        take(mut b)
+        if keys { keyboard(mut b, .Enter) } else { tap(mut b, at(5, 2)) }
+        let got = sends(mut b)
+        assert got.len() > 0 && got[got.len() - 1] is .Use { verb: .Search, .. }
+    }
 }

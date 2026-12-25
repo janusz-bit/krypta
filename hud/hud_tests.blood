@@ -94,6 +94,7 @@ priv fn every_frame() -> Vec<Frame> {
         krypta.hud.sample.waiting("ilsa", false), krypta.hud.sample.waiting("straznik-1", true), krypta.hud.sample.talk(), krypta.hud.sample.chapel(),
         krypta.hud.sample.casting(), krypta.hud.sample.companion(), krypta.hud.sample.long_talk(), resolved(), answering(),
         sent(krypta.hud.sample.trial(), .Use { unit: "mira", thing: "krata", verb: .Unlock, spark: true }),
+        krypta.hud.sample.altar(), krypta.hud.sample.lighting(), krypta.hud.sample.retreated(),
         krypta.hud.sample.ending(), krypta.hud.sample.start(false), krypta.hud.sample.start(true), move missions, move lost, move said,
         with_panel(krypta.hud.sample.explore(), .Menu),
         with_panel(krypta.hud.sample.explore(), .Journal { tab: .Events }),

@@ -57,7 +57,7 @@ priv fn table(f: Frame, id: str) -> str {
         "targets" => if field { targets(f, v, play) } else { "" }
         "talk" => talk(v)
         "camp" => camp(f, v, play)
-        "card" => if krypta.desk.camping(v) { "" } else { card(f, v, play) }
+        "card" => card(f, v, play)
         "bubble" => if v.mode == .Talk { "" } else { bubble(f, v) }
         "bar" => bar(f, v, play)
         _ => ""
@@ -94,7 +94,7 @@ pub fn marks(f: Frame) -> Vec<Mark> {
     if f.desk.screen is .Table { play } {
         if f.view is .Some(v) {
             mode = .Some(match v.mode { .Explore => if v.safe { "camp" } else { "explore" }, .Battle => "battle", .Talk => "talk", .Over => "over" })
-            card = carded(in_turn(v, play)).is_some() && !krypta.desk.camping(v) && v.mode != .Over
+            card = carded(in_turn(v, play)).is_some() && v.mode != .Over
         }
     }
     let sheet = open_key(f)

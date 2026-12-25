@@ -508,3 +508,18 @@ pub fn lighting() -> krypta.hud.Frame {
     f.legal = move deeds
     with_play(move f, krypta.desk.Play { leader: "bran", aim: .Pointed { trial: .Use { unit: "bran", thing: "znicz", verb: .Light } } })
 }
+
+/// Kaplica z kartą ołtarza: rzecz wskazana w scenie ma kartę także tam, gdzie wnęki zasłaniają jej część.
+pub fn altar() -> krypta.hud.Frame {
+    let f = chapel()
+    f.desk.tip = .Quiet
+    if f.view is .Some(v) {
+        let w = v.clone()
+        w.things.push(thing("oltarz", .Altar, "Ołtarz", 6, 4))
+        f.view = .Some(move w)
+    }
+    let legal = f.legal
+    for l in mut legal { l.deeds.push(deed(.Use { unit: l.unit.clone(), thing: "oltarz", verb: .Search }, "Przeszukaj: Ołtarz")) }
+    f.legal = move legal
+    with_play(move f, krypta.desk.Play { leader: "bran", aim: .Pointed { trial: .Use { unit: "bran", thing: "oltarz", verb: .Search } } })
+}

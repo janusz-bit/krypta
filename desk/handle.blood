@@ -322,7 +322,7 @@ priv fn back(mut d: Desk, mut out: Vec<Order>) {
 
 /// Strzałka przesuwa kursor pola i od razu pokazuje, co by z niego wynikło.
 priv fn arrow(mut p: Play, s: Scene, v: krypta.core.View, dx: i32, dy: i32) {
-    if !ours(v) || v.mode == .Talk || camping(v) || s.size.x <= 0 || s.size.y <= 0 { return }
+    if !ours(v) || v.mode == .Talk || s.size.x <= 0 || s.size.y <= 0 { return }
     let start = p.cursor ?? (pos_of(v, if v.mode == .Battle { v.current.clone() } else { p.leader.clone() }) ?? krypta.core.Pos { x: 0, y: 0 })
     let at = krypta.core.Pos { x: std.num.clamp(start.x + dx, 0, s.size.x - 1), y: std.num.clamp(start.y + dy, 0, s.size.y - 1) }
     p.cursor = .Some(at)

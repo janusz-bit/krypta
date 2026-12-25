@@ -77,7 +77,9 @@ priv fn camp(f: Frame, v: krypta.core.View, play: krypta.desk.Play) -> str {
         break
     }
     if descend_reason(f) is .Some(why) {
-        h.button(Button { id: "camp-descend", label: "Zejdź niżej", decision: .Show { panel: .Descent }, class: "btn main", icon: "stairs", why })
+        // Karta próby ma własny przycisk główny, a na ekranie może być tylko jeden.
+        let class = if carded(play).is_some() { "btn" } else { "btn main" }
+        h.button(Button { id: "camp-descend", label: "Zejdź niżej", decision: .Show { panel: .Descent }, class, icon: "stairs", why })
     }
     h.raw("</div>")
     h.finish()
