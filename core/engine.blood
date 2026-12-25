@@ -29,7 +29,7 @@ pub struct Play {
 
 pub struct Game { pub world: World, pub state: State }
 
-const MAX_SPARKS: i32 = 3
+pub const MAX_SPARKS: i32 = 3
 /// Tyle kroków kolejki wykonuje się najwyżej po jednej czynności. Zwykła walka mieści się w kilku;
 /// granica chroni stół przed scenariuszem, w którym sceny uruchamiają się nawzajem bez końca.
 const MAX_SETTLE: u64 = 500
@@ -276,8 +276,11 @@ priv fn mapped(prefix: str, kind: PropKind, at: Pos) -> Thing {
 
 // --- Komendy --------------------------------------------------------------------
 
+/// W `control.who` znaczy wszystkich wrogów.
+pub const ENEMIES: str = "enemies"
+
 priv fn control(mut p: Play, who: str, by: Controller) fails { Refusal } {
-    if who == "enemies" {
+    if who == ENEMIES {
         p.state.enemies = by
         for u in mut p.state.units { if u.side == .Foes { u.by = by } }
         for board in mut p.state.boards {

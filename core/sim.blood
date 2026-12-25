@@ -140,7 +140,8 @@ pub fn Rehearsal.new(w: World, setup: Setup) -> Rehearsal {
         notes.stuck.push(setup)
         return Rehearsal { setup, run: .None, watch: Watch { place: 0, up: [] }, notes: move notes }
     } }
-    let watch = Watch { place: run.play.state.place, up: [u.present for u in run.play.state.units] }
+    // Tylko bohaterowie: stojący wróg z pierwszego miejsca zrobiłby z klęski odwrót.
+    let watch = Watch { place: run.play.state.place, up: [run.play.state.units[i].present for i in 0..w.scenario.heroes.len()] }
     tally(mut notes, w, mut watch, run.play)
     Rehearsal { setup, run: .Some(move run), watch: move watch, notes: move notes }
 }

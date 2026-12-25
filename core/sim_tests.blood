@@ -163,6 +163,15 @@ test "starcie liczy się jako wygrana, odwrót, klęska albo zgubiony trop" {
     }
 }
 
+test "klęska, po której scena niesie drużynę dalej, to klęska, choć wróg w pierwszym miejscu wciąż stoi" {
+    let sc = hall(OPEN, at(1, 1), [hero("ilsa", .Wizard)], [foe("a", .SkeletonCaptain, 9, 2, .Alert), foe("b", .SkeletonCaptain, 9, 4, .Alert), foe("c", .SkeletonCaptain, 9, 6, .Alert)])
+    sc.places.push(Place { id: "kaplica", name: "Kaplica", map: OPEN.lines(), safe: true, entries: [Entry { id: "prog", at: at(1, 1) }] })
+    sc.endings = [Ending { id: "koniec", title: "Koniec", lines: [Epilogue { text: "Ktoś ją wyniósł." }] }]
+    sc.scenes = [Scene { id: "kleska", on: .PartyDown, effects: [.Travel { place: "kaplica" }, .Finish("koniec")] }]
+    let f = trial_of(sc, 10).fights[0].clone()
+    assert f.fought == 10 && f.lost == 10 && f.fled == 0
+}
+
 priv fn tried(grade: Grade) -> Event { .Checked { unit: "bran", what: "Zamek", roll: Roll { dice: [10], kept: 10, total: 12, dc: 14, grade } } }
 
 test "próby liczą się według wyniku, a te w środku starcia wcale" {

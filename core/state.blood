@@ -50,7 +50,10 @@ pub struct Unit {
     pub by: Controller = .Bot
 }
 
-pub fn Unit.max_hp(u: Unit) -> i32 { std.num.max(u.kind.stats().hp - 3 * u.wounds, 1) }
+pub fn Unit.max_hp(u: Unit) -> i32 { std.num.max(u.kind.stats().hp - WOUND_COST * u.wounds, 1) }
+
+/// Tyle maksimum PW zabiera jedna rana.
+pub const WOUND_COST: i32 = 3
 
 /// Przytomna istota na mapie.
 pub fn Unit.up(u: Unit) -> bool { u.present && u.hp > 0 }
@@ -99,6 +102,9 @@ pub fn Thing.covers(t: Thing) -> bool { !t.gone && t.kind is .Crates | .Barrel }
 
 /// Drzwi, które wróg otworzy sobie po drodze: zamknięte, ale nie na zamek.
 pub fn Thing.unbarred(t: Thing) -> bool { t.shut() && t.lock == 0 }
+
+/// Czy zapalona rzecz świeci.
+pub fn PropKind.shines(k: PropKind) -> bool { k == .Brazier }
 
 /// Ile chwil rzecz płonie; 0 oznacza, że się nie zapali.
 pub fn PropKind.fuel(k: PropKind) -> u8 { match k { .Web | .Barrel => 1, .Oil => 2, .Crates | .Door => 3, _ => 0 } }

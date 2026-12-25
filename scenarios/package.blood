@@ -1,0 +1,7 @@
+/// Scenariusze gry i testy, które je rozgrywają. Same scenariusze to pliki JSON obok.
+Package {
+    name: "krypta.scenarios"
+    deps: [Dep { name: "krypta.core", source: .Path { path: "../core" } }]
+    caps: []
+    test_caps: [.Fs]
+}

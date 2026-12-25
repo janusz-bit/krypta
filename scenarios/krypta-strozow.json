@@ -1,0 +1,54 @@
+{
+  "id": "krypta-strozow",
+  "title": "Krypta stróżów",
+  "intro": "Pod kaplicą od trzech nocy słychać szuranie. Bran i Ilsa schodzą sprawdzić, kto obudził dawnych stróżów.",
+  "heroes": [
+    {"id": "bran", "kind": "fighter", "name": "Bran"},
+    {"id": "ilsa", "kind": "wizard", "name": "Ilsa"}
+  ],
+  "places": [
+    {
+      "id": "krypta",
+      "name": "Krypta",
+      "dark": true,
+      "map": [
+        "################",
+        "#......#.......#",
+        "#......#..o....#",
+        "#..oo......o...#",
+        "#......#.......#",
+        "#......#.......#",
+        "####.######.####",
+        "#......#.......#",
+        "#.~~...#..~~...#",
+        "#.~~......~~...#",
+        "#......#.......#",
+        "################"
+      ],
+      "entries": [{"id": "schody", "at": [2, 10]}],
+      "props": [
+        {"id": "znicz-schody", "kind": "brazier", "name": "Znicz przy schodach", "at": [6, 10], "lit": true},
+        {"id": "znicz-groby", "kind": "brazier", "name": "Znicz nad grobem", "at": [14, 1], "lit": true},
+        {"id": "grob", "kind": "tomb", "name": "Pusty grobowiec", "at": [9, 1], "open": true}
+      ],
+      "units": [
+        {"id": "stroz-1", "kind": "skeleton", "name": "Stróż bramy", "at": [2, 1], "stance": "watching"},
+        {"id": "stroz-2", "kind": "skeleton", "name": "Stróż grobu", "at": [13, 10], "stance": "watching"},
+        {"id": "lucznik", "kind": "skeleton_archer", "name": "Stróż łucznik", "at": [13, 2], "stance": "watching"}
+      ],
+      "zones": [{"id": "sala-grobowa", "at": [8, 1], "size": [7, 5]}]
+    }
+  ],
+  "scenes": [
+    {"id": "slady", "on": {"type": "start"}, "do": [{"type": "say", "who": "ilsa", "text": "Świeże ślady w pyle. Ktoś tu był przed nami."}]},
+    {"id": "wieko", "on": {"type": "zone", "zone": "sala-grobowa"}, "do": [{"type": "say", "who": "bran", "text": "Wieko jest odsunięte. Od środka."}]}
+  ],
+  "goals": [
+    {
+      "id": "stroze",
+      "text": "Pokonaj wszystkich stróżów",
+      "done": [{"type": "down", "unit": "stroz-1"}, {"type": "down", "unit": "stroz-2"}, {"type": "down", "unit": "lucznik"}]
+    }
+  ],
+  "director_budget": 3
+}

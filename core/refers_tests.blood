@@ -1,0 +1,208 @@
+/// `refers` mówi, gdzie stoi identyfikator. Na tym edytor oprze `rename` i listy wyboru, więc silnik musi
+/// odmawiać nazw spoza listy, a z samej księgi muszą dać się zebrać wszystkie odwołania.
+namespace krypta.core
+
+const NAMES_MAP: str = "[\"############\",\"#..........#\",\"#..........#\",\"#..........#\",\"#..........#\",\"#..........#\",\"#..........#\",\"############\"]"
+
+/// Skutki, warunki i momenty, które razem wskazują na każdą listę.
+const NAMES_SCENES: str = r#"[{"id":"s-wojt","on":{"type":"talk","unit":"u-wojt"},"nodes":[{"id":"n-start","say":[{"who":"u-wojt","text":"x"}],"choices":[{"text":"a","who":"h-bran","stakes":[{"hero":"h-mira","honoured":true,"text":"x"}],"then":{"do":[{"type":"set","fact":"f-klucz"}]}}]}]},{"id":"s-skutki","on":{"type":"rested"},"if":[{"type":"fact","id":"f-klucz"}],"do":[{"type":"add","fact":"f-klucz"},{"type":"say","who":"h-bran","text":"x"},{"type":"tick","clock":"c-mur"},{"type":"remember","hero":"h-mira","honoured":true,"text":"x"},{"type":"spawn","unit":{"id":"u-przybysz","kind":"skeleton","at":[8,5]}},{"type":"remove","unit":"u-wojt"},{"type":"stand_down","unit":"u-kosc"},{"type":"rouse","unit":"u-kosc"},{"type":"hurt","unit":"h-ilsa","amount":1},{"type":"hurt","unit":"u-wojt","amount":1},{"type":"join","hero":"h-mira"},{"type":"leave","hero":"h-ilsa"},{"type":"light","prop":"p-znicz"},{"type":"open","prop":"p-kufer"},{"type":"reveal","prop":"p-krata"},{"type":"travel","place":"m-krypta","entry":"e-krypta"},{"type":"play","scene":"s-wojt"},{"type":"finish","ending":"z-koniec"},{"type":"add_goal","goal":{"id":"g-drugi","text":"x","done":[{"type":"with","hero":"h-bran"},{"type":"honoured","hero":"h-mira"},{"type":"wronged","hero":"h-ilsa"},{"type":"down","unit":"u-kosc"},{"type":"fact","id":"f-klucz"},{"type":"at","place":"m-krypta"},{"type":"party_in","zone":"z-kat"},{"type":"goal_done","goal":"g-cel"}]}},{"type":"finish_goal","goal":"g-cel"},{"type":"drop_goal","goal":"g-drugi"}]},{"id":"s-down","on":{"type":"down","unit":"u-kosc"}},{"id":"s-use","on":{"type":"use","prop":"p-schody"}},{"id":"s-enter","on":{"type":"enter","place":"m-krypta"}},{"id":"s-start","on":{"type":"battle_started","place":"m-sala"}},{"id":"s-won","on":{"type":"battle_won","place":"m-sala"}},{"id":"s-clock","on":{"type":"clock","clock":"c-mur"}},{"id":"s-goal","on":{"type":"goal_done","goal":"g-cel"}},{"id":"s-zone","on":{"type":"zone","zone":"z-kat"}}]"#
+
+/// Mały scenariusz z nazwami, których nie ma w żadnym tekście. `foe` dokłada szkielet obok drużyny.
+priv fn names_json(foe: bool) -> str {
+    let kosc = if foe { r#",{"id":"u-kosc","kind":"skeleton","at":[3,3],"stance":"alert"}"# } else { "" }
+    let sala = "{\"id\":\"m-sala\",\"name\":\"x\",\"map\":$NAMES_MAP,\"entries\":[{\"id\":\"e-wejscie\",\"at\":[2,2]}],\"units\":[{\"id\":\"u-wojt\",\"kind\":\"villager\",\"at\":[2,3]}$kosc],\"props\":[{\"id\":\"p-kufer\",\"kind\":\"chest\",\"at\":[2,1]},{\"id\":\"p-beczka\",\"kind\":\"barrel\",\"at\":[7,2]},{\"id\":\"p-znicz\",\"kind\":\"brazier\",\"at\":[8,2]},{\"id\":\"p-krata\",\"kind\":\"door\",\"at\":[9,4],\"hidden\":14},{\"id\":\"p-schody\",\"kind\":\"stairs\",\"at\":[10,6],\"to\":\"m-krypta\",\"entry\":\"e-krypta\"}],\"zones\":[{\"id\":\"z-kat\",\"at\":[5,5],\"size\":[2,2]}]}"
+    let krypta = "{\"id\":\"m-krypta\",\"name\":\"x\",\"map\":$NAMES_MAP,\"safe\":true,\"entries\":[{\"id\":\"e-krypta\",\"at\":[1,1]}]}"
+    let heroes = r#"[{"id":"h-bran","kind":"fighter","name":"x","value":"v-przysiega"},{"id":"h-ilsa","kind":"wizard","name":"x"},{"id":"h-mira","kind":"rogue","name":"x"}]"#
+    "{\"id\":\"nazwy\",\"title\":\"x\",\"intro\":\"x\",\"values\":[{\"id\":\"v-przysiega\",\"name\":\"x\"}],\"heroes\":$heroes,\"places\":[$sala,$krypta],\"scenes\":$NAMES_SCENES,\"goals\":[{\"id\":\"g-cel\",\"text\":\"x\",\"done\":[{\"type\":\"at\",\"place\":\"m-krypta\"}]}],\"clocks\":[{\"id\":\"c-mur\",\"name\":\"x\",\"size\":4}],\"endings\":[{\"id\":\"z-koniec\",\"title\":\"x\",\"lines\":[{\"text\":\"x\",\"hero\":\"h-bran\",\"if\":[{\"type\":\"with\",\"hero\":\"h-bran\"}]}]}]}"
+}
+
+priv fn named_scenario(foe: bool) -> Scenario {
+    try { std.json.decode(names_json(foe))? } catch { e => { assert e.format() == ""; hall("###\n#.#\n###", at(1, 1), [], []) } }
+}
+
+/// Stan, w którym komenda jest dobra.
+priv fn ready_for(state: str) -> Game {
+    if state == "bran" { return duel(named_scenario(true), "h-bran") }
+    if state == "ilsa" { return duel(named_scenario(true), "h-ilsa") }
+    let (g, _) = fresh(named_scenario(false), Setup { seed: 1 })
+    know_all(mut g)
+    if state == "talk" { let _ = act_now(mut g, .Talk { unit: "h-bran", to: "u-wojt" }) }
+    // Nauka wymaga bezpiecznego miejsca i progu; drogę do nich test skraca.
+    if state == "camp" {
+        g.state.place = 1
+        g.state.level = 1
+    }
+    g
+}
+
+priv struct Row { state: str, json: str }
+
+priv fn act_row(state: str, action: str) -> Row { Row { state: state.clone(), json: "{\"type\":\"act\",\"action\":$action}" } }
+
+/// Po jednej dobrej komendzie na każdą czynność i komendę z nazwą.
+priv fn rows() -> Vec<Row> {
+    [
+        act_row("calm", r#"{"type":"march","unit":"h-bran","to":[5,4]}"#)
+        act_row("calm", r#"{"type":"move","unit":"h-ilsa","to":[6,4]}"#)
+        act_row("calm", r#"{"type":"use","unit":"h-bran","thing":"p-kufer","verb":"open"}"#)
+        act_row("calm", r#"{"type":"throw","unit":"h-mira","at":[5,3]}"#)
+        act_row("calm", r#"{"type":"torch","unit":"h-bran","lit":true}"#)
+        act_row("calm", r#"{"type":"talk","unit":"h-bran","to":"u-wojt"}"#)
+        act_row("calm", r#"{"type":"attack","unit":"h-ilsa","attack":"fire_bolt","target":"p-beczka"}"#)
+        act_row("talk", r#"{"type":"choose","choice":0,"hero":"h-bran"}"#)
+        act_row("camp", r#"{"type":"learn","hero":"h-bran","talent":"guard"}"#)
+        act_row("bran", r#"{"type":"attack","unit":"h-bran","attack":"longsword","target":"u-kosc"}"#)
+        act_row("bran", r#"{"type":"dash","unit":"h-bran"}"#)
+        act_row("bran", r#"{"type":"shove","unit":"h-bran","target":"u-kosc"}"#)
+        act_row("bran", r#"{"type":"help","unit":"h-bran","target":"h-ilsa"}"#)
+        act_row("bran", r#"{"type":"end_turn","unit":"h-bran"}"#)
+        act_row("bran", r#"{"type":"trick","unit":"h-bran","talent":"command","target":"h-ilsa"}"#)
+        act_row("ilsa", r#"{"type":"cast","unit":"h-ilsa","at":[3,3]}"#)
+        Row { state: "calm", json: r#"{"type":"control","who":"h-ilsa","by":"agent"}"# }
+        Row { state: "calm", json: r#"{"type":"control","who":"enemies","by":"agent"}"# }
+        Row { state: "calm", json: r#"{"type":"direct","effects":[{"type":"say","who":"u-wojt","text":"x"},{"type":"set","fact":"f-klucz"}]}"# }
+    ]
+}
+
+/// Odmowa silnika albo pusty tekst, gdy komenda przeszła.
+priv fn refusal_of(row: Row, json: str) -> str {
+    let g = ready_for(row.state)
+    if row.json.contains("\"command\"") { teach(mut g, "h-bran", [.Command]) }
+    let before = g.checksum()
+    try {
+        let command: Command = std.json.decode(json)?
+        let _ = g.apply(command)?
+        ""
+    } catch {
+        Refusal { why } => { assert g.checksum() == before; why }
+        std.json.Bad { at, field, expected, found } => std.json.Bad { at, field, expected, found }.format()
+    }
+}
+
+/// Ten sam obiekt z inną wartością pola.
+priv fn swapped(json: str, key: str, value: str) -> str {
+    let head = "\"$key\":"
+    object([if p.starts_with(head) { pair(key, value) } else { p.clone() } for p in parts(json)])
+}
+
+/// Wariant, do którego należą pola komendy: czynność albo sama komenda.
+priv fn named_part(json: str) -> (str, str, str) {
+    let inner = member(json, "action")
+    if inner.is_empty() { ("Command", member(json, "type").replace("\"", ""), json.clone()) }
+    else { ("Action", member(inner, "type").replace("\"", ""), inner) }
+}
+
+priv fn rewritten(json: str, key: str, value: str) -> str {
+    let inner = member(json, "action")
+    if inner.is_empty() { swapped(json, key, value) } else { swapped(json, "action", swapped(inner, key, value)) }
+}
+
+priv fn absent_name(refers: Refers) -> str {
+    match refers { .Unit => "p-kufer", .Hero => "u-wojt", .Target => "f-klucz", .Prop => "u-wojt", .Controlled => "u-wojt", _ => "f-klucz" }
+}
+
+test "każda komenda z nazwą przechodzi, a z nazwą spoza listy dostaje odmowę" {
+    let book = Book.game()
+    let wrong: Vec<str> = []
+    let seen: Vec<str> = []
+    for row in rows() {
+        let why = refusal_of(row, row.json)
+        if !why.is_empty() { wrong.push("${row.json}: dobra komenda odrzucona: $why"); continue }
+        let (kind, tag, body) = named_part(row.json)
+        for f in fields_of(type_of(book, kind), tag) {
+            if f.refers == .Nothing || member(body, f.key).is_empty() { continue }
+            seen.push("$kind.$tag.${f.key}")
+            for name in ["nie-ma", absent_name(f.refers)] {
+                if refusal_of(row, rewritten(row.json, f.key, quote(name))).is_empty() { wrong.push("$tag.${f.key}: `$name` przeszło") }
+            }
+        }
+    }
+    // Nowa czynność albo nowe pole z nazwą musi trafić do listy wyżej.
+    for kind in ["Action", "Command"] {
+        for v in type_of(book, kind).variants {
+            for f in v.fields { if f.refers != .Nothing && !seen.contains("$kind.${v.tag}.${f.key}") { wrong.push("brak komendy dla $kind.${v.tag}.${f.key}") } }
+        }
+    }
+    assert "$wrong" == "[]"
+}
+
+test "liczby i listy w komendach mają granice z księgi" {
+    let book = Book.game()
+    let bounded: Vec<str> = []
+    for name in ["Action", "Command", "Setup"] {
+        for tag in tags(type_of(book, name)) {
+            for f in fields_of(type_of(book, name), tag) {
+                if f.min.is_some() || f.max.is_some() || f.least.is_some() || f.most.is_some() { bounded.push("$name.$tag.${f.key} ${f.min ?? -1} ${f.least ?? 0} ${f.most ?? 0}") }
+            }
+        }
+    }
+    // Nowa granica w komendzie musi dostać swój wiersz niżej.
+    assert "$bounded" == "[Action.choose.choice 0 0 0, Command.direct.effects -1 1 10, Setup..seed 0 0 0]"
+    let choose = rows()[7].clone()
+    assert !refusal_of(choose, rewritten(choose.json, "choice", "-1")).is_empty()
+    let direct = rows()[rows().len() - 1].clone()
+    let effect = r#"{"type":"say","who":"u-wojt","text":"x"}"#
+    for (count, fine) in [(0u64, false), (1, true), (10, true), (11, false)] {
+        let json = swapped(direct.json, "effects", array([effect.clone() for _ in 0..count]))
+        assert "$count ${refusal_of(direct, json).is_empty()}" == "$count $fine"
+    }
+    assert canonical("Setup", r#"{"seed":0}"#) == r#"{"seed":0,"challenge":"journey"}"#
+    assert canonical("Setup", r#"{"seed":-1}"#).starts_with("!")
+}
+
+test "ataki, które wolno wpisać, to wszystkie ataki z katalogu" {
+    let listed = Refers.Attack.builtins()
+    for kind in ALL_KINDS { for a in kind.stats().attacks { assert "${a.id.key()} ${listed.contains(a.id.key())}" == "${a.id.key()} true" } }
+}
+
+// --- Zbieranie odwołań --------------------------------------------------------------------
+
+/// Wszystkie wartości pól, które według księgi są odwołaniami.
+priv fn collect(book: Book, name: str, json: str, mut out: Vec<(Refers, str)>) {
+    let t = type_of(book, name)
+    if t.fields.is_empty() && !t.tagged() { return }
+    let tag = if t.tagged() { member(json, "type").replace("\"", "") } else { "" }
+    for f in fields_of(t, tag) {
+        let value = member(json, f.key)
+        if value.is_empty() { continue }
+        let items: Vec<str> = if f.many { parts(value) } else { [move value] }
+        for item in items {
+            if f.form == .Text && f.refers != .Nothing { out.push((f.refers, item.replace("\"", ""))) }
+            if f.form is .Named(inner) { collect(book, inner, item, mut out) }
+        }
+    }
+}
+
+priv fn times(text: str, part: str) -> u64 { text.split(part).len() - 1 }
+
+test "z samej księgi da się zebrać wszystkie odwołania" {
+    let book = Book.game()
+    let found: Vec<(Refers, str)> = []
+    let documents: Vec<str> = [names_json(true)]
+    collect(book, "Scenario", documents[0], mut found)
+    for row in rows() {
+        collect(book, "Command", row.json, mut found)
+        documents.push(row.json.clone())
+    }
+    let every = std.text.join(documents, "")
+    let wrong: Vec<str> = []
+    let groups: Vec<(Refers, Vec<str>)> = [
+        (.Hero, ["h-bran", "h-ilsa", "h-mira"])
+        (.Npc, ["u-wojt", "u-kosc", "u-przybysz"])
+        (.Prop, ["p-kufer", "p-beczka", "p-znicz", "p-krata", "p-schody"])
+        (.Place, ["m-sala", "m-krypta"])
+        (.Fact, ["f-klucz"])
+    ]
+    for (list, names) in groups {
+        for name in names {
+            let got = found.count({ r => r.1 == name && r.0.lists().contains(list) })
+            // Niezależnie od księgi: każde wystąpienie nazwy w cudzysłowie poza tym, które ją definiuje.
+            // Warunek o fakcie trzyma nazwę w `id`, ale fakt nie ma definicji.
+            let defined = if list == .Fact { 0u64 } else { times(names_json(true), "\"id\":\"$name\"") }
+            let expected = times(every, "\"$name\"") - defined
+            if got != expected { wrong.push("$name: z księgi $got, w dokumentach $expected") }
+        }
+    }
+    assert "$wrong" == "[]"
+    assert found.len() > 70
+}
