@@ -98,7 +98,7 @@ Hałas rzeczy powstaje na jej polu, a skrzyń tam, dokąd wjechały. Samotny pro
 
 **Początek.** Gdy pierwszy wróg zacznie walczyć: k20 + czujność dla przytomnych bohaterów i walczących wrogów, od najwyższej; przy remisie pierwszeństwo ma istota dodana wcześniej (bohaterowie są na początku listy). Kto dołącza w trakcie, rzuca wtedy i wchodzi na swoje miejsce, ale nie odbiera trwającej tury. Początek walki to hałas 8 na polu pierwszego walczącego wroga. Kolejka otwiera się po scenach początku walki.
 
-**Tura.** Ruch równy szybkości, jedna akcja, reakcja odnawiana na początku tury. Gruz kosztuje 2, pole towarzysza też 2 i nie można na nim stanąć; tak samo pole leżącego, postronnego i poddanego. Kto pada albo musi się zatrzymać na cudzym polu, wraca na ostatnie wolne i odzyskuje ruch razem z przebytymi polami. Rogów nie ścina się przy ścianach, skrzyniach, beczkach ani zamkniętych drzwiach. Przez pole wroga się nie przechodzi.
+**Tura.** Ruch równy szybkości, jedna akcja, reakcja odnawiana na początku tury. Gruz kosztuje 2, pole towarzysza też 2 i nie można na nim stanąć; tak samo pole leżącego, postronnego i poddanego. Kto pada albo musi się zatrzymać na cudzym polu, wraca na ostatnie wolne i odzyskuje ruch razem z przebytymi polami, ale nie tymi, które odmierzyły już chwilę. Rogów nie ścina się przy ścianach, skrzyniach, beczkach ani zamkniętych drzwiach. Przez pole wroga się nie przechodzi.
 
 **Okoliczności ciosu**
 
@@ -171,7 +171,7 @@ Skutek `milestone` podnosi poziom drużyny (najwyżej 2). W bezpiecznym miejscu,
 
 **Odepchnięty na linkę** (Odepchnij i Szarża) nie idzie we własnej turze, więc linka zabiera mu ruch z następnej: ma w niej 0, a sprint go nie przywraca. Reakcję zachowuje.
 
-**Zamiar** rozpoznanego wroga to jego następna tura rozegrana przez bota na kopii stanu, aż do pierwszego ciosu, zapowiedzi albo końca: `uderzy: Mira`, `strzeli: Mira`, `zapowie: Zimny krąg`, `podejdzie: Bran` (zrobi krok i nie uderzy), `szuka was` (zrobi krok, nie znając drużyny) albo `czeka` (nie zrobi kroku i nie uderzy). Żaden rzut nie wpływa na tekst: na kopii nie pada cios ani krąg, okazyjne ataki tylko zużywają reakcje, a linek nie ma, bo wróg o nich nie wie. Nasłuchującemu kopia rozgrywa marsz z początku rundy. Jest pusty u śpiących i czuwających i wtedy, gdy wrogami nie gra bot.
+**Zamiar** rozpoznanego wroga to jego następna tura rozegrana przez bota na kopii stanu, aż do pierwszego ciosu, zapowiedzi albo końca: `uderzy: Mira`, `strzeli: Mira`, `zapowie: Zimny krąg`, `podejdzie: Bran` (zrobi krok i nie uderzy), `szuka was` (zrobi krok, nie znając drużyny; nasłuchujący także wtedy, gdy tylko otworzy drzwi i zacznie walczyć) albo `czeka` (nie zrobi kroku i nie uderzy). Żaden rzut nie wpływa na tekst: na kopii nie pada cios ani krąg, okazyjne ataki tylko zużywają reakcje, a linek nie ma, bo wróg o nich nie wie. Nasłuchującemu kopia rozgrywa marsz z początku rundy. Zamiar liczy się z wiedzą wroga, więc istota, której drużyna nie widzi, a która stoi mu na drodze, może go zmienić (`uderzy` na `podejdzie`), choć jej imię nigdy nie pada: zamiar mówi, co wróg naprawdę zrobi. Jest pusty u śpiących, czuwających i poddanych i wtedy, gdy wrogami nie gra bot.
 
 **Krytyk w podpowiedzi.** Rachunek ciosu podaje szansę na trafienie krytyczne (`crit`, z iskrą `spark_crit`): 5% i 9%, a z cienia tyle, ile na trafienie.
 
@@ -199,7 +199,7 @@ Schemat danych: `core/content.blood`.
   5. cele;
   6. początek albo koniec walki, dołączający, następna tura.
 - **Odłożony moment pamięta miejsce,** w którym nadszedł. `enter`, `zone`, `talk`, `use`, `battle_started`, `battle_won` i `round` przepadają, gdy drużyna jest już gdzie indziej. `start`, `down`, `rested`, `goal_done`, `clock` i `party_down` odgrywają się zawsze. Tak samo jest, gdy drużynę przeniesie jedna ze scen tego samego momentu: momenty miejsca nie szukają już następnych scen, a pozostałe szukają dalej.
-- **Rzeczy i podróż w skutkach.** `light`, `open` i `reveal` dotyczą bieżącego miejsca. `open` zdejmuje zamek na dobre, a drzwi, w których ktoś stoi, nie zamknie. `travel`, także na inne wejście tego samego miejsca, przerywa resztę ciosu, czaru i odepchnięcia, które je wywołały. Kończy też walkę bez zwycięstwa: leżący wstają z raną, wrogowie z opuszczonego miejsca wracają na posterunki, a poza tym zostaje ono takie, jakie było.
+- **Rzeczy i podróż w skutkach.** `light`, `open` i `reveal` dotyczą bieżącego miejsca. `open` zdejmuje zamek na dobre, a drzwi, w których ktoś stoi, nie zamknie. `travel`, także na inne wejście tego samego miejsca, przerywa resztę tego, co je wywołało: ciosu, czaru, odepchnięcia, okazyjnych ataków, kroku w strefy i skutku, który rani po kolei. Kończy też walkę bez zwycięstwa: leżący wstają z raną, wrogowie z opuszczonego miejsca wracają na posterunki, a poza tym zostaje ono takie, jakie było.
 - **Pozostałe skutki.**
   - `tick` zatrzymuje zegar na `size` i na zerze; moment `clock` pada raz, w chwili zapełnienia.
   - `spawn` nie doda do miejsca trzydziestej trzeciej żywej istoty spoza drużyny.
