@@ -35,7 +35,7 @@ Czekanie: `Mira wybiera…` (gra nią agent), `Strażnicy wybierają…`. Pod im
 - **Pasek:** wnęki drużyny (56×68 px, imię i `18/28`), iskry (płomień i liczba), świece (świeca i liczba), czynności (112×72 px, ikona nad napisem), na końcu przycisk główny.
 - **Pasek na 390 px:** razem do 320 px. Wnęki z imieniem pod spodem i zapasy, czynności po cztery w rzędzie (56 px), przycisk główny w tej samej siatce.
 - **Telefon poziomo (844×390):** pasek w jednym rzędzie, inicjatywa w górnym rzędzie między miejscem a narzędziami. Przy tekście 125% czynności stoją po cztery w dwóch rzędach.
-- `Utracono połączenie. Łączę ponownie…` stoi ponad wszystkim, a okładki i arkusze zaczynają się pod nim. Powód odmowy na początku, w misjach i na końcu stoi u góry.
+- `Utracono połączenie. Łączę ponownie…` stoi ponad wszystkim, a okładki, arkusze i rozmowa zaczynają się pod nim. Powód odmowy na początku, w misjach i na końcu stoi u góry.
 - Nic nie jest przyklejone nad treścią. Gdy przy dużym tekście coś się nie mieści, przewija się cały dół ekranu.
 - **Dziennik:** arkusz na całą wysokość (420 px z prawej, na telefonie cały ekran) z zakładkami `Zdarzenia`, `Fakty`, `Zasady`. Nic nie przewija się w ramce wewnątrz strony.
 
@@ -49,17 +49,17 @@ Na górze pasek inicjatywy z wnękami 44 px. Wnęka drużyny ma łuk i pełny pa
 Spacja nie kończy tury. Gdy bohaterowi skończył się ruch, a ma jeszcze cios pod ręką, wskazówka mówi `Bran ma jeszcze atak.` Kto wyszedł schodami z walki, stoi przy innych we wnęce z podpisem `za progiem`. Leżący bohater: wnęka przechylona o 8° i słowo `leży`. Zapowiedziany cios ma na posadzce kreskowane pola i podpis, np. `Zimny krąg`.
 
 **Rozmowa.** W pierwszej sekundzie: kto mówi, czego chce, co mogę odpowiedzieć.
-Scena ciemnieje do 60%, kamera zwraca się na rozmówcę. Od 860 px kolumna 480 px z prawej, na telefonie arkusz na dolnych 60%. Kolejno: wnęka 72 px i imię, kwestia (1,375rem), wtrącenia drużyny (wnęka 48 px i zdanie), do czterech numerowanych odpowiedzi po co najmniej 56 px. Odpowiedź z próbą ma po prawej `Ilsa · 55%`. Niedostępna jest widoczna z powodem. Odnośnik `Wcześniej` otwiera dziennik.
+Scena ciemnieje do 60%, kamera zwraca się na rozmówcę. Od 860 px kolumna 480 px z prawej, na telefonie arkusz na dolnych 60%; zawsze pod nazwą miejsca i narzędziami, także przy dużym tekście. Kolejno: wnęka 72 px i imię, kwestia (1,375rem), wtrącenia drużyny (wnęka 48 px i zdanie), do czterech numerowanych odpowiedzi po co najmniej 56 px. Odpowiedź z próbą ma po prawej `Ilsa · 55%`. Niedostępna jest widoczna z powodem. Odnośnik `Wcześniej` otwiera dziennik.
 
 **Kaplica.** W pierwszej sekundzie: tu jest bezpiecznie, są trzy osoby i jedna droga w dół.
-Trzy wysokie wnęki (280×420 px): portret, imię, wartość (`Przysięga`, `Prawda`, `Wolność`), PW, lista `Pamięta` i do dwóch przycisków, `Porozmawiaj: o …` i `Wybierz talent`. Pod nimi `Nocleg` z ceną `Rany znikną. Mur pęka: 1 z 3.` i główny `Zejdź niżej`. Na telefonie wnęki to wiersze po 96 px, które się rozwijają. Talent to arkusz z dwiema regułami po jednym zdaniu i `Wybierz`; `Zmień talent` jest tu darmowe.
+Trzy wysokie wnęki (280×420 px): portret, imię, wartość (`Przysięga`, `Prawda`, `Wolność`), PW, lista `Pamięta` i do dwóch przycisków, `Porozmawiaj: o …` i `Wybierz talent`. Pod nimi `Nocleg` z ceną `Rany znikną. Mur pęka: 1 z 3.` i główny `Zejdź niżej`. Na telefonie wnęki to wiersze po 96 px, które się rozwijają. Talent to arkusz z dwiema regułami po jednym zdaniu i `Wybierz`; `Zmień talent` jest tu darmowe. Po wyjściu z kaplicy (rozmowa, walka, inne miejsce) arkusz talentów i mapa zejścia zamykają się same.
 Rzecz wskazana w scenie ma kartę także w kaplicy (wtedy `Zejdź niżej` nie jest główny), a rzeczy i obcy bez własnego przycisku są na liście celów.
 
 **Mapa zejścia.** Pionowy przekrój krypty: kaplica na górze, niżej wnęki miejsc połączone schodami. Przy każdym słowami to, co wiadomo: `ciemno · śpi: 2, czuwa: 1`, a gdy drużyna nikogo tam nie zna, sama jasność; miejsce, w którym nie była, ma napis `nieznane`. Miejsce bez powrotu mówi o tym nad przyciskiem. Dane daje `View.stops`.
 
-**Początek.** Napis `Krypta` w lewym dolnym rogu, pod nim `Kontynuuj` (główny; widać go, gdy jest gra, do której da się wrócić, a skończona się nie liczy), `Nowa gra` (główna bez `Kontynuuj`), `Misje`, `Ustawienia`, `Źródła`. Bez hasła.
+**Początek.** Napis `Krypta` w lewym dolnym rogu, pod nim `Kontynuuj` (główny; widać go, gdy jest gra, do której da się wrócić, a skończona się nie liczy), `Nowa gra` (główna bez `Kontynuuj`), `Misje`, `Ustawienia`, `Źródła`. Bez hasła. Bez połączenia `Kontynuuj`, `Nowa gra`, misje i `Zagraj inaczej` są niedostępne z powodem `Utracono połączenie. Łączę ponownie…`.
 
-**Koniec.** Tytuł i 3-5 zdań z faktów, każde przy wnęce osoby, której dotyczy. `Zagraj inaczej`, `Źródła` i `Wyjdź do początku`. Bez punktów.
+**Koniec.** Tytuł i 3-5 zdań z faktów, każde przy wnęce osoby, której dotyczy. `Zagraj inaczej`, `Źródła` i `Wyjdź do początku`. Bez punktów. Arkusze stołu zamykają się same, a gdy nowa gra ruszy gdzie indziej (druga karta, po zerwaniu), stół pokazuje ją od razu.
 
 ## 4. Karta próby
 
@@ -147,7 +147,7 @@ Klik albo dotyk: patrz karta próby. Poza walką dotknięcie posadzki od razu pr
 - Strona, wynik, stan wroga i światło mają zawsze kształt albo słowo oprócz barwy.
 - `Dostępność`: rozmiar tekstu, mniej ruchu, wysoki kontrast, `Dymki czekają na kliknięcie`, tempo animacji 1× lub 2×, głośność.
 - `Wyzwanie` stoi osobno: `Opowieść` (wrogowie popełniają błędy, dwie iskry więcej), `Wyprawa`, `Próba` (wrogowie współpracują, nocleg leczy jedną ranę).
-- `Stół`: każdy bohater i wrogowie mają przełącznik `Ty` / `Agent`, a wrogowie także `Bot`.
+- `Stół`: każdy bohater i wrogowie mają przełącznik `Ty` / `Agent`, a wrogowie także `Bot`. Sekcja jest tylko przy stole w trwającej grze.
 
 ## 10. Pozostałe napisy
 
