@@ -86,7 +86,7 @@ pub fn defeat(w: World, mut p: Play) {
     for i in from..p.log.len() { if p.log[i].event is .Travelled(_) { return } }
     if !w.scenario.places[p.state.refuge].safe { return conclude(w, mut p, DEFEAT) }
     for i in 0..w.scenario.heroes.len() {
-        if !p.state.units[i].present { continue }
+        if !p.state.units[i].along() { continue }
         p.state.units[i].hp = 1
         p.state.units[i].wounds += 1
         let line = "${p.state.units[i].name} przeżywa z nową raną."

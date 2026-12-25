@@ -1,0 +1,101 @@
+/// Opowieść i świat razem: sceny, które wchodzą w odwrót, ogień, schody i podróż.
+namespace krypta.core
+
+/// Drużyna zna już kaplicę i walczy w sali z kapitanem, obok schodów w górę.
+priv fn cornered(scenes: Vec<Scene>) -> Game {
+    let sc = descent_tale([foe("wrog", .SkeletonCaptain, 10, 6, .Alert)])
+    sc.scenes = [Scene { id: "start", on: .Start, effects: [.Travel { place: "kaplica" }, .Travel { place: "sala" }] }]
+    for scene in scenes { sc.scenes.push(scene.clone()) }
+    duel(sc, "bran")
+}
+
+priv fn climb_up(unit: str) -> Action { .Use { unit: unit.clone(), thing: "w-gore", verb: .Go } }
+
+test "klęska budzi też tego, kto czekał za progiem" {
+    let g = cornered([])
+    let _ = act_now(mut g, climb_up("bran"))
+    assert g.view(.Party).waiting == ["bran"]
+    g.state.units[1].hp = 1
+    g.state.units[1].at = at(9, 6)
+    for _ in 0..40 {
+        if g.view(.Party).place == "kaplica" { break }
+        let now = g.view(.Director).current
+        let _ = act_now(mut g, if now == "wrog" && someone(g, "wrog").action { .Attack { unit: "wrog", attack: "bone_axe", target: "ilsa" } } else { .EndTurn(now) })
+    }
+    let v = g.view(.Party)
+    assert v.place == "kaplica" && v.mode == .Explore && v.waiting.is_empty() && v.candles == 2
+    for id in ["bran", "ilsa"] { assert someone(g, id).hp == 1 && someone(g, id).wounds == 1 }
+}
+
+test "kto czeka za progiem, nadal jest w drużynie, a odejść może też stamtąd" {
+    let asks = Scene { id: "pyta", on: .Round(2), needs: [.With { hero: "bran" }], effects: [.Say { who: "Narrator", text: "bran jest z wami" }, .Join { hero: "bran" }] }
+    let g = cornered([move asks])
+    let _ = act_now(mut g, climb_up("bran"))
+    let heard: Vec<str> = []
+    for _ in 0..6 {
+        if g.view(.Party).round > 1 { break }
+        for text in said(act_now(mut g, .EndTurn(g.view(.Director).current))) { heard.push(text.clone()) }
+    }
+    // Wezwanie nie wstawia na mapę kogoś, kto właśnie z niej wyszedł.
+    assert heard == ["bran jest z wami"] && g.view(.Party).waiting == ["bran"] && [u.id.clone() for u in g.view(.Party).units if u.side == .Party] == ["ilsa"]
+    let h = cornered([Scene { id: "odchodzi", on: .Round(2), effects: [.Leave { hero: "bran" }] }])
+    let _ = act_now(mut h, climb_up("bran"))
+    for _ in 0..6 { if h.view(.Party).round == 1 { let _ = act_now(mut h, .EndTurn(h.view(.Director).current)) } }
+    until(mut h, "ilsa")
+    assert h.view(.Party).waiting.is_empty()
+    let _ = act_now(mut h, climb_up("ilsa"))
+    assert h.view(.Party).place == "kaplica" && [u.id.clone() for u in h.view(.Party).units if u.side == .Party] == ["ilsa"]
+}
+
+test "scena na schodach, która kogoś powali, zatrzymuje ostatniego przytomnego" {
+    let g = cornered([Scene { id: "stopień", on: .Use("w-gore"), effects: [.Hurt { unit: "ilsa", amount: 99 }] }])
+    g.state.units[1].at = at(8, 1)
+    let _ = act_now(mut g, climb_up("bran"))
+    assert g.view(.Party).waiting.is_empty() && someone(g, "ilsa").hp == 0 && g.view(.Party).place == "sala"
+    assert offer(g, "bran", CLIMB).reason == "ilsa leży. Nikogo nie zostawicie."
+}
+
+test "śmierć w ogniu zaczyna rozmowę, a reszta chwili przepada" {
+    let sc = two_places([])
+    sc.scenes = [Scene { id: "pada", on: .Down("bran"), nodes: [Node { id: "n", say: [Line { who: "ilsa", text: "Bran!" }] }] }]
+    let (g, _) = fresh(sc, Setup { seed: 1 })
+    let grid = g.world.grids[0]
+    for i in 0..2u64 { g.state.boards[0].fire[grid.index(g.state.units[i].at)] = 5 }
+    g.state.units[0].hp = 1
+    let log = act_now(mut g, .Torch { unit: "ilsa", lit: true })
+    assert g.view(.Party).mode == .Talk && talking(g).said[0].text == "Bran!"
+    assert log.count({ r => r.event is .Burned { .. } }) == 1 && someone(g, "ilsa").hp == 20
+    assert g.state.boards[0].fire[grid.index(someone(g, "ilsa").at)] == 5
+    // Po rozmowie Bran wstaje z raną i gra idzie dalej.
+    let _ = act_now(mut g, .Choose { choice: 0 })
+    assert g.view(.Party).mode == .Explore && someone(g, "bran").hp == 1 && someone(g, "bran").wounds == 1
+}
+
+test "sceny, które odsyłają drużynę tam i z powrotem, nie zawieszają gry" {
+    let sc = two_places([])
+    sc.scenes = [
+        Scene { id: "tam", on: .Enter("sala"), again: true, effects: [.Travel { place: "kaplica" }] }
+        Scene { id: "z-powrotem", on: .Enter("kaplica"), again: true, effects: [.Travel { place: "sala" }] }
+    ]
+    let (g, _) = fresh(sc, Setup { seed: 1 })
+    assert g.view(.Party).mode == .Explore
+    let _ = act_now(mut g, .Torch { unit: "bran", lit: true })
+    assert g.view(.Party).units.count({ u => u.side == .Party }) == 2
+}
+
+test "wyniesiony za próg nadal jest powalony, a nie zaginiony" {
+    let down = Scene { id: "pyta", on: .Round(2), needs: [.Down { unit: "ilsa" }], unless: [.With { hero: "ilsa" }], effects: [.Say { who: "Narrator", text: "ilsa leży za progiem" }] }
+    let sc = descent_tale([foe("wrog", .SkeletonCaptain, 10, 6, .Alert)])
+    sc.heroes.push(hero("mira", .Rogue))
+    sc.scenes = [move down]
+    let g = duel(sc, "bran")
+    g.state.units[1].hp = 0
+    let _ = act_now(mut g, climb_up("bran"))
+    assert g.view(.Party).waiting == ["bran", "ilsa"]
+    let heard: Vec<str> = []
+    for _ in 0..6 {
+        if g.view(.Party).round > 1 { break }
+        for text in said(act_now(mut g, .EndTurn(g.view(.Director).current))) { heard.push(text.clone()) }
+    }
+    assert heard == ["ilsa leży za progiem"]
+}

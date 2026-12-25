@@ -19,7 +19,7 @@ priv fn met(w: World, s: State, need: Cond) -> bool {
         .Down { unit } => defeated(s, unit)
         .NoFoes => !s.units.any({ u => u.up() && u.side == .Foes && u.stance is .Alert | .Wary })
         .PartyIn { zone } => party_in(w, s, zone)
-        .With { hero } => if s.hero(hero) is .Some(i) { s.units[i].up() } else { false }
+        .With { hero } => if s.hero(hero) is .Some(i) { s.units[i].along() && s.units[i].hp > 0 } else { false }
         .Honoured { hero, times } => s.remembered(hero, true) >= times
         .Wronged { hero, times } => s.remembered(hero, false) >= times
         .GoalDone { goal } => s.quests.any({ q => q.done && q.goal.id == goal })
@@ -32,7 +32,7 @@ priv fn met(w: World, s: State, need: Cond) -> bool {
 /// Czy istota przegrała: bohater leży, a kto inny zginął, poddał się albo zniknął. Pamięta się też tych
 /// z innych miejsc. Kogo nigdy nie było, ten nie przegrał.
 priv fn defeated(s: State, id: str) -> bool {
-    for u in s.units { if u.id == id { return if u.side == .Party { u.fallen() } else { !u.up() || u.stance == .Yielded } } }
+    for u in s.units { if u.id == id { return if u.side == .Party { u.along() && u.hp <= 0 } else { !u.up() || u.stance == .Yielded } } }
     for board in s.boards { for u in board.away { if u.id == id { return !u.up() || u.stance == .Yielded } } }
     false
 }
@@ -207,7 +207,7 @@ priv fn signed(n: i32) -> str { if n < 0 { "−${n.abs()}" } else { "+$n" } }
 /// Bohater staje obok drużyny. Trwająca walka dopisze go do kolejki przy najbliższym kroku silnika.
 priv fn join(w: World, mut p: Play, id: str) {
     let .Some(i) = p.state.hero(id) else { return }
-    if p.state.units[i].present { return }
+    if p.state.units[i].along() { return }
     let entries = w.scenario.places[p.state.place].entries
     let door = if entries.is_empty() { p.state.units[i].at } else { entries[0].at }
     for u in p.state.units { if u.side == .Party && u.present { door = u.at; break } }
@@ -222,11 +222,13 @@ priv fn join(w: World, mut p: Play, id: str) {
     let _ = look(w, mut p)
 }
 
-/// Bohater odchodzi. Ostatni zostaje: bez nikogo na mapie nie byłoby kim grać.
+/// Bohater odchodzi, także zza progu. Ostatni na mapie zostaje: bez niego nie byłoby kim grać.
 priv fn leave(w: World, mut p: Play, id: str) {
     let .Some(i) = p.state.hero(id) else { return }
-    if !p.state.units[i].present || p.state.units.count({ u => u.side == .Party && u.present }) < 2 { return }
+    let last = p.state.units[i].present && p.state.units.count({ u => u.side == .Party && u.present }) < 2
+    if !p.state.units[i].along() || last { return }
     p.state.units[i].present = false
+    p.state.units[i].out = false
     p.state.units[i].calm()
     let line = "${p.state.units[i].name} odchodzi z drużyny."
     p.emit(.Left(id.clone()), true, move line)
