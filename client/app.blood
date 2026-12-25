@@ -397,7 +397,7 @@ fn App.serve(mut app: App, id: u64, ask: krypta.core.Ask) {
             }
         }
         .Start { scenario, setup } => {
-            app.opening = .Some(Opening { id, scenario: scenario.clone(), setup })
+            app.opening = .Some(Opening { id, scenario: scenario.clone(), setup: setup.clone() })
             app.acts.push(.Load { names: "scenarios/$scenario.json" })
         }
     }

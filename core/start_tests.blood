@@ -1,0 +1,192 @@
+/// `Setup.start`: gra zaczyna się od skutków, a nie od momentu `start`. Stare rozgrywki, które go nie znają, zostają
+/// co do bajta takie, jakie były.
+namespace krypta.core
+
+/// Rozgrywka zapisana przed dodaniem `start`: czternaście komend na poziomie „Próba”.
+const OLD_SAVE: str = """
+    {"scenario":{"id":"proba","title":"Próba","intro":"","heroes":[{"id":"bran","kind":"fighter","name":"bran","present":true},{"id":"ilsa","kind":"wizard","name":"ilsa","present":true}],"places":[{"id":"sala","name":"Sala","map":["############","#..........#","#..........#","#..........#","#..........#","#..........#","#..........#","############"],"safe":false,"dark":false,"entries":[{"id":"wejscie","at":[2,3]}],"units":[{"id":"kosc","kind":"skeleton","name":"kosc","at":[9,4],"stance":"watching"}]}],"scenes":[{"id":"poczatek","on":{"type":"start"},"again":false,"do":[{"type":"say","who":"Narrator","text":"poczatek"}]},{"id":"wejscie","on":{"type":"enter","place":"sala"},"again":false,"do":[{"type":"say","who":"Narrator","text":"wejscie"}]}],"goals":[{"id":"cel","text":"Uciszcie kość.","done":[{"type":"down","unit":"kosc"}]}],"candles":3,"sparks":1,"director_budget":0},"setup":{"seed":11,"challenge":"trial"},"commands":[{"type":"act","action":{"type":"end_turn","unit":"bran"}},{"type":"act","action":{"type":"torch","unit":"ilsa","lit":true}},{"type":"act","action":{"type":"move","unit":"ilsa","to":[3,1]}},{"type":"act","action":{"type":"throw","unit":"ilsa","at":[9,3]}},{"type":"act","action":{"type":"torch","unit":"ilsa","lit":false}},{"type":"act","action":{"type":"move","unit":"ilsa","to":[1,5]}},{"type":"act","action":{"type":"end_turn","unit":"ilsa"}},{"type":"act","action":{"type":"throw","unit":"bran","at":[3,2]}},{"type":"act","action":{"type":"end_turn","unit":"bran"}},{"type":"act","action":{"type":"torch","unit":"ilsa","lit":true}},{"type":"act","action":{"type":"torch","unit":"ilsa","lit":false}},{"type":"act","action":{"type":"end_turn","unit":"ilsa"}},{"type":"act","action":{"type":"throw","unit":"bran","at":[2,3]}},{"type":"act","action":{"type":"torch","unit":"bran","lit":true}}],"checksum":"382d0bc858a7ed87"}
+    """
+
+test "zapis sprzed `start` wczytuje się i zapisuje co do bajta, a gra dochodzi do tego samego skrótu" {
+    let session: Session = std.json.decode(OLD_SAVE)?
+    assert std.json.encode(session) == OLD_SAVE.trim()
+    let (g, _) = fresh(session.scenario, session.setup)
+    for command in session.commands { let _ = run(mut g, command) }
+    assert g.checksum() == session.checksum
+}
+
+/// Trzy miejsca po dwa wejścia. Każdy początek i każde wejście mówi, że nadeszło, a sceny z momentem `rested`
+/// ruszają tylko wywołane.
+priv fn stations(extra: Vec<Scene>) -> Scenario {
+    let sc = hall(OPEN, at(2, 2), [hero("bran", .Fighter), hero("ilsa", .Wizard), HeroSpec { id: "mira", kind: .Rogue, name: "Mira", present: false }], [])
+    sc.places[0].entries.push(Entry { id: "drugie", at: at(8, 5) })
+    for id in ["obok", "dalej"] {
+        let next = sc.places[0].clone()
+        next.id = id.clone()
+        sc.places.push(move next)
+    }
+    sc.places[1].units = [foe("kosc", .Skeleton, 10, 6, .Asleep)]
+    sc.scenes = [says("poczatek", .Start)]
+    for id in ["sala", "obok", "dalej"] {
+        let heard = says("wejscie-$id", .Enter(id.clone()))
+        heard.again = true
+        sc.scenes.push(move heard)
+    }
+    for scene in extra { sc.scenes.push(scene.clone()) }
+    sc.clocks = [Clock { id: "mur", name: "Mur", size: 3 }]
+    sc.goals = [Goal { id: "cel", text: "Cel" }]
+    sc.endings = [Ending { id: "koniec", title: "Koniec", lines: [] }]
+    sc
+}
+
+/// Gra z podanych skutków, które muszą przejść kontrolę.
+priv fn begun(sc: Scenario, start: Vec<Effect>) -> (Game, Vec<Record>) {
+    let setup = Setup { seed: 3, start: start.clone() }
+    try { setup.vet(sc)? } catch { Refusal { why } => { assert why == "" } }
+    fresh(sc, setup)
+}
+
+/// Powód, dla którego gra się nie zacznie.
+priv fn unstarted(sc: Scenario, start: Vec<Effect>) -> str {
+    let why = try { Setup { seed: 3, start: start.clone() }.vet(sc)?; "" } catch { Refusal { why } => why }
+    assert !why.is_empty()
+    why
+}
+
+test "skutki wykonują się zamiast momentu start, a enter nadchodzi raz, tam gdzie drużyna po nich stoi" {
+    let sc = stations([])
+    assert said(begun(sc, []).1) == ["poczatek", "wejscie-sala"]
+    assert said(begun(sc, [.Set { fact: "x" }]).1) == ["wejscie-sala"]
+    let (g, log) = begun(sc, [.Travel { place: "obok" }, .Set { fact: "x", value: 4 }, .Join("mira"), .Say { who: "Narrator", text: "skutek" }])
+    assert said(log) == ["skutek", "wejscie-obok"]
+    assert g.world.scenario.places[g.state.place].id == "obok" && g.state.fact("x") == 4 && someone(g, "mira").side == .Party
+    // Po drodze przez drugie miejsce i na inne wejście tego samego też raz.
+    assert said(begun(sc, [.Travel { place: "obok" }, .Travel { place: "dalej" }]).1) == ["wejscie-dalej"]
+    let (back, again) = begun(sc, [.Travel { place: "sala", entry: "drugie" }])
+    assert said(again) == ["wejscie-sala"] && someone(back, "bran").at == at(8, 5)
+}
+
+test "scena wywołana z start działa jak zawsze: przenosi, zaczyna rozmowę albo kończy opowieść" {
+    let talk = asks("rozmowa", .Rested)
+    let away = Scene { id: "podroz", on: .Rested, effects: [.Travel { place: "dalej" }] }
+    let sc = stations([move talk, move away])
+    assert said(begun(sc, [.Play("podroz")]).1) == ["wejscie-dalej"]
+    // Moment `enter` czeka na koniec rozmowy, a reszta skutków nie.
+    let (g, log) = begun(sc, [.Play("rozmowa"), .Set { fact: "x" }])
+    assert g.view(.Party).mode == .Talk && g.state.fact("x") == 1 && !said(log).contains("wejscie-sala")
+    assert said(act_now(mut g, .Choose { choice: 0 })).contains("wejscie-sala")
+    let (over, last) = begun(sc, [.Finish("koniec"), .Set { fact: "x" }])
+    assert over.state.ending == "koniec" && over.state.fact("x") == 0 && said(last).is_empty()
+    assert refusal(mut over, .Rest(false)) == "Opowieść już się skończyła."
+}
+
+test "momenty z samych skutków start ruszają, a powalona nimi drużyna przegrywa po zwykłemu" {
+    let sc = stations([says("zegar", .Clock("mur")), says("spelniony", .GoalDone("cel")), says("smierc", .Down("kosc"))])
+    let log = begun(sc, [.Tick { clock: "mur", by: 3 }, .FinishGoal("cel"), .Travel { place: "obok" }, .Hurt { unit: "kosc", amount: 99 }]).1
+    assert said(log) == ["zegar", "spelniony", "smierc", "wejscie-obok"]
+    assert begun(sc, [.Hurt { amount: 99 }]).0.state.ending == "defeat"
+}
+
+test "gra zaczęta w środku walki od razu ma turę, a boty grają nią do końca" {
+    let sc = stations([Scene { id: "final", on: .Down("kosc"), effects: [.Finish("koniec")] }])
+    let start: Vec<Effect> = [.Travel { place: "obok" }, .Rouse {}]
+    assert begun(sc, start).0.view(.Party).mode == .Battle
+    let r = Report {}
+    let w = World.new(sc)
+    for seed in 0..5u32 { r.play(w, Setup { seed, start: start.clone() }) }
+    assert r.games == 5 && r.stuck.is_empty() && r.fights[0].fought == 0 && r.fights[1].fought >= 5
+}
+
+test "zły skutek w start to odmowa z jego numerem, nawet gdy stoi za końcem opowieści" {
+    let sc = stations([])
+    let wrong: Vec<(Effect, str)> = [
+        (.Travel { place: "nigdzie" }, "nieznane miejsce `nigdzie`. Do wyboru: `sala`, `obok`, `dalej`.")
+        (.Travel { place: "obok", entry: "x" }, "nieznane wejście `x`. Do wyboru: `wejscie`, `drugie`.")
+        (.Join("kosc"), "nieznany bohater `kosc`."), (.Tick { clock: "x" }, "nieznany zegar `x`."), (.Play("x"), "nieznana scena `x`.")
+        (.Finish("x"), "nieznane zakończenie `x`."), (.Light { prop: "x" }, "nieznany znicz `x`."), (.Hurt { unit: "x", amount: 1 }, "nieznana istota `x`.")
+        (.Set { fact: "Zły fakt" }, "nazwa faktu `Zły fakt` jest zła."), (.Noise { at: at(40, 1), loud: 3 }, "pole [40, 1]"), (.Noise { at: at(1, 1), loud: 13 }, "`loud` ma wartość 13")
+        (.Spawn(foe("nowa", .Skeleton, 0, 0, .Asleep)), "stawia istotę na polu [0, 0]"), (.Spawn(foe("bran", .Skeleton, 3, 3, .Asleep)), "nosi już bohater")
+        (.Say { who: "Narrator", text: long_text(401) }, "ma 401 znaków")
+    ]
+    for pair in wrong {
+        let why = unstarted(sc, [.Set { fact: "x" }, .Finish("koniec"), pair.0.clone()])
+        assert "$why ${why.starts_with("`start`, skutek 3: ") && why.contains(pair.1)}" == "$why true"
+    }
+    // Uwaga, która nie jest błędem, nie zatrzymuje gry, tak jak w scenie.
+    sc.places[0].units = [foe("wojt", .Villager, 9, 6, .Watching)]
+    let noted: Vec<Effect> = [.Rouse("wojt"), .Set { fact: "x" }]
+    assert review_start(sc, noted).len() == 1
+    let _ = begun(sc, noted)
+}
+
+test "skutek w start może powołać się na to, co wprowadził wcześniejszy" {
+    let sc = stations([])
+    let start: Vec<Effect> = [.Spawn(foe("gosc", .Skeleton, 9, 6, .Asleep)), .Hurt { unit: "gosc", amount: 1 }, .AddGoal(Goal { id: "nowy", text: "Nowy" }), .FinishGoal("nowy")]
+    assert review_start(sc, start) == []
+    let (g, _) = begun(sc, start)
+    assert someone(g, "gosc").hp == Kind.Skeleton.stats().hp - 1 && g.view(.Party).goals.any({ q => q.id == "nowy" && q.done })
+}
+
+test "pole ze skutku sprawdza się na mapie miejsca, do którego doszła drużyna" {
+    let sc = stations([Scene { id: "podroz", on: .Rested, effects: [.Travel { place: "dalej" }] }])
+    sc.places[2].map = [row.clone() for row in "##############\n#............#\n#............#\n#............#\n#............#\n#............#\n#............#\n##############".lines()]
+    let far = Effect.Noise { at: at(13, 1), loud: 1 }
+    assert unstarted(sc, [far.clone()]).contains("mapa miejsca `sala` ma 12 na 8 pól")
+    assert review_start(sc, [.Travel { place: "dalej" }, far.clone()]) == []
+    // Dokąd zaprowadzi scena, nie widać z listy, więc wystarczy dowolna mapa.
+    assert review_start(sc, [.Play("podroz"), far]) == []
+}
+
+test "skrajne liczby w skutkach niczego nie przepełniają" {
+    let low: i32 = -2147483648
+    let high: i32 = 2147483647
+    for n in [low, high] {
+        for m in [low, high] {
+            let (g, _) = begun(stations([]), [
+                .Set { fact: "x", value: n }, .Add { fact: "x", by: m }, .Tick { clock: "mur", by: n }, .Tick { clock: "mur", by: m }, .Supply { candles: n, sparks: m }
+                .Supply { candles: m, sparks: n }, .Hurt { unit: "ilsa", amount: low }, .Remember { hero: "bran", honoured: true, text: "x" }
+            ])
+            assert_sane(g)
+            assert g.view(.Party).candles >= 0 && std.json.encode(g.state.fact("x")).len() > 0 && !g.describe(.Director).is_empty()
+        }
+        assert begun(stations([]), [.Hurt { amount: n }]).0.state.ending == if n > 0 { "defeat" } else { "" }
+    }
+}
+
+test "najwyżej 50 skutków" {
+    let sc = stations([])
+    let many: Vec<Effect> = [.Add { fact: "x" } for _ in 0..50]
+    assert review_start(sc, many) == [] && begun(sc, many).0.state.fact("x") == 50
+    many.push(.Milestone)
+    assert unstarted(sc, many) == "`start` ma 51 skutków, a może mieć najwyżej 50."
+}
+
+test "start przeżywa zapis, a pusty nie zostawia w nim śladu" {
+    let setup = Setup { seed: 1, start: [.Travel { place: "obok" }, .Join("mira")] }
+    let text = std.json.encode(setup)
+    assert text == r#"{"seed":1,"challenge":"journey","start":[{"type":"travel","place":"obok"},{"type":"join","hero":"mira"}]}"#
+    let again: Setup = std.json.decode(text)?
+    assert again == setup && std.json.encode(Setup { seed: 1 }) == r#"{"seed":1,"challenge":"journey"}"#
+}
+
+test "losowe skutki w start: gra rusza cała i zawsze jest co zrobić, a zły skutek ma swój numer" {
+    let started: i32 = 0
+    let refused: i32 = 0
+    let moved: i32 = 0
+    for seed in 0..200u32 {
+        let sc = wild_tale(seed)
+        let dice = Rng.new(seed + 400)
+        let setup = Setup { seed, start: [wild_effect(mut dice, sc.scenes.len()) for _ in 0..dice.die(4)] }
+        // Rdzeń nie wywraca się także na skutkach, których nikt nie sprawdził.
+        let (g, log) = fresh(sc, setup)
+        assert_alive(g)
+        assert_sane(g)
+        assert fresh(sc, setup).0.checksum() == g.checksum()
+        if log.any({ r => r.event is .Travelled(_) }) { moved += 1 }
+        try { setup.vet(sc)?; started += 1 } catch { Refusal { why } => {
+            refused += 1
+            assert why.starts_with("`start`, skutek ")
+        } }
+    }
+    assert started > 40 && refused > 40 && moved > 10
+}

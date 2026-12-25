@@ -453,6 +453,22 @@ step('karta, która nie czyta, jest odcinana, a gra idzie dalej', async () => {
   assert.equal((await ask(torch('ilsa', true))).type, 'done');
 });
 
+step('start w środku opowieści: druga karta i pozostałe czynności widzą tę samą grę', async () => {
+  const start = [{ type: 'set', fact: 'wiedza', value: 2 }, { type: 'hurt', unit: 'ilsa', amount: 1 }];
+  const refused = await tool('start_mission', { id: 'mala', start: [...start, { type: 'join', hero: 'nikt' }] });
+  assert.ok(refused.failed);
+  assert.match(refused.text, /^`start`, skutek 3: nieznany bohater `nikt`/);
+  const began = await tool('start_mission', { id: 'mala', seed: 1, start });
+  assert.match(began.text, /Ilsa: 1 obr\./);
+  await until('gra ze start w karcie', () => watcher.frames.at(-1).session?.setup.start);
+  assert.deepEqual(watcher.frames.at(-1).session.setup, { seed: 1, challenge: 'journey', start });
+  const second = await card();
+  await until('gra ze start w drugiej karcie', () => second.frames.length === 2);
+  assert.deepEqual(second.frames[0].session, watcher.frames.at(-1).session);
+  second.close();
+  assert.deepEqual(JSON.parse(readFileSync(join(root, 'saves/stol.json'), 'utf8')).setup.start, start);
+});
+
 step('po ubiciu procesu gra wraca', async () => {
   const saved = JSON.parse(readFileSync(join(root, 'saves/stol.json'), 'utf8'));
   const before = (await tool('get_state')).text;
@@ -463,6 +479,7 @@ step('po ubiciu procesu gra wraca', async () => {
   await until('cała rozgrywka i menu', () => back.frames.length === 2);
   assert.deepEqual(back.frames.map(f => f.type), ['table', 'library']);
   assert.deepEqual(back.frames[0].session, saved);
+  assert.equal(saved.setup.start.length, 2);
   const news = await tool('wait_for_change', { since: old });
   assert.match(news.text, /od nowa/);
   back.close();

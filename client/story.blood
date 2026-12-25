@@ -31,7 +31,7 @@ pub fn Story.new(move scenario: krypta.core.Scenario, setup: krypta.core.Setup, 
     let head = "{\"scenario\":${std.json.encode(scenario)},\"setup\":${std.json.encode(setup)},\"commands\":["
     let (game, records) = krypta.core.Game.new(move scenario, setup)?
     let state = game.state.clone()
-    (Story { game: move game, truth: state.clone(), mid: krypta.core.Play { state }, version, setup, head: move head }, move records)
+    (Story { game: move game, truth: state.clone(), mid: krypta.core.Play { state }, version, setup: setup.clone(), head: move head }, move records)
 }
 
 /// Odtwarza rozgrywkę z serwera albo z zapisu i porównuje skrót. Zwraca też dziennik i zdarzenia otwarcia.

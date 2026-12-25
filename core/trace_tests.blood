@@ -1,0 +1,296 @@
+/// Zapis pokrycia: co zaszło, a co nie, i czy zapisywanie niczego w grze nie zmienia.
+namespace krypta.core
+
+test "nazwy wariantów są te same co w JSON-ie i w księdze" {
+    let book = Book.game()
+    for (name, tags_here) in [("Command", Command.tags()), ("Action", Action.tags()), ("Verb", Verb.tags()), ("Talent", Talent.tags()), ("Moment", Moment.tags()), ("Effect", Effect.tags()), ("Cond", Cond.tags())] {
+        assert "$name $tags_here" == "$name ${tags(type_of(book, name))}"
+    }
+    assert Event.tags().contains("battle_started") && Event.tags().contains("torch_changed")
+    assert Effect.Travel { place: "x" }.tag() == "travel" && Event.Step { unit: "x", from: at(0, 0), to: at(1, 1) }.tag() == "step" && Talent.LightFeet.tag() == "light_feet"
+}
+
+/// Ta sama komenda na kopii stanu, z zapisem albo bez. Odmowa daje powód.
+priv fn attempted(g: Game, state: State, command: Command, traced: bool) -> (Play, str) {
+    let p = Play { state: state.clone(), traced }
+    let why = try { perform(g.world, mut p, command)?; "" } catch { Refusal { why } => why }
+    (move p, move why)
+}
+
+priv fn traces_of(g: Game, action: Action) -> Vec<str> {
+    let (p, why) = attempted(g, g.state, .Act(action.clone()), true)
+    assert "$action: $why" == "$action: "
+    p.marks.clone()
+}
+
+test "zapis nie zmienia skrótu, dziennika ani odmowy w losowych grach" {
+    let kept: u64 = 0
+    for seed in 0..60u32 {
+        let dice = Rng.new(seed + 50)
+        let wild = seed % 2 == 0
+        let sc = if wild { wild_tale(seed) } else { gifted_crypt(dice, seed.to_u64()) }
+        let w = World.new(sc.clone())
+        let on = launch(w, Setup { seed }, true) catch { Refusal { why } => { assert why == ""; continue } }
+        let off = begin(w, Setup { seed }) catch { Refusal { why } => { assert why == ""; continue } }
+        assert on.state == off.state && on.log == off.log && off.marks.is_empty()
+        let (g, _) = fresh(sc, Setup { seed })
+        if !wild { gift(mut g, seed.to_u64()) }
+        for _ in 0..50 {
+            if g.view(.Party).mode == .Over { break }
+            let command: Command = if dice.die(3) == 1 { wild_command(mut dice) } else { .Act(if wild { wild_step(g, mut dice) } else { offered(g, mut dice) }) }
+            let (with, one) = attempted(g, g.state, command, true)
+            let (without, two) = attempted(g, g.state, command, false)
+            assert one == two && without.marks.is_empty()
+            if !one.is_empty() { continue }
+            assert with.state == without.state && with.log == without.log && !with.marks.is_empty()
+            kept += 1
+            g.state = with.state.clone()
+        }
+    }
+    assert kept > 1000
+}
+
+/// Stan i dziennik bez samych talentów: tyle widać po komendzie.
+priv fn visible(p: Play) -> (State, Vec<Record>) {
+    let s = p.state.clone()
+    for u in mut s.units { u.talents = [] }
+    (move s, p.log.clone())
+}
+
+/// Ile razy talent coś zmienił i ile razy bohater go miał, a komenda skończyła się tak samo.
+priv struct Tally { felt: Vec<str> = [], idle: u64 = 0 }
+
+/// Wykonuje komendę z zapisem, a potem jeszcze raz bez każdego z talentów. Zapis ma wymienić dokładnie te, bez
+/// których wyszłoby co innego.
+priv fn assert_felt(mut g: Game, command: Command, mut tally: Tally) {
+    let (p, why) = attempted(g, g.state, command, true)
+    assert "$command: $why" == "$command: "
+    // Czynności z talentu bez niego nie ma, a nauka zmienia sam talent: nie ma czego porównać.
+    if !(command is .Act(action) && action is .Trick { .. } | .Learn { .. }) {
+        for i in 0..g.world.scenario.heroes.len() {
+            for t in g.state.units[i].talents {
+                // Linka działa, choćby ten, kto ją rozciągnął, już o niej zapomniał.
+                if t == .Tripwire { continue }
+                let plain = g.state.clone()
+                plain.units[i].talents.retain { k => k != t }
+                let (q, denied) = attempted(g, plain, command, false)
+                let changed = !denied.is_empty() || visible(p) != visible(q)
+                assert "$command ${t.tag()} $changed" == "$command ${t.tag()} ${p.marks.contains("Talent.${t.tag()}")}"
+                if !changed { tally.idle += 1 } else if !tally.felt.contains(t.tag()) { tally.felt.push(t.tag()) }
+            }
+        }
+    }
+    g.state = p.state.clone()
+}
+
+test "talent trafia do zapisu wtedy i tylko wtedy, gdy bez niego komenda skończyłaby się inaczej" {
+    let tally = Tally {}
+    for seed in 0..60u64 {
+        let dice = Rng.new(seed.to_u32() + 300)
+        let (g, _) = fresh(gifted_crypt(dice, seed), Setup { seed: seed.to_u32() })
+        gift(mut g, seed)
+        for _ in 0..60 {
+            if g.view(.Party).mode == .Over { break }
+            let action = offered(g, mut dice)
+            assert_felt(mut g, .Act(move action), mut tally)
+        }
+    }
+    tally.felt.sort()
+    assert "${tally.felt}" == "[ambush, echo, guard, light_feet, sculpt, snuffer, vanish]"
+    assert tally.idle > 1000
+}
+
+test "Szarża i Nie przejdą trafiają do zapisu tylko po trafieniu, które coś przesunęło albo zatrzymało" {
+    // W losowych grach zdarzają się za rzadko, więc mają własne sale.
+    for (talent, first) in [(Talent.Charge, "bran"), (Talent.Hold, "wrog")] {
+        let tally = Tally {}
+        for seed in 0..60u32 {
+            let g = fight(if talent == .Charge { charge_hall() } else { hold_hall() }, "bran", seed) ?? continue
+            teach(mut g, "bran", [talent])
+            until(mut g, first)
+            if talent == .Charge {
+                assert_felt(mut g, .Act(.Move { unit: "bran", to: at(5, 3) }), mut tally)
+                assert_felt(mut g, .Act(swing("bran", "longsword", "wrog")), mut tally)
+            } else {
+                assert_felt(mut g, .Act(.Move { unit: "wrog", to: at(9, 3) }), mut tally)
+            }
+        }
+        assert "${tally.felt} ${tally.idle > 5}" == "[${talent.tag()}] true"
+    }
+}
+
+test "Rozkaz i Czytanie kości trafiają do zapisu, gdy się udały, a Linka dopiero wtedy, gdy ktoś w nią wejdzie" {
+    let g = duel(order_hall(), "bran")
+    teach(mut g, "bran", [.Command])
+    assert traces_of(g, .Trick { unit: "bran", talent: .Command, target: "mira" }).contains("Talent.command")
+    let read: u64 = 0
+    let missed: u64 = 0
+    for seed in 0..40u32 {
+        let k = fight(read_hall(), "ilsa", seed) ?? continue
+        teach(mut k, "ilsa", [.BoneReader])
+        let (p, _) = attempted(k, k.state, .Act(.Trick { unit: "ilsa", talent: .BoneReader, target: "wrog" }), true)
+        let known = p.log.any { r => r.event is .Read { .. } }
+        assert p.marks.contains("Talent.bone_reader") == known && p.marks.contains("Action.trick")
+        if known { read += 1 } else { missed += 1 }
+    }
+    assert read > 0 && missed > 0
+    let h = duel(wire_hall(), "mira")
+    teach(mut h, "mira", [.Tripwire])
+    let rig = Action.Trick { unit: "mira", talent: .Tripwire, at: .Some(at(4, 3)) }
+    assert !traces_of(h, rig).contains("Talent.tripwire")
+    let _ = act_now(mut h, rig)
+    until(mut h, "wrog")
+    assert !traces_of(h, .Move { unit: "wrog", to: at(5, 3) }).contains("Talent.tripwire")
+    assert traces_of(h, .Move { unit: "wrog", to: at(4, 3) }).contains("Talent.tripwire")
+}
+
+test "w zapisie jest komenda, czynność i czasownik, ale tylko bez odmowy" {
+    let sc = hall(OPEN, at(1, 1), [hero("bran", .Fighter)], [])
+    sc.places[0].props = [PropSpec { id: "kufer", kind: .Chest, at: at(2, 1) }]
+    let (g, _) = fresh(sc, Setup { seed: 1 })
+    assert traces_of(g, .Use { unit: "bran", thing: "kufer", verb: .Open }) == ["Command.act", "Action.use", "Verb.open"]
+    let (p, why) = attempted(g, g.state, .Act(.Use { unit: "bran", thing: "kufer", verb: .Close }), true)
+    assert !why.is_empty() && p.marks.is_empty()
+    let (d, _) = attempted(g, g.state, .Direct([.Set { fact: "x" }]), true)
+    assert d.marks == ["Effect.set", "Command.direct"]
+}
+
+test "moment liczy się, gdy ruszyła na niego scena, a skutek, gdy coś zmienił" {
+    let sc = stations([
+        Scene { id: "dzwignia", on: .Use("d"), again: true, effects: [.Set { fact: "x" }, .Light { prop: "nic" }, .DropGoal("nie-ma"), .Travel { place: "obok" }] }
+    ])
+    sc.places[0].props = [PropSpec { id: "d", kind: .Lever, at: at(3, 2) }, PropSpec { id: "e", kind: .Lever, at: at(1, 1) }]
+    let (g, _) = fresh(sc, Setup { seed: 1 })
+    let pull = traces_of(g, .Use { unit: "bran", thing: "d", verb: .Pull })
+    pull.sort()
+    // Wejście ma swoją scenę, a jej `say` też zaszło. `light` i `drop_goal` nic nie zrobiły.
+    assert "$pull" == "[Action.use, Command.act, Effect.say, Effect.set, Effect.travel, Moment.enter, Moment.use, Verb.pull]"
+    assert !traces_of(g, .Use { unit: "bran", thing: "e", verb: .Pull }).contains("Moment.use")
+    // Drugi raz ten sam fakt ma już tę wartość.
+    g.state.set_fact("x", 1)
+    assert !traces_of(g, .Use { unit: "bran", thing: "d", verb: .Pull }).contains("Effect.set")
+}
+
+// --- Braki --------------------------------------------------------------------------
+
+priv fn gaps_of(sc: Scenario, walks: Vec<Walkthrough>) -> Gaps {
+    let w = World.new(sc.clone())
+    Book.game().gaps([sc.clone()], [t.play(w).trace.clone() for t in walks])
+}
+
+priv fn silent(g: Gaps) -> Vec<str> { [u.name.clone() for u in g.unnamed] }
+
+test "w plikach brakuje wariantów i pól, których nikt nie użył, a zakazana strona się nie liczy" {
+    let sc = lever_tale()
+    let absent = gaps_of(sc, []).absent
+    for name in ["Effect.light", "Cond.fact", "Moment.use.prop", "Kind.rogue"] { assert "$name ${absent.contains(name)}" == "$name ${name == "Effect.light" || name == "Cond.fact"}" }
+    // `lock` ma w każdym miejscu wartość domyślną, a `stance` i `present` już nie.
+    assert absent.contains("PropSpec.lock") && absent.contains("Place.dark") && !absent.contains("Spawn.stance") && !absent.contains("HeroSpec.present")
+    assert !absent.contains("Side.party") && absent.contains("Side.foes") && absent.contains("Side.others")
+    // Pól wariantu, którego nie ma, lista już nie powtarza.
+    assert !absent.contains("Effect.light.lit") && absent.contains("Effect.travel")
+    sc.places[0].dark = true
+    sc.places[0].props[1].lock = 12
+    sc.scenes[0].effects.push(.Light { prop: "znicz" })
+    let less = gaps_of(sc, []).absent
+    assert !less.contains("PropSpec.lock") && !less.contains("Place.dark") && !less.contains("Effect.light") && less.contains("Effect.light.lit")
+    // Dwa pliki razem.
+    let both_files = Book.game().gaps([lever_tale(), sc], []).absent
+    assert both_files == less
+    let banned = lever_tale()
+    banned.places[1].units[0].side = .Some(.Party)
+    assert !only_notes(review(banned))
+}
+
+test "co nie zaszło w żadnym przejściu, stoi na liście, a co zaszło, z niej znika" {
+    let sc = lever_tale()
+    let before = gaps_of(sc, []).idle
+    let after = gaps_of(sc, [green()]).idle
+    let gone = [name.clone() for name in before if !after.contains(name)]
+    gone.sort()
+    assert "$gone" == "[Action.use, Command.act, Effect.add, Effect.say, Event.noise, Event.said, Event.thing_changed, Moment.enter, Moment.start, Moment.use, Verb.pull]"
+    // Wszystko po kolei: każdy typ, którego warianty dzieją się w grze.
+    assert before.len() == Command.tags().len() + Action.tags().len() + Verb.tags().len() + Talent.tags().len() + Moment.tags().len() + Effect.tags().len() + Event.tags().len()
+}
+
+test "warunek ma być po którymś kroku prawdziwy i po którymś fałszywy, gdziekolwiek stoi" {
+    let sc = lever_tale()
+    // Po jednym warunku w miejscach, z których zbiera je księga: scena, odpowiedź w rozmowie, epilog i cel.
+    sc.scenes[0].unless = [.Candles(20)]
+    sc.scenes.push(Scene { id: "gadka", on: .Rested, nodes: [Node { id: "n", say: [], choices: [Choice { text: "a", then: Outcome { say: [Line { who: "bran", text: "x", unless: [.NoFoes] }] } }] }] })
+    sc.endings[0].lines = [Epilogue { text: "x", needs: [.At("sala")] }]
+    sc.goals[0].done = [.Fact { id: "razy", at_least: .Some(2) }]
+    let g = gaps_of(sc, [green()])
+    assert !g.never_true.contains("Cond.fact") && !g.never_false.contains("Cond.fact")
+    assert !g.never_true.contains("Cond.no_foes") && g.never_false.contains("Cond.no_foes")
+    assert !g.never_true.contains("Cond.at") && g.never_false.contains("Cond.at")
+    assert g.never_true.contains("Cond.candles") && !g.never_false.contains("Cond.candles")
+    // Warunku, którego nikt nie napisał, brakuje w obie strony.
+    assert g.never_true.contains("Cond.with") && g.never_false.contains("Cond.with")
+    // Cel mistrza gry nie stoi w pliku, a jego warunek też jest sprawdzany.
+    let t = walk_of([step(.Direct([.AddGoal(Goal { id: "c", text: "C", done: [.With("bran"), .With("mira")] })]))])
+    let more = gaps_of(sc, [t])
+    assert !more.never_true.contains("Cond.with") && !more.never_false.contains("Cond.with")
+}
+
+test "pierwszy raz bez oczekiwania to brak, choćby później ktoś już patrzył" {
+    let sc = lever_tale()
+    let blind = Walkthrough { name: "slepe", ..walk_of([step(pull())]) }
+    let good = green()
+    let g = gaps_of(sc, [blind.clone(), good.clone()])
+    assert g.unchecked.any { u => u.name == "Verb.pull" && u.walk == "slepe" && u.step == 0 }
+    // Otwarcie gry należy do pierwszego kroku.
+    assert g.unchecked.any { u => u.name == "Moment.start" }
+    assert gaps_of(sc, [good.clone(), blind]).unchecked.is_empty()
+    // Zakończenie jest oczekiwaniem ostatniego kroku, a sama odmowa nie jest żadnym.
+    let last = walk_of([step(pull())])
+    last.ending = "victory"
+    let w = World.new(sc.clone())
+    last.setup.start = [.Finish("victory")]
+    last.steps = []
+    assert last.play(w).trace.steps[0].checked
+    let denied = walk_of([Step { command: .Act(.Rest(true)), refused: .Some("bezpiecznym") }])
+    assert gaps_of(sc, [denied]).unchecked.any { u => u.name == "Moment.start" }
+}
+
+test "zdarzenie, o którym dziennik milczy, musi stać w events przy pierwszym wystąpieniu" {
+    let sc = lever_tale()
+    let t = green()
+    assert silent(gaps_of(sc, [t.clone()])).is_empty()
+    t.steps[0].events = ["thing_changed"]
+    let g = gaps_of(sc, [t.clone()])
+    assert g.unnamed == [Unwatched { name: "Event.noise", walk: "proba", step: 0 }]
+    // Drugi krok z tym samym zdarzeniem już niczego nie naprawi.
+    t.steps[2].events = ["noise"]
+    assert silent(gaps_of(sc, [t])) == ["Event.noise"]
+    let hand = walk_of([Step { command: .Control { who: "bran", by: .Agent }, expect: [.NoFoes] }])
+    assert silent(gaps_of(sc, [hand])).contains("Event.controlled")
+}
+
+test "nowy wariant i nowe pole same upominają się o plik, przejście i warunek" {
+    let sc = lever_tale()
+    let runs: Vec<Trace> = [green().play(World.new(sc.clone())).trace.clone()]
+    let old = Book.game()
+    let book = Book.game()
+    for t in mut book.types {
+        if t.name is "Effect" | "Cond" | "Talent" | "Verb" | "PropKind" { t.variants.push(VariantDoc { tag: "nowy", doc: "", fields: [] }) }
+        if t.name == "Place" { t.fields.push(FieldDoc { key: "nowe", doc: "", form: .Flag, many: false, required: false, default: "false" }) }
+    }
+    let was = old.gaps([sc.clone()], runs)
+    let now = book.gaps([sc.clone()], runs)
+    let fresh_ones: Vec<str> = []
+    for (before, after) in [(was.absent, now.absent), (was.idle, now.idle), (was.never_true, now.never_true), (was.never_false, now.never_false)] {
+        for name in after { if !before.contains(name) { fresh_ones.push(name.clone()) } }
+    }
+    assert "$fresh_ones" == "[Place.nowe, Cond.nowy, Effect.nowy, PropKind.nowy, Verb.nowy, Talent.nowy, Effect.nowy, Cond.nowy, Cond.nowy]"
+}
+
+test "tekst braków wymienia je po nazwie, a bez braków jest pusty" {
+    assert Gaps {}.is_empty() && Gaps {}.text() == ""
+    let g = Gaps { absent: ["Place.dark"], idle: ["Talent.guard", "Event.step"], never_true: ["Cond.at"], never_false: ["Cond.with"], unchecked: [Unwatched { name: "Effect.set", walk: "a", step: 2 }], unnamed: [Unwatched { name: "Event.noise", walk: "a", step: 0 }] }
+    assert g.text().lines() == [
+        "Nie ma w plikach: Place.dark.", "Nie zaszło w żadnym przejściu: Talent.guard, Event.step.", "Warunek nigdy nie był prawdziwy: Cond.at.", "Warunek nigdy nie był fałszywy: Cond.with."
+        "Zaszło po raz pierwszy w kroku bez oczekiwań: Effect.set (`a`, krok 3).", "Dziennik o tym milczy, a krok nie wymienia tego w `events`: Event.noise (`a`, krok 1)."
+    ]
+    for one_gap in [Gaps { absent: ["x"] }, Gaps { idle: ["x"] }, Gaps { never_true: ["x"] }, Gaps { never_false: ["x"] }, Gaps { unchecked: [Unwatched { name: "x", walk: "a", step: 0 }] }, Gaps { unnamed: [Unwatched { name: "x", walk: "a", step: 0 }] }] { assert !one_gap.is_empty() }
+}

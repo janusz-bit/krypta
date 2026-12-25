@@ -107,6 +107,7 @@ priv fn sample_name(refers: Refers, variant: str) -> str {
         .Value => "przysiega"
         .Fact => "fakt"
         .Attack => "longsword"
+        .Event => "step"
     }
 }
 
@@ -192,7 +193,7 @@ priv fn build(book: Book, name: str, variant: str, want: Want, n: u64) -> str {
     object(members)
 }
 
-priv fn roots() -> Vec<str> { ["Scenario", "Command", "Setup"] }
+priv fn roots() -> Vec<str> { ["Scenario", "Command", "Setup", "Walkthrough"] }
 
 priv fn slots(book: Book) -> Vec<Slot> {
     let out: Vec<Slot> = []
@@ -310,6 +311,7 @@ priv fn canonical(root: str, text: str) -> str {
         "Scenario" => again<Scenario>(text)
         "Command" => again<Command>(text)
         "Setup" => again<Setup>(text)
+        "Walkthrough" => again<Walkthrough>(text)
         _ => "!nieznany korzeń"
     }
 }
@@ -536,7 +538,7 @@ test "księga ma te same typy, warianty i pola co źródło" {
     let book = Book.game()
     let source: Vec<Written> = []
     provide { std.sys.Host } {
-        for file in ["core/content.blood", "core/command.blood", "core/talents.blood"] { written(std.sys.Fs.read_text(file)?, mut source) }
+        for file in ["core/content.blood", "core/command.blood", "core/talents.blood", "core/walkthrough.blood"] { written(std.sys.Fs.read_text(file)?, mut source) }
     }
     let wrong: Vec<str> = []
     let names: Vec<str> = []
@@ -629,8 +631,10 @@ test "nazwa, której nie ma na wskazanej liście, daje uwagę" {
         }
         for name in ["nie-ma", stranger(c.field.refers)] {
             let bad = with(book, c, quote(name))
-            // Lista otwarta przyjmuje nową nazwę: kontrola może o niej wspomnieć, ale jej nie odrzuca.
+            // Lista otwarta przyjmuje nową nazwę: kontrola może o niej wspomnieć, ale jej nie odrzuca. Zamkniętej
+            // nie wystarcza uwaga, chyba że to fakt: jego nic nie definiuje, więc literówki nie da się rozstrzygnąć.
             if c.field.open { expect(mut wrong, "${label(c)} = $name", bad, true) }
+            else if name == "nie-ma" && c.field.refers != .Fact && only_notes(bad) { wrong.push("${label(c)}: `$name` to nie błąd, $bad") }
             else if !bad.any({ n => n.contains("`$name`") }) { wrong.push("${label(c)}: brak uwagi o `$name`, $bad") }
         }
     }
@@ -738,9 +742,11 @@ test "liczba i tekst bez atrybutu przyjmują skrajne wartości" {
             if f.min.is_none() { expect(mut wrong, "${label(c)} bez `min`", with(book, c, "-2147483648"), true) }
             if f.max.is_none() { expect(mut wrong, "${label(c)} bez `max`", with(book, c, "2147483647"), true) }
         }
-        if f.form != .Text || f.many || f.refers != .Nothing { continue }
+        // Zamknięta lista sama pilnuje długości: za długiej nazwy na niej nie ma.
+        if f.form != .Text || f.many || !(f.refers == .Nothing || f.open || f.refers == .Fact) { continue }
         if f.most.is_none() { expect(mut wrong, "${label(c)} bez `most`", with(book, c, letters(1000)), true) }
         if f.least.is_none() { expect(mut wrong, "${label(c)} bez `least`", with(book, c, "\"\""), true) }
+        if f.refers != .Nothing { continue }
         let notes = with(book, c, quote("nie-ma-takiego"))
         if notes.any({ n => misses(n, "nie-ma-takiego") }) || !only_notes(notes) { wrong.push("${label(c)} bez `refers`: $notes") }
     }
@@ -784,9 +790,21 @@ test "lista bez atrybutu może być długa" {
 
 // --- Pola zależne od rodzaju rzeczy --------------------------------------------------------------
 
-/// Wartość pola `PropSpec` inna niż domyślna.
-priv fn switched(key: str) -> str {
-    match key { "lit" | "open" => "true", "lock" | "hidden" => "5", "to" => quote("sala"), "entry" => quote("a"), _ => "" }
+/// Dozwolona wartość pola inna niż domyślna.
+priv fn switched(book: Book, f: FieldDoc) -> str {
+    match f.form {
+        .Flag => if f.default == "true" { "false" } else { "true" }
+        .Number => {
+            let most = f.max ?? 5
+            if f.default == "$most" { "${most - 1}" } else { "$most" }
+        }
+        .Text => quote(if f.refers == .Nothing { "x" } else { sample_name(f.refers, "") })
+        .Tile => tile(1, 8)
+        .Named(name) => {
+            for tag in tags(type_of(book, name)) { if quote(tag) != f.default { return quote(tag) } }
+            ""
+        }
+    }
 }
 
 /// Uwagi o rzeczy `p` rodzaju `kind` z dodatkowym polem, dopisanej do świata.
@@ -805,8 +823,8 @@ test "pole rzeczy działa dokładnie przy rodzajach z księgi, a gdzie indziej d
     let wrong: Vec<str> = []
     let gated: u64 = 0
     for f in type_of(book, "PropSpec").fields {
-        let value = switched(f.key)
-        if value.is_empty() { continue }
+        if f.required { continue }
+        let value = switched(book, f)
         if !f.kinds.is_empty() { gated += 1 }
         for name in f.kinds { if !kinds.contains(name) { wrong.push("${f.key}: nie ma rodzaju `$name`") } }
         for kind in kinds {
@@ -817,30 +835,35 @@ test "pole rzeczy działa dokładnie przy rodzajach z księgi, a gdzie indziej d
         }
     }
     assert "$wrong" == "[]"
-    assert gated == 6
+    assert gated > 0
 }
 
-test "skutek na rzeczy przyjmuje tylko rodzaje, które podaje księga" {
+/// Czy kontrola przyjmuje w polu ze sprawy rzecz `p` tego rodzaju, stojącą w pierwszym miejscu.
+priv fn takes_kind(book: Book, c: Case, kind: str) -> bool {
+    let set: Vec<str> = [pair("id", quote("p")), pair("kind", quote(kind)), pair("at", "[1,3]")]
+    if kind == "stairs" { set.push(pair("to", quote("sala"))) }
+    let place = build(book, "Place", "", Want { set: [pair("map", array([row(8) for _ in 0..8])), pair("entries", r#"[{"id":"b","at":[1,1]}]"#), pair("props", array([object(set)]))] }, 1)
+    let target = build(book, c.owner, c.variant, Want { set: [pair(c.field.key, quote("p"))] }, 1)
+    let notes = reviewed(document(book, c.site, target).replace("\"places\":[", "\"places\":[$place,"))
+    !notes.any({ n => n.contains("`p`") && n.contains("nieznan") })
+}
+
+test "skutek, warunek i moment na rzeczy przyjmują tylko rodzaje, które podaje księga" {
     let book = Book.game()
+    let kinds = tags(type_of(book, "PropKind"))
     let wrong: Vec<str> = []
     let gated: u64 = 0
-    for v in type_of(book, "Effect").variants {
-        for f in v.fields {
-            if f.refers != .Prop || f.kinds.is_empty() { continue }
-            gated += 1
-            for kind in tags(type_of(book, "PropKind")) {
-                let scene = "{\"id\":\"t\",\"on\":{\"type\":\"start\"},\"do\":[{\"type\":\"${v.tag}\",\"${f.key}\":\"p\"}]}"
-                let set: Vec<str> = [pair("id", quote("p")), pair("kind", quote(kind)), pair("at", "[1,3]")]
-                if kind == "stairs" { set.push(pair("to", quote("sala"))) }
-                let place = build(book, "Place", "", Want { set: [pair("map", array([row(8) for _ in 0..8])), pair("entries", r#"[{"id":"b","at":[1,1]}]"#), pair("props", array([object(set)]))] }, 1)
-                let notes = reviewed(scenario(book, "scenes", scene, "").replace("\"places\":[", "\"places\":[$place,"))
-                let told = notes.any { n => n.contains("`p`") && n.contains("nieznan") }
-                if told == f.kinds.contains(kind) { wrong.push("${v.tag} na $kind: $notes") }
-            }
-        }
+    for c in cases(book, "refers") {
+        if c.field.refers != .Prop { continue }
+        let taken = [kind.clone() for kind in kinds if takes_kind(book, c, kind)]
+        let told = [kind.clone() for kind in kinds if c.field.kinds.contains(kind)]
+        if !told.is_empty() { gated += 1 }
+        // Bez `kinds` rodzaj nie ma znaczenia: kontrola bierze każdy albo, jak `reveal` jawną rzecz, żaden.
+        let fine = if c.field.kinds.is_empty() { taken.is_empty() || taken == kinds } else { taken == told }
+        if !fine { wrong.push("${label(c)}: kontrola przyjmuje $taken, a księga podaje ${c.field.kinds}") }
     }
     assert "$wrong" == "[]"
-    assert gated == 2
+    assert gated > 1
 }
 
 test "opis `hidden` mówi, ile sięga czujność bohaterów z katalogu" {

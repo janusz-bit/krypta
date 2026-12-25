@@ -27,7 +27,7 @@ Rdzeń, kontrola scenariusza, boty, opis dla agentów, stół, pasek, scena i d�
 | rodzaj rzeczy | `content` → `catalog` (nazwa) → `state` (zajmuje, zasłania, pali się) → `things` → `review` → `outlook` → `text` | `stage/board`, `client/paint`, ikona w `hud` |
 | czasownik | `command` → `things.verbs`, `use_thing` → `text` → `bot` (czy go rozumie) | `desk/offer`, `hud/texts`, dźwięk |
 | istota, atak | `content`, `catalog` → `battle` → `bot` → `text` | `stage/actors`, `hud/texts`, model w `tools` |
-| talent | `talents` (tekst i próg) → miejsce, w którym zmienia regułę → `bot` → `legal` | `desk/aim`, `hud`, animacja |
+| talent | `talents` (tekst i próg) → miejsce, w którym zmienia regułę, z `p.felt` dla zapisu pokrycia → `bot` → `legal` | `desk/aim`, `hud`, animacja |
 | czynność (`Action`) | `command` → `engine.perform` → `legal` (podpowiedź z rachunkiem) → `text` → `bot` | `desk/aim`, `desk/bar`, `hud/bar` |
 | zdarzenie (`Event`) | `command` → miejsce, które je zapisuje, z `seen` → `text.summarize` | `client/events`: animacja, dźwięk, liczba, dymek albo jawne „nic” |
 | pole scenariusza | `content` z wartością domyślną, `///` i `@Described(refers, open, kinds, min, max, least, most)` → `review` (ta sama granica, nazwa i martwe pole) | – |

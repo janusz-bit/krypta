@@ -107,7 +107,7 @@ test "katalog podaje liczby każdej istoty i każdej rzeczy, i talenty" {
             let traits = kind.traits()
             for verb in traits.verbs { if !line.contains(json_tag(verb)) { wrong.push("${v.tag}: ${json_tag(verb)}") } }
             if line.contains("płonie") != (traits.fuel > 0) { wrong.push("${v.tag}: ogień") }
-            if line.contains("zajmuje pole") != traits.solid { wrong.push("${v.tag}: pole") }
+            if line.contains("zajmuje pole") != traits.solid || line.contains("nie zajmuje pola") == traits.solid { wrong.push("${v.tag}: pole") }
             if line.contains("daje osłonę") != traits.covers { wrong.push("${v.tag}: osłona") }
             if line.contains("zasłania") != traits.blocks_sight { wrong.push("${v.tag}: wzrok") }
             if line.contains("świeci") != traits.lights { wrong.push("${v.tag}: światło") }
@@ -166,7 +166,7 @@ priv fn refers_word(r: krypta.core.Refers) -> str {
     match r {
         .Nothing => "", .Unit => "unit", .Npc => "npc", .Hero => "hero", .Foe => "foe", .Target => "target", .Controlled => "controlled"
         .Prop => "prop", .Zone => "zone", .Place => "place", .Entry => "entry", .Scene => "scene", .Node => "node", .Goal => "goal"
-        .Clock => "clock", .Ending => "ending", .Value => "value", .Fact => "fact", .Attack => "attack"
+        .Clock => "clock", .Ending => "ending", .Value => "value", .Fact => "fact", .Attack => "attack", .Event => "event"
     }
 }
 
@@ -272,14 +272,15 @@ test "schemat act zna każdą czynność, pole, czasownik i talent" {
         // Granice komend też idą z księgi.
         assert between(list, "direct", "control").contains("\"minItems\":1,\"maxItems\":10")
         assert between(list, "start_mission", "koniec").contains("\"seed\":{\"type\":\"integer\",\"minimum\":0")
+        assert between(list, "start_mission", "koniec").contains("\"start\":{\"type\":\"array\",\"maxItems\":50,")
     }
 }
 
-/// Opisy narzędzi siedzą w kontekście agenta przez całą sesję. Przed wyprowadzeniem z księgi miały 5227 bajtów.
-test "tools/list urosło najwyżej o 2 kB" {
+/// Opisy narzędzi siedzą w kontekście agenta przez całą sesję. Zanim `start_mission` dostał `start`, było to 5884 bajty.
+test "tools/list ma najwyżej 6384 bajty" {
     provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
         let lab = Lab.open()?
         defer lab.close()
-        assert lab.call(agent_post(r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#))?.body.len() <= 5227 + 2048
+        assert lab.call(agent_post(r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#))?.body.len() <= 6384
     }
 }

@@ -425,6 +425,55 @@ test "challenge i seed z start_mission trafiają do rozgrywki" {
     }
 }
 
+test "start z start_mission: gra rusza w środku opowieści i tak samo wygląda w drugiej karcie i po restarcie" {
+    let args = r#"{"id":"przyklad","seed":7,"start":[{"type":"set","fact":"wiedza"},{"type":"open","prop":"drzwi-5-3"},{"type":"say","who":"Narrator","text":"Drzwi stoją otworem."}]}"#
+    let first = ""
+    provide { Bench, Nudge.None } {
+        shelve_example()
+        provide { http.SseHub.Memory(hub()), Web(config(), Table {}) } {
+            let lab = Lab.open()?
+            defer lab.close()
+            let watcher = card(mut lab)?
+            let began = use_tool(mut lab, "start_mission", args)?
+            // Skutki zamiast momentu `start`, więc jego sceny nie ma w dzienniku.
+            assert !began.failed && began.text.contains("Drzwi stoją otworem.") && !began.text.contains("Znicz kopci")
+            let late = card(mut lab)?
+            let .Table { session, .. } = frames_of(lab, watcher)[1] else { assert false; return }
+            let .Table { session: other, .. } = frames_of(lab, late)[0] else { assert false; return }
+            assert session == other && session.setup.start.len() == 3
+            first = std.json.encode(session.clone())
+            assert slurp("saves/stol.json") == first
+        }
+        provide { http.SseHub.Memory(hub()), Web(config(), restore(ROOT)) } {
+            let lab = Lab.open()?
+            defer lab.close()
+            let back = card(mut lab)?
+            let .Table { session, .. } = frames_of(lab, back)[0] else { assert false; return }
+            assert std.json.encode(session.clone()) == first
+            assert use_tool(mut lab, "get_state", "{}")?.text.contains("Strażnik spiżarni")
+        }
+        assert !std.sys.Stdio.Capture.stderr_text()?.contains("uszkodzony")
+    }
+}
+
+test "zły start to odmowa z numerem skutku, a trwająca gra zostaje" {
+    provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
+        shelve_example()
+        let lab = Lab.open()?
+        defer lab.close()
+        assert !use_tool(mut lab, "start_mission", r#"{"id":"przyklad","seed":7}"#)?.failed
+        let before = slurp("saves/stol.json")
+        let bad = use_tool(mut lab, "start_mission", r#"{"id":"przyklad","start":[{"type":"set","fact":"x"},{"type":"travel","place":"strych"}]}"#)?
+        assert bad.failed && bad.text == "`start`, skutek 2: nieznane miejsce `strych`. Do wyboru: `spizarnia`."
+        let odd = use_tool(mut lab, "start_mission", r#"{"id":"przyklad","start":[{"type":"wybuch"}]}"#)?
+        assert odd.failed && odd.text.contains("Złe argumenty")
+        // Tą samą drogą przychodzi prośba z karty.
+        let asked_for = asked(mut lab, r#"{"type":"start","scenario":"przyklad","setup":{"seed":7,"start":[{"type":"join","hero":"nikt"}]}}"#)?
+        assert asked_for is .Refused { why } && why.starts_with("`start`, skutek 1: nieznany bohater `nikt`.")
+        assert slurp("saves/stol.json") == before
+    }
+}
+
 test "trzydzieste trzecie czekające wywołanie dostaje 429, a rozłączenie zwalnia miejsce" {
     provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
         let lab = Lab.open()?
