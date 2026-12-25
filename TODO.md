@@ -24,17 +24,9 @@ Dokumenty z `docs/` są specyfikacją: pozycja mówi, co i w jakim zakresie, a s
   - **Tests:** zgodność skrótu natywnie i w WASM na 50 nagranych rozgrywkach; Chromium bez okna wczytuje grę, wygrywa krótką misję, przeżywa zerwanie połączenia i restart serwera, nie ma błędów w konsoli; zrzuty przy czterech szerokościach. Testy działają w CI.
   - **Model:** `claudeAgent/claude-opus-5-6` (high); recenzja `antigravity/gemini-4-neon` (high).
 
-- **Przejścia: nagrane gry z oczekiwaniami i zapis pokrycia** *(właściciel, 2026-12-25)*
-  - **Scope:** `core/walkthrough.blood` i `core/trace.blood` z testami, `start` w `Setup` (`core/command.blood`, `core/engine.blood`), `tools/scenario.blood`, argument `start` w `server/agent.blood`, `docs/testy.md`, `docs/zasady.md`.
-  - **Requires:** –
-  - **Problem:** nie ma formatu na nagraną grę z oczekiwaniami, późnej sceny nie da się sprawdzić bez grania od początku, a dziennik zdarzeń nie mówi, co silnik naprawdę wykonał.
-  - **Done when:** `krypta.core.Walkthrough`, `Setup.start`, `krypta.core.Trace` i `--napraw` działają według rozdziału „Poligon” w `docs/testy.md`. `start_mission` przyjmuje `start`. Stare zapisy bez `start` wczytują się tak jak dotąd.
-  - **Tests:** każde pole kroku umie wywrócić przejście i mówi, na którym kroku i dlaczego; zapis pokrycia nie zmienia skrótu żadnej z losowych gier i nie spowalnia zwykłej gry (pomiar w PR-ze); `start` przeżywa zapis, restart serwera i drugą kartę.
-  - **Model:** `claudeAgent/claude-opus-5-6` (high); recenzja `antigravity/gemini-4-neon` (high).
-
 - **Poligon: scena z każdą funkcją silnika** *(właściciel, 2026-12-25)*
   - **Scope:** `poligon/`, `Described` na `Event` w `core/command.blood`, `KRYPTA_SHELF` w `server/main.blood`, `docs/testy.md`, wpis w `workspace.blood`.
-  - **Requires:** Przejścia: nagrane gry z oczekiwaniami i zapis pokrycia
+  - **Requires:** –
   - **Problem:** nie ma jednego miejsca, które używa wszystkiego, co potrafi silnik, i nic nie mówi, czego żaden test nie dotyka.
   - **Done when:** `poligon/poligon.json`, dwa małe pliki obok i nagrane przejścia spełniają rozdział „Poligon” z `docs/testy.md`: dziewięć stanowisk i trzy warunki pokrycia z listą braków po nazwie. W poligon da się zagrać jak w zwykłą misję.
   - **Tests:** usunięcie dowolnej rzeczy z poligonu albo dodanie wariantu do typu wywraca test z nazwą braku; każde przejście pada, gdy zepsuć regułę, którą sprawdza (co najmniej jedno zepsucie na stanowisko).
@@ -42,7 +34,7 @@ Dokumenty z `docs/` są specyfikacją: pozycja mówi, co i w jakim zakresie, a s
 
 - **Edytor: szkic, adresy i zmiany** *(właściciel, 2026-12-25)*
   - **Scope:** `editor/` (nowy pakiet), `docs/edytor.md`, wpis w `workspace.blood`.
-  - **Requires:** Przejścia: nagrane gry z oczekiwaniami i zapis pokrycia
+  - **Requires:** –
   - **Problem:** scenariusz da się dziś tylko podmienić w całości, więc agent przepisuje 80 kB, żeby przesunąć jedną skrzynię.
   - **Done when:** rozdziały 2, 3 i 7 z `docs/edytor.md` działają w czystym pakiecie: adresy, osiem zmian, historia, odwołania, spis treści, mapa z legendą, drzewo rozmowy, zderzenie wersji.
   - **Tests:** własność na losowych ciągach zmian (cofnięcie wszystkiego daje te same bajty, żaden ciąg nie wywraca programu, wynik zawsze da się wczytać); test chodzi po opisie języka i zmienia każde pole; `rename`, `copy` i `resize` na prawdziwej kampanii nie zostawiają zawisłych odwołań, których odpowiedź nie wymienia.
