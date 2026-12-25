@@ -283,6 +283,9 @@ test "gzip dostaje tylko ten, kto go przyjmuje, a przy zakresie idzie oryginał"
         }
         let part = lab.call("GET /a.wasm HTTP/1.1\r\nHost: 127.0.0.1:8787\r\nAccept-Encoding: gzip\r\nRange: bytes=0-3\r\n\r\n")?
         assert part.status == 206 && part.body == "oryg" && !part.head.contains("Content-Encoding")
+        // Zakresu z kilku kawałków serwer nie dzieli, ale i wtedy bajty mają znaczyć to samo co w oryginale.
+        let pieces = lab.call("GET /a.wasm HTTP/1.1\r\nHost: 127.0.0.1:8787\r\nAccept-Encoding: gzip\r\nRange: bytes=0-1,3-4\r\n\r\n")?
+        assert pieces.status == 200 && pieces.body == "oryginał" && !pieces.head.contains("Content-Encoding")
     }
 }
 
