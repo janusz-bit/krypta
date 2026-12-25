@@ -52,7 +52,7 @@ priv fn mute(x: i32) -> Record { Record { event: .Noise { at: at(x, 1), loud: 1 
 
 test "kroki rozdziela dopiero zdarzenie, które ma opis" {
     let said = Record { event: .TalkEnded, seen: true, line: "Stój!" }
-    let log: Vec<Record> = [stepped_to(2), mute(2), stepped_to(3), said.clone(), mute(3), stepped_to(4), stepped_to(5)]
+    let log: Vec<Record> = [stepped_to(2), mute(2), stepped_to(3), said, mute(3), stepped_to(4), stepped_to(5)]
     assert summarize(log) == ["A idzie na [3, 1].", "Stój!", "A idzie na [5, 1]."]
     assert summarize([mute(1)]).is_empty()
 }
@@ -272,8 +272,7 @@ test "opis drużyny nie zmienia się, gdy zmienia się coś, czego nie widziała
 
 /// Największe miejsce, jakie przepuszcza kontrola: 32 na 32, pełno rzeczy, wrogów, celów i długich nazw.
 priv fn packed(sixty: str) -> Scenario {
-    let row = ".".clone()
-    for _ in 1..32 { row.push(".") }
+    let row = std.text.repeat(".", 32)
     let sc = hall(std.text.join([row.clone() for _ in 0..32], "\n"), at(16, 16), [hero("bran", .Fighter), hero("ilsa", .Wizard), hero("mira", .Rogue), hero("tarn", .Fighter)], [])
     for i in 0..16i32 { sc.places[0].units.push(Spawn { id: "w$i-$sixty"[0..60].clone(), kind: .SkeletonArcher, name: sixty.clone(), at: at(8 + i, 12), stance: .Alert }) }
     for i in 0..60i32 { sc.places[0].props.push(PropSpec { id: "r$i-$sixty"[0..60].clone(), kind: if i % 2 == 0 { .Chest } else { .Barrel }, name: "$i $sixty"[0..60].clone(), at: at(i % 30, 20 + i / 30), lock: 12 }) }

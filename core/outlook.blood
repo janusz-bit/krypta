@@ -1,0 +1,587 @@
+/// Co w scenariuszu może się wydarzyć: dokąd da się dojść, które sceny ruszą i czy opowieść ma koniec.
+///
+/// To rachunek z góry, a nie gra: zakłada, że każda próba kiedyś się uda, a każdy zamek puści. Co mimo to jest
+/// nieosiągalne, tego nie zobaczy nikt. Rośnie w pętli, aż nic nowego nie dojdzie: otwarta droga pozwala ruszyć
+/// scenie, a scena odsłania następną drogę. Wymaga scenariusza bez błędów z `review`.
+namespace krypta.core
+
+/// Tyle może wynieść fakt, do którego dodaje scena bez ograniczeń.
+const ENDLESS: i32 = 1_000_000
+
+/// Jakie wartości może mieć fakt: wpisane wprost i zakres po dodawaniu.
+priv struct Range { id: str, set: Vec<i32> = [0], low: i32 = 0, high: i32 = 0 }
+
+/// Skutek, który może się zdarzyć. `endless`, gdy dowolnie wiele razy.
+priv struct Live { effect: Effect, endless: bool, scene: u64 }
+
+/// To, co już wiadomo, że jest możliwe.
+priv struct Outlook {
+    /// Pola, na których może stanąć drużyna, osobno dla każdego miejsca. Puste, gdy nie da się tam trafić.
+    ground: Vec<Vec<bool>>
+    /// Użyte wejścia: miejsce i pole.
+    doors: Vec<(u64, Pos)>
+    fired: Vec<bool>
+    nodes: Vec<Vec<bool>>
+    live: Vec<Live> = []
+    facts: Vec<Range> = []
+    /// Decyzje, które bohater może zapamiętać: kto, czy uszanowana i treść.
+    memories: Vec<(str, bool, str)> = []
+}
+
+/// Dopisuje uwagi o tym, co martwe albo bez wyjścia.
+priv fn survey(sc: Scenario, mut out: Vec<str>) {
+    storms(sc, mut out)
+    barred_stairs(sc, mut out)
+    let o = Outlook.of(sc)
+    dead_places(sc, o, mut out)
+    dead_scenes(sc, o, mut out)
+    endless_talks(sc, o, mut out)
+    endings(sc, o, mut out)
+}
+
+// --- Rachunek ---------------------------------------------------------------------
+
+priv fn Outlook.of(sc: Scenario) -> Outlook {
+    let o = Outlook {
+        ground: [[] for _ in sc.places], doors: [(0u64, sc.places[0].entries[0].at)]
+        fired: [false for _ in sc.scenes], nodes: [[false for _ in s.nodes] for s in sc.scenes]
+    }
+    // Każdy obrót coś dodaje albo jest ostatni, a dodać można tylko tyle, ile scenariusz ma części.
+    loop {
+        let before = o.size()
+        for i in 0..sc.places.len() { o.ground[i] = o.flood(sc, i) }
+        o.stairs(sc)
+        for i in 0..sc.scenes.len() {
+            if o.fired[i] { continue }
+            let called = o.live.any { x => x.effect is .Play(scene) && scene == sc.scenes[i].id }
+            o.fired[i] = (called || o.obstacle_to(sc, sc.scenes[i].on).is_empty()) && sc.scenes[i].needs.all({ c => o.possible(sc, c) })
+        }
+        o.gather_live(sc)
+        if o.size() == before { break }
+    }
+    o
+}
+
+priv fn Outlook.size(o: Outlook) -> u64 {
+    let n = o.doors.len() + o.live.len() + o.memories.len() + o.fired.count { on => on }
+    for g in o.ground { n += g.count { on => on } }
+    for list in o.nodes { n += list.count { on => on } }
+    for f in o.facts { n += f.set.len() + f.high.to_u64() + (-f.low).to_u64() }
+    n
+}
+
+/// Czy da się tam trafić.
+priv fn Outlook.visited(o: Outlook, place: u64) -> bool { o.doors.any { d => d.0 == place } }
+
+/// Najlepsza czujność wśród bohaterów, którzy mogą być w drużynie.
+priv fn Outlook.wits(o: Outlook, sc: Scenario) -> i32 {
+    let best: i32 = -99
+    for h in sc.heroes { if o.joins(h) { best = std.num.max(best, h.kind.stats().skills.wits) } }
+    best
+}
+
+priv fn Outlook.joins(o: Outlook, h: HeroSpec) -> bool { h.present || o.live.any({ x => x.effect is .Join(hero) && hero == h.id }) }
+
+/// Czy drużyna może się o rzeczy dowiedzieć.
+priv fn Outlook.finds(o: Outlook, sc: Scenario, t: PropSpec) -> bool {
+    t.hidden <= 0 || 10 + o.wits(sc) >= t.hidden || o.live.any({ x => x.effect is .Reveal(prop) && prop == t.id })
+}
+
+/// Pola osiągalne z użytych wejść. Zamek można wyważyć, a skrzynie spalić albo przepchnąć, więc nie są przeszkodą.
+priv fn Outlook.flood(o: Outlook, sc: Scenario, i: u64) -> Vec<bool> {
+    if !o.visited(i) { return [] }
+    let place = sc.places[i]
+    let w = place.map[0].len().to_i32()
+    let h = place.map.len().to_i32()
+    let shut = Vec.filled((w * h).to_u64(), false)
+    for y in 0..h { for x in 0..w { shut[(y * w + x).to_u64()] = walled(place, Pos { x, y }) } }
+    for t in stock(place) {
+        if t.kind is .Chest | .Tomb | .Altar | .Brazier || (t.kind == .Door && !t.open && !o.finds(sc, t)) { shut[(t.at.y * w + t.at.x).to_u64()] = true }
+    }
+    let out = Vec.filled(shut.len(), false)
+    let queue: Vec<Pos> = []
+    for d in o.doors {
+        if d.0 != i || out[(d.1.y * w + d.1.x).to_u64()] { continue }
+        out[(d.1.y * w + d.1.x).to_u64()] = true
+        queue.push(d.1)
+    }
+    let next: u64 = 0
+    while next < queue.len() {
+        let p = queue[next]
+        next += 1
+        for by in AROUND {
+            let q = p.step(by)
+            if q.x < 0 || q.y < 0 || q.x >= w || q.y >= h || out[(q.y * w + q.x).to_u64()] || shut[(q.y * w + q.x).to_u64()] { continue }
+            // Rogu muru się nie ścina.
+            if walled(place, Pos { x: p.x, y: q.y }) || walled(place, Pos { x: q.x, y: p.y }) { continue }
+            out[(q.y * w + q.x).to_u64()] = true
+            queue.push(q)
+        }
+    }
+    out
+}
+
+/// Czy ktoś z drużyny może stanąć na polu albo tuż obok niego.
+priv fn Outlook.near(o: Outlook, sc: Scenario, place: u64, at: Pos) -> bool {
+    if o.ground[place].is_empty() { return false }
+    let w = sc.places[place].map[0].len().to_i32()
+    let h = sc.places[place].map.len().to_i32()
+    for y in std.num.max(at.y - 1, 0)..std.num.min(at.y + 2, h) {
+        for x in std.num.max(at.x - 1, 0)..std.num.min(at.x + 2, w) { if o.ground[place][(y * w + x).to_u64()] { return true } }
+    }
+    false
+}
+
+/// Ile pól strefy jest osiągalnych.
+priv fn Outlook.room(o: Outlook, sc: Scenario, zone: str) -> u64 {
+    let best: u64 = 0
+    for i in 0..sc.places.len() {
+        if o.ground[i].is_empty() { continue }
+        let w = sc.places[i].map[0].len().to_i32()
+        for z in sc.places[i].zones {
+            if z.id != zone { continue }
+            let n: u64 = 0
+            for y in z.at.y..z.at.y + z.size.y { for x in z.at.x..z.at.x + z.size.x { if o.ground[i][(y * w + x).to_u64()] { n += 1 } } }
+            best = std.num.max(best, n)
+        }
+    }
+    best
+}
+
+priv fn Outlook.enter(mut o: Outlook, sc: Scenario, place: str, entry: str) {
+    let .Some(i) = sc.places.find_index({ p => p.id == place }) else { return }
+    for e in sc.places[i].entries {
+        if !entry.is_empty() && e.id != entry { continue }
+        if !o.doors.any({ d => d.0 == i && d.1 == e.at }) { o.doors.push((i, e.at)) }
+        return
+    }
+}
+
+/// Schody, do których da się dojść.
+priv fn Outlook.stairs(mut o: Outlook, sc: Scenario) {
+    for i in 0..sc.places.len() {
+        for t in sc.places[i].props {
+            if t.kind == .Stairs && o.near(sc, i, t.at) && o.finds(sc, t) { o.enter(sc, t.to, t.entry) }
+        }
+    }
+}
+
+/// Zbiera skutki scen, które mogą ruszyć, i to, co z nich wynika.
+priv fn Outlook.gather_live(mut o: Outlook, sc: Scenario) {
+    let live: Vec<Live> = []
+    let memories: Vec<(str, bool, str)> = []
+    for i in 0..sc.scenes.len() {
+        if !o.fired[i] { continue }
+        let scene = sc.scenes[i]
+        for e in scene.effects { live.push(Live { effect: e.clone(), endless: scene.again, scene: i }) }
+        if scene.nodes.is_empty() { continue }
+        o.nodes[i][0] = true
+        // Do węzła można wracać, więc jego skutki liczą się dowolnie wiele razy.
+        for k in 0..scene.nodes.len() {
+            if !o.nodes[i][k] { continue }
+            let node = scene.nodes[k]
+            for e in node.effects { live.push(Live { effect: e.clone(), endless: true, scene: i }) }
+            if goes_on(node) { o.open_node(scene, i, node.next) }
+            for c in node.choices {
+                if !o.choosable(sc, c) { continue }
+                for s in c.stakes { memories.push((s.hero.clone(), s.honoured, s.text.clone())) }
+                for result in results(c) {
+                    for e in result.effects { live.push(Live { effect: e.clone(), endless: true, scene: i }) }
+                    o.open_node(scene, i, result.next)
+                }
+            }
+        }
+    }
+    let facts: Vec<Range> = []
+    for x in live {
+        match x.effect {
+            .Travel { place, entry } => o.enter(sc, place, entry)
+            .Remember { hero, honoured, text } => memories.push((hero.clone(), honoured, text.clone()))
+            .Set { fact, value } => {
+                let i = range_of(mut facts, fact)
+                if !facts[i].set.contains(value) { facts[i].set.push(value) }
+            }
+            .Add { fact, by } => {
+                let i = range_of(mut facts, fact)
+                let gain = if x.endless { if by > 0 { ENDLESS } else if by < 0 { -ENDLESS } else { 0 } } else { std.num.clamp(by, -ENDLESS, ENDLESS) }
+                if gain > 0 { facts[i].high = std.num.min(facts[i].high + gain, ENDLESS) } else { facts[i].low = std.num.max(facts[i].low + gain, -ENDLESS) }
+            }
+            _ => {}
+        }
+    }
+    o.live = move live
+    o.facts = move facts
+    let distinct_memories: Vec<(str, bool, str)> = []
+    for m in memories { if !distinct_memories.contains(m) { distinct_memories.push(m.clone()) } }
+    o.memories = move distinct_memories
+}
+
+priv fn range_of(mut facts: Vec<Range>, id: str) -> u64 {
+    if facts.find_index({ f => f.id == id }) is .Some(i) { return i }
+    facts.push(Range { id: id.clone() })
+    facts.len() - 1
+}
+
+priv fn Outlook.open_node(mut o: Outlook, scene: Scene, i: u64, next: str) {
+    if next.is_empty() { return }
+    if scene.nodes.find_index({ n => n.id == next }) is .Some(k) { o.nodes[i][k] = true }
+}
+
+/// Czy z węzła można pójść przez „Dalej”: nie ma odpowiedzi albo każda bywa niedostępna.
+priv fn goes_on(node: Node) -> bool { node.choices.all { c => !c.needs.is_empty() || !c.unless.is_empty() || !c.who.is_empty() } }
+
+/// Wyniki, które odpowiedź naprawdę może mieć: koszt i porażka tylko z próbą.
+priv fn results(c: Choice) -> Vec<Outcome> { if c.check is .Some(_) { outcomes(c) } else { [c.then.clone()] } }
+
+priv fn Outlook.choosable(o: Outlook, sc: Scenario, c: Choice) -> bool {
+    c.needs.all({ need => o.possible(sc, need) }) && (c.who.is_empty() || sc.heroes.any({ h => h.id == c.who && o.joins(h) }))
+}
+
+/// Czy istota może się pojawić: stoi w osiągalnym miejscu albo wprowadza ją skutek.
+priv fn Outlook.appears(o: Outlook, sc: Scenario, unit: str) -> bool {
+    for i in 0..sc.places.len() { if o.visited(i) && sc.places[i].units.any({ u => u.id == unit }) { return true } }
+    o.live.any { x => x.effect is .Spawn(it) && it.id == unit }
+}
+
+/// Czy w miejscu może być walka. Bez wskazanego miejsca: gdziekolwiek.
+priv fn Outlook.fights(o: Outlook, sc: Scenario, place: str) -> bool {
+    if o.live.any({ x => x.effect is .Spawn(it) && (it.side ?? it.kind.stats().side) == .Foes }) { return true }
+    for i in 0..sc.places.len() {
+        if !o.visited(i) || !(place.is_empty() || sc.places[i].id == place) { continue }
+        if sc.places[i].units.any({ u => (u.side ?? u.kind.stats().side) == .Foes }) { return true }
+    }
+    false
+}
+
+/// Czy warunek może kiedyś zajść.
+priv fn Outlook.possible(o: Outlook, sc: Scenario, c: Cond) -> bool {
+    match c {
+        .Fact { id, at_least, at_most } => {
+            let range = Range { id: id.clone() }
+            for f in o.facts { if f.id == id { range = f.clone() } }
+            if at_least is .None && at_most is .None { return range.low < 0 || range.high > 0 || range.set.any({ v => v != 0 }) }
+            let low = at_least ?? std.i32.MIN
+            let high = at_most ?? std.i32.MAX
+            range.set.any { v => v.saturating_add(range.high) >= low && v.saturating_add(range.low) <= high }
+        }
+        .Down(unit) => sc.heroes.any({ h => h.id == unit }) || o.appears(sc, unit)
+        .NoFoes | .Round(_) => true
+        .PartyIn(zone) => o.room(sc, zone) > 0
+        .With(hero) => sc.heroes.any { h => h.id == hero && o.joins(h) }
+        .Honoured { hero, times } => o.memories.count({ m => m.0 == hero && m.1 }).to_i32() >= times
+        .Wronged { hero, times } => o.memories.count({ m => m.0 == hero && !m.1 }).to_i32() >= times
+        .GoalDone(goal) => o.goal_done(sc, goal)
+        .At(place) => sc.places.find_index({ p => p.id == place }) is .Some(i) && o.visited(i)
+        .Candles(at_least) => at_least <= sc.candles || o.live.any({ x => x.effect is .Supply { candles, .. } && candles > 0 })
+    }
+}
+
+/// Czy cel może się spełnić, licząc cele dodane przez sceny.
+priv fn Outlook.goal_done(o: Outlook, sc: Scenario, id: str) -> bool {
+    if o.live.any({ x => x.effect is .FinishGoal(goal) && goal == id }) { return true }
+    for g in o.goals(sc) { if g.id == id { return !g.done.is_empty() && g.done.all({ c => !(c is .GoalDone(other) && other == id) && o.possible(sc, c) }) } }
+    false
+}
+
+priv fn Outlook.goals(o: Outlook, sc: Scenario) -> Vec<Goal> {
+    let out = sc.goals.clone()
+    for x in o.live { if x.effect is .AddGoal(goal) && !out.any({ g => g.id == goal.id }) { out.push(goal.clone()) } }
+    out
+}
+
+/// Dlaczego moment nie może nadejść; pusty tekst, gdy może.
+priv fn Outlook.obstacle_to(o: Outlook, sc: Scenario, on: Moment) -> str {
+    match on {
+        .Start | .PartyDown => ""
+        .Enter(place) => if o.visited(sc.places.find_index({ p => p.id == place }) ?? 0) { "" } else { "do miejsca `$place` nic nie prowadzi" }
+        .Zone(zone) => if o.room(sc, zone) > 0 { "" } else { "do strefy `$zone` nie da się dojść" }
+        .Talk(unit) => {
+            if sc.heroes.any({ h => h.id == unit }) {
+                for i in 0..sc.places.len() { if sc.places[i].safe && o.visited(i) { return "" } }
+                return "z towarzyszem rozmawia się tylko w bezpiecznym miejscu, a do żadnego nie da się trafić"
+            }
+            if o.live.any({ x => x.effect is .Spawn(it) && it.id == unit }) { return "" }
+            for i in 0..sc.places.len() {
+                for u in sc.places[i].units { if u.id == unit && o.visited(i) && (sc.places[i].safe || o.near(sc, i, u.at)) { return "" } }
+            }
+            "do istoty `$unit` nie da się podejść"
+        }
+        .Use(prop) => {
+            for i in 0..sc.places.len() {
+                for t in stock(sc.places[i]) { if t.id == prop && o.finds(sc, t) && o.near(sc, i, t.at) { return "" } }
+            }
+            "do rzeczy `$prop` nie da się dojść"
+        }
+        .Down(unit) => if sc.heroes.any({ h => h.id == unit }) || o.appears(sc, unit) { "" } else { "istota `$unit` nigdy się nie pojawi" }
+        .BattleStarted(place) | .BattleWon(place) => if o.fights(sc, place) { "" } else { "w miejscu `$place` nie ma z kim walczyć" }
+        .Round(_) => if o.fights(sc, "") { "" } else { "nigdzie nie ma z kim walczyć" }
+        .Rested => {
+            for i in 0..sc.places.len() { if sc.places[i].safe && o.visited(i) { return "" } }
+            "nocuje się tylko w bezpiecznym miejscu, a do żadnego nie da się trafić"
+        }
+        .GoalDone(goal) => if o.goal_done(sc, goal) { "" } else { "celu `$goal` nie da się spełnić" }
+        .Clock(clock) => {
+            let size: i32 = 0
+            for c in sc.clocks { if c.id == clock { size = c.size } }
+            let most: i32 = 0
+            for x in o.live { if x.effect is .Tick { clock: it, by } && it == clock && by > 0 { most = if x.endless { size } else { most.saturating_add(by) } } }
+            if most >= size { "" } else { "zegar `$clock` dojdzie najwyżej do $most z $size" }
+        }
+    }
+}
+
+// --- Uwagi ------------------------------------------------------------------------
+
+priv fn dead_places(sc: Scenario, o: Outlook, mut out: Vec<str>) {
+    for i in 0..sc.places.len() {
+        let place = sc.places[i]
+        if !o.visited(i) {
+            out.push("${NOTE}Miejsce `${place.id}`: nic do niego nie prowadzi. Dodaj schody albo skutek `travel`.")
+            continue
+        }
+        let here = "${NOTE}Miejsce `${place.id}`"
+        let things = stock(place)
+        let w = place.map[0].len().to_i32()
+        let lost: Vec<Pos> = []
+        for k in 0..o.ground[i].len() {
+            let at = Pos { x: k.to_i32() % w, y: k.to_i32() / w }
+            if !o.ground[i][k] && !walled(place, at) && !things.any({ t => t.at == at && fills(t) }) { lost.push(at) }
+        }
+        if !lost.is_empty() { out.push("$here: na ${if lost.len() == 1 { "pole" } else { "pola" }} ${spans(lost)} nie da się wejść. Zrób przejście albo zamień na ściany.") }
+        for t in things {
+            if !o.finds(sc, t) { out.push("$here: rzeczy `${t.id}` nikt nie zauważy: `hidden` ${t.hidden}, a najlepsza czujność daje ${10 + o.wits(sc)}. Zmniejsz próg albo dodaj skutek `reveal`.") }
+            else if !o.near(sc, i, t.at) { out.push("$here: do rzeczy `${t.id}` na polu ${t.at.label()} nie da się dojść.") }
+        }
+        for u in place.units { if !o.near(sc, i, u.at) { out.push("$here: do istoty `${u.id}` na polu ${u.at.label()} nie da się dojść.") } }
+        for z in place.zones { if o.room(sc, z.id) == 0 { out.push("$here: do strefy `${z.id}` nie da się dojść.") } }
+    }
+}
+
+priv fn dead_scenes(sc: Scenario, o: Outlook, mut out: Vec<str>) {
+    let called = played_by_name(o)
+    let facts = facts_of(sc)
+    for i in 0..sc.scenes.len() {
+        let scene = sc.scenes[i]
+        let name = "${NOTE}Scena `${scene.id}`"
+        if o.fired[i] {
+            let masked = scene.on is .Talk(_) | .Use(_) && !called.contains(scene.id)
+            for k in 0..i {
+                let first = sc.scenes[k]
+                if !masked || first.on != scene.on || !first.again || !first.needs.is_empty() || !first.unless.is_empty() { continue }
+                out.push("$name nigdy nie ruszy: przy tym samym momencie zawsze pasuje wcześniejsza `${first.id}`. Przesuń `${scene.id}` wyżej albo dodaj tamtej warunek.")
+                break
+            }
+            for k in 0..scene.nodes.len() { if !o.nodes[i][k] { out.push("$name, węzeł `${scene.nodes[k].id}`: nic do niego nie prowadzi.") } }
+            continue
+        }
+        let why = if called.contains(scene.id) { "" } else { o.obstacle_to(sc, scene.on) }
+        // O miejscu, do którego nic nie prowadzi, mówi osobna uwaga.
+        if setting(sc, scene.on) is .Some(p) && !o.visited(p) { continue }
+        if !why.is_empty() { out.push("$name nigdy nie ruszy: $why."); continue }
+        for c in scene.needs {
+            if o.possible(sc, c) { continue }
+            // O fakcie, którego nic nie ustawia, mówi już uwaga przy warunku.
+            if c is .Fact { id, .. } && !facts.contains(id) { break }
+            out.push("$name nigdy nie ruszy: warunek `${std.json.encode(c)}` nie może zajść.")
+            break
+        }
+    }
+    for x in sc.scenes {
+        for c in x.needs { if x.unless.contains(c) { out.push("${NOTE}Scena `${x.id}` nigdy nie ruszy: ten sam warunek jest w `if` i w `unless`."); break } }
+    }
+}
+
+priv fn played_by_name(o: Outlook) -> Vec<str> {
+    let out: Vec<str> = []
+    for x in o.live { if x.effect is .Play(scene) { out.push(scene.clone()) } }
+    out
+}
+
+/// Rozmowy, z których nie da się wyjść: z węzła każda droga prowadzi w kółko.
+priv fn endless_talks(sc: Scenario, o: Outlook, mut out: Vec<str>) {
+    for i in 0..sc.scenes.len() {
+        let scene = sc.scenes[i]
+        let ends = [o.ends_here(sc, n) for n in scene.nodes]
+        for _ in scene.nodes {
+            for k in 0..scene.nodes.len() {
+                let node = scene.nodes[k]
+                for next in o.ways(sc, node) { if scene.nodes.find_index({ n => n.id == next }) is .Some(to) && ends[to] { ends[k] = true } }
+            }
+        }
+        let stuck = ["`${scene.nodes[k].id}`" for k in 0..scene.nodes.len() if o.nodes[i][k] && !ends[k]]
+        if stuck.is_empty() { continue }
+        out.push("Scena `${scene.id}`, ${if stuck.len() == 1 { "węzeł" } else { "węzły" }} ${std.text.join(stuck, ", ")}: z tej rozmowy nie ma wyjścia. Dodaj odpowiedź bez `next` albo skutek `finish`.")
+    }
+}
+
+/// Dokąd można pójść z węzła. Pusty tekst to koniec rozmowy.
+priv fn Outlook.ways(o: Outlook, sc: Scenario, node: Node) -> Vec<str> {
+    let out: Vec<str> = []
+    if goes_on(node) { out.push(node.next.clone()) }
+    for c in node.choices { if o.choosable(sc, c) { for r in results(c) { out.push(r.next.clone()) } } }
+    out
+}
+
+priv fn Outlook.ends_here(o: Outlook, sc: Scenario, node: Node) -> bool {
+    if o.ways(sc, node).contains("") || node.effects.any({ e => e is .Finish(_) }) { return true }
+    node.choices.any { c => o.choosable(sc, c) && results(c).any({ r => r.effects.any { e => e is .Finish(_) } }) }
+}
+
+/// Czy opowieść ma koniec.
+priv fn endings(sc: Scenario, o: Outlook, mut out: Vec<str>) {
+    let reached: Vec<str> = []
+    for x in o.live { if x.effect is .Finish(ending) { reached.push(ending.clone()) } }
+    let goals = o.goals(sc)
+    for g in goals {
+        if o.goal_done(sc, g.id) || o.live.any({ x => x.effect is .DropGoal(goal) && goal == g.id }) { continue }
+        let why = if g.done.is_empty() { "nie ma warunków `done`, a żadna scena, która może ruszyć, nie ma dla niego `finish_goal`" } else {
+            let bad = ""
+            for c in g.done { if bad.is_empty() && !o.possible(sc, c) { bad = std.json.encode(c) } }
+            "warunek `$bad` nie może zajść"
+        }
+        // Bez zakończeń opowieść kończy dopiero komplet celów.
+        out.push("${if sc.endings.is_empty() && reached.is_empty() { "" } else { NOTE }}Cel `${g.id}` jest nie do spełnienia: $why.")
+    }
+    for g in goals {
+        for c in g.done {
+            if c is .PartyIn(zone) && o.room(sc, zone) > 0 && o.room(sc, zone) < sc.heroes.count({ h => h.present }) { out.push("${NOTE}Cel `${g.id}`: w strefie `$zone` mieści się mniej osób, niż liczy drużyna. Powiększ strefę.") }
+        }
+    }
+    if sc.endings.is_empty() {
+        if goals.is_empty() && reached.is_empty() { out.push("Scenariusz nie ma jak się skończyć. Dodaj cel albo zakończenie i scenę ze skutkiem `finish`.") }
+        return
+    }
+    if reached.is_empty() { out.push("Scenariusz nie ma jak się skończyć: żadna scena, która może ruszyć, nie ma skutku `finish`."); return }
+    for e in sc.endings {
+        if e.id == DEFEAT || reached.contains(e.id) { continue }
+        out.push("${NOTE}Zakończenie `${e.id}`: nie prowadzi do niego żadna scena, która może ruszyć. Dodaj skutek `finish`.")
+    }
+}
+
+// --- Zapętlenia -------------------------------------------------------------------
+
+/// Czy warunek może wyłączyć scenę. Miejsce i brak walki są przy użyciu schodów zawsze takie same.
+priv fn disarms(c: Cond) -> bool { !(c is .At(_) | .NoFoes) }
+
+/// Rozmowa przy schodach zatrzymuje drużynę, więc taka, która wraca zawsze, zamyka je na dobre.
+priv fn barred_stairs(sc: Scenario, mut out: Vec<str>) {
+    for scene in sc.scenes {
+        let .Use(prop) = scene.on else { continue }
+        if !scene.again || scene.nodes.is_empty() || both(scene.needs, scene.unless).any({ c => disarms(c) }) { continue }
+        if !sc.places.any({ p => p.props.any { t => t.id == prop && t.kind == .Stairs } }) { continue }
+        if passages(scene).any({ p => p.effects.any { e => e is .Travel { .. } | .Finish(_) } }) { continue }
+        out.push("Scena `${scene.id}`: rozmowa przy schodach `$prop` zaczyna się za każdym razem, więc drużyna nigdy nimi nie przejdzie. Usuń `again` albo dodaj warunek, który ją wyłączy.")
+    }
+}
+
+/// Scena, która na pewno ruszy, ile razy przyjdzie jej moment.
+priv fn relentless(s: Scene) -> bool { s.again && s.needs.is_empty() && s.unless.is_empty() }
+
+/// Sceny, które uruchamiają się nawzajem. Liczy tylko te bez warunków: reszta może się w porę zatrzymać,
+/// a jeśli nie, pokaże to symulacja.
+priv fn storms(sc: Scenario, mut out: Vec<str>) {
+    let before = out.len()
+    let told: Vec<u64> = []
+    for i in 0..sc.scenes.len() {
+        if told.contains(i) || !relentless(sc.scenes[i]) { continue }
+        let ring = circle_from(sc, [i])
+        if ring.is_empty() { continue }
+        for k in ring { told.push(k) }
+        let names = ["`${sc.scenes[k].id}`" for k in ring]
+        names.push("`${sc.scenes[i].id}`")
+        out.push("Sceny wołają się w kółko przez `play`: ${std.text.join(names, " → ")}. Usuń jedno `play` albo `again`.")
+    }
+    for i in 0..sc.scenes.len() {
+        for k in i..sc.scenes.len() {
+            if sends(sc, i) is .Some(b) && sends(sc, k) is .Some(a) && sc.scenes[i].on == .Enter(a.clone()) && sc.scenes[k].on == .Enter(b.clone()) {
+                out.push(if i == k { "Scena `${sc.scenes[i].id}` przenosi drużynę w kółko do miejsca `$a`. Usuń `again` albo dodaj warunek." } else { "Sceny `${sc.scenes[i].id}` i `${sc.scenes[k].id}` przenoszą drużynę tam i z powrotem między `$a` i `$b`. Usuń `again` albo dodaj warunek." })
+            }
+        }
+    }
+    if out.len() > before { return }
+    for i in 0..sc.scenes.len() {
+        if !sc.scenes[i].effects.any({ e => e is .Play(_) | .Travel { .. } | .Tick { .. } }) { continue }
+        let storm = Storm { played: [false for _ in sc.scenes], clocks: [0 for _ in sc.clocks], place: (setting(sc, sc.scenes[i].on) ?? 0) }
+        storm.rage(sc, i)
+        if storm.steps < MAX_SETTLE && storm.spent < MAX_SPENT { continue }
+        out.push("Scena `${sc.scenes[i].id}` uruchamia lawinę: w jednej czynności ponad $MAX_SPENT skutków albo $MAX_SETTLE kroków, a dalsze sceny milkną. Usuń `again` albo dodaj warunek.")
+        return
+    }
+}
+
+/// Droga po `play` od ostatniej ze scen z powrotem do pierwszej. Pusta, gdy jej nie ma.
+priv fn circle_from(sc: Scenario, trail: Vec<u64>) -> Vec<u64> {
+    for e in sc.scenes[trail[trail.len() - 1]].effects {
+        let .Play(id) = e else { continue }
+        let .Some(next) = sc.scenes.find_index({ s => s.id == id }) else { continue }
+        if next == trail[0] { return trail.clone() }
+        if trail.contains(next) || !relentless(sc.scenes[next]) || trail.len() >= MAX_NESTED { continue }
+        let longer = trail.clone()
+        longer.push(next)
+        let found = circle_from(sc, longer)
+        if !found.is_empty() { return found }
+    }
+    []
+}
+
+/// Dokąd scena `enter` na pewno zabiera drużynę za każdym razem.
+priv fn sends(sc: Scenario, i: u64) -> Option<str> {
+    if !relentless(sc.scenes[i]) || !(sc.scenes[i].on is .Enter(_)) { return .None }
+    for e in sc.scenes[i].effects { if e is .Travel { place, .. } { return .Some(place.clone()) } }
+    .None
+}
+
+/// Jedna czynność policzona bez świata: tylko `play`, podróże i zegary scen bez warunków, z limitami silnika.
+priv struct Storm { played: Vec<bool>, clocks: Vec<i32>, place: u64, due: Vec<Moment> = [], spent: u64 = 0, depth: u64 = 0, steps: u64 = 0, over: bool = false }
+
+priv fn Storm.rage(mut s: Storm, sc: Scenario, first: u64) {
+    // Scena zegara rusza wtedy, gdy jest on pełny.
+    for i in 0..sc.clocks.len() { if sc.scenes[first].on is .Clock(clock) && clock == sc.clocks[i].id { s.clocks[i] = sc.clocks[i].size } }
+    s.run(sc, first)
+    while !s.over && !s.due.is_empty() && s.steps < MAX_SETTLE && s.spent < MAX_SPENT {
+        s.steps += 1
+        let next = s.due[0].clone()
+        s.due.drop_front(1)
+        s.happen(sc, next)
+    }
+}
+
+priv fn Storm.run(mut s: Storm, sc: Scenario, i: u64) {
+    s.played[i] = true
+    s.depth += 1
+    for e in sc.scenes[i].effects {
+        if s.over || s.spent >= MAX_SPENT { break }
+        s.spent += 1
+        match e {
+            .Play(id) => if s.depth < MAX_NESTED && sc.scenes.find_index({ x => x.id == id }) is .Some(k) && s.sure(sc, k) { s.run(sc, k) }
+            .Travel { place, .. } => {
+                s.place = sc.places.find_index({ p => p.id == place }) ?? s.place
+                s.announce(sc, .Enter(place.clone()))
+            }
+            .Tick { clock, by } => if sc.clocks.find_index({ c => c.id == clock }) is .Some(k) {
+                let now = std.num.clamp(s.clocks[k].saturating_add(by), 0, sc.clocks[k].size)
+                let filled = now != s.clocks[k] && now == sc.clocks[k].size
+                s.clocks[k] = now
+                if filled { s.announce(sc, .Clock(clock.clone())) }
+            }
+            .Finish(_) => s.over = true
+            _ => {}
+        }
+    }
+    s.depth -= 1
+}
+
+priv fn Storm.sure(s: Storm, sc: Scenario, i: u64) -> bool { sc.scenes[i].needs.is_empty() && sc.scenes[i].unless.is_empty() && (sc.scenes[i].again || !s.played[i]) }
+
+priv fn Storm.announce(mut s: Storm, sc: Scenario, move moment: Moment) { if s.due.is_empty() && s.depth < MAX_NESTED { s.happen(sc, moment) } else { s.due.push(move moment) } }
+
+priv fn Storm.happen(mut s: Storm, sc: Scenario, moment: Moment) {
+    if s.over { return }
+    let place = s.place
+    if moment is .Enter(id) && sc.places[place].id != id { return }
+    for i in 0..sc.scenes.len() {
+        if sc.scenes[i].on != moment || !s.sure(sc, i) { continue }
+        s.run(sc, i)
+        if moment.local() && s.place != place { return }
+    }
+}
