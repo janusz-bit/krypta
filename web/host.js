@@ -344,7 +344,7 @@ function patch(old, fresh) {
 }
 
 const byId = id => document.getElementById(id);
-/// Co zasłania planszę i odsuwa od siebie napisy.
+/// Co zasłania planszę i odsuwa od siebie napisy. Kolejność zna klient (`CARD_WALL`).
 const WALLS = ['alert', 'place', 'tools', 'order', 'card', 'bubble', 'tip', 'bar', 'talk'];
 
 /// Funkcje, które zmieniają stronę.
@@ -375,7 +375,8 @@ function pageCalls(memory) {
       }
       for (const id of WALLS) {
         const box = byId(id).getBoundingClientRect();
-        if (box.width > 0 && box.height > 0 && n + 4 <= length) for (const edge of ['left', 'top', 'right', 'bottom']) out[n++] = box[edge];
+        const shown = box.width > 0 && box.height > 0;
+        for (const edge of ['left', 'top', 'right', 'bottom']) out[n++] = shown ? box[edge] : 0;
       }
       return n;
     },

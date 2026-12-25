@@ -143,6 +143,14 @@ class Page {
     await this.point('mouseReleased', x, y, { button: 'left', clickCount: 1 });
   }
 
+  /// Przeciąga po planszy prawym przyciskiem: przesuwa kamerę.
+  async pan(x, y, dx, dy) {
+    await this.move(x, y);
+    await this.point('mousePressed', x, y, { button: 'right', clickCount: 1, buttons: 2 });
+    for (let i = 1; i <= 8; i++) await this.point('mouseMoved', x + dx * i / 8, y + dy * i / 8, { button: 'right', buttons: 2 });
+    await this.point('mouseReleased', x + dx, y + dy, { button: 'right', clickCount: 1 });
+  }
+
   /// Naciska przycisk tak jak gracz: we współrzędnych ekranu.
   async press(id, ms) {
     const at = await until(`przycisk ${id}`, () => this.spot(id), ms);

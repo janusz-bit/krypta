@@ -57,8 +57,17 @@ priv fn App.show(mut app: App, move v: krypta.core.View) {
     app.frame.view = .Some(move v)
 }
 
+/// Czy na ekranie coś się jeszcze dzieje: odtwarza się komenda albo jedzie kamera. Strona dostaje to jako
+/// `data-moving`, więc kto patrzy z zewnątrz (test, zrzut), wie, kiedy obraz stoi.
+priv fn App.moving(app: App) -> bool { app.reel.busy() || app.restoring || !app.stage.camera.settled() }
+
 /// Raz na klatkę: widok po ostatnich zdarzeniach, obszary i HTML.
 fn App.refresh(mut app: App) {
+    let moving = app.moving()
+    if app.ready && moving != app.stirring {
+        app.stirring = moving
+        app.acts.push(.Mark { name: "data-moving", value: if moving { .Some("") } else { .None } })
+    }
     if app.dim { app.look() } else if app.moved {
         app.moved = false
         app.dirty = true
@@ -208,7 +217,8 @@ pub fn App.label_count(app: App) -> u64 { app.tags.len() }
 
 pub fn App.float_count(app: App) -> u64 { app.floats.len() }
 
-/// Pomiar strony: szerokość i wysokość każdego napisu, każdej liczby, a potem brzegi zasłon.
+/// Pomiar strony: szerokość i wysokość każdego napisu, każdej liczby, a potem brzegi zasłon, zawsze w tej
+/// samej kolejności; zasłona, której nie ma, ma same zera.
 pub fn App.measured(mut app: App, numbers: [f32]) {
     app.sizes.clear()
     app.walls.clear()
@@ -221,10 +231,17 @@ pub fn App.measured(mut app: App, numbers: [f32]) {
         k += 4
     }
     // Karta spod myszy nie rusza obrazu: cel uciekłby spod kursora, karta by zgasła i tak w kółko.
-    if app.frame.desk.pointer == .Mouse && app.carded() is .Some(_) { return }
-    let covered = if app.at_table() { cover(app.walls, app.screen.x, app.screen.y) } else { krypta.stage.Spot { x: 0.0, y: 0.0 } }
+    let mouse = app.frame.desk.pointer == .Mouse
+    let mode: Option<krypta.core.Mode> = if app.at_table() && app.frame.view is .Some(v) { .Some(v.mode) } else { .None }
+    if mouse && app.carded() is .Some(_) && mode == app.covered { return }
+    app.covered = mode
+    let around = [app.walls[i] for i in 0..app.walls.len() if !(mouse && i == CARD_WALL)]
+    let covered = if mode is .Some(_) { cover(around, app.screen.x, app.screen.y) } else { krypta.stage.Spot { x: 0.0, y: 0.0 } }
     app.stage.camera.set_cover(covered.x, covered.y)
 }
+
+/// Numer karty próby na liście `WALLS` strony.
+const CARD_WALL: u64 = 4
 
 priv fn App.carded(app: App) -> Option<krypta.desk.Trial> { if app.frame.desk.screen is .Table { play } { play.carded() } else { .None } }
 

@@ -9,7 +9,7 @@ import http from 'node:http';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, normalize } from 'node:path';
-import { launch, sleep, until } from './przegladarka.mjs';
+import { launch, until } from './przegladarka.mjs';
 
 const repo = new URL('..', import.meta.url).pathname;
 const flag = name => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : null; };
@@ -69,8 +69,8 @@ async function tool(name, args = {}) {
 
 // --- Gracz ---------------------------------------------------------------------------
 
-/// Gra stoi: nic nie jest w drodze i nikt nie czeka na odpowiedź.
-const IDLE = "'ready' in document.body.dataset && !document.documentElement.hasAttribute('data-busy')";
+/// Gra stoi: nic nie jest w drodze, nic się nie odtwarza, a kamera dojechała.
+const IDLE = "'ready' in document.body.dataset && !['data-busy', 'data-moving'].some(mark => document.documentElement.hasAttribute(mark))";
 const mode = p => p.run('document.documentElement.dataset.mode ?? null');
 const has = (p, id) => p.run(`!!document.getElementById(${JSON.stringify(id)})`);
 const frames = p => p.run('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done))))');
@@ -106,11 +106,14 @@ async function find(p, name, from, reach = 900) {
 
 const middle = p => ({ x: p.width / 2, y: p.height * 0.42 });
 
+/// Od napisu do środka figurki jest zawsze ta sama część wysokości ekranu, bo kamera się nie przybliża.
+const body = p => p.height * 0.055;
+
 /// Figurka stoi pod swoim napisem.
 async function figure(p, id) {
   const label = (await labels(p)).find(l => l.id === `label-${id}`);
   assert.ok(label, `nie widać napisu ${id}`);
-  return { x: label.x, y: label.y + 26 };
+  return { x: label.x, y: label.y + body(p) };
 }
 
 /// Wynik próby stoi na karcie: słowo wyniku.
@@ -146,20 +149,15 @@ async function clickThrough(p) {
     return (await outcome(p)).startsWith('udało się');
   }, 240000);
 
-  // Za kratą jest ciemno: drużyna idzie w prawo, aż zobaczy stróża.
-  await until('stróż na widoku', async () => {
-    if ((await labels(p)).some(l => l.foe)) return true;
-    const bran = await figure(p, 'bran');
-    await p.move(bran.x + 90, bran.y + 6);
-    await p.tap(bran.x + 90, bran.y + 6);
-    await sleep(300);
-    await idle(p);
-    return (await labels(p)).some(l => l.foe);
-  }, 120000);
+  // Przez otwartą kratę po prostu się idzie. Bran niesie pochodnię, więc z progu widać stróża.
+  const gate = (await labels(p)).find(l => l.id === 'label-thing-krata');
+  await p.tap(gate.x, gate.y + body(p) * 0.8);
+  await idle(p);
+  assert.ok((await labels(p)).some(l => l.foe), 'z progu widać stróża');
   await fight(p, async () => {
     const foe = (await labels(p)).find(l => l.foe);
     if (!foe) return;
-    const at = await find(p, 'atakuje', { x: foe.x, y: foe.y + 26 }, 140).catch(() => null);
+    const at = await find(p, 'atakuje', { x: foe.x, y: foe.y + body(p) }, 140).catch(() => null);
     if (at) await p.tap(at.x, at.y);
   });
 
@@ -167,7 +165,10 @@ async function clickThrough(p) {
   await p.tap(stairs.x, stairs.y);
   await p.wait('kaplica', "document.documentElement.dataset.mode === 'camp'", 60000);
   await idle(p);
-  const altar = await find(p, 'Ołtarz', { x: p.width / 2, y: 90 });
+  // Ołtarz stoi za wnęką, więc gracz odsuwa kamerę na bok.
+  await p.pan(p.width / 2, 100, 400, 0);
+  await idle(p);
+  const altar = await find(p, 'Ołtarz', { x: p.width * 0.9, y: p.height * 0.3 });
   await p.tap(altar.x, altar.y);
   await p.wait('zakończenie', "document.documentElement.dataset.mode === 'over'", 60000);
 }
@@ -178,10 +179,8 @@ async function fight(p, strike) {
     if (await mode(p) === 'explore' && !(await labels(p)).some(l => l.foe)) return true;
     await idle(p);
     await strike();
-    await sleep(120);
     await idle(p);
     if (await has(p, 'act-end')) await p.press('act-end', 5000).catch(() => {});
-    await sleep(120);
     await idle(p);
     return false;
   }, 240000);
@@ -220,7 +219,6 @@ async function typeThrough(p) {
     // Kursor idzie strzałkami od prowadzącego, a Enter prowadzi drużynę.
     for (let i = 0; i < 3; i++) await p.key('ArrowRight');
     await p.key('Enter');
-    await sleep(300);
     await idle(p);
     return false;
   }, 120000);
@@ -249,7 +247,7 @@ const steps = [];
 const step = (name, run) => steps.push({ name, run });
 const clean = p => assert.deepEqual(p.errors, []);
 // Mniej punktów do narysowania: karta programowa jest wolna, a tu liczy się zachowanie.
-const SMALL = { width: 1100, height: 720, scale: 0.4 };
+const SMALL = { width: 1280, height: 960, scale: 0.3 };
 
 step('z serwerem: cała misja klikaniem w planszę i pasek', async browser => {
   const p = await browser.page(SMALL);

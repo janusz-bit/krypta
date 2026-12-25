@@ -36,7 +36,7 @@ pub fn arrange(stickers: [Sticker], walls: [Rect], width: f32, height: f32) -> V
         if s.weight != t.weight { t.weight.cmp(s.weight) } else if low(s) > low(t) { .Less } else if low(s) < low(t) { .Greater } else { a.cmp(b) }
     }
     let taken: Vec<Rect> = []
-    for w in walls { taken.push(w) }
+    for w in walls { if w.right > w.left { taken.push(w) } }
     for i in order {
         let .Some(at) = fit(stickers[i], taken, width) else { continue }
         out[i] = .Some(at)

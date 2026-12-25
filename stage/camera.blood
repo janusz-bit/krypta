@@ -59,6 +59,11 @@ pub fn Camera.glide(mut c: Camera, x: f32, y: f32) {
     if c.calm { c.jump(x, y) } else { c.goal = .Some(ground(x, y)) }
 }
 
+/// Czy kamera doszła, dokąd miała: nie płynie, nie dojeżdża i nie odsuwa się od zasłony.
+pub fn Camera.settled(c: Camera) -> bool {
+    c.goal is .None && std.f32.abs(c.near_radius - c.radius) < 0.05 && std.f32.abs(c.cover.x - c.covered.x) < 0.5 && std.f32.abs(c.cover.y - c.covered.y) < 0.5
+}
+
 /// Obrót przeciągnięciem o tyle pikseli.
 pub fn Camera.orbit(mut c: Camera, dx: f32, dy: f32) {
     c.yaw -= dx * 0.006

@@ -98,6 +98,8 @@ pub struct App {
     screen: krypta.stage.Spot = krypta.stage.Spot { x: 1.0, y: 1.0 }
     /// Prostokąty interfejsu i rozmiary napisów z ostatniego pomiaru.
     walls: Vec<Rect> = []
+    /// Tryb, w którym kamera ostatnio odsunęła obraz od zasłon.
+    covered: Option<krypta.core.Mode> = .None
     sizes: Vec<krypta.stage.Spot> = []
     tags: Vec<krypta.hud.Tag> = []
     pub acts: Vec<Act> = []
@@ -109,6 +111,8 @@ pub struct App {
     moved: bool = false
     /// Mgła i światło są sprzed ostatniej zmiany.
     dim: bool = false
+    /// Strona ma znacznik `data-moving`.
+    stirring: bool = false
     tick: f32 = 0.0
     clock: f32 = 0.0
     pub ready: bool = false
