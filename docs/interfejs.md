@@ -41,11 +41,11 @@ Czekanie: `Mira wybiera…` (gra nią agent), `Strażnicy wybierają…`. Pod im
 ## 3. Tryby
 
 **Eksploracja.** W pierwszej sekundzie: gdzie jestem, idziemy razem, czego można dotknąć.
-Czynności: `Razem` / `Osobno`, `Pochodnia`, `Rzuć kamyk`, `Postój` (z ceną: `spala świecę`). Bez przycisku głównego i bez paska inicjatywy. Klik w posadzkę to marsz, klik we wnękę wybiera prowadzącego, klik w rzecz otwiera kartę próby z najwyżej trzema czasownikami.
+Czynności: `Razem` / `Osobno`, `Pochodnia`, `Rzuć kamyk`, `Postój` (z ceną: `spala świecę`). Bez przycisku głównego i bez paska inicjatywy. Klik w posadzkę to marsz, klik we wnękę albo w figurkę bohatera wybiera prowadzącego, klik w rzecz otwiera kartę próby z najwyżej trzema czasownikami.
 
 **Walka.** W pierwszej sekundzie: czyja tura, co jeszcze może zrobić, kto następny.
 Na górze pasek inicjatywy z wnękami 44 px. Wnęka drużyny ma łuk i pełny pasek PW, wnęka wroga płaski, wyszczerbiony szczyt i pasek w ukośne kreski. Wnęka działającego bohatera rośnie do 72 px i pokazuje `PW 18/28`, `KP 18` i świecę ruchu. Czynności: ataki, czar z komórkami (`2/3`), `Sprint`, `Odepchnij`, `Pomóż` albo `Podnieś`, `Kamyk`, czynność z talentu; główny przycisk `Zakończ turę`.
-Spacja nie kończy tury. Gdy coś zostało, wskazówka mówi `Bran ma jeszcze atak.` Leżący bohater: wnęka przechylona o 8° i słowo `leży`. Zapowiedziany cios ma na posadzce kreskowane pola i podpis, np. `Zimny krąg`.
+Spacja nie kończy tury. Gdy bohaterowi skończył się ruch, a ma jeszcze cios pod ręką, wskazówka mówi `Bran ma jeszcze atak.` Kto wyszedł schodami z walki, stoi przy innych we wnęce z podpisem `za progiem`. Leżący bohater: wnęka przechylona o 8° i słowo `leży`. Zapowiedziany cios ma na posadzce kreskowane pola i podpis, np. `Zimny krąg`.
 
 **Rozmowa.** W pierwszej sekundzie: kto mówi, czego chce, co mogę odpowiedzieć.
 Scena ciemnieje do 60%, kamera zwraca się na rozmówcę. Od 860 px kolumna 480 px z prawej, na telefonie arkusz na dolnych 60%. Kolejno: wnęka 72 px i imię, kwestia (1,375rem), wtrącenia drużyny (wnęka 48 px i zdanie), do czterech numerowanych odpowiedzi po co najmniej 56 px. Odpowiedź z próbą ma po prawej `Ilsa · 55%`. Niedostępna jest widoczna z powodem. Odnośnik `Wcześniej` otwiera dziennik.
@@ -76,7 +76,15 @@ Jeden wzór dla ciosu, zamka i perswazji.
 Od 860 px karta ma 340 px szerokości i stoi z prawej nad paskiem, nigdy na celu. Na telefonie to arkusz w miejscu paska, a kamera odsuwa cel nad niego: cios ma do 280 px, próba z wyborem osoby i ostrzeżeniami do 460 px. W rozmowie karta stoi obok niej od 1024 px, a niżej ją zastępuje i pokazuje wtedy całą wybraną odpowiedź.
 Bez iskier przełącznika nie ma.
 
-**Najpierw spojrzenie, potem decyzja.** Mysz: hover pokazuje kartę i `65%` nad celem, klik rzuca. Dotyk: pierwsze dotknięcie otwiera kartę, drugie w ten sam cel albo `Rzuć` zatwierdza, dotknięcie obok anuluje. Klawiatura: Tab po celach od najbliższego, Enter rzuca, `I` przełącza iskrę, Esc anuluje.
+Czynność bez próby ma na karcie przycisk nazwany czasownikiem, np. `Zgaś`, `Podpal`, `Przejdź`.
+
+**Najpierw spojrzenie, potem decyzja.** Mysz: hover pokazuje kartę i `65%` nad celem, klik rzuca. Dotyk: pierwsze dotknięcie otwiera kartę, drugie w ten sam cel albo `Rzuć` zatwierdza, dotknięcie obok anuluje. Klawiatura: Tab po celach od najbliższego, Enter rzuca, `I` przełącza iskrę, Esc anuluje. Karta otwarta przyciskiem (lista celów, odpowiedź) przenosi fokus na `Rzuć`.
+
+- **Cel bez wybranego narzędzia.** Wróg: pierwszy dostępny atak. Leżący albo towarzysz obok w walce: pomoc. Rzecz: karta z pierwszym dostępnym czasownikiem, u tego, kto zrobi to najlepiej. Obcy z tematem: rozmowa. Figurka bohatera poza walką: prowadzący. Po oliwie bez ognia i przez otwarte drzwi po prostu się idzie.
+- **Mysz a karta.** Przejazd po posadzce nie zamyka karty, a inny cel ją podmienia. Gdy gracz coś na karcie wybrał (chętnego, czasownik, iskrę), mysz jej nie rusza. Wynik rzutu znika dopiero nad innym celem.
+- **Po cudzym ruchu** karta zostaje, jeśli czynność nadal jest dozwolona, ale dotknięcie celu znowu tylko pokazuje; `Rzuć` działa od razu. Cel, którego już nie ma albo który stał się niedostępny, zabiera kartę; narzędzie zostaje, jeśli nadal działa. Droga i obszar czaru gasną.
+- **Podejdź i zrób.** Gdy czynność wymaga innego pola, bohater najpierw idzie (poza walką i razem: marszem), a potem robi ją sam, jeśli nadal jest dozwolona z tą samą albo lepszą szansą; gorsza tylko otwiera kartę. Przerywa to nowy wróg, rozmowa, walka, cudza tura, utracony cel, klawisz albo klik gracza i zerwane połączenie.
+- **Prośba w drodze** blokuje następną, a karta pokazuje toczącą się kość. Po zerwaniu połączenia czeka; nowy pełny stan ją zamyka i nic nie rusza samo.
 
 **Wynik:** ścianka k20 przez 600 ms, suma i próg (`19 na próg 14`), słowo wyniku (`nie udało się`, `udało się z kosztem`, `udało się`; przy ciosie `pudło`, `trafienie`, `trafienie krytyczne`), jedno zdanie skutku. Nazwa celu pochodzi sprzed rzutu, bo pokonanego nie ma już w widoku. Ten sam wiersz z okolicznościami trafia do dziennika.
 
@@ -99,26 +107,33 @@ Nie ma osobnych liczników. Te same słowa są w karcie próby.
 
 ## 7. Pierwsze dziesięć minut
 
-Jedna wskazówka naraz. Znika, gdy gracz to zrobi. Wszystkie można przeczytać w `Dziennik → Zasady`. Na dotyku `Kliknij` zmienia się w `Dotknij`.
+Jedna wskazówka naraz. Znika, gdy gracz to zrobi, i nie wraca też w następnej grze. Wszystkie można przeczytać w `Dziennik → Zasady`. Po dotknięciu `Kliknij` zmienia się w `Dotknij`. Gdy pasuje kilka, wygrywa wcześniejsza z listy. Na karcie próby stoją tylko te o próbie, w kaplicy tylko ta o kaplicy.
 
-| Chwila | Wskazówka |
-|---|---|
-| początek w kruchcie, tylko marsz | `Kliknij posadzkę, żeby iść.` |
-| zamknięta krata, pierwsza karta próby | `Kliknij kratę. Najpierw szansa, potem rzut.` |
-| po próbie | `Kliknij wnękę, żeby spróbował ktoś inny.` |
-| ciemny korytarz, pojawia się `Pochodnia` | `W ciemności trudniej trafić i łatwiej się ukryć.` |
-| śpiący strażnik, krąg hałasu, `Osobno` | `Krąg pokazuje, dokąd was słychać.` |
-| pierwsza walka | `Płomień wskazuje, czyja tura.` |
-| po pierwszym ruchu | `Świeca to ruch. Każde pole ją skraca.` |
-| oliwa i skrzynie | `Drewno i oliwa zajmą się od ognia.` |
-| Mira w celi, pierwszy wybór | `Wnęka pod odpowiedzią: ta osoba ma w tym swoją sprawę.` |
-| pierwsza iskra | `Iskra: dwa rzuty, liczy się lepszy.` |
-| Mira dołącza | `Dwoje przy jednym wrogu trafia łatwiej.` |
-| schody w górę, kaplica, pierwszy talent | `W kaplicy nic wam nie grozi.` |
+| Wskazówka | Pojawia się | Znika, gdy gracz |
+|---|---|---|
+| `Kliknij posadzkę, żeby iść.` | eksploracja, da się maszerować | przejdzie choć raz |
+| `Kliknij kratę. Najpierw szansa, potem rzut.` | widać zamknięte na zamek drzwi | otworzy kartę próby przy rzeczy |
+| `Kliknij wnękę, żeby spróbował ktoś inny.` | próba się nie udała, a może ją podjąć inny bohater | zmieni chętnego albo prowadzącego |
+| `W ciemności trudniej trafić i łatwiej się ukryć.` | ciemne miejsce, jest `Pochodnia` | zapali albo zgasi pochodnię |
+| `Krąg pokazuje, dokąd was słychać.` | widać śpiącego wroga | wybierze `Razem` albo `Osobno` |
+| `Płomień wskazuje, czyja tura.` | tura bohatera gracza | zrobi cokolwiek w walce |
+| `Świeca to ruch. Każde pole ją skraca.` | po ruchu w tej turze | zakończy turę albo zrobi coś, gdy ją widzi |
+| `Drewno i oliwa zajmą się od ognia.` | widać oliwę albo skrzynie | gdzieś zapali się ogień |
+| `Wnęka pod odpowiedzią: ta osoba ma w tym swoją sprawę.` | rozmowa ze sprawą kogoś z drużyny | odpowie |
+| `Iskra: dwa rzuty, liczy się lepszy.` | karta z rzutem, drużyna ma iskrę | włączy iskrę |
+| `Dwoje przy jednym wrogu trafia łatwiej.` | walka, w drużynie jest łotrzyk | zaatakuje |
+| `W kaplicy nic wam nie grozi.` | bezpieczne miejsce | zrobi tam cokolwiek albo otworzy talent |
+
+W wierszu stoi najwyżej jedna rzecz: najpierw świeży powód albo `Bran to zapamięta.` (4 s), potem `Bran ma jeszcze atak.`, na końcu wskazówka.
 
 ## 8. Sterowanie
 
-Klik albo dotyk: patrz karta próby. Przeciąganie obraca kamerę, prawy przycisk albo dwa palce przesuwają, kółko i szczypanie przybliżają. `WASD` przesuwa, `Q`/`E` obraca, strzałki przesuwają kursor po polach, `1`-`9` czynności, `Tab` cele, `Enter` zatwierdza, `Esc` cofa o krok, a na końcu otwiera menu. Próg 8 px odróżnia klik od przeciągnięcia.
+Klik albo dotyk: patrz karta próby. Poza walką dotknięcie posadzki od razu prowadzi, bo nic nie kosztuje. Przeciąganie obraca kamerę, prawy przycisk albo dwa palce przesuwają, kółko i szczypanie przybliżają. `WASD` przesuwa, `Q`/`E` obraca, próg 8 px odróżnia klik od przeciągnięcia.
+
+- Strzałki przesuwają kursor po polach, od pola prowadzącego albo tego, czyja tura, i od razu pokazują to, co mysz. `Enter` to klik w to pole.
+- `1`-`9` to kolejne przyciski paska bez `Zakończ turę` (w eksploracji `1` i `2` to `Razem` i `Osobno`), a w rozmowie kolejne odpowiedzi. `I` przełącza iskrę. `Tab` idzie po celach.
+- `Esc` cofa po jednym: karta, narzędzie, kursor, arkusz, a na końcu otwiera menu. Arkusz zasłania scenę, więc pod nim nic się nie dzieje.
+- `Spacja` nic nie robi. `Enter` na przycisku z fokusem naciska ten przycisk, a w polu tekstowym klawisze należą do niego.
 
 ## 9. Dostępność
 
