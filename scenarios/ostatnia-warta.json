@@ -278,7 +278,7 @@
       "on": {"type": "use", "prop": "tablica"},
       "do": [
         {"type": "set", "fact": "tablica"},
-        {"type": "say", "who": "ilsa", "text": "„Ośmiu nas stoi. Nikt nie wejdzie i nikt nie wyjdzie, dopóki pali się gromnica”."},
+        {"type": "say", "who": "ilsa", "text": "Tu stoi tak: ośmiu nas jest, nikt nie wejdzie i nikt nie wyjdzie, dopóki pali się gromnica."},
         {"type": "say", "who": "bran", "text": "Nie wyjdzie. A kto miał wychodzić?"}
       ]
     },
@@ -753,7 +753,10 @@
               "text": "Czego się pan boi, wójcie?",
               "check": {"skill": "wits", "dc": 13},
               "then": {
-                "say": [{"who": "sobek", "text": "Że zejdziecie i ich obudzicie. To znaczy… że się obudzą. Że już nie śpią. No."}, {"who": "ilsa", "text": "„Ich”."}],
+                "say": [
+                  {"who": "sobek", "text": "Że zejdziecie i ich obudzicie. To znaczy… że się obudzą. Że już nie śpią. No."},
+                  {"who": "ilsa", "text": "Ich. Zapisuję: powiedział pan „ich”, nie „to”."}
+                ],
                 "do": [{"type": "set", "fact": "podejrzenie"}],
                 "next": "targ"
               },
@@ -946,7 +949,7 @@
           "say": [
             {"who": "sobek", "text": "Jego pismo. Takie samo jest na chrzcielnicy: „Walenty Sobek, wójt, ku chwale”."},
             {"who": "sobek", "text": "W domu mówiło się tylko: kaplicy nie ruszać. Myślałem, że chodzi o dach."},
-            {"who": "ilsa", "text": "„Połowa przeżyje”. Chodziło o czterdzieści jeden osób."}
+            {"who": "ilsa", "text": "Napisał, że połowa przeżyje. Chodziło o czterdzieści jeden osób."}
           ],
           "do": [{"type": "set", "fact": "wojt-wie"}]
         }
@@ -1307,7 +1310,7 @@
           "id": "n",
           "say": [
             {"who": "mira", "text": "Nie gniewam się. Układam cennik.", "if": [{"type": "fact", "id": "wyznanie", "at_least": 1, "at_most": 1}]},
-            {"who": "mira", "text": "„Pierwszy raz widzę”. Zapamiętam to sobie na nagrobek.", "if": [{"type": "fact", "id": "wyznanie", "at_least": 1, "at_most": 1}]},
+            {"who": "mira", "text": "Pierwszy raz mnie widzi. Zapamiętam to sobie na nagrobek.", "if": [{"type": "fact", "id": "wyznanie", "at_least": 1, "at_most": 1}]},
             {"who": "mira", "text": "Cały jeszcze? To dobrze. Pytam zawodowo.", "if": [{"type": "fact", "id": "wyznanie", "at_least": 3, "at_most": 3}]},
             {"who": "ilsa", "text": "Leży w notesie, między wtorkiem a środą.", "if": [{"type": "fact", "id": "wyznanie", "at_least": 3, "at_most": 3}]},
             {
@@ -1392,8 +1395,8 @@
         {
           "id": "list",
           "say": [
-            {"who": "List wójta", "text": "„Wicie, sąsiedzie. Zamurujcie dziś, nie czekajcie niedzieli. Doktor mówi, że połowa przeżyje, ale wsi na to nie stać."},
-            {"who": "List wójta", "text": "Ludziom powiedz, że za murem są już tylko zmarli. Lżej im będzie stać. Walenty Sobek, wójt”."}
+            {"who": "List wójta", "text": "Wicie, sąsiedzie. Zamurujcie dziś, nie czekajcie niedzieli. Doktor mówi, że połowa przeżyje, ale wsi na to nie stać."},
+            {"who": "List wójta", "text": "Ludziom powiedz, że za murem są już tylko zmarli. Lżej im będzie stać. Walenty Sobek, wójt."}
           ],
           "next": "po"
         },
@@ -1582,7 +1585,7 @@
               "text": "Zaśpiewajcie z nim do końca.",
               "if": [{"type": "fact", "id": "piosenka"}],
               "then": {
-                "say": [{"who": "odzwierny", "text": "„…nic nie było, nic nie będzie”… Dalej nie ma słów. Dalej było pukanie."}],
+                "say": [{"who": "odzwierny", "text": "…nic nie było, nic nie będzie… Dalej nie ma słów. Dalej było pukanie."}],
                 "do": [{"type": "noise", "at": [20, 7], "loud": 8}],
                 "next": "zeznanie"
               }
@@ -1625,12 +1628,12 @@
               "text": "Zaśpiewajcie z nim do końca.",
               "if": [{"type": "fact", "id": "piosenka"}],
               "then": {
-                "say": [{"who": "odzwierny", "text": "„…nic nie było, nic nie będzie”… Dalej nie ma słów. Dalej było pukanie."}],
+                "say": [{"who": "odzwierny", "text": "…nic nie było, nic nie będzie… Dalej nie ma słów. Dalej było pukanie."}],
                 "do": [{"type": "noise", "at": [20, 7], "loud": 8}],
                 "next": "zeznanie"
               }
             },
-            {"text": "Zostawmy to.", "then": {"say": [{"who": "odzwierny", "text": "„…nic nie będzie”. Dziękujemy za zrozumienie."}]}}
+            {"text": "Zostawmy to.", "then": {"say": [{"who": "odzwierny", "text": "…nic nie będzie. Dziękujemy za zrozumienie."}]}}
           ]
         },
         {
@@ -1910,7 +1913,7 @@
       "id": "grob-kosow",
       "on": {"type": "use", "prop": "grob-kosow"},
       "do": [
-        {"type": "say", "who": "ilsa", "text": "„Kosowie, ojciec i syn. Przyszli trzeciej nocy, z kilofami”."},
+        {"type": "say", "who": "ilsa", "text": "Kosowie, ojciec i syn. Napisali im tak: „Przyszli trzeciej nocy, z kilofami”."},
         {"type": "say", "who": "bran", "text": "Nikt nie wejdzie. Tak stało w przysiędze."}
       ]
     },
@@ -1918,7 +1921,7 @@
       "id": "grob-bakow",
       "on": {"type": "use", "prop": "grob-bakow"},
       "do": [
-        {"type": "say", "who": "ilsa", "text": "„Bąkowie, dwaj bracia. Nieśli drabinę i koc”. Koc."},
+        {"type": "say", "who": "ilsa", "text": "Bąkowie, dwaj bracia. „Nieśli drabinę i koc”. Koc."},
         {"type": "say", "who": "bran", "text": "Rozkaz nie mówił, co robić z kocem."}
       ]
     },
@@ -1926,7 +1929,7 @@
       "id": "grob-mlynarza",
       "on": {"type": "use", "prop": "grob-mlynarza"},
       "do": [
-        {"type": "say", "who": "ilsa", "text": "„Młynarz i parobek. Pytali o Zofię, żonę młynarza”. Wpisani po stronie zmarłych."},
+        {"type": "say", "who": "ilsa", "text": "Młynarz i parobek. „Pytali o Zofię, żonę młynarza”. Wpisani po stronie zmarłych."},
         {"type": "say", "who": "bran", "text": "Przyszli po swoich. A warta stała tu."}
       ]
     },
@@ -2100,8 +2103,8 @@
         {
           "id": "strona",
           "say": [
-            {"who": "ilsa", "text": "„Zmarło osób czterdzieści jeden, dnia czternastego”. Tę stronę znam na pamięć."},
-            {"who": "Kronika", "text": "„Wydano chleba dla czterdziestu jeden, dnia piętnastego, dnia szesnastego i dnia siedemnastego”."},
+            {"who": "ilsa", "text": "Zmarło osób czterdzieści jeden, dnia czternastego. Tę stronę znam na pamięć."},
+            {"who": "Kronika", "text": "Wydano chleba dla czterdziestu jeden, dnia piętnastego, dnia szesnastego i dnia siedemnastego."},
             {"who": "bran", "text": "Chleb. Po śmierci."}
           ],
           "next": "lista"
@@ -2136,7 +2139,7 @@
         {
           "id": "n",
           "say": [
-            {"who": "ilsa", "text": "„Kto złamie, odpowie przed wójtem”. Starsza niż mur. Najpierw zapieczętowano drzwi, potem ludzi."},
+            {"who": "ilsa", "text": "Napisali: „Kto złamie, odpowie przed wójtem”. Starsza niż mur. Najpierw zapieczętowano drzwi, potem ludzi."},
             {"who": "bran", "text": "Drzwi można wyważyć. Tylko że potem słychać."}
           ],
           "choices": [

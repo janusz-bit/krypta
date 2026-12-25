@@ -18,7 +18,7 @@ priv fn true_anyway() -> Vec<str> {
         "Wójt mówił, że kazał ją zgasić. Nie mówił, komu. Mnie. Zapłacone z góry."
         "Trzy noce na desce, a oni co godzinę: „Aresztant żyje?”. „Żyje”. Prawdziwa troska."
         "List z pieczęcią wójta. Cała. Nikt jej nigdy nie złamał."
-        "Ludziom powiedz, że za murem są już tylko zmarli. Lżej im będzie stać. Walenty Sobek, wójt”."
+        "Ludziom powiedz, że za murem są już tylko zmarli. Lżej im będzie stać. Walenty Sobek, wójt."
         // Odźwierny nie wie, co się stało na górze, a Bran dopowiada.
         "Prosimy przejść. A wójta prosimy tu przysłać. Mamy pytania."
         "Wójt jest z góry. Z góry przychodzą rozkazy, nie winni. Prosimy go tu przyprowadzić."
@@ -27,7 +27,7 @@ priv fn true_anyway() -> Vec<str> {
         "Prosimy przejść. Aresztant przechodzi ostatni i wraca pierwszy."
         "Aresztant na warcie. Prosimy nie mówić kapitanowi od razu."
         // Dawny wójt, dawny list i dawny rozkaz.
-        "„Kto złamie, odpowie przed wójtem”. Starsza niż mur. Najpierw zapieczętowano drzwi, potem ludzi."
+        "Napisali: „Kto złamie, odpowie przed wójtem”. Starsza niż mur. Najpierw zapieczętowano drzwi, potem ludzi."
         "Wójt, tamten. Żeby się zgadzało. A dziad wyciął na każdym imię, bo pusty grób bez imienia to już tylko dziura."
         "List od wójta leżał w kufrze na wierzchu, z całą pieczęcią. Nie musiał pan czytać."
         "Trzy razy zaczynałam. Gromnicę zgasiłam ja, na zamówienie wójta. Został niedopałek."

@@ -94,6 +94,18 @@ test "krótkie misje zachowują mapy, imiona i teksty ze starych plików" {
     }
 }
 
+test "żadna kwestia nie zaczyna się od cudzysłowu, bo dziennik i opis dla agenta dodają własny" {
+    provide { std.sys.Host } {
+        let bad: Vec<str> = []
+        for id in [WARTA, KRYPTA, RELIKWIA] {
+            let lines = everything_said(load(id))
+            assert !lines.is_empty()
+            for l in lines { if l.text.starts_with("„") { bad.push(l.text.clone()) } }
+        }
+        assert bad == []
+    }
+}
+
 // --- Fakty i dokument ----------------------------------------------------------------------------
 
 /// Nazwy, które stoją w JSON-ie zaraz po `head`, każda raz.
