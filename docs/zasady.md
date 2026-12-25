@@ -154,7 +154,7 @@ Skutek `milestone` podnosi poziom drużyny (najwyżej 2). W bezpiecznym miejscu,
 
 | Talent | Doprecyzowanie |
 |---|---|
-| Zasłona | Działa sama. Gdy cios albo strzał pojedynczego wroga mierzy w towarzysza, obok którego (nie za rogiem ściany) stoi przytomny bohater z Zasłoną i wolną reakcją, trafia w niego, a rachunek (KP, okoliczności) liczy się już dla zasłaniającego. Nie dotyczy czarów, kręgów, ognia ani okazyjnych ataków. Z dwóch zasłaniających pierwszy na liście. |
+| Zasłona | Działa sama. Gdy cios albo strzał pojedynczego wroga mierzy w towarzysza, obok którego stoi przytomny bohater (nie za rogiem, którego nie ściąłby krok: rozdz. 6) z Zasłoną i wolną reakcją, trafia w niego, a rachunek (KP, okoliczności) liczy się już dla zasłaniającego. Nie dotyczy czarów, kręgów, ognia ani okazyjnych ataków. Z dwóch zasłaniających pierwszy na liście. |
 | Szarża | Liczą się pola przebyte w tej turze przed ciosem. Odepchnięcie działa jak udane odpychanie: te same przeszkody, ogień, linki i strefy, a zablokowany cel zostaje i traci reakcję. Nie działa poza walką, w rozkazie ani w okazyjnym ataku. |
 | Nie przejdą | Trafiony zostaje na polu, z którego wychodził, i kończy ruch (niżej). |
 | Rozkaz | Akcja Brana i reakcja towarzysza, bez iskry. Towarzysz bije ze swojego pola wroga i bronią, które dają najwyższy wynik szansa × obrażenia (nie więcej niż PW celu), przy remisie pierwsze. `Legal` ma wpis `Rozkaz: Mira` na każdego przytomnego towarzysza na mapie, z rachunkiem i ostrzeżeniem `Cel: Szkielet.`; bez celu powód `Nikogo nie sięga.` |
