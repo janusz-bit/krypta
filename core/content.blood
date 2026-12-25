@@ -244,7 +244,7 @@ pub struct HeroSpec {
 }
 
 /// Warunek prawdziwy teraz. Lista warunków to wszystkie naraz.
-@derive(std.Json, Eq, Show, bind.Pack, Described)
+@derive(std.Json, Eq, Show, bind.Pack, Described, Tagged)
 @std.Json(tag: "type", rename_all: "snake_case", deny_unknown_fields)
 pub enum Cond {
     /// Fakt w podanym zakresie; bez zakresu różny od zera.
@@ -315,7 +315,7 @@ pub enum Cond {
 }
 
 /// Zmiana w świecie.
-@derive(std.Json, Eq, Show, Described)
+@derive(std.Json, Eq, Show, Described, Tagged)
 @std.Json(tag: "type", rename_all: "snake_case", deny_unknown_fields)
 pub enum Effect {
     /// Kwestia bez wyborów.
@@ -467,7 +467,7 @@ pub enum Effect {
 }
 
 /// Chwila, w której gra szuka pasującej sceny.
-@derive(std.Json, Eq, Show, bind.Pack, Described)
+@derive(std.Json, Eq, Show, bind.Pack, Described, Tagged)
 @std.Json(tag: "type", rename_all: "snake_case", deny_unknown_fields)
 pub enum Moment {
     /// Początek gry.

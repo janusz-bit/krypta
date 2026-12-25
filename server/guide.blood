@@ -32,8 +32,8 @@ const FORMAT_HEAD: str = """
     w całym scenariuszu (rzecz nie bierze ich nazw), wejścia, strefy i rzeczy w miejscu, węzły w scenie,
     a miejsca, sceny, cele, zegary, zakończenia i wartości każde na swojej liście. Teksty bez końców wiersza.
     Rzeczy ze znaków mapy nazywają się `skrzynie-x-y`, `oliwa-x-y`, `drzwi-x-y` i `znicz-x-y` (x, y to ich pole).
-    Wejścia, rzeczy i istoty stoją na mapie, nie na ścianie; istoty i rzeczy każda na swoim polu, a wejście nie
-    pod rzeczą, która zajmuje pole. Strefa mieści się na mapie i nie jest samą ścianą.
+    Wejścia, rzeczy i istoty stoją na mapie, nie na ścianie. Na jednym polu nie ma dwóch istot ani dwóch rzeczy,
+    a istota i wejście nie stoją na rzeczy, która zajmuje pole. Strefa mieści się na mapie i nie jest samą ścianą.
     Pola w `spawn`, `ignite` i `noise` leżą na mapie miejsca, w którym rusza scena.
     """
 
@@ -51,7 +51,7 @@ priv fn list_name(r: krypta.core.Refers) -> str {
     match r {
         .Nothing => "", .Unit => "unit", .Npc => "npc", .Hero => "hero", .Foe => "foe", .Target => "target", .Controlled => "controlled"
         .Prop => "prop", .Zone => "zone", .Place => "place", .Entry => "entry", .Scene => "scene", .Node => "node", .Goal => "goal"
-        .Clock => "clock", .Ending => "ending", .Value => "value", .Fact => "fact", .Attack => "attack"
+        .Clock => "clock", .Ending => "ending", .Value => "value", .Fact => "fact", .Attack => "attack", .Event => "event"
     }
 }
 
@@ -183,12 +183,12 @@ priv fn thing(k: krypta.core.PropKind) -> str {
     let does: Vec<str> = []
     // Tylko drzwi przestają zajmować pole po otwarciu, i tylko one zasłaniają.
     if t.blocks_sight { does.push("gdy zamknięte, zajmuje pole i zasłania wzrok (otwarte nie)") }
-    else if t.solid { does.push("zajmuje pole") }
+    else { does.push(if t.solid { "zajmuje pole" } else { "nie zajmuje pola" }) }
     if t.covers { does.push("daje osłonę przed strzałem") }
     if t.lights { does.push("świeci, gdy się pali") }
     if t.fuel > 0 { does.push("płonie (${t.fuel} chw.)") }
     let verbs = if t.verbs.is_empty() { "brak" } else { std.text.join([tag(v) for v in t.verbs], ", ") }
-    "- ${tag(k)}: ${k.name()}; ${if does.is_empty() { "nie zajmuje pola" } else { std.text.join(does, ", ") }}; czasowniki: $verbs"
+    "- ${tag(k)}: ${k.name()}; ${std.text.join(does, ", ")}; czasowniki: $verbs"
 }
 
 /// Kto i na którym progu wybiera talent.
@@ -208,7 +208,7 @@ priv fn catalog_text() -> str {
     out.push("Liczby po nazwach cech to premie do k20. Wrogiem ze `spawn` mistrza gry może być tylko istota z zagrożeniem.\n")
     out.push("\n## Rzeczy (`kind` w `props`)\n")
     for k in parsed<krypta.core.PropKind>(book, "PropKind") { out.push("${thing(k)}\n") }
-    out.push("`lock` > 0 dodaje do drzwi i skrzyni `unlock` i `bash`, a do grobowca próbę przy `push`. Czego nie ma na liście, tego nie da się zrobić.\n")
+    out.push("`lock` > 0 w drzwiach i skrzyni zastępuje `open` czasownikami `unlock` i `bash`, a w grobowcu dodaje próbę do `push`. Czego nie ma na liście, tego nie da się zrobić.\n")
     out.push("\n## Talenty (wybór po `milestone` w bezpiecznym miejscu)\n")
     for t in parsed<krypta.core.Talent>(book, "Talent") { out.push("- ${tag(t)}: ${t.text().name} (${owner(book, t)}): ${t.text().rule}\n") }
     out
@@ -393,6 +393,7 @@ pub fn catalog() -> mcp.Catalog fails { mcp.Error } {
     let book = krypta.core.Book.game()
     let effects = match field_of(book, "Command", "direct", "effects") { .Some(f) => "${limit("minItems", f.least)}${limit("maxItems", f.most)}", .None => "" }
     let seed = match field_of(book, "Setup", "", "seed") { .Some(f) => limit("minimum", f.min), .None => "" }
+    let start = match field_of(book, "Setup", "", "start") { .Some(f) => limit("maxItems", f.most), .None => "" }
     let mission = r#""mission":{"type":"object","description":"Scenariusz; opis pól i przykład daje mission_guide."}"#
     mcp.Catalog.new(tools: [
         tool("get_state", "Stan wspólnego stołu: miejsce, mapa i to, co można zrobić.", Input { fields: PERSPECTIVE.clone() })?,
@@ -411,6 +412,6 @@ pub fn catalog() -> mcp.Catalog fails { mcp.Error } {
         tool("save_mission", "Zapisuje scenariusz, jeśli przejdzie kontrolę. Od razu widać go w menu gry.",
             Input { fields: "${mission},\"overwrite\":{\"type\":\"boolean\",\"description\":\"Zastąp scenariusz o tym samym id.\"}", required: "\"mission\"" })?,
         tool("start_mission", "Zaczyna zapisany scenariusz na wspólnym stole. Przerywa obecną rozgrywkę wszystkim graczom.",
-            Input { fields: "\"id\":{\"type\":\"string\",\"description\":\"Identyfikator z list_missions.\"},\"seed\":{\"type\":\"integer\",${seed}\"description\":\"To samo ziarno daje te same rzuty. Domyślnie losowe.\"},\"challenge\":{\"type\":\"string\",${enum_of(tags(book, "Challenge"))},\"description\":\"Poziom wyzwania; domyślnie journey.\"}", required: "\"id\"" })?,
+            Input { fields: "\"id\":{\"type\":\"string\",\"description\":\"Identyfikator z list_missions.\"},\"seed\":{\"type\":\"integer\",${seed}\"description\":\"To samo ziarno daje te same rzuty. Domyślnie losowe.\"},\"challenge\":{\"type\":\"string\",${enum_of(tags(book, "Challenge"))},\"description\":\"Poziom wyzwania; domyślnie journey.\"},\"start\":{\"type\":\"array\",${start}\"items\":{\"type\":\"object\"},\"description\":\"Skutki, od których zaczyna się gra, zamiast momentu `start`, np. travel, join i set; rodzaje opisuje mission_guide.\"}", required: "\"id\"" })?,
     ])?
 }

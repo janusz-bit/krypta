@@ -61,26 +61,45 @@ Jeden test ma na CI limit 30 s, a CI jest 2-3 razy wolniejsze: test powyżej 8 s
 
 Dwóch rzeczy nie da się mieć w jednym pliku, więc dostają małe pliki obok: scenariusz bez zakończeń (wygrywa się celami) i scenariusz bez bezpiecznego miejsca (klęska kończy opowieść).
 
-**Przejścia** (`poligon/tests/poligon.json`, typ `krypta.core.Walkthrough`) to nagrane gry: `name`, `setup`, `steps` i na końcu ewentualnie `ending`. `setup` ma oprócz ziarna i wyzwania listę `start`: skutki, od których zaczyna się gra, np. podróż do stanowiska i potrzebne fakty. Wykonują się zamiast momentu `start`, a `enter` nadchodzi raz, w miejscu, w którym drużyna po nich stoi. `start` jest częścią `Setup`, więc działa tak samo w przejściu, na wspólnym stole, w zapisie i w przeglądarce.
+**Przejścia** (`poligon/tests/poligon.json`, lista elementów typu `krypta.core.Walkthrough`) to nagrane gry: `name`, `setup`, `steps` i na końcu ewentualnie `ending`. `setup` ma oprócz ziarna i wyzwania listę `start`: skutki, od których zaczyna się gra, np. podróż do stanowiska i potrzebne fakty. Wykonują się zamiast momentu `start`, a `enter` nadchodzi raz, w miejscu, w którym drużyna po nich stoi. `start` jest częścią `Setup`, więc działa tak samo w przejściu, na wspólnym stole, w zapisie i w przeglądarce.
 
 Krok to `do` (komenda) i oczekiwania:
 
 | Pole kroku | Znaczenie |
 |---|---|
 | `expect`, `unless` | warunki (`Cond`), które po kroku zachodzą albo nie |
-| `log` | kawałki tekstu, które muszą paść w dzienniku tego kroku |
+| `log` | kawałki tekstu, które muszą paść w dzienniku mistrza gry z tego kroku, każdy w jednym wierszu |
 | `events` | rodzaje zdarzeń, które muszą zajść, np. `controlled`; potrzebne tam, gdzie dziennik milczy |
-| `refused` | komenda ma dostać odmowę z tym kawałkiem powodu |
+| `refused` | komenda ma dostać odmowę z tym kawałkiem powodu; krok nie ma wtedy innych oczekiwań |
 
-Oczekiwania mówią o zachowaniu, więc przejście przeżywa zmianę, która tylko przestawia kości. `krypta.tools.scenario PLIK --napraw` bierze scenariusz i `tests/<id>.json` obok niego, dla każdego zepsutego przejścia szuka w ziarnach 0-999 pierwszego, które spełnia oczekiwania, i podmienia plik. Gdy żadne nie pasuje, kończy kodem 1: zmieniło się zachowanie i trzeba na nie spojrzeć. Ten sam format mają przejścia kampanii i gier budowanych w edytorze.
+Bez `refused` każda odmowa to niespełnione oczekiwanie. Otwarcie gry nie ma własnego kroku, więc `log` i `events` pierwszego kroku obejmują także je. Pole `ending` sprawdza się po ostatnim kroku. Granice: 2000 kroków, po 20 oczekiwań jednego rodzaju, tekst do 400 znaków, plik do 512 KB.
 
-**Pokrycie.** Lista typów, wariantów i pól pochodzi z opisu języka scenariuszy (`krypta.core.Described`), a zdarzeń, czynności i talentów z ich typów. Co zaszło, mówi zapis w rdzeniu (`krypta.core.Trace`): momenty, które ruszyły, wykonane skutki, wynik każdego sprawdzonego warunku, komendy, czynności i czasowniki bez odmowy, reguły talentów, które coś zmieniły, i zdarzenia. Z samego dziennika nie da się tego odczytać: `set` nie zostawia zdarzenia, a „Lekki krok” widać tylko po tym, że hałasu nie ma. Zapis jest wyłączony w zwykłej grze i nie zmienia stanu ani skrótu.
+```json
+{"name": "nocleg", "setup": {"seed": 3, "start": [{"type": "travel", "place": "plac"}, {"type": "milestone"}]}, "steps": [
+  {"do": {"type": "act", "action": {"type": "learn", "hero": "bran", "talent": "guard"}}, "events": ["learned"]},
+  {"do": {"type": "act", "action": {"type": "rest", "long": true}}, "log": ["Nocleg:"], "expect": [{"type": "at", "place": "plac"}]}
+]}
+```
+
+`review_walks` sprawdza przejścia bez grania: nazwy w oczekiwaniach i w komendach, które nie mają dostać odmowy, puste teksty, rodzaje zdarzeń i `start`. `Walkthrough.play(world)` gra i staje na pierwszym kroku, który nie spełnił oczekiwań. Oddaje dane, a nie tekst: numer kroku, każde niespełnione oczekiwanie, dziennik i zdarzenia kroku, krok, w którym to, czego brakuje, zdarzyło się ostatnio, i stan sprzed kroku. Słowami opisuje to `Stumble.text`.
+
+Oczekiwania mówią o zachowaniu, więc przejście przeżywa zmianę, która tylko przestawia kości. `krypta.tools.scenario PLIK` gra też `tests/<id>.json` obok pliku, jeśli jest, a zepsute przejście kończy kodem 1. Z `--napraw` dla każdego zepsutego szuka w ziarnach 0-999 pierwszego, które spełnia oczekiwania, i podmienia w pliku same ziarna. Gdy choć jednemu żadne nie pasuje, nie zapisuje niczego i kończy kodem 1: zmieniło się zachowanie i trzeba na nie spojrzeć. Ten sam format mają przejścia kampanii i gier budowanych w edytorze.
+
+**Pokrycie.** Lista typów, wariantów i pól pochodzi z opisu języka scenariuszy (`krypta.core.Described`), a zdarzeń, czynności i talentów z ich typów. Co zaszło, mówi zapis w rdzeniu (`krypta.core.Trace`): momenty, które ruszyły, wykonane skutki, wynik każdego sprawdzonego warunku, komendy, czynności i czasowniki bez odmowy, reguły talentów, które coś zmieniły, i zdarzenia. Z samego dziennika nie da się tego odczytać: `set` nie zostawia zdarzenia, a „Lekki krok” widać tylko po tym, że hałasu nie ma. Zapis jest wyłączony w zwykłej grze i nie zmienia stanu ani skrótu; włącza go wykonanie przejścia. Co się w nim liczy:
+
+- **moment**, gdy ruszyła na niego choć jedna scena;
+- **skutek**, gdy coś zmienił albo zostawił w dzienniku: `light` na nieznanym zniczu nie zaszedł;
+- **komenda, czynność i czasownik**, gdy nie było odmowy;
+- **talent**, gdy bez niego ta sama komenda skończyłaby się inaczej: „Z cienia” przy zwykłym trafieniu, a nie przy naturalnej 20, a „Linka” dopiero wtedy, gdy ktoś w nią wejdzie;
+- **warunek**, po każdym kroku: liczą się wszystkie, które stoją w scenariuszu, i te z celów dodanych w grze. W trakcie kroku nikt ich nie zapisuje, bo stan w połowie komendy nie jest niczym, na co mógłby spojrzeć gracz.
+
+Braki liczy `Book.gaps(pliki, zapisy)`, a słowami podaje `Gaps.text`. Listy wariantów pochodzą z typów, więc nowy wariant, pole, warunek albo zdarzenie sam trafia na listę braków.
 
 Test wymaga trzech rzeczy i wymienia braki po nazwie:
 
 1. każdy wariant, który scenariusz może mieć, i każde pole z wartością inną niż domyślna jest w plikach poligonu (`side: party` jest zakazane, więc się nie liczy);
 2. każdy moment, skutek, czasownik, czynność, komenda, talent i zdarzenie naprawdę zaszły w którymś przejściu, a każdy warunek był raz prawdziwy i raz fałszywy;
-3. krok, w którym coś zaszło po raz pierwszy, ma oczekiwanie, a pierwsze wystąpienie zdarzenia, którego dziennik nie opisuje, stoi w `events`.
+3. krok, w którym coś zaszło po raz pierwszy, ma oczekiwanie, a pierwsze wystąpienie zdarzenia, którego dziennik nie opisuje, stoi w `events`. Pierwszeństwo wynika z kolejności przejść w pliku. Przewidziana odmowa nie jest tu oczekiwaniem, a zakończenie jest oczekiwaniem ostatniego kroku.
 
 Trzeci warunek pilnuje, że ktoś na to spojrzał, a nie że spojrzał dobrze. Tego, czy oczekiwania coś łapią, pilnują nocne mutacje.
 

@@ -17,11 +17,16 @@ pub fn rubble_noise(w: World, s: State, at: Pos) -> i32 { if w.grids[s.place].ti
 
 /// Siła kroku na gołej podłodze: istoty sama albo, `together`, z całą drużyną. Razem hałasuje co najmniej dwoje
 /// przytomnych, samotny prowadzący stąpa cicho, a kto ma Lekkie stopy, tego nie słychać wcale.
-pub fn pace(s: State, unit: u64, together: bool) -> i32 {
+pub fn pace(s: State, unit: u64, together: bool) -> i32 { tread(s, unit, together, true) }
+
+/// Czy bez Lekkich stóp te kroki byłyby głośniejsze.
+pub fn muffles(s: State, unit: u64, together: bool) -> bool { s.units[unit].side == .Party && tread(s, unit, together, false) != pace(s, unit, together) }
+
+priv fn tread(s: State, unit: u64, together: bool, soft: bool) -> i32 {
     let loud: u64 = 0
     for i in 0..s.units.len() {
         let u = s.units[i]
-        if (i == unit || (together && u.side == .Party)) && u.up() && !u.knows(.LightFeet) { loud += 1 }
+        if (i == unit || (together && u.side == .Party)) && u.up() && !(soft && u.knows(.LightFeet)) { loud += 1 }
     }
     if loud == 0 { 0 } else if loud == 1 { STEP_NOISE } else { PARTY_NOISE }
 }
@@ -138,7 +143,11 @@ pub fn march(w: World, mut p: Play, unit: u64, to: Pos) fails { Refusal } {
             leg.push(way[next])
             next += 1
         }
-        if !walk(w, mut p, unit, leg, pace(p.state, unit, true), false) { return }
+        let muffled = p.traced && muffles(p.state, unit, true)
+        let since = p.log.len()
+        let whole = walk(w, mut p, unit, leg, pace(p.state, unit, true), false)
+        if muffled && p.stepped_since(since) { p.felt(.LightFeet) }
+        if !whole { return }
         for i in followers(w, p.state, unit) { if !follow(w, mut p, i, unit, .Some(to)) { return } }
     }
     // Kto został z tyłu, dochodzi do końca.

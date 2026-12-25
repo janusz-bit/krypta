@@ -1,0 +1,323 @@
+/// Przejście to nagrana gra z oczekiwaniami, czyli test tej konkretnej opowieści (`docs/testy.md`, „Poligon”).
+/// Oczekiwania mówią o zachowaniu, a nie o kościach, więc przejście przeżywa zmianę, która tylko przestawia rzuty:
+/// wystarczy znaleźć mu inne ziarno.
+namespace krypta.core
+
+/// Tyle znaków może mieć kawałek dziennika albo powodu odmowy.
+const MAX_FRAGMENT: u64 = 400
+const MAX_STEPS: u64 = 2000
+/// Tyle oczekiwań jednego rodzaju może mieć krok.
+const MAX_WISHES: u64 = 20
+/// Tyle ziaren próbuje naprawa.
+pub const RESEEDS: u32 = 1000
+
+/// Jeden krok: komenda i to, co ma z niej wyniknąć.
+@derive(std.Json, Eq, Show, Described)
+@std.Json(deny_unknown_fields)
+pub struct Step {
+    /// Komenda.
+    @std.Json(rename: "do") @Described(rename: "do") pub command: Command
+    /// Po kroku wszystkie prawdziwe.
+    @std.Json(omit_empty) @Described(most: 20) pub expect: Vec<Cond> = []
+    /// Po kroku żaden nie jest prawdziwy.
+    @std.Json(omit_empty) @Described(most: 20) pub unless: Vec<Cond> = []
+    /// Kawałki tekstu, które mają paść w dzienniku mistrza gry z tego kroku; w pierwszym także z otwarcia gry.
+    @std.Json(omit_empty) @Described(most: 20) pub log: Vec<str> = []
+    /// Rodzaje zdarzeń, które mają zajść w tym kroku; w pierwszym także w otwarciu gry.
+    @std.Json(omit_empty) @Described(refers: .Event, most: 20) pub events: Vec<str> = []
+    /// Komenda ma dostać odmowę z tym kawałkiem powodu; krok nie ma wtedy innych oczekiwań.
+    @std.Json(omit_empty) @Described(least: 1, most: 400) pub refused: Option<str> = .None
+}
+
+/// Nagrana gra z oczekiwaniami.
+@derive(std.Json, Eq, Show, Described)
+@std.Json(deny_unknown_fields)
+pub struct Walkthrough {
+    /// Nazwa, inna niż pozostałych przejść: a-z, 0-9 i myślniki.
+    @Described(least: 1, most: 60) pub name: str
+    /// Ziarno, wyzwanie i skutki, od których gra się zaczyna.
+    pub setup: Setup
+    /// Kroki po kolei.
+    @Described(most: 2000) pub steps: Vec<Step>
+    /// Zakończenie, do którego opowieść dochodzi w ostatnim kroku; `victory` i `defeat` są wbudowane.
+    @std.Json(omit_empty) @Described(refers: .Ending) pub ending: str = ""
+}
+
+// --- Kontrola bez grania ----------------------------------------------------------------
+
+/// Uwagi do przejść scenariusza, wszystkie naraz, każda z nazwą przejścia i numerem kroku. Tak jak w `review`, wiersz
+/// od `Uwaga: ` nie przeszkadza grać, a reszta to błędy. Scenariusz ma już kontrolę za sobą.
+pub fn review_walks(sc: Scenario, walks: Vec<Walkthrough>) -> Vec<str> {
+    let out: Vec<str> = []
+    distinct(mut out, "Przejścia", "przejścia", [t.name.clone() for t in walks])
+    let book = Book.game()
+    for t in walks { review_walk(book, sc, t, mut out) }
+    out
+}
+
+priv fn review_walk(book: Book, sc: Scenario, t: Walkthrough, mut out: Vec<str>) {
+    let whole = "Przejście `${clipped(t.name)}`"
+    for note in review_start(sc, t.setup.start) { out.push(if note.starts_with(NOTE) { "$NOTE$whole, ${note[NOTE.len()..]}" } else { "$whole, $note" }) }
+    if t.steps.len() > MAX_STEPS { out.push("$whole ma ${t.steps.len()} kroków, a może mieć najwyżej $MAX_STEPS."); return }
+    let names = Names.of(sc)
+    names.learn(t.setup.start)
+    let wishes: u64 = 0
+    for i in 0..t.steps.len() {
+        let step = t.steps[i]
+        let spot = "$whole, krok ${i + 1}"
+        // Skutek mistrza gry może wprowadzić kogoś, o kogo pyta ten sam krok.
+        if step.command is .Direct(effects) { names.learn(effects) }
+        review_wishes(mut names, step, spot, mut out)
+        // Komenda, która ma dostać odmowę, może wskazywać kogoś, kogo nie ma: o to w niej chodzi.
+        if step.refused is .None { review_command(book, sc, mut names, step.command, spot, mut out) }
+        if step.wishes() > 0 || step.refused is .Some(_) { wishes += 1 }
+    }
+    if !t.ending.is_empty() && t.ending != VICTORY && t.ending != DEFEAT { known_as(mut out, whole, "nieznane zakończenie", t.ending, names.endings) }
+    if wishes == 0 && t.ending.is_empty() { out.push("$NOTE$whole niczego nie oczekuje, więc padnie tylko wtedy, gdy któraś komenda dostanie odmowę.") }
+}
+
+/// Ile oczekiwań ma krok, nie licząc odmowy.
+priv fn Step.wishes(s: Step) -> u64 { s.expect.len() + s.unless.len() + s.log.len() + s.events.len() }
+
+priv fn review_wishes(mut n: Names, step: Step, spot: str, mut out: Vec<str>) {
+    for (key, count) in [("expect", step.expect.len()), ("unless", step.unless.len()), ("log", step.log.len()), ("events", step.events.len())] {
+        if count > MAX_WISHES { out.push("$spot: pole `$key` ma $count pozycji, a może mieć najwyżej $MAX_WISHES.") }
+    }
+    let conds = both(step.expect, step.unless)
+    for c in conds { if c is .Down(unit) { n.admit(unit) } }
+    check_conds(mut out, spot, n, conds)
+    for part in step.log { fragment(mut out, "$spot: tekst w `log`", part) }
+    for kind in step.events { known_as(mut out, spot, "nieznany rodzaj zdarzenia", kind, Event.tags()) }
+    let .Some(part) = step.refused else { return }
+    fragment(mut out, "$spot: powód w `refused`", part)
+    if step.wishes() > 0 { out.push("$spot: komenda ma dostać odmowę (`refused`), więc nic z niej nie wyniknie. Usuń `expect`, `unless`, `log` i `events` albo przenieś je do następnego kroku.") }
+}
+
+priv fn fragment(mut out: Vec<str>, what: str, part: str) {
+    if part.trim().is_empty() { out.push("$what jest pusty, a pusty pasuje do wszystkiego. Wpisz kawałek, na który czekasz.") }
+    short(mut out, what, part, MAX_FRAGMENT)
+}
+
+/// Nazwy w komendzie. O tym, które pola nimi są, mówi księga.
+priv fn review_command(book: Book, sc: Scenario, mut n: Names, command: Command, spot: str, mut out: Vec<str>) {
+    if command is .Direct(effects) {
+        // Miejsca, w którym stoi drużyna, nie widać z samych kroków.
+        let here: Option<u64> = .None
+        return check_effects(sc, n, effects, spot, mut here, mut out)
+    }
+    let all = book.unfold("Command", std.json.encode(command)) catch { std.json.Bad { .. } => [] }
+    for it in all {
+        for f in book.fields(it.owner, it.tag) {
+            let id = member_text(it.value, f.key)
+            if f.refers == .Nothing || id.is_empty() { continue }
+            n.admit(id)
+            let known = f.refers.builtins()
+            for list in f.refers.lists() { known.append_move(n.listed(list)) }
+            known_as(mut out, spot, "nieznana nazwa w polu `${f.key}`", id, known)
+        }
+    }
+}
+
+/// Nazwy z jednej listy, na którą może wskazywać komenda.
+priv fn Names.listed(n: Names, list: Refers) -> Vec<str> {
+    match list {
+        .Hero => n.heroes.clone(), .Npc => n.cast.clone(), .Prop => n.props.clone(), .Zone => n.zones.clone(), .Place => n.places.clone()
+        .Scene => n.scenes.clone(), .Goal => n.goals.clone(), .Clock => n.clocks.clone(), .Ending => n.endings.clone(), .Fact => n.facts.clone()
+        .Nothing | .Unit | .Foe | .Target | .Controlled | .Entry | .Node | .Value | .Attack | .Event => []
+    }
+}
+
+/// Druga istota o tym samym identyfikatorze nazywa się w grze `stroz-2`, choć w pliku jej nie ma.
+priv fn Names.admit(mut n: Names, id: str) {
+    if n.cast.contains(id) { return }
+    let end = id.len()
+    while end > 0 && id.byte(end - 1) >= '0' && id.byte(end - 1) <= '9' { end -= 1 }
+    if end < 2 || end == id.len() || id.byte(end - 1) != '-' { return }
+    let first: str = id[0..end - 1].clone()
+    if n.cast.contains(first) { n.cast.push(id.clone()) }
+}
+
+// --- Granie -------------------------------------------------------------------------------
+
+/// Oczekiwanie, które się nie spełniło. `index` to numer na liście kroku, od 0, a `last` krok, w którym to, na co
+/// czekano, zdarzyło się ostatnio.
+@derive(Eq, Show)
+pub enum Unmet {
+    /// Gra się nie zaczęła.
+    Unstarted { why: str }
+    /// Odmowa, której krok nie przewidział.
+    Refused { why: str }
+    /// Odmowa z innym powodem.
+    Misjudged { wanted: str, why: str }
+    /// Komenda miała dostać odmowę, a się udała.
+    Allowed { wanted: str }
+    /// Warunek z `expect` nie zachodzi.
+    Unfulfilled { index: u64, cond: Cond }
+    /// Warunek z `unless` zachodzi.
+    Fulfilled { index: u64, cond: Cond }
+    Unsaid { index: u64, text: str, last: Option<u64> }
+    Missing { index: u64, kind: str, last: Option<u64> }
+    /// Opowieść skończyła się inaczej; puste `got` znaczy, że wcale.
+    Ended { wanted: str, got: str }
+}
+
+/// Krok, na którym przejście stanęło, i wszystkie jego niespełnione oczekiwania.
+@derive(Eq, Show)
+pub struct Stumble {
+    /// Numer kroku od 0; pusty, gdy gra się nie zaczęła albo zawiodło samo zakończenie.
+    pub step: Option<u64>
+    pub unmet: Vec<Unmet>
+    /// Dziennik mistrza gry i rodzaje zdarzeń z tego kroku: to, co było zamiast oczekiwanego.
+    pub journal: Vec<str> = []
+    pub events: Vec<str> = []
+}
+
+/// Wynik wykonania przejścia.
+@derive(Eq, Show)
+pub struct Playback {
+    /// Dziennik mistrza gry: najpierw otwarcie, potem kroki, po jednej liście na każdy.
+    pub opening: Vec<str> = []
+    pub journal: Vec<Vec<str>> = []
+    pub trace: Trace
+    /// Stan po ostatnim udanym kroku, a więc sprzed tego, na którym przejście stanęło. Pusty, gdy gra się nie zaczęła.
+    pub state: Option<State> = .None
+    /// Pusty, gdy wszystko poszło tak, jak miało.
+    pub stumble: Option<Stumble> = .None
+}
+
+/// Gra przejście z zapisem pokrycia i staje na pierwszym kroku, który nie spełnił oczekiwań.
+pub fn Walkthrough.play(t: Walkthrough, w: World) -> Playback { retrace(t, w, t.setup, Book.game().conds(w.scenario), true) }
+
+/// Pierwsze ziarno od 0, z którym przejście spełnia wszystkie oczekiwania.
+pub fn Walkthrough.reseed(t: Walkthrough, w: World) -> Option<u32> {
+    for seed in 0..RESEEDS {
+        let setup = Setup { seed, ..t.setup.clone() }
+        if retrace(t, w, setup, [], false).stumble is .None { return .Some(seed) }
+    }
+    .None
+}
+
+priv fn retrace(t: Walkthrough, w: World, setup: Setup, conds: Vec<Cond>, traced: bool) -> Playback {
+    let out = Playback { trace: Trace { name: t.name.clone() } }
+    let first = try {
+        setup.vet(w.scenario)?
+        launch(w, setup, traced)?
+    } catch { Refusal { why } => {
+        out.stumble = .Some(Stumble { step: .None, unmet: [.Unstarted(why)] })
+        return out
+    } }
+    let Play { state, log: early, marks: begun } = move first
+    out.opening = summarize(early)
+    // Rodzaje zdarzeń krok po kroku, żeby powiedzieć, kiedy brakujące zaszło ostatnio.
+    let past: Vec<Vec<str>> = []
+    for i in 0..t.steps.len() {
+        let step = t.steps[i]
+        let p = Play { state: state.clone(), traced }
+        let why = try { perform(w, mut p, step.command)?; "" } catch { Refusal { why } => why }
+        let refused = !why.is_empty()
+        // Po odmowie `p` bywa zmienione w połowie, więc liczy się stan sprzed komendy.
+        let Play { state: reached, log: fresh, marks: left } = move p
+        let log: Vec<Record> = if i == 0 { early.clone() } else { [] }
+        let marks: Vec<str> = if i == 0 { begun.clone() } else { [] }
+        if !refused {
+            log.append_move(move fresh)
+            for name in left { add_once(mut marks, name) }
+        }
+        let after = if refused { state.clone() } else { move reached }
+        let journal = summarize(log)
+        let events: Vec<str> = []
+        for r in log { add_once(mut events, r.event.tag()) }
+        let unmet = judge_step(w, step, why, after, journal, events, out.journal, past)
+        if !unmet.is_empty() {
+            out.stumble = .Some(Stumble { step: .Some(i), unmet: move unmet, journal: move journal, events: move events })
+            out.state = .Some(move state)
+            return out
+        }
+        if traced {
+            let mark = Footprint.of(w, after, marks, log, conds)
+            mark.named = ["Event.$kind" for kind in step.events]
+            mark.checked = step.wishes() > 0 || (i + 1 == t.steps.len() && !t.ending.is_empty())
+            out.trace.steps.push(move mark)
+        }
+        state = move after
+        out.journal.push(move journal)
+        past.push(move events)
+    }
+    // Bez kroków zostaje samo otwarcie.
+    if traced && t.steps.is_empty() {
+        let mark = Footprint.of(w, state, begun, early, conds)
+        mark.checked = !t.ending.is_empty()
+        out.trace.steps.push(move mark)
+    }
+    if !t.ending.is_empty() && state.ending != t.ending { out.stumble = .Some(Stumble { step: .None, unmet: [.Ended { wanted: t.ending.clone(), got: state.ending.clone() }] }) }
+    out.state = .Some(move state)
+    out
+}
+
+/// Które oczekiwania kroku się nie spełniły. `why` to odmowa, a `after` stan po komendzie.
+priv fn judge_step(w: World, step: Step, why: str, after: State, journal: Vec<str>, events: Vec<str>, said_before: Vec<Vec<str>>, past: Vec<Vec<str>>) -> Vec<Unmet> {
+    if !why.is_empty() {
+        return match step.refused {
+            .None => [.Refused { why: why.clone() }]
+            .Some(part) => if why.contains(part) { [] } else { [.Misjudged { wanted: part.clone(), why: why.clone() }] }
+        }
+    }
+    let out: Vec<Unmet> = []
+    if step.refused is .Some(part) { out.push(.Allowed { wanted: part.clone() }) }
+    for i in 0..step.expect.len() { if !holds(w, after, [step.expect[i].clone()]) { out.push(.Unfulfilled { index: i, cond: step.expect[i].clone() }) } }
+    for i in 0..step.unless.len() { if holds(w, after, [step.unless[i].clone()]) { out.push(.Fulfilled { index: i, cond: step.unless[i].clone() }) } }
+    for i in 0..step.log.len() {
+        let part = step.log[i]
+        if journal.any({ row => row.contains(part) }) { continue }
+        let last: Option<u64> = .None
+        for k in 0..said_before.len() { if said_before[k].any({ row => row.contains(part) }) { last = .Some(k) } }
+        out.push(.Unsaid { index: i, text: part.clone(), last })
+    }
+    for i in 0..step.events.len() {
+        let kind = step.events[i]
+        if events.contains(kind) { continue }
+        let last: Option<u64> = .None
+        for k in 0..past.len() { if past[k].contains(kind) { last = .Some(k) } }
+        out.push(.Missing { index: i, kind: kind.clone(), last })
+    }
+    out
+}
+
+// --- Tekst ---------------------------------------------------------------------------------
+
+/// Tyle wierszy dziennika z kroku pokazuje tekst.
+const MAX_SHOWN: u64 = 20
+
+/// Co poszło nie tak, słowami dla człowieka i agenta. Adres w nawiasie prowadzi do oczekiwania w przejściu.
+pub fn Stumble.text(s: Stumble, t: Walkthrough) -> str {
+    let whole = "Przejście `${t.name}`"
+    let .Some(i) = s.step else { return std.text.join(["$whole: ${unmet_line(u, "")}" for u in s.unmet], "\n") }
+    let out: Vec<str> = ["$whole, krok ${i + 1} z ${t.steps.len()} (`steps/$i`): ${std.json.encode(t.steps[i].command)}"]
+    for u in s.unmet { out.push("- ${unmet_line(u, "steps/$i/")}") }
+    if s.unmet[0] is .Refused(_) | .Misjudged { .. } { return std.text.join(out, "\n") }
+    if s.journal.is_empty() { out.push("W dzienniku kroku nic nie ma.") } else {
+        out.push("Dziennik kroku:")
+        // Zwykle liczy się to, czym krok się skończył.
+        let from = if s.journal.len() > MAX_SHOWN { s.journal.len() - MAX_SHOWN } else { 0 }
+        if from > 0 { out.push("  (pominięte wcześniejsze wiersze: $from)") }
+        for k in from..s.journal.len() { out.push("  ${s.journal[k]}") }
+    }
+    out.push("Zdarzenia kroku: ${if s.events.is_empty() { "żadnych" } else { std.text.join(s.events, ", ") }}.")
+    std.text.join(out, "\n")
+}
+
+priv fn unmet_line(u: Unmet, spot: str) -> str {
+    match u {
+        .Unstarted(why) => "gra się nie zaczęła: $why"
+        .Refused(why) => "komenda dostała odmowę: $why"
+        .Misjudged { wanted, why } => "odmowa miała mówić „$wanted” (`${spot}refused`), a mówi: $why"
+        .Allowed(wanted) => "komenda miała dostać odmowę „$wanted” (`${spot}refused`), a się udała"
+        .Unfulfilled { index, cond } => "nie zachodzi ${std.json.encode(cond)} (`${spot}expect/$index`)"
+        .Fulfilled { index, cond } => "zachodzi ${std.json.encode(cond)}, a miało nie (`${spot}unless/$index`)"
+        .Unsaid { index, text, last } => "w dzienniku nie padło „$text” (`${spot}log/$index`)${lately(last)}"
+        .Missing { index, kind, last } => "nie zaszło zdarzenie `$kind` (`${spot}events/$index`)${lately(last)}"
+        .Ended { wanted, got } => "opowieść miała skończyć się zakończeniem `$wanted` (`ending`), a ${if got.is_empty() { "trwa dalej" } else { "skończyła się przez `$got`" }}"
+    }
+}
+
+priv fn lately(last: Option<u64>) -> str { match last { .Some(i) => "; ostatnio w kroku ${i + 1}", .None => "" } }

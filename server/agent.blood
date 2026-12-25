@@ -48,7 +48,7 @@ struct SaveArgs { mission: krypta.core.Scenario, overwrite: bool = false }
 
 @derive(std.Json)
 @std.Json(deny_unknown_fields)
-struct StartArgs { id: str, seed: Option<u32> = .None, challenge: krypta.core.Challenge = .Journey }
+struct StartArgs { id: str, seed: Option<u32> = .None, challenge: krypta.core.Challenge = .Journey, start: Vec<krypta.core.Effect> = [] }
 
 /// Zadanie, które czeka na swoją chwilę albo liczy się po kawałku.
 pub enum Job {
@@ -156,12 +156,12 @@ pub fn run_tool(mut t: Table, root: str, call: mcp.Tool.Call) -> Step needs { Di
                 trial_games(root, move mission, .Some(overwrite))
             }
             "start_mission" => {
-                let args = call.decode<StartArgs>()?
-                let seed = args.seed ?? (std.sys.Clock.now() % 4_294_967_291).to_u32()
+                let StartArgs { id, seed: asked, challenge, start: effects } = call.decode<StartArgs>()?
+                let seed = asked ?? (std.sys.Clock.now() % 4_294_967_291).to_u32()
                 try {
-                    let mission = load(root, args.id)?
+                    let mission = load(root, id)?
                     let intro = mission.intro.clone()
-                    let records = start(mut t, root, move mission, krypta.core.Setup { seed, challenge: args.challenge })?
+                    let records = start(mut t, root, move mission, krypta.core.Setup { seed, challenge, start: move effects })?
                     answer("$intro\n\n${scene(t, .Party, records)}")
                 } catch {
                     krypta.core.Refusal { why } => refuse(why)

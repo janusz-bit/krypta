@@ -110,7 +110,13 @@ test "każda komenda z nazwą przechodzi, a z nazwą spoza listy dostaje odmowę
         if !why.is_empty() { wrong.push("${row.json}: dobra komenda odrzucona: $why"); continue }
         let (kind, tag, body) = named_part(row.json)
         for f in fields_of(type_of(book, kind), tag) {
-            if f.refers == .Nothing || member(body, f.key).is_empty() { continue }
+            if member(body, f.key).is_empty() { continue }
+            // W drugą stronę: tekst, o którym księga nie mówi, że jest nazwą, przyjmuje cokolwiek.
+            if f.form == .Text && f.refers == .Nothing {
+                let odd = refusal_of(row, rewritten(row.json, f.key, quote("nie-ma")))
+                if !odd.is_empty() { wrong.push("$tag.${f.key} bez `refers`: $odd") }
+            }
+            if f.refers == .Nothing { continue }
             seen.push("$kind.$tag.${f.key}")
             for name in ["nie-ma", absent_name(f.refers)] {
                 if refusal_of(row, rewritten(row.json, f.key, quote(name))).is_empty() { wrong.push("$tag.${f.key}: `$name` przeszło") }
@@ -137,7 +143,7 @@ test "liczby i listy w komendach mają granice z księgi" {
         }
     }
     // Nowa granica w komendzie musi dostać swój wiersz niżej.
-    assert "$bounded" == "[Action.choose.choice 0 0 0, Command.direct.effects -1 1 10, Setup..seed 0 0 0]"
+    assert "$bounded" == "[Action.choose.choice 0 0 0, Command.direct.effects -1 1 10, Setup..seed 0 0 0, Setup..start -1 0 50]"
     let choose = rows()[7].clone()
     assert !refusal_of(choose, rewritten(choose.json, "choice", "-1")).is_empty()
     let direct = rows()[rows().len() - 1].clone()

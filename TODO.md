@@ -24,33 +24,9 @@ Dokumenty z `docs/` są specyfikacją: pozycja mówi, co i w jakim zakresie, a s
   - **Tests:** zgodność skrótu natywnie i w WASM na 50 nagranych rozgrywkach; Chromium bez okna wczytuje grę, wygrywa krótką misję, przeżywa zerwanie połączenia i restart serwera, nie ma błędów w konsoli; zrzuty przy czterech szerokościach. Testy działają w CI.
   - **Model:** `claudeAgent/claude-opus-5-6` (high); recenzja `antigravity/gemini-4-neon` (high).
 
-- **Scenariusze: kaplica, kruchta, sala stróżów i krótkie misje** *(orkiestrator, 2026-12-25)*
-  - **Scope:** `scenarios/`, `scenarios/*_tests.blood`, wpis w `workspace.blood`.
-  - **Requires:** –
-  - **Problem:** w nowym formacie nie ma żadnej opowieści.
-  - **Done when:** `ostatnia-warta.json` ma pierwszą połowę kampanii z `docs/projekt.md`: kaplicę z rozmowami przy świecy, kruchtę jako wdrożenie z rozdz. 7 interfejsu, salę stróżów z Odźwiernym, dylematy 1, 2 i 4, dwa tropy, zegar i pierwszy talent. `krypta-strozow.json` i `relikwia-kaplicy.json` zachowują mapy, imiona i teksty ze starych plików. Proza po polsku: krótka, każda osoba mówi swoim głosem, żadna odpowiedź nie jest oczywiście zła, każda porażka ma ciekawy skutek.
-  - **Tests:** `review` bez uwag, 200 gier każdego scenariusza bez zapętleń, cele kalibracji starć, każda scena i odpowiedź osiągalna.
-  - **Model:** `claudeAgent/claude-opus-5-6` (high); recenzja prozy i logiki `claudeAgent/claude-fable-5-2` (medium).
-
-- **Rdzeń: opis języka scenariuszy wyprowadzony z typów** *(właściciel, 2026-12-25)*
-  - **Scope:** `core/described.blood`, komentarze i `@derive` w `core/content.blood`, `core/command.blood`, `core/talents.blood`, `server/guide.blood`, `server/agent.blood` z testami.
-  - **Requires:** –
-  - **Problem:** język scenariuszy jest opisany trzy razy: w typach, w kontroli i ręcznie w przewodniku agenta, więc opisy mogą się rozjechać. Poligon i edytor potrzebują jednego źródła.
-  - **Done when:** `@derive(krypta.core.Described)` daje dla każdego typu nazwę, opis, pola, warianty, wartości domyślne, granice i to, na co wskazuje identyfikator. `mission_guide {topic?}` i schemat `act` powstają z tego opisu.
-  - **Tests:** test chodzi po opisie, a nie po ręcznej liście: każde pole ma wyjaśnienie, klucze zgadzają się z JSON-em, a granice z `review`; nowy wariant bez opisu wywraca test.
-  - **Model:** `claudeAgent/claude-sonnet-5-6` (high); recenzja `antigravity/gemini-4-neon` (high).
-
-- **Przejścia: nagrane gry z oczekiwaniami i zapis pokrycia** *(właściciel, 2026-12-25)*
-  - **Scope:** `core/walkthrough.blood` i `core/trace.blood` z testami, `start` w `Setup` (`core/command.blood`, `core/engine.blood`), `tools/scenario.blood`, argument `start` w `server/agent.blood`, `docs/testy.md`, `docs/zasady.md`.
-  - **Requires:** Rdzeń: opis języka scenariuszy wyprowadzony z typów
-  - **Problem:** nie ma formatu na nagraną grę z oczekiwaniami, późnej sceny nie da się sprawdzić bez grania od początku, a dziennik zdarzeń nie mówi, co silnik naprawdę wykonał.
-  - **Done when:** `krypta.core.Walkthrough`, `Setup.start`, `krypta.core.Trace` i `--napraw` działają według rozdziału „Poligon” w `docs/testy.md`. `start_mission` przyjmuje `start`. Stare zapisy bez `start` wczytują się tak jak dotąd.
-  - **Tests:** każde pole kroku umie wywrócić przejście i mówi, na którym kroku i dlaczego; zapis pokrycia nie zmienia skrótu żadnej z losowych gier i nie spowalnia zwykłej gry (pomiar w PR-ze); `start` przeżywa zapis, restart serwera i drugą kartę.
-  - **Model:** `claudeAgent/claude-opus-5-6` (high); recenzja `antigravity/gemini-4-neon` (high).
-
 - **Poligon: scena z każdą funkcją silnika** *(właściciel, 2026-12-25)*
   - **Scope:** `poligon/`, `Described` na `Event` w `core/command.blood`, `KRYPTA_SHELF` w `server/main.blood`, `docs/testy.md`, wpis w `workspace.blood`.
-  - **Requires:** Przejścia: nagrane gry z oczekiwaniami i zapis pokrycia
+  - **Requires:** –
   - **Problem:** nie ma jednego miejsca, które używa wszystkiego, co potrafi silnik, i nic nie mówi, czego żaden test nie dotyka.
   - **Done when:** `poligon/poligon.json`, dwa małe pliki obok i nagrane przejścia spełniają rozdział „Poligon” z `docs/testy.md`: dziewięć stanowisk i trzy warunki pokrycia z listą braków po nazwie. W poligon da się zagrać jak w zwykłą misję.
   - **Tests:** usunięcie dowolnej rzeczy z poligonu albo dodanie wariantu do typu wywraca test z nazwą braku; każde przejście pada, gdy zepsuć regułę, którą sprawdza (co najmniej jedno zepsucie na stanowisko).
@@ -58,7 +34,7 @@ Dokumenty z `docs/` są specyfikacją: pozycja mówi, co i w jakim zakresie, a s
 
 - **Edytor: szkic, adresy i zmiany** *(właściciel, 2026-12-25)*
   - **Scope:** `editor/` (nowy pakiet), `docs/edytor.md`, wpis w `workspace.blood`.
-  - **Requires:** Przejścia: nagrane gry z oczekiwaniami i zapis pokrycia
+  - **Requires:** –
   - **Problem:** scenariusz da się dziś tylko podmienić w całości, więc agent przepisuje 80 kB, żeby przesunąć jedną skrzynię.
   - **Done when:** rozdziały 2, 3 i 7 z `docs/edytor.md` działają w czystym pakiecie: adresy, osiem zmian, historia, odwołania, spis treści, mapa z legendą, drzewo rozmowy, zderzenie wersji.
   - **Tests:** własność na losowych ciągach zmian (cofnięcie wszystkiego daje te same bajty, żaden ciąg nie wywraca programu, wynik zawsze da się wczytać); test chodzi po opisie języka i zmienia każde pole; `rename`, `copy` i `resize` na prawdziwej kampanii nie zostawiają zawisłych odwołań, których odpowiedź nie wymienia.
@@ -74,7 +50,7 @@ Dokumenty z `docs/` są specyfikacją: pozycja mówi, co i w jakim zakresie, a s
 
 - **Scenariusze: skryptorium, ossuarium, mur i zakończenia** *(orkiestrator, 2026-12-25)*
   - **Scope:** `scenarios/ostatnia-warta.json`, `scenarios/*_tests.blood`, `docs/projekt.md`; w `core/` tylko warunek „rzecz świeci” (`lit`), bez którego znicze maga nie mają znaczenia, a jeśli poligon już jest, jego napis i przejście w `poligon/`.
-  - **Requires:** Scenariusze: kaplica, kruchta, sala stróżów i krótkie misje; Rdzeń: opis języka scenariuszy wyprowadzony z typów
+  - **Requires:** –
   - **Problem:** kampania nie ma drugiej połowy ani finału.
   - **Done when:** trzy starcia, dylematy 3 i 5, wszystkie cztery tropy, trzy drogi do muru, pięć zakończeń i epilog z faktów. Punkt bez powrotu jest nazwany. Żadna śmierć ani porażka nie zamyka finału.
   - **Tests:** każde zakończenie osiągnięte w symulacji i osobno nagraną listą komend; finał dostępny z każdym pojedynczym tropem; cele kalibracji z `docs/projekt.md`.
@@ -82,7 +58,7 @@ Dokumenty z `docs/` są specyfikacją: pozycja mówi, co i w jakim zakresie, a s
 
 - **Nocne sprawdzenia i mutacje** *(właściciel, 2026-12-25)*
   - **Scope:** `.github/workflows/nocne.yml`, `testy/mutacje.mjs`, `docs/testy.md`; brakujące testy tylko w nowych plikach (`core/mutants_tests.blood`, `server/mutants_tests.blood`), żeby nie wchodzić w cudze.
-  - **Requires:** Scenariusze: kaplica, kruchta, sala stróżów i krótkie misje
+  - **Requires:** –
   - **Problem:** PR nie ma czasu na sanitizery, setki ziaren i sprawdzenie, czy testy w ogóle coś łapią.
   - **Done when:** raz na dobę działa to, co opisuje rozdział „Nocne sprawdzenia” w `docs/testy.md`. Czerwona noc zakłada jedno zgłoszenie z ziarnem albo miejscem i nie zakłada drugiego, dopóki tamto jest otwarte. Ten sam zestaw da się uruchomić jedną komendą lokalnie. Nowy pakiet wchodzi do mutacji jednym wierszem.
   - **Tests:** celowo zepsuty kod daje czerwony wynik w każdej części; pierwsza pełna noc jest zielona, a przeżyte mutacje w `core` i `server` mają nowe testy albo uzasadnienie w PR-ze.

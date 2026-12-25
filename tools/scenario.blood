@@ -1,15 +1,23 @@
-/// Program `krypta.tools.scenario PLIK`: kontrola scenariusza i próbne gry botów.
+/// Program `krypta.tools.scenario PLIK`: kontrola scenariusza, jego nagrane przejścia i próbne gry botów.
 ///
 /// Użycie:
 ///   blood run --release krypta.tools.scenario.main -- PLIK [--gry N] [--ziarno N] [--wyzwanie story|journey|trial]
 ///   blood run --release krypta.tools.scenario.main -- PLIK --zagraj ZIARNO
+///   blood run --release krypta.tools.scenario.main -- PLIK --napraw
 ///
-/// Kod wyjścia: 0, gdy scenariusz jest w porządku, 1 przy błędach, 2, gdy któraś gra utknęła albo sceny się zapętliły.
+/// Przejścia to lista `krypta.core.Walkthrough` w `tests/<id>.json` obok pliku; bez niej zostają same gry. `--napraw`
+/// szuka zepsutym innego ziarna z 0-999 i podmienia w pliku tylko te liczby, a gdy choć jednego nie da się naprawić,
+/// nie zapisuje niczego.
+///
+/// Kod wyjścia: 0, gdy wszystko jest w porządku, 1 przy błędach i zepsutym przejściu, 2, gdy któraś gra utknęła albo
+/// sceny się zapętliły.
 namespace krypta.tools.scenario
 
-const USAGE: str = "Użycie: krypta.tools.scenario PLIK [--gry N] [--ziarno N] [--wyzwanie story|journey|trial] [--zagraj ZIARNO]"
+const USAGE: str = "Użycie: krypta.tools.scenario PLIK [--gry N] [--ziarno N] [--wyzwanie story|journey|trial] [--zagraj ZIARNO | --napraw]"
 /// Więcej gier niczego już nie powie, a trwałoby godzinami.
 const MAX_GAMES: u32 = 100_000
+/// Tyle bajtów mają najwyżej przejścia jednego scenariusza (`docs/edytor.md` 7).
+const MAX_WALKS: u64 = 524_288
 
 @derive(Eq, Show)
 priv struct Options {
@@ -20,6 +28,8 @@ priv struct Options {
     challenge: krypta.core.Challenge = .Journey
     /// Ziarno jednej gry do wypisania zamiast raportu.
     replay: Option<u32> = .None
+    /// Szuka zepsutym przejściom innego ziarna, zamiast grać.
+    mend: bool = false
 }
 
 /// Zły argument i co z nim zrobić.
@@ -34,8 +44,10 @@ priv fn parse(args: Vec<str>) -> Options fails { BadArgument } {
     let out = Options {}
     let flags: Vec<str> = ["--gry", "--ziarno", "--wyzwanie", "--zagraj"]
     let i: u64 = 0
+    let others = ""
     while i < args.len() {
         let flag = args[i]
+        if flag == "--napraw" { out.mend = true; i += 1; continue }
         if !flag.starts_with("--") {
             if !out.path.is_empty() { fail BadArgument { why: "Nadmiarowy argument: $flag." } }
             out.path = flag.clone()
@@ -45,6 +57,7 @@ priv fn parse(args: Vec<str>) -> Options fails { BadArgument } {
         if !flags.contains(flag) { fail BadArgument { why: "Nieznana flaga: $flag." } }
         if i + 1 >= args.len() { fail BadArgument { why: "Po $flag brakuje wartości." } }
         let value = args[i + 1]
+        others = flag.clone()
         match flag {
             "--gry" => {
                 out.games = number(flag, value)?
@@ -59,6 +72,7 @@ priv fn parse(args: Vec<str>) -> Options fails { BadArgument } {
         }
         i += 2
     }
+    if out.mend && !others.is_empty() { fail BadArgument { why: "--napraw tylko naprawia przejścia, więc nie łączy się z $others." } }
     if out.path.is_empty() { fail BadArgument { why: "Brakuje pliku ze scenariuszem." } }
     out
 }
@@ -69,8 +83,8 @@ priv fn number(flag: str, value: str) -> u32 fails { BadArgument } {
     n.to_u32()
 }
 
-/// Kontrola i gry dla treści pliku.
-priv fn judge(text: str, options: Options) -> Verdict {
+/// Kontrola, przejścia i gry dla treści pliku.
+priv fn judge(text: str, options: Options) -> Verdict needs { std.sys.Fs } {
     let scenario: krypta.core.Scenario = std.json.decode(text) catch { e => return Verdict { lines: ["Błąd w pliku: ${e.format_in(text)}"], code: 1 } }
     let notes = krypta.core.review(scenario)
     let lines = ["- $n" for n in notes]
@@ -79,16 +93,129 @@ priv fn judge(text: str, options: Options) -> Verdict {
         lines.push("Popraw błędy, żeby zagrać.")
         return Verdict { lines, code: 1 }
     }
+    let beside = walks_path(options.path, scenario.id)
     let world = krypta.core.World.new(move scenario)
+    if options.mend {
+        let mended = mend(world, beside)
+        lines.append_move(move mended.lines)
+        return Verdict { lines, code: mended.code }
+    }
     if options.replay is .Some(seed) {
         lines.append_move(krypta.core.replay(world, krypta.core.Setup { seed, challenge: options.challenge }))
         return Verdict { lines, code: 0 }
     }
+    let recorded = play_walks(world, beside)
+    lines.append_move(move recorded.lines)
     let report = krypta.core.Report {}
     // Ziarno blisko końca zakresu przewija się na początek.
     for i in 0..options.games.to_u64() { report.play(world, krypta.core.Setup { seed: ((options.seed.to_u64() + i) % 4_294_967_296).to_u32(), challenge: options.challenge }) }
     lines.push(report.text())
-    Verdict { lines, code: if report.stuck.is_empty() && report.looped.is_empty() { 0 } else { 2 } }
+    Verdict { lines, code: if recorded.code > 0 { recorded.code } else if report.stuck.is_empty() && report.looped.is_empty() { 0 } else { 2 } }
+}
+
+// --- Przejścia ----------------------------------------------------------------------
+
+/// Plik przejść leży w `tests/` obok scenariusza i nazywa się jak on.
+priv fn walks_path(path: str, id: str) -> str { std.path.join(std.path.parent(path) ?? ".", "tests/$id.json") }
+
+/// Zły plik przejść i wiersze, które mówią, co w nim poprawić.
+priv struct BadWalks { lines: Vec<str> }
+
+/// Treść i przejścia z pliku, sprawdzone bez grania; nic, gdy pliku nie ma. `notes` to uwagi, które nie przeszkadzają grać.
+priv struct Walks { text: str, all: Vec<krypta.core.Walkthrough>, notes: Vec<str> }
+
+priv fn read_walks(world: krypta.core.World, path: str) -> Option<Walks> needs { std.sys.Fs } fails { BadWalks } {
+    let text = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { kind: std.sys.IoKind.NotFound, .. } => return .None
+        _ => fail BadWalks { lines: ["Nie da się przeczytać pliku $path."] }
+    }
+    if text.len() > MAX_WALKS { fail BadWalks { lines: ["Plik $path ma ${text.len()} bajtów, a przejścia mogą mieć najwyżej $MAX_WALKS."] } }
+    let all: Vec<krypta.core.Walkthrough> = std.json.decode(text) catch { e => fail BadWalks { lines: ["Błąd w pliku $path: ${e.format_in(text)}"] } }
+    let notes = krypta.core.review_walks(world.scenario, all)
+    let listed = ["- $n" for n in notes]
+    if !krypta.core.only_notes(notes) {
+        listed.push("Popraw przejścia w $path.")
+        fail BadWalks { lines: move listed }
+    }
+    .Some(Walks { text, all: move all, notes: move listed })
+}
+
+/// Gra wszystkie przejścia i opisuje te, które nie spełniły oczekiwań.
+priv fn play_walks(world: krypta.core.World, path: str) -> Verdict needs { std.sys.Fs } {
+    let read = read_walks(world, path) catch { BadWalks { lines } => return Verdict { lines: lines.clone(), code: 1 } }
+    let .Some(walks) = read else { return Verdict { lines: [], code: 0 } }
+    let lines = walks.notes.clone()
+    let broken: Vec<str> = []
+    let shown = ""
+    for t in walks.all {
+        let got = t.play(world)
+        let .Some(s) = got.stumble else { continue }
+        broken.push(s.text(t))
+        // Stan stołu to kilkadziesiąt wierszy, więc dostaje go tylko pierwsze zepsute.
+        if shown.is_empty() && got.state is .Some(state) { shown = "Stan, w którym przejście stanęło (`${t.name}`):\n${krypta.core.Game { world: world.clone(), state: state.clone() }.describe(.Director)}" }
+    }
+    let total = walks.all.len()
+    if broken.is_empty() {
+        lines.push("Przejścia: $total, wszystkie spełniają oczekiwania.")
+        return Verdict { lines, code: 0 }
+    }
+    lines.push("Przejścia: $total, zepsute: ${broken.len()}. Jeśli zmieniły się tylko kości, inne ziarna znajdzie `--napraw`.")
+    lines.append_move(move broken)
+    if !shown.is_empty() { lines.push(move shown) }
+    Verdict { lines, code: 1 }
+}
+
+/// Szuka zepsutym przejściom nowych ziaren i zapisuje je wszystkie naraz albo żadnego.
+priv fn mend(world: krypta.core.World, path: str) -> Verdict needs { std.sys.Fs } {
+    let read = read_walks(world, path) catch { BadWalks { lines } => return Verdict { lines: lines.clone(), code: 1 } }
+    let .Some(walks) = read else { return Verdict { lines: ["Nie ma pliku $path, więc nie ma czego naprawiać."], code: 1 } }
+    let lines = walks.notes.clone()
+    let moved: Vec<str> = []
+    let seeds: Vec<(u64, u32)> = []
+    let lost: Vec<str> = []
+    let wanted = walks.all.clone()
+    for i in 0..walks.all.len() {
+        let t = walks.all[i]
+        let .Some(s) = t.play(world).stumble else { continue }
+        let .Some(seed) = t.reseed(world) else {
+            lost.push(s.text(t))
+            continue
+        }
+        moved.push("Przejście `${t.name}`: ziarno ${t.setup.seed} → $seed.")
+        wanted[i].setup.seed = seed
+        seeds.push((i, seed))
+    }
+    if !lost.is_empty() {
+        lines.push("Żadne ziarno z 0-${krypta.core.RESEEDS - 1} nie naprawia przejść: ${lost.len()}. Zmieniło się zachowanie, a nie kości. Niczego nie zapisano.")
+        lines.append_move(move lost)
+        return Verdict { lines, code: 1 }
+    }
+    if seeds.is_empty() {
+        lines.push("Przejścia: ${walks.all.len()}, wszystkie spełniają oczekiwania, więc nie ma czego naprawiać.")
+        return Verdict { lines, code: 0 }
+    }
+    let changed = reseeded(walks.text, seeds)
+    let again: Vec<krypta.core.Walkthrough> = std.json.decode(changed) catch { std.json.Bad { .. } => return Verdict { lines: ["Nie umiem podmienić ziaren w $path. Niczego nie zapisano."], code: 1 } }
+    if again != wanted { return Verdict { lines: ["Nie umiem podmienić samych ziaren w $path. Niczego nie zapisano."], code: 1 } }
+    try { std.sys.Fs.write_durable(path, changed, std.os.SyncMode.Ordered)? } catch { std.sys.IoError { .. } => return Verdict { lines: ["Nie da się zapisać pliku $path."], code: 1 } }
+    lines.append_move(move moved)
+    lines.push("Zapisano $path.")
+    Verdict { lines, code: 0 }
+}
+
+/// Ten sam tekst z nowymi ziarnami: numer przejścia i ziarno, po kolei. Reszta zostaje co do znaku.
+priv fn reseeded(text: str, seeds: Vec<(u64, u32)>) -> str {
+    let out = ""
+    let from: u64 = 0
+    for (i, seed) in seeds {
+        let spot = try { std.json.Cursor.new(text).index(i)?.field("setup")?.field("seed")? } catch { std.json.Bad { .. } => return text.clone() }
+        let old = try { spot.raw()?.len() } catch { std.json.Bad { .. } => return text.clone() }
+        out.push(text[from..spot.offset()])
+        out.push("$seed")
+        from = spot.offset() + old
+    }
+    out.push(text[from..text.len()])
+    out
 }
 
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
