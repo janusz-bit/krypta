@@ -1,0 +1,30 @@
+namespace krypta.hud
+
+test "ucieczka znaków obejmuje znaczniki, ampersand i oba cudzysłowy" {
+    assert escape("<b> & \"x\" 'y'") == "&lt;b&gt; &amp; &quot;x&quot; &#39;y&#39;"
+    let h = Html {}
+    h.open_id("p", "a\"b", "k")
+    h.text("<script>")
+    h.close("p")
+    assert h.finish() == "<p id=\"a&quot;b\" class=\"k\">&lt;script&gt;</p>"
+}
+
+test "slug zostawia tylko znaki dozwolone w id" {
+    assert slug("Straznik-1 <x>") == "straznik-1--x-"
+}
+
+test "wielka litera działa też dla polskich znaków" {
+    assert capital("długi miecz") == "Długi miecz"
+    assert capital("świeca") == "Świeca" && capital("łuk") == "Łuk" && capital("ósmy") == "Ósmy"
+    assert initial("odźwierny") == "O" && initial("") == ""
+}
+
+test "pola odmieniają się po polsku, a minus jest minusem" {
+    assert fields(1) == "1 pole" && fields(3) == "3 pola" && fields(6) == "6 pól" && fields(12) == "12 pól" && fields(22) == "22 pola"
+    assert signed(2) == "+2" && signed(-4) == "−4"
+}
+
+test "wskazówka na dotyku mówi Dotknij" {
+    assert hint_text(.Walk, .Mouse) == "Kliknij posadzkę, żeby iść."
+    assert hint_text(.Walk, .Touch) == "Dotknij posadzkę, żeby iść."
+}

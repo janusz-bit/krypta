@@ -1,0 +1,231 @@
+/// Karta próby: jeden wzór dla ciosu, zamka i perswazji.
+namespace krypta.hud
+
+/// Chętny do próby: kto, z jaką szansą i jaką czynnością.
+priv struct Taker { hero: str, chance: i32, action: krypta.core.Action }
+
+/// Odpowiedź w rozmowie o podanym numerze.
+priv fn choice_at(v: krypta.core.View, index: i32) -> Option<krypta.core.ChoiceView> {
+    if v.talk is .Some(t) {
+        for c in t.choices { if c.index == index { return .Some(c.clone()) } }
+    }
+    .None
+}
+
+/// Czynność z rąk graczy: ta sama co `a`, tego samego bohatera.
+priv fn deed_of(f: Frame, a: krypta.core.Action) -> Option<krypta.core.Deed> {
+    let who = actor(a)
+    for l in f.legal {
+        for d in l.deeds {
+            if alike(d.action, a) && actor(d.action) == who { return .Some(d.clone()) }
+        }
+    }
+    .None
+}
+
+/// Rachunek dla czynności: z rozmowy albo z listy dozwolonych czynności.
+priv fn preview_of(f: Frame, v: krypta.core.View, a: krypta.core.Action) -> Option<krypta.core.Preview> {
+    if a is .Choose { choice, hero, .. } {
+        if choice_at(v, choice) is .Some(c) {
+            for p in c.previews { if p.who == hero { return .Some(p.clone()) } }
+        }
+        return .None
+    }
+    if deed_of(f, a) is .Some(d) { d.preview.clone() } else { .None }
+}
+
+/// Wszyscy, którzy mogą podjąć tę samą próbę, w kolejności z rdzenia.
+priv fn takers(f: Frame, v: krypta.core.View, a: krypta.core.Action) -> Vec<Taker> {
+    let out: Vec<Taker> = []
+    if a is .Choose { choice, .. } {
+        if choice_at(v, choice) is .Some(c) {
+            for p in c.previews { out.push(Taker { hero: p.who.clone(), chance: p.chance, action: .Choose { choice, hero: p.who.clone() } }) }
+        }
+        return out
+    }
+    for l in f.legal {
+        for d in l.deeds {
+            if !alike(d.action, a) || !d.reason.is_empty() { continue }
+            if d.preview is .Some(p) { out.push(Taker { hero: l.unit.clone(), chance: p.chance, action: d.action.clone() }) }
+        }
+    }
+    out
+}
+
+priv fn thing_name(v: krypta.core.View, id: str) -> str {
+    if thing_at(v, id) is .Some(i) { v.things[i].name.clone() } else { id.clone() }
+}
+
+/// Kto i co: „Mira otwiera zamek”.
+priv fn title(v: krypta.core.View, a: krypta.core.Action) -> str {
+    let who = name_of(v, actor(a))
+    match a {
+        .Attack { .. } => "$who atakuje"
+        .Shove { .. } => "$who odpycha"
+        .Help { .. } => "$who pomaga"
+        .Use { verb, .. } => "$who ${verb_does(verb)}"
+        .Trick { talent, .. } => "$who: ${talent.text().name}"
+        .Choose { .. } => "$who odpowiada"
+        _ => who
+    }
+}
+
+/// Na czym: cel ciosu z bronią, rzecz albo treść odpowiedzi.
+priv fn subject(v: krypta.core.View, a: krypta.core.Action) -> str {
+    match a {
+        .Attack { unit, attack, target, .. } => "${name_of(v, target)} · ${attack_word(v, unit, attack)}"
+        .Use { thing, .. } => thing_name(v, thing)
+        .Choose { choice, .. } => if choice_at(v, choice) is .Some(c) { c.text.clone() } else { "" }
+        _ => name_of(v, aimed_unit(a))
+    }
+}
+
+/// Do trzech czasowników tej samej rzeczy; każdy u tego, kto zrobi to najlepiej.
+priv fn verbs(mut h: Html, f: Frame, play: krypta.desk.Play, a: krypta.core.Action) {
+    let .Use { thing, verb: current, .. } = a else { return }
+    let seen: Vec<krypta.core.Verb> = []
+    for l in f.legal {
+        for d in l.deeds {
+            if d.action is .Use { thing: other, verb, .. } && other == thing && !seen.contains(verb) && seen.len() < 3 { seen.push(verb) }
+        }
+    }
+    if seen.len() < 2 { return }
+    h.raw("<div class=\"card-verbs\" role=\"group\" aria-label=\"Co zrobić\">")
+    for verb in seen {
+        let probe = krypta.core.Action.Use { unit: "", thing: thing.clone(), verb }
+        let .Some(pick) = best(f, probe, play.leader) else { continue }
+        let d = f.legal[pick.0].deeds[pick.1]
+        let decision: krypta.desk.Decision = if d.preview.is_some() { .Point { action: d.action.clone() } } else { .Play { action: d.action.clone() } }
+        h.button(Button {
+            id: "card-verb-${key(verb)}", label: verb_name(verb), decision: move decision, class: "btn small", why: d.reason.clone()
+            state: .Some(verb == current)
+        })
+    }
+    h.raw("</div>")
+}
+
+priv fn segment(mut h: Html, class: str, size: i32) {
+    if size > 0 { h.raw("<i class=\"seg $class\" style=\"flex-grow:$size\"></i>") }
+}
+
+priv fn legend(mut h: Html, class: str, word: str, size: i32) {
+    if size <= 0 { return }
+    h.open("li", class)
+    h.raw("<i class=\"seg $class\" aria-hidden=\"true\"></i>")
+    h.text("$word $size%")
+    h.close("li")
+}
+
+/// Szansa, pasek wyniku i jego opis słowami. Wzór kreski niesie to samo co barwa.
+priv fn odds(mut h: Html, p: krypta.core.Preview, spark: bool, strike: bool) {
+    let win = chance(p, spark)
+    let cost = if spark { p.spark_cost_chance } else { p.cost_chance }
+    h.raw("<p class=\"odds\"><strong id=\"card-chance\">$win%</strong> <span>potrzeba ${p.need} na k20</span></p>")
+    // Trafienie krytyczne to naturalna 20: jedna ścianka z dwudziestu, a z iskrą dwa podejścia.
+    let crit = if strike { std.num.min(win, if spark { 10 } else { 5 }) } else { 0 }
+    let fail = std.num.max(100 - win - cost, 0)
+    h.raw("<div class=\"scale\" aria-hidden=\"true\">")
+    segment(mut h, "fail", fail)
+    segment(mut h, "cost", cost)
+    segment(mut h, "win", win - crit)
+    segment(mut h, "crit", crit)
+    h.raw("</div><ul class=\"scale-key\">")
+    legend(mut h, "fail", if strike { "pudło" } else { "nie uda się" }, fail)
+    legend(mut h, "cost", "uda się z kosztem", cost)
+    legend(mut h, "win", if strike { "trafienie" } else { "uda się" }, win - crit)
+    legend(mut h, "crit", "trafienie krytyczne", crit)
+    h.raw("</ul>")
+}
+
+/// Okoliczności, najwyżej cztery. Strzałka mówi to samo co znak liczby.
+priv fn circumstances(mut h: Html, p: krypta.core.Preview) {
+    if p.modifiers.is_empty() { return }
+    h.raw("<ul class=\"mods\">")
+    let shown: i32 = 0
+    for m in p.modifiers {
+        if shown == 4 { break }
+        shown += 1
+        h.open("li", "mod")
+        h.text(if m.by > 0 { "▲ ${m.text} ${signed(m.by)}" } else if m.by < 0 { "▼ ${m.text} ${signed(m.by)}" } else { m.text.clone() })
+        h.close("li")
+    }
+    h.raw("</ul>")
+}
+
+priv fn grade_word(grade: krypta.core.Grade, strike: bool) -> str {
+    match grade {
+        .Failure => if strike { "pudło" } else { "nie udało się" }
+        .Cost => if strike { "trafienie" } else { "udało się z kosztem" }
+        .Success => if strike { "trafienie" } else { "udało się" }
+        .Triumph => if strike { "trafienie krytyczne" } else { "udało się" }
+    }
+}
+
+priv fn grade_key(grade: krypta.core.Grade) -> str {
+    match grade { .Failure => "fail", .Cost => "cost", .Success => "win", .Triumph => "crit" }
+}
+
+priv fn card(f: Frame, v: krypta.core.View, play: krypta.desk.Play) -> str {
+    let .Some(a) = carded(play) else { return "" }
+    let strike = a is .Attack { .. }
+    let spark = sparked(a)
+    let h = Html {}
+    h.raw("<section id=\"card-box\" class=\"card\" aria-labelledby=\"card-title\"><header class=\"card-head\">")
+    h.open_id("h2", "card-title", "")
+    h.text(title(v, a))
+    h.close("h2")
+    h.button(Button { id: "card-close", label: "Zamknij", decision: .Cancel, class: "btn close" })
+    h.raw("</header>")
+    h.el("p", "card-sub", subject(v, a))
+    if play.aim is .Resolved { roll, line, .. } {
+        h.raw("<div id=\"card-result\" class=\"result ${grade_key(roll.grade)}\" role=\"status\"><span class=\"die\">${roll.kept}</span>")
+        h.el("p", "sum", "${roll.total} na próg ${roll.dc}")
+        h.el("p", "word", grade_word(roll.grade, strike))
+        h.el("p", "line", line)
+        h.raw("</div></section>")
+        return h.finish()
+    }
+    verbs(mut h, f, play, a)
+    let who = takers(f, v, a)
+    if who.len() > 1 {
+        h.raw("<div class=\"card-who\" role=\"group\" aria-label=\"Kto próbuje\">")
+        for t in who {
+            h.button_open(Button {
+                id: "card-who-${slug(t.hero)}", label: "", decision: .Point { action: t.action.clone() }, class: "taker"
+                state: .Some(t.hero == actor(a))
+            })
+            h.niche_of(v, t.hero, t.hero, "")
+            h.el("span", "label", "${name_of(v, t.hero)} ${t.chance}%")
+            h.close("button")
+        }
+        h.raw("</div>")
+    }
+    let .Some(p) = preview_of(f, v, a) else {
+        h.raw("</section>")
+        return h.finish()
+    }
+    odds(mut h, p, spark, strike)
+    circumstances(mut h, p)
+    for w in p.warnings { h.el("p", "stake", w) }
+    if p.damage > 0 { h.el("p", "stake", "ok. ${p.damage} obrażeń") }
+    if takes_spark(a) {
+        h.button(Button {
+            id: "card-spark", label: "Użyj iskry (masz ${v.sparks})", decision: .Spark, class: "btn switch", icon: "spark"
+            why: if v.sparks > 0 || spark { "" } else { "Nie masz iskry." }, state: .Some(spark), role: "switch"
+        })
+        if spark {
+            h.open_id("p", "card-spark-odds", "spark-odds")
+            h.text("Dwa rzuty, liczy się lepszy: ${p.spark_chance}%")
+            h.close("p")
+        }
+    }
+    if play.aim is .Confirmed { .. } {
+        h.raw("<p id=\"card-wait\" class=\"rolling\" role=\"status\"><span class=\"die\" aria-hidden=\"true\"></span>")
+        h.unseen("Kość się toczy.")
+        h.raw("</p>")
+    } else {
+        h.button(Button { id: "card-roll", label: if strike { "Uderz" } else { "Rzuć" }, decision: .Confirm, class: "btn main" })
+    }
+    h.raw("</section>")
+    h.finish()
+}

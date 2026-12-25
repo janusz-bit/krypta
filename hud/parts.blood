@@ -1,0 +1,179 @@
+/// Klocki wspólne dla wszystkich obszarów: przycisk, wnęka, pasek PW i pytania o czynności.
+namespace krypta.hud
+
+/// Przycisk z decyzją. Niepusty `why` robi z niego przycisk niedostępny: zostaje w kolejności fokusu,
+/// traci decyzję i niesie powód dla wiersza wskazówki.
+pub struct Button {
+    pub id: str
+    pub label: str
+    pub decision: krypta.desk.Decision
+    pub class: str = "btn"
+    pub icon: str = ""
+    /// Drugi wiersz: cena albo zapas, np. „spala świecę”, „2/3”.
+    pub note: str = ""
+    pub why: str = ""
+    /// Stan wybrania; atrybut zależy od roli: `aria-pressed`, `aria-checked` albo `aria-selected`.
+    pub state: Option<bool> = .None
+    pub role: str = ""
+}
+
+pub fn Html.button_open(mut h: Html, b: Button) {
+    let off = !b.why.is_empty()
+    h.raw("<button type=\"button\"")
+    h.attr("id", b.id)
+    h.attr("class", if off { "${b.class} off" } else { b.class.clone() })
+    if !b.role.is_empty() { h.attr("role", b.role) }
+    if b.state is .Some(on) {
+        let name = if b.role == "switch" { "aria-checked" } else if b.role == "tab" { "aria-selected" } else { "aria-pressed" }
+        h.attr(name, if on { "true" } else { "false" })
+    }
+    if off {
+        h.raw(" aria-disabled=\"true\"")
+        h.attr("data-why", b.why)
+    } else {
+        h.attr("data-do", std.json.encode(b.decision))
+    }
+    h.raw(">")
+}
+
+pub fn Html.button(mut h: Html, b: Button) {
+    h.button_open(b)
+    if !b.icon.is_empty() { h.icon(b.icon) }
+    h.el("span", "label", b.label)
+    if !b.note.is_empty() { h.el("span", "note", b.note) }
+    if !b.why.is_empty() { h.unseen(b.why) }
+    h.close("button")
+}
+
+/// Wnęka z portretem. Drużyna ma łuk, wróg płaski, wyszczerbiony szczyt (robi to styl po klasie strony).
+/// Litera stoi pod portretem i zostaje widoczna, gdy pliku portretu jeszcze nie ma.
+pub fn Html.niche(mut h: Html, kind: krypta.core.Kind, side: krypta.core.Side, name: str, class: str) {
+    h.open("span", "niche ${side_key(side)} $class".trim())
+    h.raw("<span class=\"face k-${kind_key(kind)}\" aria-hidden=\"true\">")
+    h.text(initial(name))
+    h.raw("</span></span>")
+}
+
+/// Wnęka istoty z widoku; nieznana istota (np. narrator) dostaje samą literę.
+pub fn Html.niche_of(mut h: Html, v: krypta.core.View, id: str, name: str, class: str) {
+    if unit_at(v, id) is .Some(i) {
+        h.niche(v.units[i].kind, v.units[i].side, v.units[i].name, class)
+    } else {
+        h.open("span", "niche other $class".trim())
+        h.raw("<span class=\"face\" aria-hidden=\"true\">")
+        h.text(initial(name))
+        h.raw("</span></span>")
+    }
+}
+
+/// Pasek PW. Wypełnienie idzie przez zmienną CSS, bo to jedyna wartość, której klasa nie wyrazi.
+pub fn Html.health(mut h: Html, hp: i32, max: i32) {
+    h.raw("<span class=\"hp\" style=\"--v:${percent(hp, max)}%\" aria-hidden=\"true\"></span>")
+}
+
+pub fn percent(part: i32, whole: i32) -> i32 {
+    if whole <= 0 { 0 } else { std.num.clamp(part * 100 / whole, 0, 100) }
+}
+
+priv fn unit_at(v: krypta.core.View, id: str) -> Option<u64> { v.units.find_index { u => u.id == id } }
+
+priv fn thing_at(v: krypta.core.View, id: str) -> Option<u64> { v.things.find_index { t => t.id == id } }
+
+/// Imię istoty z widoku; nieznany identyfikator zostaje sobą.
+priv fn name_of(v: krypta.core.View, id: str) -> str {
+    if unit_at(v, id) is .Some(i) { v.units[i].name.clone() } else { id.clone() }
+}
+
+priv fn fallen(u: krypta.core.UnitView) -> bool { u.side == .Party && u.hp <= 0 }
+
+/// Klucz z kodowania JSON, bez cudzysłowów: nazwa wariantu tak, jak idzie w komendzie.
+priv fn key<T: std.Json>(value: T) -> str { std.json.encode(value).replace("\"", "") }
+
+/// Ta sama czynność bez osoby i bez iskry: tak karta próby znajduje innych chętnych.
+priv fn bare(a: krypta.core.Action) -> krypta.core.Action {
+    match a {
+        .Move { to, .. } => .Move { unit: "", to }
+        .March { to, .. } => .March { unit: "", to }
+        .Attack { attack, target, .. } => .Attack { unit: "", attack: attack.clone(), target: target.clone() }
+        .Cast { at, .. } => .Cast { unit: "", at }
+        .Dash { .. } => .Dash { unit: "" }
+        .Shove { target, .. } => .Shove { unit: "", target: target.clone() }
+        .Help { target, .. } => .Help { unit: "", target: target.clone() }
+        .Use { thing, verb, .. } => .Use { unit: "", thing: thing.clone(), verb }
+        .Throw { at, .. } => .Throw { unit: "", at }
+        .Torch { lit, .. } => .Torch { unit: "", lit }
+        .Trick { talent, target, at, .. } => .Trick { unit: "", talent, target: target.clone(), at }
+        .Talk { to, .. } => .Talk { unit: "", to: to.clone() }
+        .Choose { choice, .. } => .Choose { choice }
+        .Rest { long } => .Rest { long }
+        .Learn { hero, talent } => .Learn { hero: hero.clone(), talent }
+        .EndTurn { .. } => .EndTurn { unit: "" }
+    }
+}
+
+pub fn alike(a: krypta.core.Action, b: krypta.core.Action) -> bool { bare(a) == bare(b) }
+
+/// Kto wykonuje czynność; pusty, gdy to sprawa całej drużyny.
+priv fn actor(a: krypta.core.Action) -> str {
+    match a {
+        .Move { unit, .. } => unit.clone(), .March { unit, .. } => unit.clone(), .Attack { unit, .. } => unit.clone()
+        .Cast { unit, .. } => unit.clone(), .Dash { unit } => unit.clone(), .Shove { unit, .. } => unit.clone()
+        .Help { unit, .. } => unit.clone(), .Use { unit, .. } => unit.clone(), .Throw { unit, .. } => unit.clone()
+        .Torch { unit, .. } => unit.clone(), .Trick { unit, .. } => unit.clone(), .Talk { unit, .. } => unit.clone()
+        .Choose { hero, .. } => hero.clone(), .Rest { .. } => "", .Learn { hero, .. } => hero.clone(), .EndTurn { unit } => unit.clone()
+    }
+}
+
+/// Istota, w którą czynność celuje; pusta, gdy celem jest rzecz, pole albo nic.
+priv fn aimed_unit(a: krypta.core.Action) -> str {
+    match a {
+        .Attack { target, .. } => target.clone(), .Shove { target, .. } => target.clone(), .Help { target, .. } => target.clone()
+        .Trick { target, .. } => target.clone(), .Talk { to, .. } => to.clone()
+        _ => ""
+    }
+}
+
+priv fn sparked(a: krypta.core.Action) -> bool {
+    match a {
+        .Attack { spark, .. } => spark, .Shove { spark, .. } => spark, .Use { spark, .. } => spark, .Choose { spark, .. } => spark
+        _ => false
+    }
+}
+
+/// Czy na tę czynność można wydać iskrę.
+priv fn takes_spark(a: krypta.core.Action) -> bool { a is .Attack { .. } | .Shove { .. } | .Use { .. } | .Choose { .. } }
+
+/// Czynność, dla której otwarta jest karta próby.
+priv fn carded(play: krypta.desk.Play) -> Option<krypta.core.Action> {
+    match play.aim {
+        .Pointed { action } => .Some(action.clone())
+        .Confirmed { action } => .Some(action.clone())
+        .Resolved { action, .. } => .Some(action.clone())
+        .Idle => .None
+        .Armed { .. } => .None
+    }
+}
+
+/// Czy czynność pasuje do narzędzia wybranego na pasku.
+priv fn fits(tool: krypta.desk.Tool, a: krypta.core.Action) -> bool {
+    match tool {
+        .Attack { attack } => if a is .Attack { attack: other, .. } { other == attack } else { false }
+        .Cast => a is .Cast { .. }
+        .Shove => a is .Shove { .. }
+        .Help => a is .Help { .. }
+        .Throw => a is .Throw { .. }
+        .Trick { talent } => if a is .Trick { talent: other, .. } { other == talent } else { false }
+    }
+}
+
+/// Szansa z rachunku, z iskrą albo bez.
+priv fn chance(p: krypta.core.Preview, spark: bool) -> i32 { if spark { p.spark_chance } else { p.chance } }
+
+/// Którą ręką gracz teraz gra: w walce istota, której trwa tura, poza walką prowadzący.
+priv fn hand(f: Frame, v: krypta.core.View, play: krypta.desk.Play) -> Option<u64> {
+    let who = if v.mode == .Battle { v.current.clone() } else { play.leader.clone() }
+    f.legal.find_index { l => l.unit == who }
+}
+
+/// Kaplica i każde inne bezpieczne miejsce poza walką i rozmową.
+priv fn camping(v: krypta.core.View) -> bool { v.safe && v.mode == .Explore }

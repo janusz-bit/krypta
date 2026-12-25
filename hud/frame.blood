@@ -1,0 +1,111 @@
+/// Wejście i wyjście paska: jedna klatka danych daje HTML stałych obszarów strony.
+namespace krypta.hud
+
+/// Miejsce na mapie zejścia. Tego widok rdzenia jeszcze nie podaje, więc klient składa listę sam.
+@derive(Eq, Show)
+pub struct Stop {
+    pub place: str
+    pub name: str
+    /// Co drużyna wie, słowami: „ciemno · dwóch strażników śpi”. Puste znaczy `nieznane`.
+    pub known: str = ""
+    /// Poziom pod kaplicą; kaplica ma 0.
+    pub depth: i32
+    pub here: bool = false
+    /// Zejście tam jest teraz możliwe tą czynnością.
+    pub go: Option<krypta.core.Action> = .None
+    /// Powód, dla którego zejść nie można.
+    pub why: str = ""
+    /// Stamtąd nie ma powrotu.
+    pub one_way: bool = false
+}
+
+/// Punkt na ekranie nad głową figurki, w promilach szerokości i wysokości. Podaje go scena.
+@derive(Copy, Eq, Show)
+pub struct Point { pub x: i32, pub y: i32 }
+
+@derive(Eq, Show)
+pub struct Spot { pub unit: str, pub at: Point }
+
+pub struct Frame {
+    pub desk: krypta.desk.Desk
+    /// Brak widoku przed rozpoczęciem gry.
+    pub view: Option<krypta.core.View> = .None
+    /// Czynności bohaterów, którymi teraz można grać: w walce jednego, poza nią każdego.
+    pub legal: Vec<krypta.core.Legal> = []
+    /// Wiersze dziennika, od najstarszego.
+    pub log: Vec<str> = []
+    /// Kwestia wypowiedziana poza rozmową: dymek nad paskiem.
+    pub said: Option<krypta.core.Spoken> = .None
+    pub library: Vec<krypta.core.ScenarioInfo> = []
+    pub stops: Vec<Stop> = []
+    /// Wrogowie w kręgu hałasu drużyny.
+    pub heard: Vec<str> = []
+    pub spots: Vec<Spot> = []
+}
+
+/// Zawartość elementu o stałym `id`. Pusty `html` znaczy, że obszar jest teraz pusty.
+@derive(Eq, Show)
+pub struct Region { pub id: str, pub html: str }
+
+/// Kolejność obszarów na stronie, a więc i kolejność fokusu.
+pub const REGIONS: [str; 14] = [
+    "alert", "place", "tools", "order", "labels", "targets", "talk", "camp", "card", "bubble", "tip", "bar", "cover", "sheet",
+]
+
+/// Obszar przy stole; poza stołem i bez widoku wszystkie są puste.
+priv fn table(f: Frame, id: str) -> str {
+    let .Table { play } = f.desk.screen else { return "" }
+    let .Some(v) = f.view else { return "" }
+    if v.mode == .Over { return "" }
+    let field = v.mode != .Talk && !camping(v)
+    match id {
+        "place" => place(v)
+        "tools" => tools()
+        "order" => order(v)
+        "labels" => if field { labels(f, v, play) } else { "" }
+        "targets" => if field { targets(f, v, play) } else { "" }
+        "talk" => talk(v)
+        "camp" => camp(f, v, play)
+        "card" => if camping(v) { "" } else { card(f, v, play) }
+        "bubble" => if v.mode == .Talk { "" } else { bubble(f, v) }
+        "bar" => bar(f, v, play)
+        _ => ""
+    }
+}
+
+/// HTML wszystkich stałych obszarów, zawsze w tej samej kolejności.
+pub fn regions(f: Frame) -> Vec<Region> {
+    let out: Vec<Region> = []
+    for id in REGIONS {
+        let html = match id {
+            "alert" => alert(f)
+            "tip" => tip(f)
+            "cover" => cover(f)
+            "sheet" => sheet(f)
+            _ => table(f, id)
+        }
+        out.push(Region { id: id.clone(), html: move html })
+    }
+    out
+}
+
+/// Atrybuty elementu `<html>`: po nich styl rozpoznaje ekran, tryb i ustawienia dostępności.
+pub fn root(f: Frame) -> str {
+    let h = Html {}
+    let screen = match f.desk.screen { .Start { .. } => "start", .Missions => "missions", .Table { .. } => "table" }
+    h.attr("data-screen", screen)
+    if f.desk.screen is .Table { play } {
+        if f.view is .Some(v) {
+            let mode = match v.mode { .Explore => if v.safe { "camp" } else { "explore" }, .Battle => "battle", .Talk => "talk", .Over => "over" }
+            h.attr("data-mode", mode)
+            if carded(play).is_some() && !camping(v) && v.mode != .Over { h.raw(" data-card") }
+        }
+    }
+    if f.desk.sheet is .Some(sheet) { h.attr("data-sheet", sheet_key(sheet)) }
+    h.attr("data-text", "${f.desk.settings.text.percent()}")
+    if f.desk.settings.calm { h.raw(" data-calm") }
+    if f.desk.settings.contrast { h.raw(" data-contrast") }
+    if f.desk.pointer == .Touch { h.raw(" data-touch") }
+    if f.desk.link == .Lost { h.raw(" data-lost") }
+    h.finish().trim()
+}

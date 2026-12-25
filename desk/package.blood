@@ -1,0 +1,6 @@
+/// Stół gracza: co jest wybrane na ekranie i co z tego wynika. Bez grafiki, sieci i zegara.
+Package {
+    name: "krypta.desk"
+    caps: []
+    deps: [Dep { name: "krypta.core" }]
+}

@@ -1,0 +1,176 @@
+/// Arkusze nad ekranem: menu, dziennik, ustawienia, źródła, talent i mapa zejścia.
+namespace krypta.hud
+
+priv fn sheet_key(sheet: krypta.desk.Sheet) -> str {
+    match sheet {
+        .Menu => "menu", .Journal { .. } => "journal", .Settings => "settings", .Credits => "credits"
+        .Talent { .. } => "talent", .Descent => "descent"
+    }
+}
+
+priv fn sheet_title(f: Frame, sheet: krypta.desk.Sheet) -> str {
+    match sheet {
+        .Menu => "Menu", .Journal { .. } => "Dziennik", .Settings => "Ustawienia", .Credits => "Źródła", .Descent => "Zejście"
+        .Talent { hero, tier } => if f.view is .Some(v) { "${name_of(v, hero)} · talent $tier" } else { "Talent" }
+    }
+}
+
+priv fn menu_sheet(mut h: Html) {
+    h.raw("<nav class=\"menu\" aria-label=\"Menu\">")
+    h.button(Button { id: "menu-settings", label: "Ustawienia", decision: .Open { sheet: .Settings } })
+    h.button(Button { id: "menu-credits", label: "Źródła", decision: .Open { sheet: .Credits } })
+    h.button(Button { id: "menu-home", label: "Wyjdź do początku", decision: .Home })
+    h.raw("</nav>")
+}
+
+priv fn tab_key(tab: krypta.desk.Tab) -> str {
+    match tab { .Events => "events", .Facts => "facts", .Rules => "rules" }
+}
+
+priv fn tab_name(tab: krypta.desk.Tab) -> str {
+    match tab { .Events => "Zdarzenia", .Facts => "Fakty", .Rules => "Zasady" }
+}
+
+priv fn journal_sheet(mut h: Html, f: Frame, tab: krypta.desk.Tab) {
+    h.raw("<div class=\"tabs\" role=\"tablist\" aria-label=\"Dziennik\">")
+    let tabs: [krypta.desk.Tab; 3] = [.Events, .Facts, .Rules]
+    for t in tabs {
+        h.button(Button {
+            id: "tab-${tab_key(t)}", label: tab_name(t), decision: .Open { sheet: .Journal { tab: t } }, class: "btn tab"
+            state: .Some(t == tab), role: "tab"
+        })
+    }
+    h.raw("</div><div id=\"journal-panel\" class=\"panel\" role=\"tabpanel\" aria-labelledby=\"tab-${tab_key(tab)}\">")
+    match tab {
+        .Events => {
+            h.raw("<ol class=\"log\" role=\"log\">")
+            for line in f.log { h.el("li", "", line) }
+            h.raw("</ol>")
+        }
+        .Facts => {
+            if f.view is .Some(v) {
+                h.raw("<ul class=\"goals\">")
+                for g in v.goals {
+                    h.open("li", if g.done { "goal done" } else { "goal" })
+                    h.text(g.text)
+                    if g.done { h.el("span", "goal-mark", " · zrobione") }
+                    h.close("li")
+                }
+                h.raw("</ul>")
+                for u in v.units {
+                    if u.memories.is_empty() { continue }
+                    h.el("h3", "", "${u.name} pamięta")
+                    h.raw("<ul class=\"memories\">")
+                    for m in u.memories { h.el("li", "", m.text) }
+                    h.raw("</ul>")
+                }
+            }
+        }
+        .Rules => {
+            h.raw("<ul class=\"rules\">")
+            for hint in krypta.desk.HINTS { h.el("li", "", hint_text(hint, f.desk.pointer)) }
+            h.raw("</ul>")
+        }
+    }
+    h.raw("</div>")
+}
+
+priv fn row_open(mut h: Html, id: str, name: str) {
+    h.raw("<div class=\"set-row\">")
+    h.open_id("span", id, "set-name")
+    h.text(name)
+    h.raw("</span><span class=\"seg-group\" role=\"group\"")
+    h.attr("aria-labelledby", id)
+    h.raw(">")
+}
+
+priv fn toggle(mut h: Html, id: str, name: str, on: bool, change: krypta.desk.Change) {
+    h.button(Button { id: id.clone(), label: name.clone(), decision: .Set { change }, class: "btn switch", state: .Some(on), role: "switch" })
+}
+
+priv fn seat(mut h: Html, who: str, name: str, by: krypta.core.Controller, bot: bool) {
+    let id = slug(who)
+    row_open(mut h, "seat-$id", name)
+    h.button(Button { id: "seat-$id-player", label: "Ty", decision: .Seat { who: who.clone(), by: .Player }, class: "btn seg", state: .Some(by == .Player) })
+    h.button(Button { id: "seat-$id-agent", label: "Agent", decision: .Seat { who: who.clone(), by: .Agent }, class: "btn seg", state: .Some(by == .Agent) })
+    if bot {
+        h.button(Button { id: "seat-$id-bot", label: "Bot", decision: .Seat { who: who.clone(), by: .Bot }, class: "btn seg", state: .Some(by == .Bot) })
+    }
+    h.raw("</span></div>")
+}
+
+priv fn settings_sheet(mut h: Html, f: Frame) {
+    let s = f.desk.settings
+    h.el("h3", "", "Dostępność")
+    row_open(mut h, "set-text", "Rozmiar tekstu")
+    let scales: [krypta.desk.Scale; 3] = [.Normal, .Large, .Largest]
+    for scale in scales {
+        h.button(Button {
+            id: "set-text-${scale.percent()}", label: "${scale.percent()}%", decision: .Set { change: .Text { scale } }, class: "btn seg"
+            state: .Some(s.text == scale)
+        })
+    }
+    h.raw("</span></div>")
+    toggle(mut h, "set-calm", "Mniej ruchu", s.calm, .Calm { on: !s.calm })
+    toggle(mut h, "set-contrast", "Wysoki kontrast", s.contrast, .Contrast { on: !s.contrast })
+    toggle(mut h, "set-hold", "Dymki czekają na kliknięcie", s.hold, .Hold { on: !s.hold })
+    row_open(mut h, "set-pace", "Tempo animacji")
+    h.button(Button { id: "set-pace-1", label: "1×", decision: .Set { change: .Speed { pace: .Single } }, class: "btn seg", state: .Some(s.pace == .Single) })
+    h.button(Button { id: "set-pace-2", label: "2×", decision: .Set { change: .Speed { pace: .Double } }, class: "btn seg", state: .Some(s.pace == .Double) })
+    h.raw("</span></div>")
+    row_open(mut h, "set-volume", "Głośność")
+    for level in 0..=krypta.desk.MAX_VOLUME {
+        h.button(Button {
+            id: "set-volume-$level", label: "$level", decision: .Set { change: .Volume { level } }, class: "btn seg"
+            state: .Some(s.volume == level)
+        })
+    }
+    h.raw("</span></div>")
+    h.el("h3", "", "Wyzwanie")
+    h.raw("<div class=\"levels\">")
+    let levels: [krypta.core.Challenge; 3] = [.Story, .Journey, .Trial]
+    for level in levels {
+        h.button(Button {
+            id: "set-challenge-${key(level)}", label: challenge_name(level), decision: .Set { change: .Challenge { level } }, class: "btn priced"
+            note: challenge_note(level), state: .Some(s.challenge == level)
+        })
+    }
+    h.raw("</div>")
+    if f.view is .Some(v) {
+        h.el("h3", "", "Stół")
+        for u in v.units { if u.side == .Party { seat(mut h, u.id, u.name, u.by, false) } }
+        seat(mut h, "enemies", "Wrogowie", v.enemies, true)
+    }
+}
+
+priv fn credits_sheet(mut h: Html) {
+    h.raw("<p class=\"srd\" lang=\"en\">")
+    h.text(SRD)
+    h.raw("</p>")
+    h.el("p", "", "Modele i portrety: KayKit, Kay Lousberg (kaylousberg.com), CC0.")
+    h.el("p", "", "Ikony: Lorc (game-icons.net), CC BY 3.0 (https://creativecommons.org/licenses/by/3.0), zamienione na PNG.")
+    h.el("p", "", "Kroje: Alegreya Sans i Alegreya Sans SC, Juan Pablo del Peral, SIL OFL 1.1.")
+    h.el("p", "", "Kod gry: github.com/janusz-bit/krypta, MIT.")
+}
+
+priv fn sheet(f: Frame) -> str {
+    let .Some(sheet) = f.desk.sheet else { return "" }
+    let h = Html {}
+    h.raw("<section id=\"sheet-box\" class=\"sheet sheet-${sheet_key(sheet)}\" role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"sheet-title\">")
+    h.raw("<header class=\"sheet-head\">")
+    h.open_id("h2", "sheet-title", "")
+    h.text(sheet_title(f, sheet))
+    h.close("h2")
+    h.button(Button { id: "sheet-close", label: "Wróć", decision: .Close, class: "btn small" })
+    h.raw("</header>")
+    match sheet {
+        .Menu => menu_sheet(mut h)
+        .Journal { tab } => journal_sheet(mut h, f, tab)
+        .Settings => settings_sheet(mut h, f)
+        .Credits => credits_sheet(mut h)
+        .Talent { hero, tier } => if f.view is .Some(v) { talent_sheet(mut h, f, v, hero, tier) }
+        .Descent => descent_sheet(mut h, f)
+    }
+    h.raw("</section>")
+    h.finish()
+}

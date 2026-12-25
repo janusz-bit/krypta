@@ -1,0 +1,65 @@
+/// Składanie HTML-a. Tekst ze scenariusza wchodzi tylko przez `text` i `attr`, które uciekają znaki;
+/// `raw` przyjmuje wyłącznie znaczniki napisane w tym pakiecie.
+namespace krypta.hud
+
+pub struct Html { priv out: str = "" }
+
+pub fn Html.finish(move h: Html) -> str { h.out }
+
+pub fn Html.raw(mut h: Html, markup: str) { h.out.push(markup) }
+
+/// Znaki, które w treści albo w atrybucie mogłyby zacząć znacznik lub go zamknąć.
+pub fn escape(text: str) -> str {
+    text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;")
+}
+
+pub fn Html.text(mut h: Html, text: str) { h.out.push(escape(text)) }
+
+pub fn Html.attr(mut h: Html, name: str, value: str) {
+    h.out.push(" $name=\"${escape(value)}\"")
+}
+
+/// Otwiera znacznik z klasą; pusta klasa nie zostawia atrybutu.
+pub fn Html.open(mut h: Html, tag: str, class: str) {
+    h.out.push("<$tag")
+    if !class.is_empty() { h.attr("class", class) }
+    h.out.push(">")
+}
+
+pub fn Html.open_id(mut h: Html, tag: str, id: str, class: str) {
+    h.out.push("<$tag")
+    h.attr("id", id)
+    if !class.is_empty() { h.attr("class", class) }
+    h.out.push(">")
+}
+
+pub fn Html.close(mut h: Html, tag: str) { h.out.push("</$tag>") }
+
+/// Element z samym tekstem.
+pub fn Html.el(mut h: Html, tag: str, class: str, text: str) {
+    h.open(tag, class)
+    h.text(text)
+    h.close(tag)
+}
+
+/// Tekst tylko dla czytnika ekranu.
+pub fn Html.unseen(mut h: Html, text: str) { h.el("span", "sr", text) }
+
+/// Ikona z `assets/ui` jako maska, więc bierze barwę tekstu. Nieznana nazwa zostawia puste miejsce tej samej wielkości.
+pub fn Html.icon(mut h: Html, name: str) {
+    h.out.push("<i class=\"icon i-${slug(name)}\" aria-hidden=\"true\"></i>")
+}
+
+/// Identyfikator bezpieczny w `id` i w nazwie klasy: małe litery, cyfry, `-` i `_`.
+pub fn slug(text: str) -> str {
+    let out = ""
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        if b >= 'a' && b <= 'z' { out.push_byte(b) }
+        else if b >= '0' && b <= '9' { out.push_byte(b) }
+        else if b >= 'A' && b <= 'Z' { out.push_byte(b + 32) }
+        else if b == '_' { out.push("_") }
+        else { out.push("-") }
+    }
+    out
+}

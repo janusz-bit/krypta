@@ -1,0 +1,374 @@
+/// Przykładowe klatki z kampanii „Ostatnia warta”: z nich powstają strony podglądu i testy paska.
+namespace krypta.hud.sample
+
+priv fn attack(a: krypta.core.Attack) -> krypta.core.AttackView {
+    krypta.core.AttackView { key: a.id.key(), name: a.id.name(), ranged: a.ranged, range: a.range, long: a.long, dice: a.dice }
+}
+
+priv fn unit(id: str, kind: krypta.core.Kind, name: str, x: i32, y: i32, hp: i32) -> krypta.core.UnitView {
+    let stats = kind.stats()
+    krypta.core.UnitView {
+        id: id.clone(), kind, name: name.clone(), side: stats.side, at: krypta.core.Pos { x, y }, hp, max_hp: stats.hp, wounds: 0
+        ac: stats.ac, movement: stats.speed, speed: stats.speed, action: true, reaction: true, slots: 0, max_slots: 0
+        stance: .Alert, lit: true, torch: false, helped: false, by: .Player
+        attacks: [attack(stats.attacks[0]), attack(stats.attacks[1])], threat: .None
+    }
+}
+
+priv fn memory(hero: str, honoured: bool, text: str) -> krypta.core.Memory {
+    krypta.core.Memory { hero: hero.clone(), honoured, text: text.clone() }
+}
+
+pub fn bran() -> krypta.core.UnitView {
+    let u = unit("bran", .Fighter, "Bran", 5, 8, 18)
+    u.value = "przysięga"
+    u.about = "Były strażnik bramy. Rozkaz to rozkaz."
+    u.torch = true
+    u.memories = [memory("bran", true, "Dotrzymaliście słowa danego Odźwiernemu."), memory("bran", false, "Ilsa skłamała pod przysięgą.")]
+    u.talents = [
+        krypta.core.TalentChoice { tier: 1, options: [.Guard, .Charge], taken: .Some(.Guard) },
+        krypta.core.TalentChoice { tier: 2, options: [.Hold, .Command], taken: .None },
+    ]
+    u
+}
+
+pub fn ilsa() -> krypta.core.UnitView {
+    let u = unit("ilsa", .Wizard, "Ilsa", 4, 9, 20)
+    u.value = "prawda"
+    u.about = "Kronikarka. Zapisuje to, co było, a nie to, co wygodne."
+    u.slots = 2
+    u.max_slots = 3
+    u.by = .Agent
+    u.memories = [memory("ilsa", true, "Przeczytaliście kronikę na głos.")]
+    u.talents = [krypta.core.TalentChoice { tier: 1, options: [.Sculpt, .Snuffer], taken: .None }]
+    u
+}
+
+pub fn mira() -> krypta.core.UnitView {
+    let u = unit("mira", .Rogue, "Mira", 6, 9, 22)
+    u.value = "wolność"
+    u.about = "Zna każdy zamek w Zawilcu. Nie lubi krat."
+    u.lit = false
+    u.memories = [
+        memory("mira", true, "Wypuściliście ją z celi bez pytań."),
+        memory("mira", false, "Bran chciał ją wydać wójtowi."),
+        memory("mira", true, "Nikt nie zajrzał do jej torby."),
+    ]
+    u.talents = [krypta.core.TalentChoice { tier: 1, options: [.Ambush, .LightFeet], taken: .Some(.LightFeet) }]
+    u
+}
+
+priv fn guard(id: str, x: i32, y: i32, stance: krypta.core.Stance) -> krypta.core.UnitView {
+    let u = unit(id, .Skeleton, "Strażnik", x, y, 13)
+    u.stance = stance
+    u.lit = false
+    u.by = .Bot
+    u
+}
+
+priv fn archer() -> krypta.core.UnitView {
+    let u = unit("lucznik", .SkeletonArcher, "Szkielet łucznik", 11, 4, 9)
+    u.by = .Bot
+    u
+}
+
+priv fn warden() -> krypta.core.UnitView {
+    let u = unit("odzwierny", .SkeletonCaptain, "Odźwierny", 9, 3, 34)
+    u.stance = .Watching
+    u.by = .Bot
+    u
+}
+
+priv fn thing(id: str, kind: krypta.core.PropKind, name: str, x: i32, y: i32) -> krypta.core.ThingView {
+    krypta.core.ThingView { id: id.clone(), kind, name: name.clone(), at: krypta.core.Pos { x, y }, lit: false, open: false, locked: false, burning: false }
+}
+
+priv fn view(mode: krypta.core.Mode, move units: Vec<krypta.core.UnitView>) -> krypta.core.View {
+    let gate = thing("krata", .Door, "Krata", 7, 6)
+    gate.locked = true
+    krypta.core.View {
+        scenario: "ostatnia-warta", title: "Ostatnia warta", place: "kruchta", place_name: "Kruchta", safe: false, dark: true
+        mode, round: 0, current: "", order: [], units: move units
+        things: [move gate, thing("oliwa", .Oil, "Rozlana oliwa", 8, 7), thing("znicz", .Brazier, "Znicz", 3, 5)]
+        goals: [
+            krypta.core.GoalView { id: "przejscie", text: "Znajdź przejście", done: false },
+            krypta.core.GoalView { id: "kaplica", text: "Zejdź pod kaplicę", done: true },
+        ]
+        clocks: [krypta.core.ClockView { id: "mur", name: "Mur pęka", value: 1, size: 3 }]
+        candles: 3, sparks: 2, level: 1, budget: 0, enemies: .Bot, talk: .None, ending: .None
+    }
+}
+
+priv fn modifier(text: str, by: i32) -> krypta.core.Modifier { krypta.core.Modifier { text: text.clone(), by } }
+
+priv fn deed(move action: krypta.core.Action, label: str) -> krypta.core.Deed {
+    krypta.core.Deed { action: move action, label: label.clone(), from: krypta.core.Pos { x: 0, y: 0 } }
+}
+
+priv fn refused(move action: krypta.core.Action, label: str, reason: str) -> krypta.core.Deed {
+    krypta.core.Deed { action: move action, label: label.clone(), from: krypta.core.Pos { x: 0, y: 0 }, reason: reason.clone() }
+}
+
+priv fn tried(move action: krypta.core.Action, label: str, move preview: krypta.core.Preview) -> krypta.core.Deed {
+    krypta.core.Deed { action: move action, label: label.clone(), from: krypta.core.Pos { x: 0, y: 0 }, preview: .Some(move preview) }
+}
+
+/// Próba zamka kraty: Mira ma łatwiej, a hałas ostrzega przed rzutem.
+priv fn lock_preview(who: str, chance: i32, spark: i32, need: i32) -> krypta.core.Preview {
+    krypta.core.Preview {
+        who: who.clone(), chance, spark_chance: spark, cost_chance: 25, spark_cost_chance: 9, need
+        modifiers: [modifier("ciemno", -4), modifier("Bran pomaga", 2)]
+        warnings: ["Z kosztem: zamek zgrzytnie.", "Hałas obudzi strażnika przy bramie."]
+    }
+}
+
+priv fn explore_deeds(hero: str, chance: i32, spark: i32, need: i32) -> krypta.core.Legal {
+    let unlock = krypta.core.Action.Use { unit: hero.clone(), thing: "krata", verb: .Unlock }
+    let bash = krypta.core.Action.Use { unit: hero.clone(), thing: "krata", verb: .Bash }
+    krypta.core.Legal {
+        unit: hero.clone()
+        moves: [krypta.core.MoveOption { to: krypta.core.Pos { x: 6, y: 8 }, cost: 1, provokes: 0 }]
+        aims: []
+        deeds: [
+            deed(.Torch { unit: hero.clone(), lit: hero != "bran" }, "Pochodnia"),
+            deed(.Throw { unit: hero.clone(), at: krypta.core.Pos { x: 0, y: 0 } }, "Rzuć kamyk"),
+            deed(.Rest { long: false }, "Postój"),
+            tried(move unlock, "Otwórz zamek", lock_preview(hero, chance, spark, need)),
+            tried(move bash, "Wyważ", krypta.core.Preview {
+                who: hero.clone(), chance: chance - 20, spark_chance: spark - 20, cost_chance: 25, spark_cost_chance: 20, need: need + 4
+                modifiers: [], warnings: ["Wyważanie słychać w całej kruchcie."]
+            }),
+            deed(.Use { unit: hero.clone(), thing: "znicz", verb: .Light }, "Zapal"),
+            refused(.Use { unit: hero.clone(), thing: "oliwa", verb: .Light }, "Zapal", "Za daleko."),
+        ]
+    }
+}
+
+priv fn base(move view: krypta.core.View, move legal: Vec<krypta.core.Legal>, leader: str) -> krypta.hud.Frame {
+    krypta.hud.Frame {
+        desk: krypta.desk.Desk { screen: .Table { play: krypta.desk.Play { leader: leader.clone() } } }
+        view: .Some(move view)
+        legal: move legal
+        log: [
+            "Bran i Ilsa schodzą do kruchty.",
+            "Bran otwiera zamek: 7 + 0 = 7 na próg 12. Nie udało się, zamek zgrzytnął.",
+            "Strażnik przy bramie nasłuchuje.",
+            "Mira dołącza do drużyny.",
+        ]
+        spots: [
+            krypta.hud.Spot { unit: "bran", at: krypta.hud.Point { x: 340, y: 520 } },
+            krypta.hud.Spot { unit: "ilsa", at: krypta.hud.Point { x: 220, y: 600 } },
+            krypta.hud.Spot { unit: "mira", at: krypta.hud.Point { x: 460, y: 640 } },
+            krypta.hud.Spot { unit: "straznik-1", at: krypta.hud.Point { x: 580, y: 340 } },
+            krypta.hud.Spot { unit: "straznik-2", at: krypta.hud.Point { x: 720, y: 440 } },
+            krypta.hud.Spot { unit: "lucznik", at: krypta.hud.Point { x: 800, y: 260 } },
+        ]
+    }
+}
+
+/// Kruchta w eksploracji: troje bohaterów, dwóch strażników, krata z zamkiem.
+pub fn explore() -> krypta.hud.Frame {
+    let v = view(.Explore, [bran(), ilsa(), mira(), guard("straznik-1", 9, 4, .Asleep), guard("straznik-2", 11, 6, .Watching)])
+    let f = base(move v, [explore_deeds("bran", 30, 51, 15), explore_deeds("ilsa", 40, 64, 13), explore_deeds("mira", 65, 88, 8)], "bran")
+    f.heard = ["straznik-2"]
+    f.desk.tip = .Teach { hint: .Gate }
+    f
+}
+
+/// Ta sama kruchta z otwartą kartą próby: Mira otwiera zamek.
+pub fn trial() -> krypta.hud.Frame {
+    let f = explore()
+    f.desk.screen = .Table { play: krypta.desk.Play {
+        leader: "bran", aim: .Pointed { action: .Use { unit: "mira", thing: "krata", verb: .Unlock } }
+    } }
+    f.desk.tip = .Teach { hint: .Retry }
+    f
+}
+
+priv fn strike_preview() -> krypta.core.Preview {
+    krypta.core.Preview {
+        who: "bran", chance: 65, spark_chance: 88, need: 8
+        modifiers: [modifier("osaczony", 2), modifier("ciemno", -4)]
+        damage: 7
+    }
+}
+
+priv fn battle_deeds() -> krypta.core.Legal {
+    krypta.core.Legal {
+        unit: "bran"
+        moves: [krypta.core.MoveOption { to: krypta.core.Pos { x: 6, y: 8 }, cost: 1, provokes: 0 }]
+        aims: []
+        deeds: [
+            tried(.Attack { unit: "bran", attack: "longsword", target: "straznik-1" }, "Długi miecz", strike_preview()),
+            refused(.Attack { unit: "bran", attack: "longsword", target: "lucznik" }, "Długi miecz", "Za daleko."),
+            refused(.Attack { unit: "bran", attack: "javelin", target: "lucznik" }, "Oszczep", "Bran już atakował."),
+            deed(.Dash { unit: "bran" }, "Sprint"),
+            tried(.Shove { unit: "bran", target: "straznik-1" }, "Odepchnij", krypta.core.Preview {
+                who: "bran", chance: 70, spark_chance: 91, need: 7, modifiers: [], warnings: ["Za strażnikiem płonie oliwa."]
+            }),
+            deed(.Help { unit: "bran", target: "mira" }, "Podnieś"),
+            deed(.Throw { unit: "bran", at: krypta.core.Pos { x: 0, y: 0 } }, "Kamyk"),
+            deed(.Trick { unit: "bran", talent: .Command, target: "ilsa" }, "Rozkaz"),
+            deed(.EndTurn { unit: "bran" }, "Zakończ turę"),
+        ]
+    }
+}
+
+/// Pierwsza walka: tura Brana, Mira leży, łucznik zapowiada cios.
+pub fn battle() -> krypta.hud.Frame {
+    let fallen = mira()
+    fallen.hp = 0
+    fallen.wounds = 1
+    let foe = guard("straznik-1", 6, 7, .Alert)
+    foe.hp = 5
+    let bow = archer()
+    bow.threat = .Some(krypta.core.Threat { name: "Zimny krąg", tiles: [krypta.core.Pos { x: 5, y: 8 }], dice: krypta.core.Dice { count: 2, sides: 6 } })
+    let lead = bran()
+    lead.movement = 4
+    let v = view(.Battle, [move lead, ilsa(), move fallen, move foe, move bow])
+    v.round = 2
+    v.current = "bran"
+    v.order = ["bran", "straznik-1", "ilsa", "lucznik", "mira"]
+    let f = base(move v, [battle_deeds()], "bran")
+    f.desk.tip = .Say { text: "Bran ma jeszcze atak." }
+    f
+}
+
+/// Walka z kartą próby dla ciosu.
+pub fn strike() -> krypta.hud.Frame {
+    let f = battle()
+    f.desk.screen = .Table { play: krypta.desk.Play {
+        leader: "bran", aim: .Pointed { action: .Attack { unit: "bran", attack: "longsword", target: "straznik-1" } }
+    } }
+    f
+}
+
+/// Tura Ilsy, którą gra agent: zamiast czynności wiersz czekania.
+pub fn waiting(long: bool) -> krypta.hud.Frame {
+    let f = battle()
+    if f.view is .Some(v) {
+        let turn = v.clone()
+        turn.current = "ilsa"
+        f.view = .Some(move turn)
+    }
+    f.legal = []
+    f.desk.waiting = .For { who: "ilsa", long }
+    f.desk.tip = .Quiet
+    f
+}
+
+priv fn spoken(who: str, name: str, text: str) -> krypta.core.Spoken {
+    krypta.core.Spoken { who: who.clone(), name: name.clone(), text: text.clone() }
+}
+
+/// Rozmowa z Odźwiernym: dylemat przysięgi, odpowiedź z próbą i odpowiedź niedostępna.
+pub fn talk() -> krypta.hud.Frame {
+    let v = view(.Talk, [bran(), ilsa(), mira(), warden()])
+    v.place_name = "Sala stróżów"
+    v.goals = [krypta.core.GoalView { id: "brama", text: "Przejdź przez bramę", done: false }]
+    v.talk = .Some(krypta.core.TalkView {
+        with: "odzwierny"
+        said: [
+            spoken("odzwierny", "Odźwierny", "Brama stoi sto lat. Przejdzie ten, kto przysięgnie, że nie podejdzie do muru."),
+            spoken("bran", "Bran", "Słowo dane umarłemu to dalej słowo."),
+            spoken("mira", "Mira", "Nikt nie będzie mi mówił, dokąd mogę iść."),
+        ]
+        choices: [
+            krypta.core.ChoiceView {
+                index: 0, text: "Przysięgam. Nie podejdziemy do muru.", locked: ""
+                stakes: [krypta.core.StakeView { hero: "bran", value: "przysięga" }], previews: []
+            },
+            krypta.core.ChoiceView {
+                index: 1, text: "Przysięgam. (Kłamiesz.)", locked: ""
+                stakes: [krypta.core.StakeView { hero: "bran", value: "przysięga" }, krypta.core.StakeView { hero: "ilsa", value: "prawda" }]
+                previews: [
+                    krypta.core.Preview {
+                        who: "ilsa", chance: 55, spark_chance: 80, cost_chance: 25, spark_cost_chance: 15, need: 10
+                        modifiers: [modifier("Bran nie pomaga: Ilsa skłamała pod przysięgą.", 0)], warnings: ["Z kosztem: Odźwierny zapamięta twarz."]
+                    },
+                    krypta.core.Preview { who: "mira", chance: 45, spark_chance: 70, cost_chance: 25, spark_cost_chance: 19, need: 12, modifiers: [] },
+                ]
+            },
+            krypta.core.ChoiceView { index: 2, text: "Nie przysięgam niczego. Odsuń się.", locked: "", stakes: [krypta.core.StakeView { hero: "mira", value: "wolność" }], previews: [] },
+            krypta.core.ChoiceView { index: 3, text: "Pokaż mu kronikę.", locked: "Nie macie kroniki.", stakes: [], previews: [] },
+        ]
+    })
+    base(move v, [], "bran")
+}
+
+priv fn chapel_deeds(hero: str, topic: str) -> krypta.core.Legal {
+    let options: Vec<krypta.core.Talent> = if hero == "bran" { [.Hold, .Command] } else if hero == "ilsa" { [.Sculpt, .Snuffer] } else { [.Ambush, .LightFeet] }
+    krypta.core.Legal {
+        unit: hero.clone(), moves: [], aims: []
+        deeds: [
+            deed(.Talk { unit: hero.clone(), to: hero.clone() }, "Porozmawiaj: $topic"),
+            deed(.Learn { hero: hero.clone(), talent: options[0] }, "Wybierz"),
+            deed(.Learn { hero: hero.clone(), talent: options[1] }, "Wybierz"),
+            deed(.Rest { long: true }, "Nocleg"),
+            deed(.Use { unit: hero.clone(), thing: "schody", verb: .Go }, "Zejdź niżej"),
+        ]
+    }
+}
+
+pub fn stops() -> Vec<krypta.hud.Stop> {
+    [
+        krypta.hud.Stop { place: "kaplica", name: "Kaplica", known: "bezpiecznie · pusty ołtarz", depth: 0, here: true },
+        krypta.hud.Stop {
+            place: "kruchta", name: "Kruchta", known: "ciemno · dwóch strażników śpi", depth: 1
+            go: .Some(.Use { unit: "bran", thing: "schody", verb: .Go })
+        },
+        krypta.hud.Stop { place: "sala", name: "Sala stróżów", known: "łucznik za skrzyniami", depth: 2, why: "Najpierw przejdźcie kruchtę." },
+        krypta.hud.Stop { place: "skryptorium", name: "Skryptorium", depth: 3 },
+        krypta.hud.Stop { place: "ossuarium", name: "Ossuarium", depth: 3 },
+        krypta.hud.Stop { place: "mur", name: "Mur", depth: 4, one_way: true },
+    ]
+}
+
+/// Kaplica: troje przy świecy, nocleg i droga w dół.
+pub fn chapel() -> krypta.hud.Frame {
+    let hurt = bran()
+    hurt.wounds = 1
+    hurt.max_hp = 25
+    let v = view(.Explore, [move hurt, ilsa(), mira()])
+    v.place = "kaplica"
+    v.place_name = "Kaplica"
+    v.safe = true
+    v.dark = false
+    v.level = 2
+    v.things = [thing("schody", .Stairs, "Schody w dół", 4, 10)]
+    v.goals = [krypta.core.GoalView { id: "prawda", text: "Dowiedz się, kto puka zza muru", done: false }]
+    let f = base(move v, [chapel_deeds("bran", "o bramie"), chapel_deeds("ilsa", "o kronice"), chapel_deeds("mira", "o gromnicy")], "bran")
+    f.stops = stops()
+    f.spots = []
+    f.desk.tip = .Teach { hint: .Chapel }
+    f
+}
+
+/// Zakończenie „Imiona” z epilogiem z faktów.
+pub fn ending() -> krypta.hud.Frame {
+    let v = view(.Over, [bran(), ilsa(), mira()])
+    v.ending = .Some(krypta.core.EndingView {
+        id: "imiona", title: "Imiona"
+        lines: [
+            krypta.core.EpilogueLine { hero: "ilsa", text: "Ilsa przeczytała wszystkie imiona. Strażnicy sami rozebrali mur." },
+            krypta.core.EpilogueLine { hero: "bran", text: "Bran oddał klucz od bramy i pierwszy raz spał do rana." },
+            krypta.core.EpilogueLine { hero: "mira", text: "Mira zostawiła niedopałek na ołtarzu i wyszła przed świtem." },
+            krypta.core.EpilogueLine { hero: "", text: "Wójt Sobek do dziś nie wchodzi do kaplicy." },
+        ]
+    })
+    let f = base(move v, [], "bran")
+    f.spots = []
+    f
+}
+
+/// Ekran początku, zanim powstanie gra.
+pub fn start(saved: bool) -> krypta.hud.Frame {
+    krypta.hud.Frame {
+        desk: krypta.desk.Desk { screen: .Start { saved } }
+        library: [
+            krypta.core.ScenarioInfo { id: "ostatnia-warta", title: "Ostatnia warta", intro: "Trzy noce temu zgasła gromnica. Spod posadzki słychać kroki." },
+            krypta.core.ScenarioInfo { id: "krypta-strozow", title: "Krypta stróżów", intro: "Pokonaj wszystkich stróżów." },
+            krypta.core.ScenarioInfo { id: "relikwia-kaplicy", title: "Relikwia pod ołtarzem", intro: "Wynieś relikwię, zanim obudzi się kapitan." },
+        ]
+    }
+}

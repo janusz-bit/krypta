@@ -1,0 +1,118 @@
+/// Słowa, które hud dokłada sam. Brzmienie z `docs/interfejs.md`.
+namespace krypta.hud
+
+/// Zdanie o SRD ma narzucone brzmienie, dlatego zostaje po angielsku.
+pub const SRD: str = "This work includes material from the System Reference Document 5.2.1 (“SRD 5.2.1”) by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode."
+
+pub const LOST: str = "Utracono połączenie. Łączę ponownie…"
+
+pub fn hint_text(hint: krypta.desk.Hint, pointer: krypta.desk.Pointer) -> str {
+    let text = match hint {
+        .Walk => "Kliknij posadzkę, żeby iść."
+        .Gate => "Kliknij kratę. Najpierw szansa, potem rzut."
+        .Retry => "Kliknij wnękę, żeby spróbował ktoś inny."
+        .Dark => "W ciemności trudniej trafić i łatwiej się ukryć."
+        .Noise => "Krąg pokazuje, dokąd was słychać."
+        .Turn => "Płomień wskazuje, czyja tura."
+        .Candle => "Świeca to ruch. Każde pole ją skraca."
+        .Fire => "Drewno i oliwa zajmą się od ognia."
+        .Stake => "Wnęka pod odpowiedzią: ta osoba ma w tym swoją sprawę."
+        .Spark => "Iskra: dwa rzuty, liczy się lepszy."
+        .Flank => "Dwoje przy jednym wrogu trafia łatwiej."
+        .Chapel => "W kaplicy nic wam nie grozi."
+    }
+    if pointer == .Touch { text.replace("Kliknij", "Dotknij") } else { text }
+}
+
+/// Czasownik na przycisku.
+pub fn verb_name(verb: krypta.core.Verb) -> str {
+    match verb {
+        .Open => "Otwórz", .Close => "Zamknij", .Unlock => "Otwórz zamek", .Bash => "Wyważ", .Light => "Zapal", .Snuff => "Zgaś"
+        .Push => "Przepchnij", .Search => "Przeszukaj", .Read => "Przeczytaj", .Pull => "Pociągnij", .Go => "Przejdź"
+    }
+}
+
+/// Czasownik w tytule karty próby: „Mira otwiera zamek”.
+pub fn verb_does(verb: krypta.core.Verb) -> str {
+    match verb {
+        .Open => "otwiera", .Close => "zamyka", .Unlock => "otwiera zamek", .Bash => "wyważa", .Light => "zapala", .Snuff => "gasi"
+        .Push => "przepycha", .Search => "przeszukuje", .Read => "czyta", .Pull => "ciągnie", .Go => "przechodzi"
+    }
+}
+
+/// Stan wroga słowem; walczący i poddany nie mają podpisu.
+pub fn stance_word(stance: krypta.core.Stance) -> str {
+    match stance { .Asleep => "śpi", .Watching => "czuwa", .Wary => "nasłuchuje", .Alert => "", .Yielded => "" }
+}
+
+/// Nazwa ikony stanu: zamknięte oko, otwarte oko, ucho.
+pub fn stance_icon(stance: krypta.core.Stance) -> str {
+    match stance { .Asleep => "asleep", .Watching => "watching", .Wary => "wary", .Alert => "", .Yielded => "" }
+}
+
+pub fn kind_key(kind: krypta.core.Kind) -> str {
+    match kind {
+        .Fighter => "fighter", .Wizard => "wizard", .Rogue => "rogue", .Villager => "villager", .Skeleton => "skeleton"
+        .SkeletonArcher => "skeleton_archer", .SkeletonMage => "skeleton_mage", .SkeletonCaptain => "skeleton_captain"
+    }
+}
+
+pub fn side_key(side: krypta.core.Side) -> str {
+    match side { .Party => "party", .Foes => "foe", .Others => "other" }
+}
+
+/// Strona słowem, bo sama barwa nie wystarcza.
+pub fn side_word(side: krypta.core.Side) -> str {
+    match side { .Party => "drużyna", .Foes => "wróg", .Others => "postronny" }
+}
+
+pub fn challenge_name(level: krypta.core.Challenge) -> str {
+    match level { .Story => "Opowieść", .Journey => "Wyprawa", .Trial => "Próba" }
+}
+
+pub fn challenge_note(level: krypta.core.Challenge) -> str {
+    match level {
+        .Story => "wrogowie popełniają błędy, dwie iskry więcej"
+        .Journey => ""
+        .Trial => "wrogowie współpracują, nocleg leczy jedną ranę"
+    }
+}
+
+/// Pierwsza litera wielka, także polska: nazwy z katalogu są pisane małą.
+pub fn capital(text: str) -> str {
+    let out = ""
+    let first = true
+    for c in text.chars() {
+        let up: u32 = c
+        let polish = c == 0x105 || c == 0x107 || c == 0x119 || c == 0x142 || c == 0x144 || c == 0x15b || c == 0x17a || c == 0x17c
+        if first && c >= 'a' && c <= 'z' { up = c - 32 }
+        if first && c == 0xf3 { up = 0xd3 }
+        if first && polish { up = c - 1 }
+        out.push_scalar(up)
+        first = false
+    }
+    out
+}
+
+/// Pierwsza litera imienia: stoi we wnęce, gdy portretu jeszcze nie ma.
+pub fn initial(name: str) -> str {
+    let out = ""
+    for c in capital(name).chars() {
+        out.push_scalar(c)
+        break
+    }
+    out
+}
+
+/// „1 pole”, „3 pola”, „6 pól”.
+pub fn fields(n: i32) -> str {
+    let unit = if n == 1 { "pole" }
+        else if n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) { "pola" }
+        else { "pól" }
+    "$n $unit"
+}
+
+/// Liczba ze znakiem, z prawdziwym minusem.
+pub fn signed(n: i32) -> str {
+    if n < 0 { "−${-n}" } else { "+$n" }
+}
