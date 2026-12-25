@@ -270,7 +270,11 @@ pub fn walk(w: World, mut p: Play, unit: u64, tiles: Vec<Pos>, loud: i32, led: b
         if gone(p.state, unit, place) || p.travelled(start) { break }
         // Krok, który zaczął rozmowę albo walkę, nie zużywa już chwili.
         let still = p.state.talk is .Some(_) || p.state.units.any({ u => u.fighting() })
-        if !fight && party && !led && !still && p.state.units[unit].walked % STEPS_PER_MOMENT == 0 { moment_passes(w, mut p) }
+        if !fight && party && !led && !still && p.state.units[unit].walked % STEPS_PER_MOMENT == 0 {
+            moment_passes(w, mut p)
+            // Ta chwila już minęła, więc cofnięcie z cudzego pola nie może oddać kroku, który ją odmierzył.
+            strode = p.state.units[unit].walked
+        }
         if gone(p.state, unit, place) || p.travelled(start) { break }
         let free = alone(p.state, unit)
         if free {
@@ -359,15 +363,17 @@ priv fn alone(s: State, unit: u64) -> bool {
 priv fn provoke(w: World, mut p: Play, unit: u64, from: Pos, to: Pos) -> bool {
     let all = Vec.filled(p.state.units.len(), true)
     let place = p.state.place
+    let since = p.log.len()
     for foe in reactors(p.state, unit, all) {
-        if gone(p.state, unit, place) || p.state.talk is .Some(_) { return false }
+        // Po upadku scena mogła przenieść idącego, także na inne wejście tego samego miejsca.
+        if gone(p.state, unit, place) || p.travelled(since) || p.state.talk is .Some(_) { return false }
         let u = p.state.units[foe]
         if u.at.dist(from) != 1 || u.at.dist(to) <= 1 { continue }
         let holds = u.knows(.Hold)
         for attack in u.kind.stats().attacks {
             if attack.ranged { continue }
             p.state.units[foe].reaction = false
-            if strike(w, mut p, foe, unit, attack, .Reaction) && holds && !gone(p.state, unit, place) {
+            if strike(w, mut p, foe, unit, attack, .Reaction) && holds && !gone(p.state, unit, place) && !p.travelled(since) {
                 hold(mut p, unit)
                 return true
             }
@@ -391,7 +397,8 @@ pub fn enter_zones(w: World, mut p: Play, unit: u64, from: Pos) {
     if p.state.units[unit].side != .Party { return }
     let place = p.state.place
     let to = p.state.units[unit].at
+    let since = p.log.len()
     for zone in w.scenario.places[place].zones {
-        if zone.contains(to) && !zone.contains(from) && !gone(p.state, unit, place) { trigger(w, mut p, .Zone(zone.id.clone())) }
+        if zone.contains(to) && !zone.contains(from) && !gone(p.state, unit, place) && !p.travelled(since) { trigger(w, mut p, .Zone(zone.id.clone())) }
     }
 }

@@ -362,7 +362,6 @@ priv fn push(w: World, mut p: Play, target: u64, room: Option<Pos>) {
         if p.moved_on(place, since) { return }
         look(w, mut p)
         enter_zones(w, mut p, target, from)
-        if p.moved_on(place, since) { return }
     } else {
         p.state.units[target].reaction = false
     }
