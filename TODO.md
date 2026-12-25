@@ -15,17 +15,9 @@ Dokumenty z `docs/` są specyfikacją: pozycja mówi, co i w jakim zakresie, a s
 
 ## Backlog
 
-- **Stół gracza: wejście, karta próby i wskazówki** *(orkiestrator, 2026-12-25)*
-  - **Scope:** `desk/`, testy obok; w `hud/` tylko przejście `Frame` na pola, które doszły w rdzeniu.
-  - **Requires:** –
-  - **Problem:** nie ma logiki między kliknięciem a komendą. Typy stanu (`desk/state.blood`) i HTML są gotowe.
-  - **Done when:** maszyna stanów z `docs/interfejs.md` 3, 4, 7 i 8: mysz, dotyk na dwa dotknięcia, klawiatura z kursorem pola, prowadzący, razem i osobno, podejdź i zrób (P8), iskra, powody, wskazówki pierwszych dziesięciu minut, ustawienia, czekanie na agenta. Błędy 15, 17, 18, 22 i 23 z `docs/parytet.md` są niemożliwe. `hud.Frame` bierze z rdzenia mapę zejścia, palność rzeczy, kto usłyszy krok i cenę czynności, a jego własne pola na to znikają.
-  - **Tests:** ciągi wejścia → komenda i stan karty dla każdego trybu; ruch agenta w trakcie celowania; zerwane połączenie z komendą w drodze; cała walka klawiaturą.
-  - **Model:** `claudeAgent/claude-sonnet-5-6` (high); recenzja `antigravity/gemini-4-neon` (high).
-
 - **Klient WASM: odtwarzanie zdarzeń, połączenie i gra lokalna** *(orkiestrator, 2026-12-25)*
   - **Scope:** `client/`, `web/host.js`, `web/index.html`, `build-gry.sh`, `testy/`, wpis w `workspace.blood`.
-  - **Requires:** Stół gracza: wejście, karta próby i wskazówki
+  - **Requires:** –
   - **Problem:** części nie tworzą jeszcze gry.
   - **Done when:** `./build-gry.sh` składa `dist/`, które działa z serwerem i bez niego, w podkatalogu i po odświeżeniu (zapis lokalny). Eksporty `app_*` są takie jak w `stage/preview/app.blood`. Napisy nad figurkami idą za sceną i nie nachodzą na siebie, na pasek ani na wskazówkę. P15, P16, P20 i P22 spełnione, budżety z `docs/architektura.md` dotrzymane.
   - **Tests:** zgodność skrótu natywnie i w WASM na 50 nagranych rozgrywkach; Chromium bez okna wczytuje grę, wygrywa krótką misję, przeżywa zerwanie połączenia i restart serwera, nie ma błędów w konsoli; zrzuty przy czterech szerokościach. Testy działają w CI.
