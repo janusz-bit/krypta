@@ -31,10 +31,12 @@ Każdy katalog to osobny pakiet Blood z własnym `package.blood` i osobny zakres
 | `sound/` | `krypta.sound` | synteza efektów i tła w 48 kHz (bez plików i bez zdarzeń gry); klient liczy je w Web Workerze z drugą instancją modułu | `audio` | `Fs` (wymóg `audio`) |
 | `sound/preview/` | `krypta.sound.preview` | zapisuje wszystkie efekty i pętle jako WAV i stronę do odsłuchu | `sound`, `audio` | pliki |
 | `client/` | `krypta.client` | moduł WASM: łączy powyższe, odtwarza zdarzenia, łączy się z serwerem albo gra lokalnie | wszystkie | brak, `ffi` |
+| `editor/` | `krypta.editor` | szkic, adresy, zmiany i historia ([edytor.md](edytor.md)); bez plików, sieci i zegara *(w budowie)* | `core` | brak |
 | `server/` | `krypta.server` | wspólny stół na `127.0.0.1`: strona, wypychanie zmian, MCP | `core`, `http`, `mcp` | sieć, pliki, zegar |
 | `tools/` | `krypta.tools` | przygotowanie modeli z KayKit, kontrola i wyważanie scenariuszy z wiersza poleceń | `core`, `models`, `image` | pliki |
 | `web/` | – | `index.html`, `style.css`, `host.js` | – | – |
 | `scenarios/` | `krypta.scenarios` | scenariusze JSON w nowym formacie i testy, które je rozgrywają | `core` | brak |
+| `poligon/` | `krypta.poligon` | scenariusz z każdą funkcją silnika i nagrane przejścia ([testy.md](testy.md)) *(w budowie)* | `core` | pliki (w testach) |
 
 **JavaScript** istnieje tylko w `web/host.js` i robi to, czego WASM nie umie: wczytuje moduł z postępem, wykonuje wywołania WebGL2, łata DOM gotowym HTML-em z `hud`, przekazuje wejście, gra próbki, zapisuje w `localStorage`, otwiera połączenie. Bez zasad gry, tekstów dla gracza i bibliotek. Cel: poniżej 500 wierszy.
 
@@ -137,9 +139,12 @@ Typy wiadomości: `core/protocol.blood`. Wzorce do przeniesienia, sprawdzone na 
 
 ## Testy
 
+Zasady, poziomy i to, co musi być sprawdzone w każdym pakiecie, są w [testy.md](testy.md). Narzędzia:
+
 - **Rdzeń:** zachowanie przez `Game.apply`, własności na losowych wejściach (`seed`, `std.Tape`), symulacje.
 - **Zgodność:** ta sama lista komend w natywnym programie i w WASM daje ten sam skrót.
 - **Obraz i pasek:** zapis wywołań GPU, HTML z widoku, zrzuty w Chromium.
 - **Serwer:** prawdziwy reaktor `pkg/http` z siecią, dyskiem i zegarem w pamięci, a na prawdziwym gnieździe `node testy/mcp.mjs`.
 - **Scenariusz:** `blood run --release krypta.tools.scenario.main -- PLIK [--gry N] [--ziarno N] [--wyzwanie story|journey|trial]` drukuje uwagi i raport, a z `--zagraj ZIARNO` przebieg jednej gry. Kod wyjścia 1 to błędy, 2 gry, które utknęły albo się zapętliły.
 - **Całość:** Chromium bez okna przechodzi pierwszą scenę na zbudowanym `dist/`, z serwerem i bez.
+- **Dokumenty:** `node testy/dokumenty.mjs` pilnuje odnośników, umiejętności i pól w `TODO.md`.

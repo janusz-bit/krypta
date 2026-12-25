@@ -209,7 +209,8 @@ priv fn wins(mut g: krypta.core.Game) -> Vec<krypta.core.Record> needs { std.tes
             let command = krypta.core.party_command(g.world, g.state, mut mind)
             log.append_move(try { g.apply(command)? } catch { krypta.core.Refusal { .. } => [] })
         }
-        if g.state.place == place && log.any({ r => r.event is .BattleWon }) { return log }
+        // Cel spełniony ostatnim ciosem kończy opowieść, zanim padnie „Koniec walki”.
+        if g.state.place == place && (g.state.ending == "victory" || log.any({ r => r.event is .BattleWon })) { return log }
         g.state = move keep
     }
     std.test.fail_msg("Tej walki nikt nie wygrywa.")
