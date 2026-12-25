@@ -219,6 +219,23 @@ test "w walce każda czynność to jeden wiersz z szansą i gotową komendą" {
     for json in foes { assert_works(mut g, json) }
 }
 
+test "czar w opisie omija swoich, a czego nie zrobi jeden, a zrobi drugi, nie jest niedostępne" {
+    let g = duel(hall(OPEN, at(2, 3), [hero("ilsa", .Wizard), hero("bran", .Fighter)], [foe("kosc", .Skeleton, 9, 3, .Alert)]), "ilsa")
+    g.state.units[1].at = at(8, 3)
+    assert row_with(g.describe(.Party), "- Roztrzaskanie").contains("(obejmie: kosc)")
+    let (calm, _) = fresh(hall(CELLAR, at(2, 5), bran_and_ilsa(), []), Setup { seed: 1 })
+    let text = calm.describe(.Party)
+    // Bran nie ma pochodni, ale Ilsa podpali skrzynie i bez niej.
+    assert text.contains("- Podpal: Skrzynie") && !row_with("$text\nNiedostępne", "Niedostępne").contains("Skrzynie")
+}
+
+test "mistrz gry widzi fakty" {
+    let sc = cellar()
+    sc.scenes = [Scene { id: "s", on: .Start, effects: [.Set { fact: "klucz", value: 2 }, .Set { fact: "zero", value: 0 }] }]
+    let (g, _) = fresh(sc, Setup { seed: 1 })
+    assert row_with(g.describe(.Director), "Fakty") == "Fakty: klucz=2." && !g.describe(.Party).contains("klucz=")
+}
+
 test "Zimny krąg w opisie obejmuje tych, na których naprawdę spadnie" {
     let sc = hall(OPEN, at(4, 4), [hero("bran", .Fighter), hero("ilsa", .Wizard), hero("mira", .Rogue)], [foe("mag", .SkeletonMage, 9, 4, .Alert)])
     let g = duel(sc, "bran")

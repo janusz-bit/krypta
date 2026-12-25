@@ -822,3 +822,56 @@ test "nieznana nazwa wraca w uwadze skrócona i w jednym wierszu" {
     let notes = review(s)
     assert notes.len() == 3 && notes.all { n => n.len() < 400 && !n.contains("\n") }
 }
+
+test "skosem przy murze się nie przejdzie, choćby drugi róg zajmowała rzecz" {
+    for (wall, altar) in [(at(5, 4), at(4, 5)), (at(4, 5), at(5, 4))] {
+        let s = chapter()
+        // Izby stykają się rogiem [4, 4] – [5, 5]: jeden róg to mur, a w drugim stoi ołtarz.
+        s.places[0].map = "############\n#....#######\n#....#######\n#....#######\n#....#######\n#####......#\n#####......#\n############".lines()
+        let row = s.places[0].map[altar.y.to_u64()].clone()
+        s.places[0].map[altar.y.to_u64()] = "${row[0..altar.x.to_u64()]}.${row[altar.x.to_u64() + 1..row.len()]}"
+        s.places[0].units = []
+        s.scenes.drop_front(1)
+        s.places[0].props[1].at = at(4, 1)
+        s.places[0].zones = []
+        s.places[0].props.push(PropSpec { id: "oltarz", kind: .Altar, at: altar })
+        assert s.places[0].map[wall.y.to_u64()].byte(wall.x.to_u64()) == '#' && !playable(s)
+    }
+}
+
+test "z węzła, w którym każda odpowiedź ma warunek, idzie się też przez next" {
+    spoiled([]) { mut s =>
+        s.scenes[0].nodes[0].choices = [Choice { text: "Mamy list.", needs: [.Fact { id: "list" }], then: Outcome {} }]
+        s.scenes[0].nodes[0].next = "odpowiedz"
+    }
+}
+
+test "fakt rośnie skutkami add: raz albo bez końca" {
+    spoiled([]) { mut s =>
+        s.scenes[2].effects.push(.Add { fact: "noce" })
+        s.scenes[1].needs = [.Fact { id: "noce", at_least: .Some(3) }]
+    }
+    spoiled(["Uwaga: Scena `noc` nigdy nie ruszy: warunek `{\"type\":\"fact\",\"id\":\"list\",\"at_least\":2}` nie może zajść.", "Uwaga: Scena `puscil` nigdy nie ruszy: zegar `mur` dojdzie najwyżej do 0 z 3.", "Uwaga: Zakończenie `koniec`: nie prowadzi do niego żadna scena, która może ruszyć. Dodaj skutek `finish`."]) { mut s =>
+        s.scenes[1].effects = [.Add { fact: "list" }]
+        s.scenes[2].needs = [.Fact { id: "list", at_least: .Some(2) }]
+    }
+}
+
+test "węzeł, który sam kończy opowieść, jest wyjściem z rozmowy" {
+    spoiled([]) { mut s =>
+        s.scenes[0].nodes[1].effects = [.Finish("dobry")]
+        s.scenes[0].nodes[1].next = "odpowiedz"
+    }
+}
+
+test "rozmowa, która przenosi drużynę, może mieć dalej skutki w nowym miejscu" {
+    spoiled([]) { mut s =>
+        s.places[1].map = floor(20, 20)
+        s.scenes[0].nodes[0].choices[1].then = Outcome { effects: [.Travel { place: "krypta" }], next: "odpowiedz" }
+        s.scenes[0].nodes[1].effects = [.Ignite(at(15, 15))]
+    }
+}
+
+test "rozmowa przy schodach, która sama zabiera drużynę, niczego nie zamyka" {
+    spoiled([]) { mut s => s.scenes.push(Scene { id: "prog", on: .Use("w-dol"), again: true, nodes: [Node { id: "n", say: [], effects: [.Travel { place: "krypta" }] }] }) }
+}

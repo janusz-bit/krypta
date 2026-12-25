@@ -151,6 +151,9 @@ test "starcie liczy się jako wygrana, odwrót, klęska albo zgubiony trop" {
         ([.Downed("bran"), .Downed("ilsa"), .Raised { unit: "bran", by: "" }, .Travelled("krypta")], "sala 1: 0 0 1 0, rundy 2, PW 0")
         ([.Vanished("bran"), .Downed("ilsa"), .Travelled("krypta")], "sala 1: 0 0 1 0, rundy 2, PW 0")
         ([.Downed("bran"), .Downed("ilsa"), .Finished(DEFEAT)], "sala 1: 0 0 1 0, rundy 2, PW 0")
+        ([.Left("ilsa"), .Downed("bran"), .Travelled("krypta")], "sala 1: 0 0 1 0, rundy 2, PW 0")
+        ([.Left("ilsa"), .Joined("ilsa"), .Downed("bran"), .Travelled("krypta")], "sala 1: 0 1 0 0, rundy 2, PW 0")
+        ([.Vanished("ilsa"), .Spotted { unit: "ilsa", kind: .Wizard, side: .Party, name: "Ilsa", at: at(1, 1), hp: 5 }, .Downed("bran"), .Travelled("krypta")], "sala 1: 0 1 0 0, rundy 2, PW 0")
         ([.Finished("dobry")], "sala 1: 1 0 0 0, rundy 2, PW 50")
     ]
     for way in ways {
@@ -261,4 +264,16 @@ test "raport liczy węzły, do których rozmowa weszła, i odpowiedzi, które na
     // Po końcu opowieści nie ma następnego węzła.
     let over = parley([Choice { text: "Dość.", then: Outcome { effects: [.Finish("koniec")], next: "zly" } }], "")
     assert [n.seen for n in over.nodes] == [3, 0, 0]
+}
+
+test "bohater, który pada i wstaje bez końca, nie jest postępem" {
+    let (g, _) = fresh(sound(), Setup { seed: 1 })
+    let s = g.state.clone()
+    s.units[0].hp = 1
+    s.units[0].wounds = 3
+    let three = digest(s)
+    s.units[0].wounds = 4
+    let four = digest(s)
+    s.units[0].wounds = 9
+    assert three != four && digest(s) == four
 }
