@@ -148,6 +148,29 @@ test "istot więcej niż liter: po literach idą cyfry, a potem pary, i żadna n
     assert text.contains("@1 w35 (`w35`") && text.contains("@5 w39 (`w39`")
 }
 
+/// Ten sam opis dostaje drużyna, gdy na polu [5, 3] jest nieodkryta rzecz, i gdy jest tam ściana.
+test "nieodkryta rzecz, która zajmuje pole, wygląda jak ściana, a po odkryciu jak ona sama" {
+    let map = "############\n#....#.....#\n#....#.....#\n#..........#\n#....#.....#\n#....#.....#\n#....#.....#\n############"
+    for kind in [PropKind.Door, .Chest, .Crates] {
+        let sc = hall(map, at(3, 3), bran_and_ilsa(), [])
+        sc.places[0].props = [PropSpec { id: "sekret", kind, name: "Sekret", at: at(5, 3), hidden: 25 }]
+        let walled = sc.clone()
+        walled.places[0].props = []
+        walled.places[0].map[3] = "#....#.....#"
+        let (g, _) = fresh(sc, Setup { seed: 1 })
+        let (plain, _) = fresh(walled, Setup { seed: 1 })
+        // Skrzynia nie zasłania widoku, więc zdradza to, co za nią, ale nie siebie.
+        if kind == .Door { assert g.describe(.Party) == plain.describe(.Party) }
+        assert row_with(g.describe(.Party), " 3 #").starts_with(" 3 #..AB#") && !g.describe(.Party).contains("Sekret")
+        assert g.looks(at(5, 3), .Party) == .Wall && g.looks(at(5, 3), .Director) == .Floor && g.looks(at(4, 3), .Party) == .Floor
+        assert g.describe(.Director).contains("`sekret` [5, 3]")
+        let _ = run(mut g, .Direct([.Reveal("sekret")]))
+        let sign = match kind { .Door => "+", .Chest => "$$", _ => "o" }
+        assert row_with(g.describe(.Party), " 3 #").starts_with(" 3 #..AB$sign") && g.describe(.Party).contains("`sekret` [5, 3]")
+        assert g.looks(at(5, 3), .Party) == .Floor
+    }
+}
+
 // --- Rozmowa ----------------------------------------------------------------------
 
 test "rozmowa pokazuje kwestie, numery, stawki, szanse i powody, a komendy ma tylko dla dostępnych" {

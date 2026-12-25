@@ -35,6 +35,7 @@ Drużyna to tylko bohaterowie scenariusza. Istota z listy miejsca albo ze skutku
 - Kto zauważy drużynę, podnosi alarm: wrogowie do 5 pól w jego linii wzroku też ruszają do walki, śpiący również. Alarm przechodzi dalej łańcuchem. Podnosi go w tej jednej chwili każdy, kto zaczyna walczyć: zauważył, oberwał albo został poderwany przez scenę.
 - Zauważenie przez drużynę nowej wrogiej istoty przerywa ruch na pierwszym polu, na którym można stanąć. Nowa to także ta, która wyszła zza rogu ponownie. Tak samo przerywa ruch początek walki, a rozmowa zatrzymuje go od razu, choćby na cudzym polu. Niewykorzystany ruch zostaje.
 - Rzeczy z `hidden` odsłaniają się same, gdy przytomny bohater widzi ich pole (w świetle albo do 2 pól), najdalej z 5 pól, i `10 + czujność ≥ hidden`. Ukryte drzwi, które ktoś otworzył, odkrywa każdy, kto zobaczy przejście.
+- Nieodkryta rzecz, która zajmuje pole, wygląda dla drużyny jak ściana: na mapie, w opisie i na planszy. Mistrz gry widzi prawdę.
 
 ## 3. Hałas
 

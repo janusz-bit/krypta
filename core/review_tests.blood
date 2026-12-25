@@ -203,6 +203,14 @@ test "zamek, skrzynie i ukryte schody nie są przeszkodą nie do przejścia" {
     s.places[0].props.push(PropSpec { id: "krata", kind: .Door, at: at(6, 3), lock: 30 })
     s.places[0].props[0].hidden = 12
     assert review(s) == []
+    // Izby, które stykają się tylko rogiem, nie są połączone.
+    let corner = chapter()
+    corner.places[0].map = "############\n#....#######\n#....#######\n#....#######\n#....#######\n#####......#\n#####......#\n############".lines()
+    corner.places[0].units = []
+    corner.scenes.drop_front(1)
+    corner.places[0].props[1].at = at(4, 1)
+    corner.places[0].zones = []
+    assert review(corner)[0] == "Uwaga: Miejsce `sala`: na pola [5-10, 5] [5-10, 6] nie da się wejść. Zrób przejście albo zamień na ściany."
     // Za wysoki próg zamyka drogę, a skutek `reveal` ją otwiera.
     s.places[0].props[0].hidden = 20
     assert !playable(s)

@@ -54,7 +54,7 @@ Typy są gotowe i stanowią kontrakt: `content`, `command`, `state`, `view`, `ta
 | `camp` | postój, nocleg, talenty, klęska | `rest`, `learn`, `defeat` |
 | `director` | skutki mistrza gry i ich granice | `direct` |
 | `bot` | wrogowie i drużyna w symulacji | `foe_action(w, s, unit)`, `Mind.new(w, seed)`, `party_command(w, s, mut mind)` |
-| `legal`, `sheet` | czynności z rachunkiem, widok | `Game.legal(g, unit)`, `Game.path(g, unit, to)`, `Game.view(g, perspective)` |
+| `legal`, `sheet` | czynności z rachunkiem, widok | `Game.legal(g, unit)`, `Game.path(g, unit, to)`, `Game.view(g, perspective)`, `Game.looks(g, at, perspective)`: jak wygląda pole |
 | `text` | opis dla agentów i dziennik | `Game.describe(g, perspective)`, `summarize(records)` |
 | `review` | granice i nazwy w scenariuszu | `review(scenario) -> Vec<str>`, `playable(scenario)`, `only_notes(notes)` |
 | `outlook` | co jest osiągalne, zapętlenia, koniec opowieści; woła je `review` | `survey` |

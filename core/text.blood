@@ -112,7 +112,7 @@ priv fn Game.chart(g: Game, v: View, marks: Vec<Mark>, perspective: Perspective)
     let legend: Vec<str> = []
     for i in 0..grid.len() {
         let hidden = perspective == .Party && fog[i] == .Unknown
-        cells.push(if hidden { "?" } else { match grid.tile(grid.pos(i)) { .Wall => "#", .Floor => ".", .Rubble => "~" } })
+        cells.push(if hidden { "?" } else { match g.looks(grid.pos(i), perspective) { .Wall => "#", .Floor => ".", .Rubble => "~" } })
     }
     for sign in [("#", "ściana"), (".", "podłoga"), ("~", "gruz (koszt 2)"), ("?", "nieznane")] { if cells.contains(sign.0) { legend.push("${sign.0} ${sign.1}") } }
     for t in v.things {
@@ -311,7 +311,7 @@ priv fn Game.options(g: Game, v: View, perspective: Perspective, mut page: Page)
     }
     let offers: Vec<Offer> = []
     let blocked: Vec<(str, str)> = []
-    for id in actors { g.offer(v, id, mut offers, mut blocked) }
+    for id in actors { g.offer(v, perspective, id, mut offers, mut blocked) }
     // Czego nie zrobi jeden, a zrobi drugi, to nie jest niedostępne.
     blocked.retain { b => !offers.any { o => o.row.starts_with("- ${b.1}") } }
     // Koniec tury zaraz po ruchu, żeby długa lista celów nigdy go nie ucięła.
@@ -333,8 +333,10 @@ priv fn actors_of(v: View, perspective: Perspective) -> Vec<str> {
 }
 
 /// Dopisuje czynności istoty. Tę samą czynność różnych bohaterów reprezentuje ten, komu pójdzie najlepiej.
-priv fn Game.offer(g: Game, v: View, id: str, mut offers: Vec<Offer>, mut blocked: Vec<(str, str)>) {
+priv fn Game.offer(g: Game, v: View, perspective: Perspective, id: str, mut offers: Vec<Offer>, mut blocked: Vec<(str, str)>) {
     let legal = g.legal(id)
+    // Podpowiedź czaru i kamyka zna nieodkryte rzeczy, a dla drużyny jest tam ściana.
+    let aims = [at for at in legal.aims if g.looks(at, perspective) != .Wall]
     let me = v.units[v.units.find_index({ u => u.id == id }) ?? 0]
     let together = v.mode == .Explore && v.units.count({ u => u.side == .Party && u.hp > 0 }) > 1
     if !legal.moves.is_empty() {
@@ -361,12 +363,12 @@ priv fn Game.offer(g: Game, v: View, id: str, mut offers: Vec<Offer>, mut blocke
         let score: i32 = 0
         match d.action {
             .Cast { .. } => {
-                let .Some(at) = best_aim(g, v, me, legal.aims) else { continue }
+                let .Some(at) = best_aim(g, v, me, aims) else { continue }
                 action = .Cast { unit: id.clone(), at }
-                words.push(" na ${at.label()} (${caught_words(g, v, at)}); inne pola: ${spans(legal.aims)}")
+                words.push(" na ${at.label()} (${caught_words(g, v, at)}); inne pola: ${spans(aims)}")
             }
             .Throw { .. } => {
-                let spots = [at for at in g.throws(id) if at != me.at]
+                let spots = [at for at in g.throws(id) if at != me.at && g.looks(at, perspective) != .Wall]
                 if spots.is_empty() { continue }
                 action = .Throw { unit: id.clone(), at: spots[spots.len() - 1] }
                 words.push(": hałas 5 na wybranym polu, do 8 pól w linii wzroku")

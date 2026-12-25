@@ -71,6 +71,7 @@ test "bot nie zmienia zdania, gdy zmienia się coś, czego drużyna nie widział
             if !t.play.state.ending.is_empty() { break }
             let other = disguised(t.world, t.play.state)
             if other != t.play.state { changed += 1 }
+            assert lore_of(t.world, other) == lore_of(t.world, t.play.state)
             let world = rebuilt(t.world, t.play.state)
             let mind = t.mind.clone()
             let twin = t.mind.clone()

@@ -193,14 +193,15 @@ test "save_mission odmawia, gdy żadna próbna gra się nie udała, a uwagi nie 
     provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
         let lab = Lab.open()?
         defer lab.close()
-        // Strefa na jednym polu, a drużyna liczy dwoje: gra nigdy się nie kończy.
-        let tight = mission("ciasna").replace("\"done\": [{\"type\": \"down\", \"unit\": \"straznik\"}]", "\"done\": [{\"type\": \"party_in\", \"zone\": \"kat\"}]")
-            .replace("\"entries\": [", "\"zones\": [{\"id\": \"kat\", \"at\": [8, 6], \"size\": [1, 1]}], \"entries\": [").replace("\n", " ")
-        let saving = lab.send(tool_call(1, "save_mission", "{\"mission\":$tight}"))
+        // Trzej kapitanowie obok samotnej Ilsy: każda gra to szybka klęska.
+        let captain = "\"kind\":\"skeleton_captain\",\"stance\":\"alert\""
+        let doomed = instant("zguba", 1).replace("\"kind\":\"fighter\"", "\"kind\":\"wizard\"").replace("\"done\":[{\"type\":\"at\",\"place\":\"p0\"}]", "\"done\":[{\"type\":\"down\",\"unit\":\"a\"},{\"type\":\"down\",\"unit\":\"b\"},{\"type\":\"down\",\"unit\":\"c\"}]")
+            .replace("\"entries\":", "\"units\":[{\"id\":\"a\",$captain,\"at\":[3,1]},{\"id\":\"b\",$captain,\"at\":[3,3]},{\"id\":\"c\",$captain,\"at\":[1,3]}],\"entries\":")
+        let saving = lab.send(tool_call(1, "save_mission", "{\"mission\":$doomed}"))
         for _ in 0..60 { lab.turn()? }
         let got = told(lab, saving)
-        assert got.failed && got.text.starts_with("Nie zapisano scenariusza.\nUwagi, które nie blokują gry:\n- Uwaga: Cel `droga`") && got.text.contains("utknęło 100% gier")
-        assert slurp("scenarios/ciasna.json") == ""
+        assert got.failed && got.text.starts_with("Nie zapisano scenariusza.\nKontrola: bez uwag.\nDo poprawy: każda gra skończyła się klęską (rozegrane: 200).")
+        assert slurp("scenarios/zguba.json") == ""
         let noted = lab.send(tool_call(2, "save_mission", "{\"mission\":${instant("z-uwaga", 2)}}"))
         for _ in 0..60 { lab.turn()? }
         assert !told(lab, noted).failed && told(lab, noted).text.contains("Uwaga: Miejsce `p1`") && slurp("scenarios/z-uwaga.json") != ""

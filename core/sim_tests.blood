@@ -107,6 +107,20 @@ test "zapętlone sceny trafiają do raportu z ziarnem, także te, które ucisza 
     assert trial_of(chapter(), 3).looped.is_empty()
 }
 
+test "limit kroków kolejki też zostawia ślad, choć skutków było mniej niż tysiąc" {
+    // Dwie pętle na przemian: podróż i zegar. Żadna nie zagnieżdża się, bo w kolejce zawsze czeka druga.
+    let sc = stage([
+        cue("start", [.Tick { clock: "mur", by: 3 }, .Travel { place: "kaplica" }])
+        Scene { id: "tam", on: .Enter("sala"), again: true, effects: [.Travel { place: "kaplica" }] }
+        Scene { id: "nazad", on: .Enter("kaplica"), again: true, effects: [.Travel { place: "sala" }] }
+        Scene { id: "zegar", on: .Clock("mur"), again: true, effects: [.Tick { clock: "mur", by: -1 }, .Tick { clock: "mur" }] }
+    ])
+    let w = World.new(sc)
+    let p = begin(w, Setup { seed: 3 }) catch { Refusal { .. } => { assert false; Play { state: fresh(sc, Setup { seed: 3 }).0.state.clone() } } }
+    let _ = try { perform(w, mut p, .Act(.Move { unit: "bran", to: at(3, 1) }))?; true } catch { Refusal { .. } => { assert false; false } }
+    assert p.looped && p.spent < MAX_SPENT
+}
+
 // --- Zapis starć i rozmów -------------------------------------------------------------
 
 /// Raport z samych zdarzeń: Bran i Ilsa w sali.
