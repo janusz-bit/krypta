@@ -157,10 +157,16 @@ priv fn conjure(mut g: krypta.core.Game, effect: krypta.core.Effect) {
     g.state = move state
 }
 
+/// Strażnicy odstępują, a drzwi między sypialnią a bramą stoją otworem.
+priv fn clears_way(mut g: krypta.core.Game) {
+    conjure(mut g, .StandDown {})
+    conjure(mut g, .Open { prop: "drzwi-sypialni" })
+}
+
 /// Drużyna staje w miejscu, które już zna, a strażnicy odstępują.
 priv fn visit(mut g: krypta.core.Game, place: str, entry: str) -> Vec<str> needs { std.test.Asserts } {
     conjure(mut g, .Travel { place: place.clone(), entry: entry.clone() })
-    conjure(mut g, .StandDown {})
+    clears_way(mut g)
     let here = g.state.place
     g.state.boards[here].explored = Vec.filled(g.state.boards[here].explored.len(), true)
     listen(mut g)

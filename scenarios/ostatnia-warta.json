@@ -96,7 +96,7 @@
         "#######..........#########",
         "#######..........#########",
         "#####..............#######",
-        "#####.#..........#.#######",
+        "#####.#.......####.#######",
         "#####.#########......#####",
         "#.....#########......#...#",
         "#.............o......#...#",
@@ -119,8 +119,8 @@
       ],
       "units": [
         {"id": "lucznik", "kind": "skeleton_archer", "name": "Łucznik", "at": [16, 8], "stance": "watching"},
-        {"id": "wartownik", "kind": "skeleton", "name": "Strażnik przy skrzyniach", "at": [15, 10], "stance": "watching"},
-        {"id": "kucharz", "kind": "skeleton", "name": "Kucharz", "at": [13, 2], "stance": "asleep"},
+        {"id": "wartownik", "kind": "skeleton", "name": "Strażnik przy skrzyniach", "at": [15, 9], "stance": "watching"},
+        {"id": "kucharz", "kind": "skeleton", "name": "Kucharz", "at": [12, 1], "stance": "asleep"},
         {"id": "pacholek", "kind": "skeleton", "name": "Pachołek", "at": [16, 10], "stance": "asleep"},
         {"id": "odzwierny", "kind": "skeleton", "name": "Odźwierny", "at": [20, 7], "side": "others"}
       ],
@@ -273,7 +273,6 @@
                   {"who": "bran", "text": "Wracałaś?"},
                   {"who": "wiezien", "text": "Schodziłam. Powiedziałam: schodziłam."}
                 ],
-                "do": [{"type": "set", "fact": "wracala"}],
                 "next": "po-pytaniu"
               }
             },
@@ -421,13 +420,7 @@
         {"type": "remember", "hero": "bran", "honoured": false, "text": "Więźniarka zginęła od waszego ognia za zamkniętymi drzwiami."}
       ]
     },
-    {
-      "id": "kleska",
-      "on": {"type": "party_down"},
-      "if": [{"type": "fact", "id": "kaplica"}],
-      "again": true,
-      "do": [{"type": "set", "fact": "kleska"}, {"type": "tick", "clock": "mur"}]
-    },
+    {"id": "kleska", "on": {"type": "party_down"}, "if": [{"type": "fact", "id": "kaplica"}], "again": true, "do": [{"type": "tick", "clock": "mur"}]},
     {
       "id": "znowu-na-schodach",
       "on": {"type": "party_down"},
@@ -1490,8 +1483,7 @@
               "if": [{"type": "fact", "id": "brama", "at_least": 4, "at_most": 4}]
             },
             {"who": "odzwierny", "text": "Mur jest w lewo. Idźcie cicho. Tam nikt nie śpi.", "unless": [{"type": "fact", "id": "przysiega"}]}
-          ],
-          "do": [{"type": "set", "fact": "po-bramie"}]
+          ]
         }
       ]
     },

@@ -12,11 +12,11 @@ priv fn trials(id: str, from: u32, to: u32) -> krypta.core.Report needs { std.sy
 /// Procent wygranych starć w miejscu o tym numerze.
 priv fn rate(r: krypta.core.Report, place: u64) -> i32 { 100 * r.fights[place].won / r.fights[place].fought }
 
-/// Rzadkie: bot sam nie strzela w drzwi ani we własnych rozmówców, a drugiej nocy i nocy po odmowie doczeka się
-/// raz na kilkadziesiąt gier. Każde z nich ma przejście nagrane w `kruchta_tests`, `kaplica_tests` albo `sala_tests`.
-const RARE: [str; 9] = [
+/// Rzadkie: bot sam nie strzela w drzwi ani we własnych rozmówców, a noc po odmowie, druga noc i rozmowa o bramie
+/// zdarzają mu się raz na kilka albo kilkadziesiąt gier. Każde z nich ma przejście nagrane w `kruchta_tests`, `kaplica_tests` albo `sala_tests`.
+const RARE: [str; 11] = [
     "`bez-drzwi`", "`wiezniarka-ginie`", "`wojt-ginie`", "`brama-bez-drzwi`", "`odzwierny-ginie`", "`odzwierny-ginie-brama`"
-    "`po-nocy`", "`druga-noc`", "`odzwierny`/`na-dzis`"
+    "`odzwierny-mysli`", "`po-nocy`", "`odzwierny`/`na-dzis`", "`druga-noc`", "`bran-o-slowie`"
 ]
 
 /// Czterdzieści gier kampanii. Wszystko, czego tu pilnujemy, zdarza się w każdej takiej próbce, a nie przy wybranych
@@ -87,5 +87,23 @@ test "krótkie misje zachowują mapy, imiona i teksty ze starych plików" {
             for u in now.places[0].units { assert old.contains("\"name\": \"${u.name}\"") }
             for s in now.scenes { for e in s.effects { if e is .Say { text, .. } { assert old.contains(text) } } }
         }
+    }
+}
+
+// --- Dokument dla autora drugiej połowy --------------------------------------------------------------
+
+test "każdy fakt kampanii ma wiersz w docs/projekt.md" {
+    provide { std.sys.Host } {
+        let table = std.sys.Fs.read_text("docs/projekt.md") ?? ""
+        let text = std.json.encode(load(WARTA))
+        let missing: Vec<str> = []
+        let parts = text.split("\"fact\":\"")
+        assert parts.len() > 30
+        for i in 1..parts.len() {
+            let end = parts[i].find("\"") ?? 0
+            let id: str = parts[i][0..end].clone()
+            if !table.contains("| `$id` |") && !missing.contains(id) { missing.push(move id) }
+        }
+        assert missing == []
     }
 }
