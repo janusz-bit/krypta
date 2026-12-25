@@ -1,0 +1,99 @@
+/// Lista celów liczona w jednym przejściu i porównanie czynności bez kopiowania dają to samo, co prosta
+/// metoda: porównanie czynności z wyciętą osobą i szukanie najlepszego chętnego od nowa dla każdej.
+namespace krypta.hud
+
+priv fn bare_action(a: krypta.core.Action) -> krypta.core.Action {
+    match a {
+        .Move { to, .. } => .Move { unit: "", to }
+        .March { to, .. } => .March { unit: "", to }
+        .Attack { attack, target, .. } => .Attack { unit: "", attack: attack.clone(), target: target.clone() }
+        .Cast { at, .. } => .Cast { unit: "", at }
+        .Dash { .. } => .Dash { unit: "" }
+        .Shove { target, .. } => .Shove { unit: "", target: target.clone() }
+        .Help { target, .. } => .Help { unit: "", target: target.clone() }
+        .Use { thing, verb, .. } => .Use { unit: "", thing: thing.clone(), verb }
+        .Throw { at, .. } => .Throw { unit: "", at }
+        .Torch { lit, .. } => .Torch { unit: "", lit }
+        .Trick { talent, target, at, .. } => .Trick { unit: "", talent, target: target.clone(), at }
+        .Talk { to, .. } => .Talk { unit: "", to: to.clone() }
+        .Choose { choice, .. } => .Choose { choice }
+        .Rest { long } => .Rest { long }
+        .Learn { hero, talent } => .Learn { hero: hero.clone(), talent }
+        .EndTurn { .. } => .EndTurn { unit: "" }
+    }
+}
+
+priv fn simple_list(f: Frame, v: krypta.core.View, play: krypta.desk.Play) -> Vec<str> {
+    let found: Vec<(i64, str)> = []
+    for li in 0..f.legal.len() {
+        for di in 0..f.legal[li].deeds.len() {
+            let d = f.legal[li].deeds[di]
+            if !listed(d.action) || (krypta.desk.camping(v) && has_button(v, d.action)) { continue }
+            if play.tool is .Some(tool) && !krypta.desk.fits(tool, d.action) { continue }
+            let best: (u64, u64) = (li, di)
+            let top = -2
+            for other in 0..f.legal.len() {
+                for k in 0..f.legal[other].deeds.len() {
+                    let e = f.legal[other].deeds[k]
+                    if bare_action(e.action) != bare_action(d.action) { continue }
+                    let score = krypta.desk.rank(e, play.leader)
+                    if score > top {
+                        top = score
+                        best = (other, k)
+                    }
+                }
+            }
+            if best.0 != li || best.1 != di { continue }
+            found.push((reach(v, d.action).to_i64() * 1_000_000 + found.len().to_i64(), "$li/$di"))
+        }
+    }
+    found.sort_by { a, b => a.0.cmp(b.0) }
+    [x.1.clone() for x in found]
+}
+
+/// Bohaterowie z losowymi talentami i losowe dozwolone czynności, żeby lista miała z czego wybierać.
+priv fn shaken(seed: u32) -> u64 {
+    let r = krypta.core.Rng.new(seed)
+    let scenarios = [porch(), skirmish(), corridor(), chapel_with_stranger()]
+    let b = browse(scenarios[roll(mut r, scenarios.len())].clone(), seed)
+    let talents: [krypta.core.Talent; 6] = [.Command, .BoneReader, .Tripwire, .Snuffer, .Sculpt, .Charge]
+    for i in 0..3u64 { b.game.state.units[i].talents.push(talents[roll(mut r, 6)]) }
+    b.game.state.level = 2
+    let compared: u64 = 0
+    for _ in 0..30 {
+        let f = frame(b)
+        let .Some(v) = f.view else { break }
+        let leader = ["bran", "ilsa", "mira"][roll(mut r, 3)].clone()
+        let tool: Option<krypta.desk.Tool> = match roll(mut r, 4) { 0 => .Some(.Shove), 1 => .Some(.Attack { attack: "fire_bolt" }), _ => .None }
+        let play = krypta.desk.Play { leader, tool }
+        let fast = ["${x.hand}/${x.deed}" for x in chosen(f, v, play)]
+        assert "$seed ${fast}" == "$seed ${simple_list(f, v, play)}"
+        compared += fast.len()
+        let actions: Vec<krypta.core.Action> = []
+        for l in f.legal { for d in l.deeds { actions.push(d.action.clone()) } }
+        if actions.is_empty() { break }
+        for _ in 0..60 {
+            let a = actions[roll(mut r, actions.len())]
+            let c = actions[roll(mut r, actions.len())]
+            assert krypta.desk.alike(a, c) == (bare_action(a) == bare_action(c))
+        }
+        let ready: Vec<krypta.core.Action> = []
+        for l in f.legal { for d in l.deeds { if d.reason.is_empty() { ready.push(d.action.clone()) } } }
+        if ready.is_empty() { break }
+        // Czynność z innego pola bywa odrzucona: wtedy stan zostaje, a powód jest dla gracza.
+        try { let _ = b.game.apply(.Act(ready[roll(mut r, ready.len())].clone()))? } catch { krypta.core.Refusal { why } => assert !why.is_empty() }
+    }
+    compared
+}
+
+test "lista celów i porównanie czynności na losowych stanach są jak z prostej metody, pierwsza połowa" {
+    let total: u64 = 0
+    for seed in 0..12u32 { total += shaken(seed) }
+    assert total > 500
+}
+
+test "lista celów i porównanie czynności na losowych stanach są jak z prostej metody, druga połowa" {
+    let total: u64 = 0
+    for seed in 12..24u32 { total += shaken(seed) }
+    assert total > 500
+}

@@ -48,31 +48,8 @@ priv fn alcove(mut h: Html, f: Frame, u: krypta.core.UnitView, play: krypta.desk
     h.raw("</div></div></li>")
 }
 
-/// Cena noclegu słowami: rany znikają (na poziomie Próba jedna), a pierwszy jawny zegar przesuwa się o jeden.
-priv fn rest_price(f: Frame, v: krypta.core.View) -> str {
-    let out = if f.challenge == .Trial { "Zniknie jedna rana." } else { "Rany znikną." }
-    for c in v.clocks {
-        out.push(" ${c.name}: ${std.num.min(c.value + 1, c.size)} z ${c.size}.")
-        break
-    }
-    out
-}
-
-/// Powód, dla którego nie można zejść; pusty, gdy ktoś może.
-priv fn descend_reason(f: Frame) -> Option<str> {
-    let first: Option<str> = .None
-    for l in f.legal {
-        for d in l.deeds {
-            if !(d.action is .Use { verb: .Go, .. }) { continue }
-            if d.reason.is_empty() { return .Some("") }
-            if first.is_none() { first = .Some(d.reason.clone()) }
-        }
-    }
-    first
-}
-
 priv fn camp(f: Frame, v: krypta.core.View, play: krypta.desk.Play) -> str {
-    if !camping(v) { return "" }
+    if !krypta.desk.camping(v) { return "" }
     let h = Html {}
     h.raw("<ul class=\"alcoves\">")
     for u in v.units { if u.side == .Party { alcove(mut h, f, u, play) } }
@@ -82,12 +59,14 @@ priv fn camp(f: Frame, v: krypta.core.View, play: krypta.desk.Play) -> str {
         let d = l.deeds[i]
         h.button(Button {
             id: "camp-rest", label: "Nocleg", decision: .Play { action: d.action.clone() }, class: "btn priced", icon: "long_rest"
-            note: rest_price(f, v), why: d.reason.clone()
+            note: d.price.clone(), why: d.reason.clone()
         })
         break
     }
-    if descend_reason(f) is .Some(why) {
-        h.button(Button { id: "camp-descend", label: "Zejdź niżej", decision: .Show { panel: .Descent }, class: "btn main", icon: "stairs", why })
+    if krypta.desk.descend(f.legal) is .Some(why) {
+        // Karta próby ma własny przycisk główny, a na ekranie może być tylko jeden.
+        let class = if play.carded().is_some() { "btn" } else { "btn main" }
+        h.button(Button { id: "camp-descend", label: "Zejdź niżej", decision: .Show { panel: .Descent }, class, icon: "stairs", why })
     }
     h.raw("</div>")
     h.finish()
@@ -105,7 +84,7 @@ priv fn talent_sheet(mut h: Html, f: Frame, v: krypta.core.View, hero: str) {
             h.raw("<article class=\"talent\">")
             h.el("h3", "", text.name)
             h.el("p", "", text.rule)
-            if own(f, hero, { a => if a is .Learn { talent, .. } { talent == option } else { false } }) is .Some(d) {
+            if krypta.desk.lesson(f.legal, hero, option) is .Some(d) {
                 let taken = if t.taken is .Some(now) { now == option } else { false }
                 h.button_open(Button {
                     id: "talent-${key(option)}", label: "", decision: .Play { action: d.action.clone() }, why: d.reason.clone()
@@ -123,10 +102,10 @@ priv fn talent_sheet(mut h: Html, f: Frame, v: krypta.core.View, hero: str) {
 }
 
 /// Pionowy przekrój krypty: każdy poziom to rząd wnęk, niżej znaczy głębiej.
-priv fn descent_sheet(mut h: Html, f: Frame) {
+priv fn descent_sheet(mut h: Html, v: krypta.core.View) {
     h.raw("<ol class=\"descent\">")
     let depth = -1
-    for s in f.stops {
+    for s in v.stops {
         if s.depth != depth {
             if depth >= 0 { h.raw("</ul></li>") }
             depth = s.depth

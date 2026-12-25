@@ -3,10 +3,8 @@
 namespace krypta.hud
 
 priv fn choice(mut h: Html, v: krypta.core.View, c: krypta.core.ChoiceView, number: u64) {
-    let decision: krypta.desk.Decision = if c.previews.is_empty() { .Play { action: .Choose { choice: c.index } } }
-        else { .Point { trial: .Choose { choice: c.index, hero: c.previews[0].who.clone() } } }
     h.raw("<li>")
-    h.button_open(Button { id: "choice-${c.index}", label: "", decision: move decision, class: "choice", why: c.locked.clone() })
+    h.button_open(Button { id: "choice-${c.index}", label: "", decision: krypta.desk.reply_to(c), class: "choice", why: c.locked.clone() })
     h.raw("<span class=\"num\">$number</span>")
     h.el("span", "say", c.text)
     if !c.previews.is_empty() { h.el("span", "try", "${krypta.desk.name_of(v, c.previews[0].who)} · ${c.previews[0].chance}%") }

@@ -1,0 +1,98 @@
+/// Czynności z talentów przy stole: rozkaz, czytanie kości, linka, wybór talentu w kaplicy i to,
+/// co talenty zmieniają na karcie i przy rozpoznanym wrogu.
+namespace krypta.hud
+
+/// Potyczka, w której bohater `who` ma turę i dany talent.
+priv fn gifted(who: str, talent: krypta.core.Talent) -> Browser {
+    let b = duel(who)
+    let i = b.game.state.find(who) ?? 0
+    b.game.state.units[i].talents.push(talent)
+    feed(mut b, .Table { version: b.version })
+    b
+}
+
+test "Rozkaz: cel to towarzysz, karta ma cel w stawce i nie ma iskry" {
+    let b = gifted("bran", .Command)
+    let mira = b.game.state.find("mira") ?? 0
+    b.game.state.units[mira].at = at(6, 4)
+    feed(mut b, .Table { version: b.version })
+    click(mut b, "act-trick-command", .Some(.Touch))
+    tap(mut b, unit_pos(b, "mira"))
+    let card = shown(b, "card")
+    assert card.contains("Bran: Rozkaz") && card.contains("Mira") && card.contains("Cel: Strażnik") && card.contains("trafienie krytyczne")
+    assert card.contains(">Uderz<") && !card.contains("card-spark")
+    take(mut b)
+    tap(mut b, unit_pos(b, "mira"))
+    assert sends(mut b) == [.Trick { unit: "bran", talent: .Command, target: "mira" }]
+    assert shown(b, "card").contains("na próg")
+}
+
+test "Czytanie kości: próba na wroga z iskrą, a po sukcesie przy nim stoi zamiar" {
+    for seed in 0..80u32 {
+        let b = browse(skirmish(), seed)
+        if view(b).current != "ilsa" { continue }
+        let i = b.game.state.find("ilsa") ?? 0
+        b.game.state.units[i].talents.push(.BoneReader)
+        feed(mut b, .Table { version: b.version })
+        let foe = unit_pos(b, "straznik-1")
+        click(mut b, "act-trick-bone_reader", .Some(.Mouse))
+        hover(mut b, foe)
+        assert shown(b, "card").contains("Ilsa: Czytanie kości") && shown(b, "card").contains("card-spark")
+        keyboard(mut b, .Spark)
+        assert shown(b, "card").contains("Dwa rzuty")
+        take(mut b)
+        click(mut b, "card-roll", .Some(.Mouse))
+        assert sends(mut b) == [.Trick { unit: "ilsa", talent: .BoneReader, target: "straznik-1", spark: true }]
+        if !view(b).units.any({ u => u.id == "straznik-1" && !u.intent.is_empty() }) { continue }
+        let intent = view(b).units[view(b).units.find_index({ u => u.id == "straznik-1" }) ?? 0].intent.clone()
+        assert shown(b, "targets").contains(intent)
+        let spotted = frame(b)
+        spotted.spots = [Spot { id: "straznik-1", at: .Some(Point { x: 500, y: 500 }) }]
+        assert part(spotted, "labels").contains(intent)
+        return
+    }
+    assert false
+}
+
+test "Linka: pole wybiera się z wolnych sąsiednich i rozciąga drugim dotknięciem" {
+    let b = gifted("mira", .Tripwire)
+    let me = unit_pos(b, "mira")
+    click(mut b, "act-trick-tripwire", .Some(.Touch))
+    let free = b.game.snares("mira")
+    assert !free.is_empty()
+    tap(mut b, at(8, 6))
+    assert play_of(b).aim == .Idle
+    click(mut b, "act-trick-tripwire", .Some(.Touch))
+    tap(mut b, free[0])
+    assert sends(mut b).is_empty() && play_of(b).aim == .Glance { action: .Trick { unit: "mira", talent: .Tripwire, at: .Some(free[0]) } }
+    tap(mut b, free[0])
+    assert sends(mut b) == [.Trick { unit: "mira", talent: .Tripwire, at: .Some(free[0]) }]
+    assert view(b).wires == [free[0]] && me != free[0]
+}
+
+test "w kaplicy talent wybiera się z arkusza, a wybrany zostaje wciśnięty" {
+    let b = browse(chapel_world(), 2)
+    b.game.state.level = 1
+    feed(mut b, .Table { version: b.version })
+    click(mut b, "camp-talent-bran", .Some(.Mouse))
+    take(mut b)
+    click(mut b, "talent-guard", .Some(.Mouse))
+    assert sends(mut b) == [.Learn { hero: "bran", talent: .Guard }]
+    let sheet = shown(b, "sheet")
+    assert sheet.contains("id=\"talent-guard\" class=\"btn off\"") && sheet.contains("aria-pressed=\"true\"")
+}
+
+test "szansę na trafienie krytyczne karta bierze z rachunku" {
+    let b = gifted("mira", .Ambush)
+    let foe = b.game.state.find("straznik-1") ?? 0
+    b.game.state.units[foe].stance = .Watching
+    b.game.state.units[foe].at = at(5, 4)
+    let i = b.game.state.find("mira") ?? 0
+    b.game.state.units[i].at = at(4, 4)
+    feed(mut b, .Table { version: b.version })
+    click(mut b, "act-attack-dagger", .Some(.Mouse))
+    hover(mut b, unit_pos(b, "straznik-1"))
+    let card = shown(b, "card")
+    // Z cienia: każde trafienie jest krytyczne, więc na pasku nie ma zwykłego trafienia.
+    assert card.contains("trafienie krytyczne 80%") && card.count("trafienie") == 1 && !card.contains("seg win")
+}

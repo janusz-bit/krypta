@@ -1,0 +1,247 @@
+/// Co się zamyka samo i co nie zamyka się za wcześnie: arkusze po wyjściu z kaplicy i na końcu, prośba
+/// o nową grę, nowa gra po końcu i fokus po „podejdź i zrób”.
+namespace krypta.hud
+
+priv fn talents_open() -> Browser {
+    let b = browse(chapel_with_stranger(), 2)
+    b.game.state.level = 1
+    feed(mut b, .Table { version: b.version })
+    activate(mut b, "camp-talent-bran")
+    assert !shown(b, "sheet").is_empty()
+    take(mut b)
+    b
+}
+
+test "rozmowa agenta zamyka arkusz talentów, a fokus wraca jak po zamknięciu" {
+    let b = talents_open()
+    others(mut b, .Act(.Talk { unit: "ilsa", to: "wit" }))
+    assert view(b).mode == .Talk && shown(b, "sheet").is_empty()
+    assert take(mut b).contains(.Focus { id: "camp-talent-bran", other: "tool-menu" })
+}
+
+test "zejście agenta zamyka mapę zejścia" {
+    let b = browse(chapel_world(), 2)
+    activate(mut b, "camp-descend")
+    others(mut b, .Act(.Use { unit: "bran", thing: "w-dol", verb: .Go }))
+    assert view(b).place == "piwnica" && play_of(b).panel.is_none()
+}
+
+test "koniec gry zamyka arkusze stołu, a Esc nie otwiera menu" {
+    for tool in ["tool-menu", "tool-journal"] {
+        let b = browse(porch(), 5)
+        activate(mut b, tool)
+        take(mut b)
+        b.game.state.ending = "defeat"
+        feed(mut b, .Table { version: b.version })
+        assert shown(b, "sheet").is_empty() && play_of(b).panel.is_none()
+        assert take(mut b).contains(.Focus { id: tool.clone(), other: "end-again" })
+        keyboard(mut b, .Escape)
+        assert shown(b, "sheet").is_empty()
+    }
+}
+
+test "„Stół” w ustawieniach jest tylko przy stole w trwającej grze" {
+    let b = browse(porch(), 5)
+    activate(mut b, "tool-menu")
+    activate(mut b, "menu-settings")
+    assert shown(b, "sheet").contains("id=\"seat-hero-bran-agent\"")
+    // Gra kończy się pod ustawieniami: nie ma już komu nią grać.
+    b.game.state.ending = "defeat"
+    feed(mut b, .Table { version: b.version })
+    assert !shown(b, "sheet").contains("seat-") && !shown(b, "sheet").contains("Stół")
+    let c = browse(porch(), 5)
+    activate(mut c, "tool-menu")
+    activate(mut c, "menu-home")
+    activate(mut c, "start-settings")
+    assert !shown(c, "sheet").contains("seat-") && !shown(c, "sheet").contains("Stół")
+}
+
+test "niepełny stan starej gry nie zamyka prośby o nową ani o wczytanie" {
+    for slot in ["start-new", "start-continue"] {
+        let b = browse(porch(), 5)
+        activate(mut b, "tool-menu")
+        activate(mut b, "menu-home")
+        b.auto = false
+        activate(mut b, slot)
+        if b.desk.sent is .Some(sent) && sent.request is .Start { id } { feed(mut b, .Reply { id, reply: .Done { version: 1 } }) }
+        handle(mut b, .Table { version: 11 })
+        assert "$slot ${b.desk.screen is .Start} ${b.desk.sent.is_some()}" == "$slot true true"
+        deliver(mut b)
+        assert b.desk.screen is .Table { .. } && b.desk.sent.is_none()
+    }
+}
+
+/// Gra z szykiem „Osobno”, która kończy się, gdy gracz ma otwarte źródła.
+priv fn ended_apart() -> Browser {
+    let b = browse(porch(), 5)
+    activate(mut b, "form-apart")
+    b.game.state.ending = "defeat"
+    feed(mut b, .Table { version: b.version })
+    take(mut b)
+    b
+}
+
+/// Po nowej grze nic nie zostaje ze starej, a kamera stoi na drużynie.
+priv fn entered(mut b: Browser) {
+    assert b.desk.screen is .Table { play } && play.formation == .Together && play.failed.is_empty() && play.panel.is_none()
+    assert b.desk.sheet.is_none() && take(mut b).contains(.Camera { at: unit_pos(b, "bran") })
+}
+
+test "nowa gra po zerwaniu w trakcie „Zagraj inaczej” wchodzi do stołu" {
+    let b = ended_apart()
+    activate(mut b, "end-credits")
+    activate(mut b, "sheet-close")
+    b.auto = false
+    activate(mut b, "end-again")
+    b.post = []
+    feed(mut b, .Lost)
+    take(mut b)
+    handle(mut b, .Table { version: b.version, full: true })
+    handle(mut b, .Restored)
+    entered(mut b)
+}
+
+test "nowa gra z drugiej karty zastępuje ekran końca" {
+    let b = ended_apart()
+    activate(mut b, "end-credits")
+    b.game = new_game(porch(), 5)
+    b.version += 1
+    feed(mut b, .Table { version: b.version, full: true })
+    entered(mut b)
+}
+
+priv fn krata_card() -> Browser {
+    let b = browse(porch(), 5)
+    activate(mut b, "aim-use-unlock-krata")
+    take(mut b)
+    b
+}
+
+test "po „podejdź i zrób” Esc oddaje fokus przyciskowi, który otworzył kartę" {
+    let b = krata_card()
+    activate(mut b, "card-roll")
+    let got = sends(mut b)
+    assert got.len() == 2 && got[0] is .March { .. } | .Move { .. } && got[1] is .Use { .. }
+    assert play_of(b).aim is .Resolved { .. }
+    keyboard(mut b, .Escape)
+    assert take(mut b).contains(.Focus { id: "aim-use-unlock-krata", other: "tool-menu" })
+}
+
+test "karta otwarta po drodze bez iskry też pamięta, skąd przyszła" {
+    let b = krata_card()
+    click(mut b, "card-spark", .None)
+    b.auto = false
+    activate(mut b, "card-roll")
+    others(mut b, .Direct([.Supply { sparks: -1 }, .Supply { sparks: -1 }]))
+    b.auto = true
+    deliver(mut b)
+    assert play_of(b).aim is .Pointed { .. }
+    take(mut b)
+    keyboard(mut b, .Escape)
+    assert take(mut b).contains(.Focus { id: "aim-use-unlock-krata", other: "tool-menu" })
+}
+
+// --- Rzeczy, których dotąd żaden test nie pilnował ------------------------------------
+
+test "utracona iskra pokazuje kartę, choćby szansa bez niej była ta sama" {
+    let b = krata_card()
+    click(mut b, "card-spark", .None)
+    b.auto = false
+    activate(mut b, "card-roll")
+    let .Some(plan) = play_of(b).plan.clone() else { assert false }
+    let reply = b.post[0].clone()
+    handle(mut b, reply)
+    take(mut b)
+    // Scena, w której iskra przepadła, a szansa bez niej równa się tej, przy której gracz się zdecydował.
+    let now = scene(b)
+    if now.view is .Some(v) {
+        let held = v.clone()
+        held.sparks = 0
+        now.view = .Some(move held)
+    }
+    for l in mut now.legal {
+        for d in mut l.deeds {
+            if !krypta.desk.alike(d.action, plan.action) { continue }
+            if d.preview is .Some(p) {
+                let same = p.clone()
+                same.chance = plan.chance
+                same.spark_chance = plan.chance
+                d.preview = .Some(move same)
+            }
+        }
+    }
+    let orders = b.desk.handle(now, .Table { version: b.version })
+    assert !orders.any({ o => o is .Send { .. } })
+    assert play_of(b).aim is .Pointed { .. } && play_of(b).plan.is_none()
+}
+
+test "brak gry po zerwaniu zamyka też arkusz" {
+    let b = browse(porch(), 5)
+    activate(mut b, "tool-menu")
+    activate(mut b, "menu-settings")
+    feed(mut b, .Lost)
+    b.live = false
+    feed(mut b, .Restored)
+    assert b.desk.screen is .Start { .. } && b.desk.sheet.is_none()
+}
+
+test "fokus w misjach ma zapas na przycisk „Wróć”" {
+    // Dziś żadne zdarzenie nie otwiera arkusza nad misjami, więc stan jest złożony ręcznie.
+    let b = visit(porch(), 5)
+    activate(mut b, "start-missions")
+    b.desk.sheet = .Some(.Settings)
+    b.desk.openers.sheet = "mission-kruchta"
+    take(mut b)
+    keyboard(mut b, .Escape)
+    assert take(mut b).contains(.Focus { id: "mission-kruchta", other: "missions-back" })
+}
+
+test "bez połączenia „Kontynuuj” i „Nowa gra” mówią dlaczego i nic nie robią" {
+    let b = browse(porch(), 5)
+    activate(mut b, "tool-menu")
+    activate(mut b, "menu-home")
+    let decisions = [decision_of(b, "start-continue"), decision_of(b, "start-new")]
+    feed(mut b, .Lost)
+    take(mut b)
+    for id in ["start-continue", "start-new"] {
+        assert (button(b, id) ?? "").contains(" data-why=\"${escape(LOST.clone())}\"")
+        activate(mut b, id)
+    }
+    for decision in decisions { feed(mut b, .Button { id: "start-new", decision: decision.clone() }) }
+    assert take(mut b).is_empty() && b.desk.sent.is_none() && b.desk.screen is .Start { .. }
+}
+
+test "w kaplicy zejść można tylko z mapy" {
+    let b = browse(chapel_world(), 2)
+    activate(mut b, "camp-descend")
+    let go = decision_of(b, "go-piwnica")
+    keyboard(mut b, .Escape)
+    take(mut b)
+    // Ani przyciskiem z mapy, ani kartą, której lista celów w kaplicy nie ma.
+    let action: krypta.core.Action = if go is .Play { action } { action.clone() } else { .Dash { unit: "" } }
+    let .Some(trial) = krypta.desk.Trial.from_action(action) else { assert false }
+    let card = krypta.desk.Decision.Point { trial: trial.clone() }
+    feed(mut b, .Button { id: "go-piwnica", decision: go.clone() })
+    feed(mut b, .Button { id: "aim-use-go-w-dol", decision: card })
+    assert take(mut b).is_empty()
+}
+
+test "cudza zmiana tury zdejmuje wynik, który gracz już widział" {
+    let b = browse(ambush_hall(), 1)
+    activate(mut b, "aim-attack-javelin-straznik")
+    activate(mut b, "card-roll")
+    assert view(b).mode == .Battle && shown(b, "card").contains("na próg")
+    let first = view(b).current
+    others(mut b, .Act(.EndTurn { unit: first.clone() }))
+    assert view(b).current != first && !shown(b, "card").contains("na próg")
+}
+
+test "Enter po wyborze celu z listy zatwierdza kartę, a nie pole spod kursora" {
+    let b = browse(porch(), 5)
+    arrows_to(mut b, at(4, 2))
+    activate(mut b, "aim-use-unlock-krata")
+    take(mut b)
+    keyboard(mut b, .Enter)
+    let got = sends(mut b)
+    assert got.len() == 2 && got[1] is .Use { verb: .Unlock, .. }
+}

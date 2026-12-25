@@ -1,0 +1,232 @@
+/// Co stoi na ekranie i co stół przyjmuje. `hud` rysuje przyciski z tych samych funkcji, o które pyta
+/// bramka `offered`, więc jedno nie rozjedzie się z drugim.
+namespace krypta.desk
+
+/// Ręka gracza. W turze agenta nic z niej nie widać, choćby stół nie zdążył jej jeszcze opróżnić.
+pub fn in_turn(v: krypta.core.View, play: Play) -> Play { if awaited(v).is_empty() { play.clone() } else { play.idle() } }
+
+/// Próba, dla której otwarta jest karta.
+pub fn Play.carded(p: Play) -> Option<Trial> {
+    match p.aim {
+        .Pointed { trial, .. } => .Some(trial.clone())
+        .Resolved { trial, .. } => .Some(trial.clone())
+        .Idle => .None
+        .Glance { .. } => .None
+    }
+}
+
+/// Czy ta czynność poszła już do serwera i czeka na odpowiedź.
+pub fn Desk.rolling(d: Desk, a: krypta.core.Action) -> bool {
+    if d.sent is .Some(sent) && sent.action() is .Some(flying) { flying == a } else { false }
+}
+
+/// Karta, na której jeszcze da się wybierać: bez wyniku i przed wysłaniem.
+pub fn Desk.undecided(d: Desk, play: Play) -> bool {
+    let .Pointed { trial, .. } = play.aim else { return false }
+    !d.rolling(trial.action())
+}
+
+/// Czynność z rąk graczy: ta sama co `a`, tego samego bohatera; dla noclegu i postoju czyjakolwiek.
+pub fn deed_of(legal: [krypta.core.Legal], a: krypta.core.Action) -> Option<krypta.core.Deed> {
+    let who = actor(a)
+    for l in legal {
+        for d in l.deeds { if alike(d.action, a) && actor(d.action) == who { return .Some(d.clone()) } }
+    }
+    .None
+}
+
+/// Odpowiedź w rozmowie o podanym numerze.
+pub fn choice_at(v: krypta.core.View, index: i32) -> Option<krypta.core.ChoiceView> {
+    if v.talk is .Some(t) {
+        for c in t.choices { if c.index == index { return .Some(c.clone()) } }
+    }
+    .None
+}
+
+/// Rachunek dla czynności: z rozmowy albo z listy dozwolonych czynności.
+pub fn preview(v: krypta.core.View, legal: [krypta.core.Legal], a: krypta.core.Action) -> Option<krypta.core.Preview> {
+    if a is .Choose { choice, hero, .. } {
+        if choice_at(v, choice) is .Some(c) {
+            for p in c.previews { if p.who == hero { return .Some(p.clone()) } }
+        }
+        return .None
+    }
+    if deed_of(legal, a) is .Some(d) { d.preview.clone() } else { .None }
+}
+
+/// Czy ta czynność ma rzut: bez niego nie ma iskry ani kości.
+pub fn rolls(v: krypta.core.View, legal: [krypta.core.Legal], a: krypta.core.Action) -> bool {
+    if preview(v, legal, a) is .Some(p) { p.chance < 100 } else { false }
+}
+
+/// Czy karta ma przełącznik iskry.
+pub fn switches(v: krypta.core.View, legal: [krypta.core.Legal], a: krypta.core.Action) -> bool {
+    rolls(v, legal, a) && takes_spark(a) && (v.sparks > 0 || sparked(a))
+}
+
+/// Co robi przycisk odpowiedzi: z próbą otwiera kartę, bez niej od razu odpowiada.
+pub fn reply_to(c: krypta.core.ChoiceView) -> Decision {
+    if c.previews.is_empty() { .Play { action: .Choose { choice: c.index } } }
+    else { .Point { trial: .Choose { choice: c.index, hero: c.previews[0].who.clone() } } }
+}
+
+// --- Kaplica ----------------------------------------------------------------------------
+
+/// Wybór tego talentu przez bohatera.
+pub fn lesson(legal: [krypta.core.Legal], hero: str, talent: krypta.core.Talent) -> Option<krypta.core.Deed> {
+    for l in legal {
+        if l.unit != hero { continue }
+        for d in l.deeds { if d.action is .Learn { talent: which, .. } && which == talent { return .Some(d.clone()) } }
+    }
+    .None
+}
+
+/// „Zejdź niżej”: brak, gdy nie ma schodów, pusty, gdy ktoś może zejść, a inaczej powód.
+pub fn descend(legal: [krypta.core.Legal]) -> Option<str> {
+    let first: Option<str> = .None
+    for l in legal {
+        for d in l.deeds {
+            if !(d.action is .Use { verb: .Go, .. }) { continue }
+            if d.reason.is_empty() { return .Some("") }
+            if first.is_none() { first = .Some(d.reason.clone()) }
+        }
+    }
+    first
+}
+
+// --- Bramka -----------------------------------------------------------------------------
+
+/// Czy pasek drużyny z czynnościami jest na ekranie: nie ma go w rozmowie, w kaplicy i na końcu.
+pub fn has_bar(v: krypta.core.View) -> bool { v.mode != .Talk && v.mode != .Over && !camping(v) }
+
+priv fn party(v: krypta.core.View, hero: str) -> bool { v.units.any { u => u.id == hero && u.side == .Party } }
+
+/// Czy przycisk z tą decyzją stoi teraz na wierzchu: w arkuszu ogólnym, pod nim w arkuszu stołu,
+/// a bez nich na ekranie.
+priv fn offered(d: Desk, s: Scene, a: Decision) -> bool {
+    if d.sheet is .Some(sheet) { return on_sheet(d, s, sheet, a) }
+    match d.screen {
+        .Start => match a {
+            .Continue => d.saved && d.link == .Up
+            .Begin { scenario } => scenario.is_empty() && d.link == .Up
+            .Missions | .Open { .. } => true
+            _ => false
+        }
+        .Missions => match a {
+            // Które misje są w bibliotece, wie tylko klient.
+            .Begin { scenario } => !scenario.is_empty() && d.link == .Up
+            .Home => true
+            _ => false
+        }
+        .Table { play } => {
+            if play.panel is .Some(panel) { return on_panel(s, panel, a) }
+            let .Some(v) = s.view else { return false }
+            if v.mode == .Over { return on_ending(d, v, a) }
+            on_table_screen(d, s, v, in_turn(v, play), a)
+        }
+    }
+}
+
+priv fn on_sheet(d: Desk, s: Scene, sheet: Sheet, a: Decision) -> bool {
+    if a is .Close { return true }
+    if sheet == .Credits { return false }
+    match a {
+        // Przełączniki niosą stan odwrotny do obecnego, a głośność ma pięć stopni.
+        .Set { change } => match change {
+            .Text { .. } | .Speed { .. } | .Challenge { .. } => true
+            .Calm { on } => on != d.settings.calm
+            .Contrast { on } => on != d.settings.contrast
+            .Hold { on } => on != d.settings.hold
+            .Volume { level } => level >= 0 && level <= MAX_VOLUME
+        }
+        // „Stół” jest w ustawieniach tylko przy stole w trwającej grze.
+        .Seat { who, by } => {
+            if !(d.screen is .Table { .. }) { return false }
+            let .Some(v) = s.view else { return false }
+            v.mode != .Over && (who == "enemies" || (by != .Bot && party(v, who)))
+        }
+        _ => false
+    }
+}
+
+priv fn on_panel(s: Scene, panel: Panel, a: Decision) -> bool {
+    if a is .Close { return true }
+    match panel {
+        .Menu => a is .Open { .. } | .Home
+        .Journal { .. } => a is .Show { panel: .Journal { .. } }
+        .Talent { hero } => {
+            let .Some(v) = s.view else { return false }
+            let .Play { action } = a else { return false }
+            let .Learn { talent, .. } = action else { return false }
+            let offered = v.units.any { u => u.id == hero && u.talents.any({ t => t.options.contains(talent) }) }
+            offered && (if lesson(s.legal, hero, talent) is .Some(deed) { deed.reason.is_empty() && deed.action == action } else { false })
+        }
+        .Descent => {
+            let .Some(v) = s.view else { return false }
+            let .Play { action } = a else { return false }
+            v.stops.any { stop => if stop.go is .Some(go) { go == action } else { false } }
+        }
+    }
+}
+
+priv fn on_ending(d: Desk, v: krypta.core.View, a: Decision) -> bool {
+    v.ending.is_some() && match a {
+        .Begin { scenario } => scenario == v.scenario && d.link == .Up
+        .Open { sheet } => sheet == .Credits
+        .Home => true
+        _ => false
+    }
+}
+
+priv fn on_table_screen(d: Desk, s: Scene, v: krypta.core.View, play: Play, a: Decision) -> bool {
+    match a {
+        .Show { panel } => match panel {
+            .Menu => true
+            // „Dziennik” i „Wcześniej” otwierają zdarzenia; inne zakładki są dopiero w arkuszu.
+            .Journal { tab } => tab == .Events
+            .Talent { hero } => camping(v) && v.units.any({ u => u.id == hero && u.side == .Party && !u.talents.is_empty() })
+            .Descent => camping(v) && descend(s.legal) == .Some("")
+        }
+        .Lead { hero } => (camping(v) || has_bar(v)) && party(v, hero)
+        .Seat { who, by } => by == .Player && has_bar(v) && play.slow && !who.is_empty() && who == awaited(v)
+        // Czy dymek naprawdę stoi, wie tylko klient.
+        .Dismiss => d.settings.hold && v.mode != .Talk
+        .Cancel => play.carded().is_some()
+        .Confirm { trial } => d.undecided(play) && (if play.carded() is .Some(shown) { shown == trial } else { false })
+        .Spark => d.undecided(play) && (if play.carded() is .Some(trial) { switches(v, s.legal, trial.action()) } else { false })
+        .Arm { .. } | .Form { .. } => bar(v, s.legal, play.leader).any({ item => item.why.is_empty() && item.decision == a })
+        .Play { action } => may(d, s, v, play, action, a)
+        .Point { trial } => may(d, s, v, play, trial.action(), a)
+        .Open { .. } | .Close | .Home | .Missions | .Continue | .Begin { .. } | .Set { .. } => false
+    }
+}
+
+/// `Play` i `Point` sprawdza luźniej niż resztę, bez układania listy celów i paska od nowa: wystarczy,
+/// że czynność jest teraz dozwolona temu, kto działa, i pasuje do ekranu. Stary, ale nadal dozwolony cel
+/// może więc otworzyć kartę.
+priv fn may(d: Desk, s: Scene, v: krypta.core.View, play: Play, action: krypta.core.Action, a: Decision) -> bool {
+    if v.mode == .Talk {
+        let .Choose { choice, hero, .. } = action else { return false }
+        let .Some(c) = choice_at(v, choice) else { return false }
+        if !c.locked.is_empty() { return false }
+        // Innych chętnych pokazuje tylko karta, a w drodze ich nie ma.
+        return reply_to(c) == a || (d.sent.is_none() && a == .Point { trial: .Choose { choice, hero: hero.clone() } }
+            && c.previews.any({ p => p.who == hero }))
+    }
+    let .Some(deed) = deed_of(s.legal, action) else { return false }
+    // Przycisk niesie to, co `decide`: cios i rzecz nie pójdą bez karty.
+    if !deed.reason.is_empty() || decide(deed) != a { return false }
+    // Cel z listy, także w kaplicy, z której schodzi się tylko przez mapę zejścia.
+    if action is .Use { .. } || !aimed_unit(action).is_empty() {
+        if camping(v) && action is .Use { verb: .Go, .. } { return false }
+        if d.sent.is_none() { return true }
+        // W drodze karta chowa chętnych, więc zostaje ten, który stoi na liście.
+        let .Some(found) = best(s.legal, action, play.leader) else { return false }
+        return s.legal[found.0].deeds[found.1].action == action
+    }
+    if camping(v) { return action == .Rest { long: true } }
+    // Przyciski paska należą do ręki; reszta czynności bez celu przycisków nie ma.
+    if !has_bar(v) || tool_of(action).is_some() || slot_key(action).is_empty() { return false }
+    let .Some(li) = hand(v, s.legal, play.leader) else { return false }
+    s.legal[li].deeds.any { x => x.action == action }
+}

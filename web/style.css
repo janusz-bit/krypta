@@ -195,8 +195,12 @@ body[data-ready] #loading { opacity: 0; visibility: hidden; pointer-events: none
 #hud > :empty, #foot > :empty { display: none; }
 #hud > #labels, #hud > #foot { pointer-events: none; }
 #alert, #place, #tools, #order, #camp, #foot { position: relative; z-index: 1; }
-/* Narzędzia zostają nad kolumną rozmowy, ale pod okładką i arkuszem. */
-#hud > #tools { z-index: 3; }
+/* Pilny komunikat stoi ponad wszystkim, a okładka i arkusz zaczynają się pod nim, więc niczego im nie zasłania. */
+#hud > #alert { z-index: 7; }
+#cover, #sheet { grid-area: 2 / 1 / -1 / -1; }
+/* Na początku, w misjach i na końcu powód odmowy stoi u góry, nad okładką i z dala od jej przycisków. */
+html:is([data-screen='start'], [data-screen='missions'], [data-mode='over']) #foot { grid-area: 2 / 1 / -1 / -1; align-self: start; z-index: 6; }
+html:is([data-screen='start'], [data-screen='missions'], [data-mode='over']) #hud:has(#tip:not(:empty)) #cover { padding-top: 4rem; }
 
 #alert { grid-area: alert; padding: 0.5rem var(--right) 0.5rem var(--left); background: var(--oxblood); color: #fff; font-weight: 700; text-align: center; }
 #alert + #place { margin-top: 0.75rem; }
@@ -238,7 +242,7 @@ body[data-ready] #loading { opacity: 0; visibility: hidden; pointer-events: none
 .over-hp, .over-state { color: var(--dust); }
 .over-state { display: inline-flex; align-items: center; gap: 0.25rem; white-space: nowrap; }
 .over .icon { width: 1rem; height: 1rem; }
-.over-tag, .over-hear, .over-threat { color: var(--wound); font-weight: 700; white-space: nowrap; }
+.over-tag, .over-hear, .over-threat, .over-intent { color: var(--wound); font-weight: 700; white-space: nowrap; }
 .over-hear { color: var(--candle); }
 .over-odds { color: var(--candle-lit); font-size: 1.375rem; line-height: 1.1; }
 
@@ -285,6 +289,9 @@ body[data-ready] #loading { opacity: 0; visibility: hidden; pointer-events: none
 .hero.now { grid-template-columns: auto auto auto; }
 .hero.now .niche { --side: var(--candle); }
 .hero.down .niche { transform: rotate(8deg); filter: saturate(0.35); }
+/* Kto wyszedł schodami, czeka obok innych: podpis łamie się, zamiast spychać wnękę do drugiego rzędu. */
+.hero.away .niche { filter: saturate(0.35); opacity: 0.7; }
+.hero.away .tag { max-width: 3.5rem; white-space: normal; text-align: center; }
 /* Świeca ruchu: wosk ma wysokość pozostałego ruchu, a cień pełnej świecy pokazuje, ile ubyło. */
 .move { grid-area: 1 / 3 / 3 / 4; margin-bottom: 0.5rem; align-self: end; display: flex; align-items: flex-end; gap: 0.375rem; padding-left: 0.25rem; font-size: 1.25rem; line-height: 1; }
 .wax { position: relative; display: block; width: 0.75rem; height: 2.75rem; border-radius: 2px; background: linear-gradient(var(--bone), var(--bone)) bottom / 100% var(--v) no-repeat, var(--stone-lit); }
@@ -380,7 +387,9 @@ html[data-card][data-mode='talk'] #talk { display: none; }
 
 /* ---------- rozmowa ---------- */
 
-#talk { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; display: flex; flex-direction: column; gap: 0.75rem; min-height: 60%; max-height: calc(100% - 4.5rem - var(--top));
+/* Rozmowa stoi w wierszach pod komunikatem, nazwą miejsca i narzędziami, więc niczego z nich nie zakrywa,
+   choćby urosły od dużego tekstu. */
+#talk { grid-area: 3 / 1 / -1 / -1; position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; display: flex; flex-direction: column; gap: 0.75rem; min-height: 60%; max-height: calc(100% - 0.5rem);
   overflow-y: auto; padding: 1rem var(--right) var(--bottom) var(--left); background: var(--stone); border-top: var(--line) solid var(--seam); border-radius: var(--r) var(--r) 0 0; }
 .talk-head { display: flex; align-items: flex-end; gap: 0.875rem; }
 .talk-head .niche { --w: 4.5rem; }
@@ -437,7 +446,10 @@ html[data-screen='start'] #cover, html[data-screen='missions'] #cover { backgrou
   padding: max(clamp(1.25rem, 5.5vw, 5rem), var(--top)) var(--right) max(clamp(1.25rem, 5.5vw, 5rem), var(--bottom)) max(clamp(1.25rem, 5.5vw, 5rem), var(--left)); }
 .start-menu { display: grid; gap: 0.5rem; width: min(17rem, 100%); margin-top: 1.5rem; }
 .start-menu .btn { justify-content: flex-start; background: var(--panel); }
-.start-menu .btn.main { background: var(--candle); font-size: 1.25rem; }
+.start-menu .btn.main { font-size: 1.25rem; }
+.start-menu .btn.main:not(.off) { background: var(--candle); }
+/* Niedostępny stoi nad sceną, więc trzyma tło panelu, żeby napis dało się przeczytać. */
+.start-menu .btn.main.off { background: var(--panel); }
 .mission-list { display: grid; gap: 0.5rem; margin: 1.5rem 0 1rem; }
 .mission-list .btn { width: 100%; background: var(--panel); }
 .ending { margin: auto; width: 100%; max-width: 40rem; padding: calc(var(--top) + 1rem) var(--right) calc(var(--bottom) + 1rem) var(--left); }
@@ -547,9 +559,9 @@ html[data-sheet='talent'] :is(#place, #tools, #order, #labels, #camp, #foot), ht
   .act .icon { width: 1.75rem; height: 1.75rem; }
   .wait { flex: 1 1 18rem; padding-top: 1.125rem; }
 
-  /* Kolumna rozmowy zaczyna się pod narzędziami. Treść trzyma się dołu, ale gdy jest dłuższa niż ekran,
-     margines sam znika i początek da się przewinąć. */
-  #talk { left: auto; top: calc(var(--top) + 3.75rem); width: 30rem; min-height: 0; max-height: none; padding: 1.25rem 1.25rem var(--bottom) 1.25rem;
+  /* Kolumna rozmowy z prawej. Treść trzyma się dołu, ale gdy jest dłuższa niż ekran, margines sam znika
+     i początek da się przewinąć. */
+  #talk { left: auto; top: 0.75rem; width: 30rem; min-height: 0; max-height: none; padding: 1.25rem 1.25rem var(--bottom) 1.25rem;
     border-left: var(--line) solid var(--seam); border-radius: var(--r) 0 0 0; }
   #talk > :first-child { margin-top: auto; }
   html[data-mode='talk'] #place { max-width: calc(100cqw - 32rem - var(--left)); }

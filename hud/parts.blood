@@ -1,4 +1,4 @@
-/// Klocki wspólne dla wszystkich obszarów: przycisk, wnęka, pasek PW i pytania o czynności.
+/// Klocki wspólne dla wszystkich obszarów: przycisk, wnęka, pasek PW i stan karty.
 namespace krypta.hud
 
 /// Przycisk z decyzją. Niepusty `why` robi z niego przycisk niedostępny: zostaje w kolejności fokusu,
@@ -87,112 +87,10 @@ priv fn fallen(u: krypta.core.UnitView) -> bool { u.side == .Party && u.hp <= 0 
 /// Klucz z kodowania JSON, bez cudzysłowów: nazwa wariantu tak, jak idzie w komendzie.
 priv fn key<T: std.Json>(value: T) -> str { std.json.encode(value).replace("\"", "") }
 
-/// Ta sama czynność bez osoby i bez iskry: tak karta próby znajduje innych chętnych.
-priv fn bare(a: krypta.core.Action) -> krypta.core.Action {
-    match a {
-        .Move { to, .. } => .Move { unit: "", to }
-        .March { to, .. } => .March { unit: "", to }
-        .Attack { attack, target, .. } => .Attack { unit: "", attack: attack.clone(), target: target.clone() }
-        .Cast { at, .. } => .Cast { unit: "", at }
-        .Dash { .. } => .Dash { unit: "" }
-        .Shove { target, .. } => .Shove { unit: "", target: target.clone() }
-        .Help { target, .. } => .Help { unit: "", target: target.clone() }
-        .Use { thing, verb, .. } => .Use { unit: "", thing: thing.clone(), verb }
-        .Throw { at, .. } => .Throw { unit: "", at }
-        .Torch { lit, .. } => .Torch { unit: "", lit }
-        .Trick { talent, target, at, .. } => .Trick { unit: "", talent, target: target.clone(), at }
-        .Talk { to, .. } => .Talk { unit: "", to: to.clone() }
-        .Choose { choice, .. } => .Choose { choice }
-        .Rest { long } => .Rest { long }
-        .Learn { hero, talent } => .Learn { hero: hero.clone(), talent }
-        .EndTurn { .. } => .EndTurn { unit: "" }
-    }
-}
-
-pub fn alike(a: krypta.core.Action, b: krypta.core.Action) -> bool { bare(a) == bare(b) }
-
-/// Kto wykonuje czynność; pusty, gdy to sprawa całej drużyny.
-priv fn actor(a: krypta.core.Action) -> str {
-    match a {
-        .Move { unit, .. } => unit.clone(), .March { unit, .. } => unit.clone(), .Attack { unit, .. } => unit.clone()
-        .Cast { unit, .. } => unit.clone(), .Dash { unit } => unit.clone(), .Shove { unit, .. } => unit.clone()
-        .Help { unit, .. } => unit.clone(), .Use { unit, .. } => unit.clone(), .Throw { unit, .. } => unit.clone()
-        .Torch { unit, .. } => unit.clone(), .Trick { unit, .. } => unit.clone(), .Talk { unit, .. } => unit.clone()
-        .Choose { hero, .. } => hero.clone(), .Rest { .. } => "", .Learn { hero, .. } => hero.clone(), .EndTurn { unit } => unit.clone()
-    }
-}
-
-/// Istota, w którą czynność celuje; pusta, gdy celem jest rzecz, pole albo nic.
-priv fn aimed_unit(a: krypta.core.Action) -> str {
-    match a {
-        .Attack { target, .. } => target.clone(), .Shove { target, .. } => target.clone(), .Help { target, .. } => target.clone()
-        .Trick { target, .. } => target.clone(), .Talk { to, .. } => to.clone()
-        _ => ""
-    }
-}
-
-priv fn sparked(a: krypta.core.Action) -> bool {
-    match a {
-        .Attack { spark, .. } => spark, .Shove { spark, .. } => spark, .Use { spark, .. } => spark, .Choose { spark, .. } => spark
-        _ => false
-    }
-}
-
-/// Czy na tę czynność można wydać iskrę.
-priv fn takes_spark(a: krypta.core.Action) -> bool { a is .Attack { .. } | .Shove { .. } | .Use { .. } | .Choose { .. } }
-
-/// Próba, dla której otwarta jest karta.
-priv fn carded(play: krypta.desk.Play) -> Option<krypta.desk.Trial> {
-    match play.aim {
-        .Pointed { trial } => .Some(trial.clone())
-        .Resolved { trial, .. } => .Some(trial.clone())
-        .Idle => .None
-        .Glance { .. } => .None
-    }
-}
-
-/// Na kogo czeka gra: bohater agenta, `enemies` albo nikt (pusty tekst). Wróg, którego drużyna nie widzi,
-/// nie ma w widoku imienia, więc rozstrzyga to, kto gra wrogami.
-priv fn awaited(v: krypta.core.View) -> str {
-    if v.mode != .Battle { return "" }
-    let .Some(i) = unit_at(v, v.current) else { return if v.enemies == .Agent { "enemies" } else { "" } }
-    let u = v.units[i]
-    if u.by != .Agent { "" } else if u.side == .Party { u.id.clone() } else { "enemies" }
-}
-
-/// Czy ta czynność poszła już do serwera i czeka na odpowiedź.
-priv fn rolling(f: Frame, a: krypta.core.Action) -> bool {
-    if f.desk.sent is .Some(.Play { command: .Act { action } }) { action == a } else { false }
-}
-
-/// Decyzja dla czynności z celem: z rachunkiem otwiera kartę próby, bez niego idzie od razu.
-priv fn decide(d: krypta.core.Deed) -> krypta.desk.Decision {
-    if d.preview.is_some() {
-        if krypta.desk.Trial.from_action(d.action) is .Some(trial) { return .Point { trial: move trial } }
-    }
-    .Play { action: d.action.clone() }
-}
-
-/// Czy czynność pasuje do narzędzia wybranego na pasku.
-priv fn fits(tool: krypta.desk.Tool, a: krypta.core.Action) -> bool {
-    match tool {
-        .Attack { attack } => if a is .Attack { attack: other, .. } { other == attack } else { false }
-        .Cast => a is .Cast { .. }
-        .Shove => a is .Shove { .. }
-        .Help => a is .Help { .. }
-        .Throw => a is .Throw { .. }
-        .Trick { talent } => if a is .Trick { talent: other, .. } { other == talent } else { false }
-    }
-}
-
 /// Szansa z rachunku, z iskrą albo bez.
 priv fn chance(p: krypta.core.Preview, spark: bool) -> i32 { if spark { p.spark_chance } else { p.chance } }
 
-/// Którą ręką gracz teraz gra: w walce istota, której trwa tura, poza walką prowadzący.
-priv fn hand(f: Frame, v: krypta.core.View, play: krypta.desk.Play) -> Option<u64> {
-    let who = if v.mode == .Battle { v.current.clone() } else { play.leader.clone() }
-    f.legal.find_index { l => l.unit == who }
+/// Imię istoty albo nazwa rzeczy z widoku.
+priv fn name_any(v: krypta.core.View, id: str) -> str {
+    if thing_at(v, id) is .Some(i) { v.things[i].name.clone() } else { krypta.desk.name_of(v, id) }
 }
-
-/// Kaplica i każde inne bezpieczne miejsce poza walką i rozmową.
-priv fn camping(v: krypta.core.View) -> bool { v.safe && v.mode == .Explore }

@@ -1,0 +1,264 @@
+/// Bramka decyzji zgadza się z HTML-em: co stoi na wierzchu, to stół przyjmuje, a czego tam nie ma, to
+/// odrzuca bez zmiany stanu i bez poleceń. Luz mają tylko `Play` i `Point` przy stole bez arkusza: stary,
+/// ale nadal dozwolony cel może przejść.
+namespace krypta.hud
+
+priv struct Snap { label: str, desk: krypta.desk.Desk, scene: krypta.desk.Scene }
+
+priv fn snap(mut out: Vec<Snap>, label: str, b: Browser) {
+    out.push(Snap { label: label.clone(), desk: b.desk.clone(), scene: scene(b) })
+}
+
+/// Pełna klatka: z dymkiem i biblioteką misji, o których stół nic nie wie, więc przyjmuje je zawsze, gdy mają sens.
+priv fn whole(s: Snap) -> Frame {
+    let library = [krypta.core.ScenarioInfo { id: id.clone(), title: id.clone(), intro: "Próba." } for id in ["kruchta", "potyczka", "sala", "kaplica"]]
+    Frame {
+        desk: s.desk.clone(), view: s.scene.view.clone(), legal: s.scene.legal.clone(), heroes: heroes(), library: move library
+        said: .Some(krypta.core.Spoken { who: "bran", name: "Bran", text: "Cicho." })
+    }
+}
+
+priv fn decisions(html: str) -> Vec<str> { [attribute(m, "data-do") for m in buttons(html) if m.contains(" data-do=")] }
+
+/// Decyzje spoza wszystkich ekranów: tych stół nie przyjmie nigdzie.
+priv fn forged() -> Vec<str> {
+    let all: Vec<krypta.desk.Decision> = [
+        .Set { change: .Volume { level: 9 } }, .Set { change: .Volume { level: -1 } },
+        .Seat { who: "ilsa", by: .Bot }, .Seat { who: "wit", by: .Player }, .Seat { who: "nikt", by: .Agent },
+        .Lead { hero: "wit" }, .Show { panel: .Talent { hero: "wit" } },
+        .Play { action: .Rest { long: false } }, .Play { action: .Torch { unit: "bran", lit: false } }, .Dismiss,
+        .Show { panel: .Talent { hero: "bran" } }, .Show { panel: .Descent },
+    ]
+    let out = [std.json.encode(d) for d in all]
+    // Nauka cudzym imieniem: także pod arkuszem kogoś, kto ten talent naprawdę ma.
+    let talents: [krypta.core.Talent; 6] = [.Command, .BoneReader, .Tripwire, .Snuffer, .Sculpt, .Charge]
+    for talent in talents {
+        for hero in ["bran", "ilsa", "mira"] {
+            let learn = krypta.desk.Decision.Play { action: .Learn { hero: hero.clone(), talent } }
+            out.push(std.json.encode(learn))
+        }
+    }
+    out
+}
+
+/// Czy czynność bez przycisku na ekranie wolno jeszcze przyjąć: dozwolona w `legal` i pasuje do trybu.
+priv fn still_allowed(s: Snap, a: krypta.desk.Decision) -> bool {
+    let action = match a {
+        .Play { action } => action.clone()
+        .Point { trial } => trial.action()
+        _ => return false
+    }
+    if s.desk.sheet.is_some() { return false }
+    let .Table { play } = s.desk.screen else { return false }
+    let .Some(v) = s.scene.view else { return false }
+    if play.panel.is_some() || v.mode == .Over { return false }
+    if v.mode == .Talk {
+        let .Choose { choice, hero, .. } = action else { return false }
+        return v.talk is .Some(t) && t.choices.any({ c => c.index == choice && c.locked.is_empty() && c.previews.any({ p => p.who == hero }) })
+    }
+    if krypta.desk.camping(v) && action is .Torch { .. } | .Dash { .. } | .EndTurn { .. } | .Use { verb: .Go, .. } { return false }
+    // Także stary cel niesie to, co `decide`: cios i rzecz nie pójdą bez karty.
+    krypta.desk.awaited(v).is_empty() && s.scene.legal.any({ l => l.deeds.any({ d => d.action == action && d.reason.is_empty() && krypta.desk.decide(d) == a }) })
+}
+
+/// Każda para (stan, decyzja) z tych stanów. Wynik to lista niezgodności.
+priv fn audit(states: Vec<Snap>) -> str {
+    let union = forged()
+    let tops: Vec<Vec<str>> = []
+    for s in states {
+        let f = whole(s)
+        for code in decisions(page(f)) { if !union.contains(code) { union.push(code.clone()) } }
+        // Arkusz przykrywa wszystko pod sobą.
+        let sheet = part(f, "sheet")
+        tops.push(decisions(if sheet.is_empty() { page(f) } else { sheet }))
+    }
+    // Próba przysłana jako czynność bez karty.
+    let bare: Vec<str> = []
+    for code in union {
+        let decision: krypta.desk.Decision = try { std.json.decode(code)? } catch { _ => { assert code == ""; .Close } }
+        if decision is .Point { trial } {
+            let play = krypta.desk.Decision.Play { action: trial.action() }
+            bare.push(std.json.encode(play))
+        }
+    }
+    for code in bare { if !union.contains(code) { union.push(code.clone()) } }
+    let out = ""
+    for i in 0..states.len() {
+        let s = states[i]
+        let baseline = s.desk.clone()
+        let _ = baseline.handle(s.scene, .Tick { ms: 0 })
+        let wrong: u32 = 0
+        for code in union {
+            let decision: krypta.desk.Decision = try { std.json.decode(code)? } catch { _ => { assert code == ""; .Close } }
+            let probe = s.desk.clone()
+            let orders = probe.handle(s.scene, .Button { id: "probe", decision: decision.clone(), pointer: .Some(.Touch) })
+            let top = tops[i].contains(code)
+            let clicked = orders.any({ o => o is .Click })
+            let silent = orders.is_empty() && probe == baseline
+            if (top && clicked) || (!top && silent) || (!top && still_allowed(s, decision)) { continue }
+            wrong += 1
+            if wrong <= 6 { out.push("\n${s.label}: $code na wierzchu=$top, polecenia=$orders, zmiana=${probe != baseline}") }
+        }
+        if wrong > 6 { out.push("\n${s.label}: i jeszcze ${wrong - 6}") }
+    }
+    out
+}
+
+/// Ten sam stan z każdym arkuszem na wierzchu. Arkusze stołu istnieją tylko przy stole.
+priv fn covered(mut out: Vec<Snap>, label: str, b: Browser) {
+    snap(mut out, label, b)
+    let sheets: [krypta.desk.Sheet; 2] = [.Settings, .Credits]
+    for sheet in sheets {
+        snap(mut out, "$label + $sheet", b)
+        let last = out.len() - 1
+        out[last].desk.sheet = .Some(sheet)
+    }
+    if !(b.desk.screen is .Table { .. }) { return }
+    let panels: Vec<krypta.desk.Panel> = [
+        .Menu, .Journal { tab: .Events }, .Journal { tab: .Facts }, .Journal { tab: .Rules }, .Talent { hero: "bran" },
+        .Talent { hero: "mira" }, .Descent,
+    ]
+    for panel in panels {
+        snap(mut out, "$label + $panel", b)
+        let last = out.len() - 1
+        if out[last].desk.screen is .Table { play } {
+            let p = play.clone()
+            p.panel = .Some(panel.clone())
+            out[last].desk.screen = .Table { play: move p }
+        }
+    }
+}
+
+test "bramka i pasek: początek, misje i koniec" {
+    let out: Vec<Snap> = []
+    covered(mut out, "początek bez zapisu", visit(porch(), 5))
+    let saved = browse(porch(), 5)
+    click(mut saved, "tool-menu", .None)
+    click(mut saved, "menu-home", .None)
+    covered(mut out, "początek z zapisem", saved)
+    let starting = visit(porch(), 5)
+    starting.auto = false
+    click(mut starting, "start-new", .None)
+    snap(mut out, "nowa gra w drodze", starting)
+    let missions = visit(porch(), 5)
+    click(mut missions, "start-missions", .None)
+    covered(mut out, "misje", missions)
+    feed(mut missions, .Lost)
+    snap(mut out, "misje bez połączenia", missions)
+    feed(mut saved, .Lost)
+    snap(mut out, "początek bez połączenia", saved)
+    let over = finished()
+    covered(mut out, "koniec", over)
+    feed(mut over, .Lost)
+    snap(mut out, "koniec bez połączenia", over)
+    assert audit(out) == ""
+}
+
+test "bramka i pasek: eksploracja i karta w każdym stanie" {
+    let out: Vec<Snap> = []
+    let b = browse(porch(), 5)
+    covered(mut out, "eksploracja", b)
+    click(mut b, "act-throw", .None)
+    snap(mut out, "narzędzie", b)
+    hover(mut b, at(4, 2))
+    snap(mut out, "spojrzenie", b)
+    keyboard(mut b, .Escape)
+    keyboard(mut b, .Escape)
+    activate(mut b, "aim-use-unlock-krata")
+    covered(mut out, "karta z listy", b)
+    click(mut b, "card-spark", .None)
+    snap(mut out, "karta z iskrą", b)
+    b.auto = false
+    activate(mut b, "card-roll")
+    snap(mut out, "kość w drodze", b)
+    deliver(mut b)
+    snap(mut out, "wynik", b)
+
+    let agent = with_agent(porch(), "ilsa")
+    snap(mut out, "bohater agenta", agent)
+    tap(mut agent, at(6, 5))
+    others(mut agent, .Act(.Move { unit: "ilsa", to: at(9, 1) }))
+    snap(mut out, "nieświeża karta", agent)
+
+    let walk = browse(porch(), 5)
+    activate(mut walk, "aim-use-unlock-krata")
+    walk.auto = false
+    activate(mut walk, "card-roll")
+    assert play_of(walk).plan.is_some()
+    snap(mut out, "podejście w drodze", walk)
+    feed(mut walk, .Lost)
+    snap(mut out, "zerwanie w drodze", walk)
+
+    let holding = browse(porch(), 5)
+    holding.desk.settings.hold = true
+    snap(mut out, "dymek czeka", holding)
+    // Talenty już są, ale kaplicy nie ma.
+    let risen = browse(porch(), 5)
+    risen.game.state.level = 1
+    feed(mut risen, .Table { version: risen.version })
+    snap(mut out, "talenty poza kaplicą", risen)
+    assert audit(out) == ""
+}
+
+test "bramka i pasek: walka własna" {
+    let out: Vec<Snap> = []
+    let b = duel("bran")
+    covered(mut out, "walka", b)
+    click(mut b, "act-shove", .None)
+    snap(mut out, "walka z narzędziem", b)
+    keyboard(mut b, .Escape)
+    let w = gifted("ilsa", .BoneReader)
+    activate(mut w, "aim-trick-bone_reader-straznik-1")
+    snap(mut out, "karta w walce", w)
+    activate(mut w, "card-roll")
+    snap(mut out, "wynik w walce", w)
+    feed(mut b, .Lost)
+    snap(mut out, "walka bez połączenia", b)
+    assert audit(out) == ""
+}
+
+test "bramka i pasek: tura agenta i wrogów" {
+    let out: Vec<Snap> = []
+    let b = duel("bran")
+    others(mut b, .Control { who: "bran", by: .Agent })
+    covered(mut out, "tura agenta", b)
+    feed(mut b, .Tick { ms: 9000 })
+    covered(mut out, "agent zwleka", b)
+
+    let foes = duel("bran")
+    others(mut foes, .Control { who: "enemies", by: .Agent })
+    for _ in 0..4 {
+        if !krypta.desk.awaited(view(foes)).is_empty() { break }
+        others(mut foes, .Act(.EndTurn { unit: view(foes).current.clone() }))
+    }
+    assert krypta.desk.awaited(view(foes)) == "enemies"
+    snap(mut out, "tura wrogów", foes)
+    feed(mut foes, .Tick { ms: 9000 })
+    snap(mut out, "wrogowie zwlekają", foes)
+    assert audit(out) == ""
+}
+
+test "bramka i pasek: rozmowa i kaplica" {
+    let out: Vec<Snap> = []
+    let b = browse(porch(), 5)
+    activate(mut b, "aim-talk-wit")
+    covered(mut out, "rozmowa", b)
+    let holding = browse(porch(), 5)
+    activate(mut holding, "aim-talk-wit")
+    holding.desk.settings.hold = true
+    snap(mut out, "rozmowa z dymkami na kliknięcie", holding)
+    click(mut b, "choice-0", .None)
+    snap(mut out, "karta w rozmowie", b)
+
+    let c = browse(chapel_with_stranger(), 2)
+    c.game.state.level = 1
+    feed(mut c, .Table { version: c.version })
+    covered(mut out, "kaplica", c)
+    activate(mut c, "aim-use-search-oltarz")
+    snap(mut out, "karta w kaplicy", c)
+    keyboard(mut c, .Escape)
+    c.game.state.units[0].hp = 0
+    feed(mut c, .Table { version: c.version })
+    snap(mut out, "kaplica z leżącym", c)
+    assert audit(out) == ""
+}

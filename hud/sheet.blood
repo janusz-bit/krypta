@@ -154,7 +154,8 @@ priv fn settings_sheet(mut h: Html, f: Frame) {
         })
     }
     h.raw("</div>")
-    if f.view is .Some(v) {
+    // Kto kim gra, ma sens tylko przy stole w trwającej grze.
+    if f.desk.screen is .Table { .. } && f.view is .Some(v) && v.mode != .Over {
         h.el("h3", "", "Stół")
         for u in v.units { if u.side == .Party { seat(mut h, u.id, u.name, u.by, false) } }
         seat(mut h, "enemies", "Wrogowie", v.enemies, true)
@@ -191,7 +192,7 @@ priv fn sheet(f: Frame) -> str {
             .Menu => menu_sheet(mut h)
             .Journal { tab } => journal_sheet(mut h, f, tab)
             .Talent { hero } => if f.view is .Some(v) { talent_sheet(mut h, f, v, hero) }
-            .Descent => descent_sheet(mut h, f)
+            .Descent => if f.view is .Some(v) { descent_sheet(mut h, v) }
         }
     }
     h.raw("</section>")
