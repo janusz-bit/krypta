@@ -357,44 +357,51 @@ test "wszystkie pary efektów różnią się, a krytyczne i wyważanie stoją >=
     }
 }
 
-/// Długość, głośność, szew, słyszalność na telefonie i brak prążka jednej pętli, w obu wariantach.
-/// Każda pętla ma osobny test: razem nie mieszczą się w limicie czasu na wolnej maszynie CI.
-priv fn assert_bed(bed: Bed, shortest_s: f32, longest_s: f32) {
-    let first = render_bed(bed, 0u32)
-    let again = render_bed(bed, 0u32)
-    assert first == again
-    for v in 0..2u32 {
-        let s = if v == 0u32 { first.clone() } else { render_bed(bed, v) }
-        assert s.len() > 0 && (s.len() & 1) == 0
-        assert all_in_bounds(s.view_of())
-        assert dc_offset(s.view_of()) < 0.002
-        let dur_s = (s.len() / 2).to_f32() / RATE.to_f32()
-        assert dur_s >= shortest_s && dur_s <= longest_s
+/// Długość, głośność, szew, słyszalność na telefonie i brak prążka jednej pętli w jednym wariancie.
+/// Każda pętla i każdy wariant ma osobny test: razem nie mieszczą się w limicie czasu na wolnej maszynie CI.
+priv fn assert_bed(bed: Bed, variant: u32, shortest_s: f32, longest_s: f32) {
+    let s = render_bed(bed, variant)
+    assert s.len() > 0 && (s.len() & 1) == 0
+    assert all_in_bounds(s.view_of())
+    assert dc_offset(s.view_of()) < 0.002
+    let dur_s = (s.len() / 2).to_f32() / RATE.to_f32()
+    assert dur_s >= shortest_s && dur_s <= longest_s
 
-        assert_smooth_seam(s.view_of())
+    assert_smooth_seam(s.view_of())
 
-        if bed != .Fire {
-            assert hpf200_loss_db(s.view_of()) <= 8.0
-            let mono = stereo_to_mono(s.view_of())
-            assert max_tone_energy_share(mono.view_of()) <= 0.15
-        }
-
-        let buf = audio.Buffer { sample_rate: RATE, samples: move s }
-        let lufs = audio.measure_lufs(buf.samples.view_of(), RATE)
-        assert (lufs.integrated_lufs + 28.0).abs() <= 1.5
-        assert lufs.true_peak_dbtp <= -1.45
-        assert lufs.clipped_samples == 0
-        assert buf.stitched_wrap_clicks() == 0
+    if bed != .Fire {
+        assert hpf200_loss_db(s.view_of()) <= 8.0
+        let mono = stereo_to_mono(s.view_of())
+        assert max_tone_energy_share(mono.view_of()) <= 0.15
     }
+
+    let buf = audio.Buffer { sample_rate: RATE, samples: move s }
+    let lufs = audio.measure_lufs(buf.samples.view_of(), RATE)
+    assert (lufs.integrated_lufs + 28.0).abs() <= 1.5
+    assert lufs.true_peak_dbtp <= -1.45
+    assert lufs.clipped_samples == 0
+    assert buf.stitched_wrap_clicks() == 0
 }
 
-test "pętla kaplicy: długość, -28 LUFS, gładki szew, >200 Hz i bez prążka" { assert_bed(.Chapel, 20.0, 40.0) }
+test "pętla kaplicy: długość, -28 LUFS, gładki szew, >200 Hz i bez prążka" { assert_bed(.Chapel, 0u32, 20.0, 40.0) }
 
-test "pętla krypty: długość, -28 LUFS, gładki szew, >200 Hz i bez prążka" { assert_bed(.Crypt, 20.0, 40.0) }
+test "pętla kaplicy, drugi wariant: te same warunki" { assert_bed(.Chapel, 1u32, 20.0, 40.0) }
 
-test "pętla walki: długość, -28 LUFS, gładki szew, >200 Hz i bez prążka" { assert_bed(.Battle, 20.0, 40.0) }
+test "pętla krypty: długość, -28 LUFS, gładki szew, >200 Hz i bez prążka" { assert_bed(.Crypt, 0u32, 20.0, 40.0) }
 
-test "pętla ognia: długość, -28 LUFS i gładki szew" { assert_bed(.Fire, 4.0, 8.0) }
+test "pętla krypty, drugi wariant: te same warunki" { assert_bed(.Crypt, 1u32, 20.0, 40.0) }
+
+test "pętla walki: długość, -28 LUFS, gładki szew, >200 Hz i bez prążka" { assert_bed(.Battle, 0u32, 20.0, 40.0) }
+
+test "pętla walki, drugi wariant: te same warunki" { assert_bed(.Battle, 1u32, 20.0, 40.0) }
+
+test "pętla ognia w obu wariantach: długość, -28 LUFS i gładki szew" { for v in 0..2u32 { assert_bed(.Fire, v, 4.0, 8.0) } }
+
+test "pętla kaplicy wychodzi za każdym razem tak samo" { assert render_bed(.Chapel, 0u32) == render_bed(.Chapel, 0u32) }
+
+test "pętla krypty wychodzi za każdym razem tak samo" { assert render_bed(.Crypt, 0u32) == render_bed(.Crypt, 0u32) }
+
+test "pętle walki i ognia wychodzą za każdym razem tak samo" { for bed in [Bed.Battle, Bed.Fire] { assert render_bed(bed, 0u32) == render_bed(bed, 0u32) } }
 
 test "wszystkie pary pętli wyraźnie się różnią" {
     let beds = all_beds()
