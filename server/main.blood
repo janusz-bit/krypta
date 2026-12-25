@@ -1,5 +1,6 @@
 /// `blood run krypta.server.main`: wspólny stół na `127.0.0.1`. `KRYPTA_PORT` zmienia port, a
-/// `KRYPTA_ROOT` katalog z `dist/`, `scenarios/` i `saves/`.
+/// `KRYPTA_ROOT` katalog z `dist/`, `scenarios/` i `saves/`. `KRYPTA_SHELF` to inny katalog ze scenariuszami, np. `poligon`:
+/// bezwzględny albo liczony od `KRYPTA_ROOT`.
 namespace krypta.server
 
 const DEFAULT_PORT: u16 = 8787
@@ -31,8 +32,14 @@ pub fn main() -> u8 {
             std.sys.Stdio.eprintln("Serwer nie działa: KRYPTA_PORT to nie numer portu od 1 do 65535: ${setting ?? ""}")
             return 1
         }
+        let root: str = std.sys.Env.var("KRYPTA_ROOT") ?? "."
+        let asked = std.sys.Env.var("KRYPTA_SHELF")
+        let .Some(shelf) = shelf_from(asked, root) else {
+            std.sys.Stdio.eprintln("Serwer nie działa: ${no_shelf(asked ?? "", root)}")
+            return 1
+        }
         try {
-            serve(port)?
+            serve(Config { port, root: move root, shelf: move shelf })?
             0
         } catch {
             std.sys.IoError { path, kind } => {
@@ -47,17 +54,17 @@ pub fn main() -> u8 {
     }
 }
 
-priv fn serve(port: u16) needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.sys.Signals, std.sys.Random } fails { std.sys.IoError, http.RouteConflict } {
-    let root: str = std.sys.Env.var("KRYPTA_ROOT") ?? "."
+priv fn serve(move config: Config) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.sys.Signals, std.sys.Random } fails { std.sys.IoError, http.RouteConflict } {
+    let port = config.port
     let signals = std.sys.Signals.open([.Int, .Term])?
     defer signals.close() ?? ()
-    let table = provide { Disk.Live } { restore(root) }
+    let table = provide { Disk.Live } { restore(config.root) }
     // Rozsyłacz powstaje przed gniazdem: może odmówić, a wtedy nie ma jeszcze czego zamykać.
     provide { Disk.Live, http.SseHub.Memory(http.SseHubConfig { max_pending_per_conn: 256 }), http.WorkerLane.None, http.PipeLane.None, http.Ticker.None } {
         let (server, handle) = http.BoundServer.bind(server_config(port))?
         defer handle.release()
         std.sys.Stdio.eprintln("Gra: http://127.0.0.1:$port/  MCP: http://127.0.0.1:$port/mcp")
-        provide { Nudge.Server(handle.share()), Web(Config { port, root: move root }, move table) } {
+        provide { Nudge.Server(handle.share()), Web(move config, move table) } {
             server.run_on_signals(signals)?
         }
     }

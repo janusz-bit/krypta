@@ -1,0 +1,80 @@
+/// `KRYPTA_SHELF`: inna półka niż `scenarios/`, zapisany stół z obcej półki i odmowa, gdy katalogu nie ma.
+namespace krypta.server
+
+priv const RANGE: str = "/krypta/poligon"
+
+/// Ten sam scenariusz co w przewodniku, pod innym `id` i tytułem.
+priv fn range_file() -> str { EXAMPLE.replace("\"id\": \"przyklad\"", "\"id\": \"strzelnica\"").replace("\"title\": \"", "\"title\": \"Druga ") }
+
+test "bez KRYPTA_SHELF półką jest scenarios, a z nią katalog względny albo bezwzględny" {
+    provide { std.sys.MemFs, Disk.Live, std.sys.Random.Fixed } {
+        put("poligon/strzelnica.json", range_file())
+        // Domyślnego katalogu może jeszcze nie być: utworzy go pierwszy zapisany scenariusz.
+        assert shelf_from(.None, ROOT) == .Some("/krypta/scenarios")
+        assert shelf_from(.Some("poligon"), ROOT) == .Some(RANGE)
+        assert shelf_from(.Some(RANGE), "/gdzie-indziej") == .Some(RANGE)
+        for bad in ["", "nie-ma", "/nie/ma", "poligon/strzelnica.json"] { assert shelf_from(.Some(bad.clone()), ROOT) is .None }
+        assert no_shelf("nie-ma", ROOT) == "KRYPTA_SHELF nie wskazuje katalogu, który da się odczytać: /krypta/nie-ma"
+        assert no_shelf("/nie/ma", ROOT).ends_with(": /nie/ma") && no_shelf("", ROOT).starts_with("KRYPTA_SHELF jest puste")
+    }
+}
+
+test "menu, start i zapis scenariusza trzymają się wskazanej półki" {
+    provide { Bench, Nudge.None } {
+        shelve_example()
+        put("poligon/strzelnica.json", range_file())
+        put("poligon/tests/strzelnica.json", "[]")
+        provide { http.SseHub.Memory(hub()), Web(Config { shelf: RANGE.clone(), ..config() }, Table {}) } {
+            let lab = Lab.open()?
+            defer lab.close()
+            let watcher = card(mut lab)?
+            let offered: Vec<str> = []
+            for frame in frames_of(lab, watcher) { if frame is .Library { scenarios } { for s in scenarios { offered.push(s.id.clone()) } } }
+            assert offered == ["strzelnica"]
+            let menu = use_tool(mut lab, "list_missions", "{}")?
+            assert menu.text.contains("`strzelnica`") && !menu.text.contains("`przyklad`")
+            // Scenariusza z drugiej półki tu nie ma, choć leży na dysku.
+            assert asked(mut lab, START)? == .Refused { why: "Nie ma scenariusza `przyklad`. Dostępne pokaże `list_missions`." }
+            assert use_tool(mut lab, "start_mission", "{\"id\":\"przyklad\"}")?.failed
+            assert !use_tool(mut lab, "start_mission", "{\"id\":\"strzelnica\",\"seed\":1}")?.failed
+            // Zajęte `id` sprawdza się na tej samej półce, na którą trafi zapis.
+            let taken_here = use_tool(mut lab, "save_mission", "{\"mission\":${range_file()}}")?
+            assert taken_here.failed && taken_here.text == taken("strzelnica")
+        }
+        // Zapisany stół leży zawsze w `saves/`, bez względu na półkę.
+        assert slurp("saves/stol.json").contains("\"id\":\"strzelnica\"") && slurp("poligon/saves/stol.json") == ""
+    }
+}
+
+test "nowy scenariusz zapisuje się na wskazanej półce" {
+    provide { Bench, http.SseHub.Memory(hub()) } {
+        let world = try { world_of(std.json.decode(EXAMPLE)?)? } catch { std.json.Bad { .. } => { assert false; return }, krypta.core.Refusal { why } => { assert why == ""; return } }
+        let told = try { shelve(RANGE, 1, world, false)? } catch { krypta.core.Refusal { why } => why }
+        assert told.starts_with("Zapisano scenariusz `przyklad`.")
+        assert slurp("poligon/przyklad.json") != "" && slurp("scenarios/przyklad.json") == "" && shelved(RANGE, "przyklad")
+    }
+}
+
+test "stół zapisany przy innej półce wraca w całości i gra dalej" {
+    provide { Bench, Nudge.None } {
+        shelve_example()
+        provide { http.SseHub.Memory(hub()), Web(config(), Table {}) } {
+            let lab = Lab.open()?
+            defer lab.close()
+            assert asked(mut lab, START)? == .Done { version: 2 }
+            assert asked(mut lab, torch("bran", true))? == .Done { version: 3 }
+        }
+        let before = slurp("saves/stol.json")
+        put("poligon/strzelnica.json", range_file())
+        provide { http.SseHub.Memory(hub()), Web(Config { shelf: RANGE.clone(), ..config() }, restore(ROOT)) } {
+            let lab = Lab.open()?
+            defer lab.close()
+            // Zapis niesie cały scenariusz, więc nie potrzebuje pliku z półki.
+            assert asked(mut lab, torch("ilsa", true))? == .Done { version: 4 }
+            assert use_tool(mut lab, "get_state", "{}")?.text.contains("z pochodnią")
+            // Od nowa zacząć go już nie można i odmowa mówi dlaczego.
+            assert asked(mut lab, START)? is .Refused { why } && why.starts_with("Nie ma scenariusza `przyklad`")
+        }
+        assert before != "" && slurp("saves/stol.uszkodzony-1.json") == ""
+    }
+}
