@@ -315,7 +315,9 @@ priv fn Game.options(g: Game, v: View, perspective: Perspective, mut page: Page)
     // Czego nie zrobi jeden, a zrobi drugi, to nie jest niedostępne.
     blocked.retain { b => !offers.any { o => o.row.starts_with("- ${b.1}") } }
     // Koniec tury zaraz po ruchu, żeby długa lista celów nigdy go nie ucięła.
-    if offers.find_index({ o => o.row.contains("\"end_turn\"") }) is .Some(i) && i > 1 { offers.swap(1, i) }
+    if offers.find_index({ o => o.row.contains("\"end_turn\"") }) is .Some(i) && i > 1 {
+        for k in 0..i - 1 { offers.swap(i - k, i - k - 1) }
+    }
     let who = std.text.join(["${called(v, id)}" for id in actors], ", ")
     let title = "Czynności dla `act`: $who. `\"spark\":true` wydaje iskrę na rzut."
     if actors.len() > 1 { title.push(" Wiersz podaje najlepszego bohatera; `unit` można zmienić.") }

@@ -207,7 +207,9 @@ test "w walce każda czynność to jeden wiersz z szansą i gotową komendą" {
     assert row_with(text, "długi miecz") == r#"- Strażnik: długi miecz, 60%, z iskrą 84%, średnio 7 obr, ale najpierw dojdź na [5, 2]. {"type":"move","unit":"bran","to":[5,2]}"#
     assert row_with(text, "- Strażnik: oszczep") == r#"- Strażnik: oszczep, 60%, z iskrą 84%, średnio 6 obr. {"type":"attack","unit":"bran","attack":"javelin","target":"straz"}"#
     assert text.lines().count({ r => r.starts_with("- Ruch na: ") }) == 1
-    for json in offers_in(text) { assert_works(mut g, json) }
+    let offers = offers_in(text)
+    assert offers[1] == r#"{"type":"end_turn","unit":"bran"}"# && offers[2].contains("[5,2]") && offers[3].contains("javelin")
+    for json in offers { assert_works(mut g, json) }
     // Cudza tura nie ma czynności, a wróg, którym gra agent, ma je tylko dla mistrza gry.
     let _ = act_now(mut g, .EndTurn("bran"))
     until(mut g, "straz")
