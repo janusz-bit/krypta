@@ -1,0 +1,341 @@
+/// Plansza: z pól i rzeczy powstaje lista kopii siatek, pogrupowana tak, żeby każda siatka
+/// rysowała się jednym wywołaniem.
+namespace krypta.stage
+
+@derive(Copy, Eq, Show)
+pub enum Tile { Wall, Floor, Rubble }
+
+/// Miejsce, które widać: pola wierszami od lewego górnego rogu.
+pub struct Board {
+    pub w: i32
+    pub h: i32
+    pub tiles: Vec<Tile>
+    /// Miejsce bez własnego światła: jasno jest tylko tam, gdzie mówi o tym jasność pól.
+    pub dark: bool = false
+}
+
+pub fn Board.empty() -> Board { Board { w: 1, h: 1, tiles: [.Floor] } }
+
+fn Board.contains(b: Board, c: Cell) -> bool { c.x >= 0 && c.y >= 0 && c.x < b.w && c.y < b.h }
+
+fn Board.index(b: Board, c: Cell) -> u64 { (c.y * b.w + c.x).to_u64() }
+
+/// Poza mapą są ściany.
+fn Board.tile(b: Board, c: Cell) -> Tile { if b.contains(c) { b.tiles[b.index(c)] } else { .Wall } }
+
+priv fn Board.open(b: Board, x: i32, y: i32) -> bool { b.tile(Cell { x, y }) != .Wall }
+
+@derive(Copy, Eq, Show)
+pub enum Prop {
+    /// Skrzynie albo beczka: wygląd wybiera pozycja.
+    Crates
+    Barrel, Oil, Web
+    /// Linka rozciągnięta w przejściu.
+    Rope
+    Door, Brazier, Chest, Tomb, Lever, Altar, Inscription, StairsDown, StairsUp
+}
+
+/// Rzecz na polu. Przód, stronę ściany i kierunek drzwi scena dobiera sama.
+@derive(Copy, Eq, Show)
+pub struct Thing {
+    pub kind: Prop
+    pub at: Cell
+    /// Znicz się pali.
+    pub lit: bool = false
+    /// Otwarte drzwi i kufer, odsunięty grobowiec, przełożona dźwignia.
+    pub open: bool = false
+    pub burning: bool = false
+}
+
+// Numery siatek: najpierw plik `board.kmod`, potem kształty z `shapes.blood`.
+const PART_WALL: u64 = 0
+const PART_CORE: u64 = 1
+const PART_FLOOR: u64 = 2
+const PART_WORN: u64 = 3
+const PART_CRACKED: u64 = 4
+const PART_WEEDS: u64 = 5
+const PART_RUBBLE: u64 = 6
+const PART_CRATES: u64 = 7
+const PART_BARREL: u64 = 8
+const PART_BOX: u64 = 9
+const PART_TORCH: u64 = 10
+const PART_DOOR: u64 = 11
+const PART_DOOR_OPEN: u64 = 12
+const PART_BRAZIER: u64 = 13
+const PART_BRAZIER_LIT: u64 = 14
+const PART_CHEST: u64 = 15
+const PART_CHEST_OPEN: u64 = 16
+const PART_TOMB: u64 = 17
+const PART_TOMB_OPEN: u64 = 18
+const PART_LEVER: u64 = 19
+const PART_ALTAR: u64 = 20
+const PART_INSCRIPTION: u64 = 21
+const PART_STAIRS_DOWN: u64 = 22
+const PART_STAIRS_UP: u64 = 23
+const PART_WEB: u64 = 24
+const PART_OIL: u64 = 25
+const PART_FLAME: u64 = 26
+const PART_ROPE: u64 = 27
+const PART_ROUND: u64 = 28
+const PART_JAGGED: u64 = 29
+const PART_SQUARE: u64 = 30
+const PART_ARROW: u64 = 31
+const PART_PEBBLE: u64 = 32
+const FILE_PARTS: u64 = 27
+const PARTS: u64 = 33
+
+const PART_NAMES: [str; 27] = [
+    "wall", "wall_core", "floor", "floor_worn", "floor_cracked", "floor_weeds", "rubble",
+    "crates", "barrel", "box", "torch", "door_closed", "door_open", "brazier_unlit", "brazier_lit",
+    "chest_closed", "chest_open", "tomb_closed", "tomb_open", "lever", "altar", "inscription",
+    "stairs_down", "stairs_up", "web", "oil", "flame",
+]
+
+/// Podłogi i rzeczy płaskie albo świecące nie rzucają cienia od światła głównego.
+fn casts_shadow(part: u64) -> bool {
+    !((part >= PART_FLOOR && part <= PART_WEEDS) || part == PART_WEB || part == PART_OIL || part == PART_FLAME)
+}
+
+/// Kopia siatki: 12 liczb w buforze karty.
+@derive(Copy)
+struct Placed {
+    part: u64
+    at: krypta.models.Vec3
+    scale: f32 = 1.0
+    turn: f32 = 0.0
+    /// Własne świecenie barwy.
+    glow: f32 = 0.0
+    /// Faza ruchu płomienia, a przy kamieniu odcień.
+    seed: f32 = 0.0
+    /// Barwa mnożona przez teksturę; `paint` 0 pomija teksturę.
+    tint: krypta.models.Vec3 = krypta.models.Vec3 { x: 1.0, y: 1.0, z: 1.0 }
+    paint: f32 = 1.0
+}
+
+const PLACED_FLOATS: u64 = 12
+
+fn Placed.write(c: Placed, mut out: Vec<f32>, at: u64) {
+    out[at] = c.at.x
+    out[at + 1] = c.at.y
+    out[at + 2] = c.at.z
+    out[at + 3] = c.scale
+    out[at + 4] = std.f32.cos(c.turn)
+    out[at + 5] = std.f32.sin(c.turn)
+    out[at + 6] = c.glow
+    out[at + 7] = c.seed
+    out[at + 8] = c.tint.x
+    out[at + 9] = c.tint.y
+    out[at + 10] = c.tint.z
+    out[at + 11] = c.paint
+}
+
+/// Światło stojące na planszy.
+@derive(Copy)
+struct Source {
+    /// Numer pola; po nim poznaje się to samo światło po zmianie planszy.
+    key: i32
+    at: krypta.models.Vec3
+    color: krypta.models.Vec3
+    range: f32
+}
+
+/// Płomień: skąd rosną iskry i poświata.
+@derive(Copy)
+struct Ember { at: krypta.models.Vec3, size: f32, seed: f32 }
+
+/// Ułożona plansza: kopie posortowane według siatek.
+struct Layout {
+    copies: Vec<f32>
+    first: Vec<u32>
+    count: Vec<u32>
+    sources: Vec<Source>
+    embers: Vec<Ember>
+    /// Wysokość przesłony każdego pola w połówkach jednostki sceny razy 255.
+    cover: Vec<u8>
+}
+
+fn Layout.new() -> Layout {
+    Layout { copies: [], first: Vec.filled(PARTS, 0), count: Vec.filled(PARTS, 0), sources: [], embers: [], cover: [] }
+}
+
+/// Pochodnie na ścianach zwróconych do kamery, w rozsądnych odstępach. W ciemnym miejscu ich nie ma,
+/// bo według zasad nic by tam nie świeciło.
+fn place_torches(b: Board, things: [Thing]) -> Vec<Cell> {
+    let out: Vec<Cell> = []
+    if b.dark { return out }
+    for y in 0i32..b.h {
+        for x in 0i32..b.w {
+            let c = Cell { x, y }
+            let below = Cell { x, y: y + 1 }
+            if b.tile(c) != .Wall || b.tile(below) != .Floor || noise(x, y, 0) <= 0.5 || out.len() >= 5 { continue }
+            let free = true
+            for t in things {
+                if t.at == below { free = false }
+            }
+            for o in out {
+                if (o.x - x).abs() + (o.y - y).abs() <= 6 { free = false }
+            }
+            if free { out.push(c) }
+        }
+    }
+    out
+}
+
+const QUARTER: f32 = std.f32.HALF_PI
+/// Barwa kamiennych rdzeni ścian, sRGB `#637374`.
+const STONE: u32 = 0x637374
+
+/// Układa planszę od nowa.
+fn arrange(b: Board, things: [Thing], fires: [Cell], torches: [Cell], mut out: Layout) {
+    let copies: Vec<Placed> = []
+    out.sources.clear()
+    out.embers.clear()
+    out.cover.clear()
+    for _ in 0u64..b.tiles.len() { out.cover.push(0) }
+    let taken: Vec<bool> = Vec.filled(b.tiles.len(), false)
+    for t in things {
+        if b.contains(t.at) { taken[b.index(t.at)] = true }
+    }
+    for y in 0i32..b.h {
+        for x in 0i32..b.w {
+            let c = Cell { x, y }
+            match b.tile(c) {
+                .Wall => {
+                    out.cover[b.index(c)] = 159
+                    wall(b, c, mut copies)
+                }
+                .Rubble => copies.push(Placed { part: PART_RUBBLE, at: ground(x.to_f32(), y.to_f32()), turn: quarter(x, y) }),
+                .Floor => copies.push(Placed {
+                    part: if taken[b.index(c)] { PART_FLOOR } else { floor_part(noise(x, y, 0)) }
+                    at: ground(x.to_f32(), y.to_f32())
+                    turn: quarter(x, y)
+                }),
+            }
+        }
+    }
+    for c in torches {
+        let at = ground(c.x.to_f32(), c.y.to_f32())
+        copies.push(Placed { part: PART_TORCH, at: at.add(vec3(0.0, 0.0, TILE)) })
+        flame(mut copies, mut out.embers, at.add(vec3(0.0, 1.02, 1.36)), 0.36, c.x * 7 + c.y)
+        out.sources.push(Source { key: b.index(c).to_i32(), at: at.add(vec3(0.0, 2.0, 1.75)), color: linear(0xff9a4a).scale(8.4), range: 11.0 })
+    }
+    for t in things {
+        if b.contains(t.at) { thing(b, t, mut copies, mut out) }
+    }
+    for c in fires {
+        if b.contains(c) { fire(b, c, mut copies, mut out) }
+    }
+
+    // Kopie jednej siatki leżą obok siebie.
+    for p in 0u64..PARTS { out.count[p] = 0 }
+    for c in copies { out.count[c.part] += 1 }
+    let sum: u32 = 0
+    for p in 0u64..PARTS {
+        out.first[p] = sum
+        sum += out.count[p]
+    }
+    let next = out.first.clone()
+    out.copies.clear()
+    out.copies.reserve(sum.to_u64() * PLACED_FLOATS)
+    for _ in 0u64..sum.to_u64() * PLACED_FLOATS { out.copies.push(0.0) }
+    for c in copies {
+        c.write(mut out.copies, next[c.part].to_u64() * PLACED_FLOATS)
+        next[c.part] += 1
+    }
+}
+
+priv fn quarter(x: i32, y: i32) -> f32 { std.f32.floor(noise(x, y, 1) * 4.0) * QUARTER }
+
+priv fn floor_part(n: f32) -> u64 {
+    if n < 0.7 { PART_FLOOR } else if n < 0.82 { PART_WORN } else if n < 0.94 { PART_CRACKED } else { PART_WEEDS }
+}
+
+/// Rdzeń i lica tylko tam, gdzie ścianę widać z podłogi.
+priv fn wall(b: Board, c: Cell, mut copies: Vec<Placed>) {
+    let seen = false
+    for dy in -1i32..2 {
+        for dx in -1i32..2 {
+            if b.open(c.x + dx, c.y + dy) { seen = true }
+        }
+    }
+    if !seen { return }
+    let at = ground(c.x.to_f32(), c.y.to_f32())
+    let shade: f32 = 0.92 + noise(c.x, c.y, 3) * 0.16
+    copies.push(Placed { part: PART_CORE, at, tint: linear(STONE).scale(shade), paint: 0.0, seed: noise(c.x, c.y, 4) })
+    if b.open(c.x, c.y + 1) { copies.push(Placed { part: PART_WALL, at }) }
+    if b.open(c.x + 1, c.y) { copies.push(Placed { part: PART_WALL, at, turn: QUARTER }) }
+    if b.open(c.x, c.y - 1) { copies.push(Placed { part: PART_WALL, at, turn: std.f32.PI }) }
+    if b.open(c.x - 1, c.y) { copies.push(Placed { part: PART_WALL, at, turn: -QUARTER }) }
+}
+
+/// Obrót rzeczy, która stoi w przejściu: 0, gdy ściany są po bokach, a ćwierć obrotu, gdy z przodu i z tyłu.
+priv fn across(b: Board, c: Cell) -> f32 {
+    let sides = !b.open(c.x - 1, c.y) || !b.open(c.x + 1, c.y)
+    let ends = !b.open(c.x, c.y - 1) || !b.open(c.x, c.y + 1)
+    if ends && !(sides && !b.open(c.x - 1, c.y) && !b.open(c.x + 1, c.y)) { QUARTER } else { 0.0 }
+}
+
+/// Obrót rzeczy, która stoi plecami do ściany. Najpierw ściana w głębi, bo wtedy przód widać z kamery.
+priv fn away_from_wall(b: Board, c: Cell) -> f32 {
+    if !b.open(c.x, c.y - 1) { 0.0 }
+    else if !b.open(c.x - 1, c.y) { QUARTER }
+    else if !b.open(c.x + 1, c.y) { -QUARTER }
+    else if !b.open(c.x, c.y + 1) { std.f32.PI }
+    else { 0.0 }
+}
+
+priv fn thing(b: Board, t: Thing, mut copies: Vec<Placed>, mut out: Layout) {
+    let at = ground(t.at.x.to_f32(), t.at.y.to_f32())
+    let n = noise(t.at.x, t.at.y, 0)
+    let loose = quarter(t.at.x, t.at.y) + (n - 0.5) * 0.3
+    let (part, turn): (u64, f32) = match t.kind {
+        .Crates => (if n < 0.45 { PART_CRATES } else if n < 0.75 { PART_BARREL } else { PART_BOX }, loose),
+        .Barrel => (PART_BARREL, loose),
+        .Oil => (PART_OIL, loose),
+        .Web => (PART_WEB, loose),
+        .Rope => (PART_ROPE, across(b, t.at)),
+        .Door => (if t.open { PART_DOOR_OPEN } else { PART_DOOR }, across(b, t.at)),
+        .Brazier => (if t.lit { PART_BRAZIER_LIT } else { PART_BRAZIER }, 0.0),
+        .Chest => (if t.open { PART_CHEST_OPEN } else { PART_CHEST }, away_from_wall(b, t.at)),
+        .Tomb => (if t.open { PART_TOMB_OPEN } else { PART_TOMB }, away_from_wall(b, t.at)),
+        .Lever => (PART_LEVER, away_from_wall(b, t.at) + (if t.open { std.f32.PI } else { 0.0 })),
+        .Altar => (PART_ALTAR, away_from_wall(b, t.at)),
+        .Inscription => (PART_INSCRIPTION, away_from_wall(b, t.at)),
+        .StairsDown => (PART_STAIRS_DOWN, away_from_wall(b, t.at)),
+        .StairsUp => (PART_STAIRS_UP, away_from_wall(b, t.at)),
+    }
+    let burnt: krypta.models.Vec3 = if t.burning { vec3(0.42, 0.34, 0.3) } else { krypta.models.Vec3.one() }
+    copies.push(Placed { part, at, turn, tint: burnt, seed: n * 6.0 })
+    if t.kind == .Door && !t.open { out.cover[b.index(t.at)] = 159 }
+    if t.kind == .Brazier && t.lit {
+        out.embers.push(Ember { at: at.add(vec3(0.0, 1.15, 0.0)), size: 1.0, seed: n })
+        out.sources.push(Source { key: b.index(t.at).to_i32(), at: at.add(vec3(0.0, 2.1, 0.0)), color: linear(0xffa452).scale(10.0), range: 12.0 })
+    }
+    if t.kind == .Altar {
+        out.embers.push(Ember { at: at.add(vec3(0.0, 0.95, 0.12)), size: 0.5, seed: n })
+        out.sources.push(Source { key: b.index(t.at).to_i32(), at: at.add(vec3(0.0, 2.2, 0.5)), color: linear(0xffc27a).scale(3.5), range: 7.0 })
+    }
+    if t.burning { fire(b, t.at, mut copies, mut out) }
+}
+
+/// Płonące pole: trzy płomienie w miejscach stałych dla pozycji i jedno światło.
+priv fn fire(b: Board, c: Cell, mut copies: Vec<Placed>, mut out: Layout) {
+    let at = ground(c.x.to_f32(), c.y.to_f32())
+    for i in 0i32..3 {
+        let angle = (i.to_f32() + noise(c.x, c.y, 10 + i) * 0.7) * (std.f32.TAU / 3.0)
+        let away = 0.3 + noise(c.x, c.y, 20 + i) * 0.3
+        let spot = at.add(vec3(std.f32.cos(angle) * away, 0.03, std.f32.sin(angle) * away))
+        flame(mut copies, mut out.embers, spot, 0.95 + noise(c.x, c.y, 30 + i) * 0.55, c.x * 5 + c.y * 3 + i)
+    }
+    let key = b.index(c).to_i32()
+    for s in out.sources {
+        if s.key == key { return }
+    }
+    out.sources.push(Source { key, at: at.add(vec3(0.0, 1.9, 0.0)), color: linear(0xff8436).scale(8.5), range: 9.0 })
+}
+
+priv fn flame(mut copies: Vec<Placed>, mut embers: Vec<Ember>, at: krypta.models.Vec3, size: f32, seed: i32) {
+    let phase = (seed % 17).to_f32() * 0.61
+    copies.push(Placed { part: PART_FLAME, at, scale: size, turn: phase, seed: phase })
+    embers.push(Ember { at: at.add(vec3(0.0, 0.4 * size, 0.0)), size, seed: phase })
+}

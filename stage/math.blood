@@ -1,0 +1,78 @@
+/// Rachunki wspólne dla kamery, świateł i figurek.
+namespace krypta.stage
+
+/// Bok pola w jednostkach sceny.
+pub const TILE: f32 = 2.0
+
+/// Pole planszy: kolumna i wiersz od lewego górnego rogu.
+@derive(Copy, Eq, Show)
+pub struct Cell { pub x: i32, pub y: i32 }
+
+/// Punkt na ekranie w pikselach CSS od lewego górnego rogu płótna.
+@derive(Copy, Show)
+pub struct Spot { pub x: f32, pub y: f32 }
+
+fn vec3(x: f32, y: f32, z: f32) -> krypta.models.Vec3 { krypta.models.Vec3 { x, y, z } }
+
+/// Środek pola na posadzce. Ułamki leżą między polami, np. w połowie kroku.
+fn ground(x: f32, y: f32) -> krypta.models.Vec3 { vec3(x * TILE, 0.0, y * TILE) }
+
+/// Jaką część drogi do celu przebyć w czasie `dt`. Wynik nie zależy od podziału czasu na klatki.
+fn ease(rate: f32, dt: f32) -> f32 { 1.0 - std.f32.exp(-rate * dt) }
+
+fn toward(from: f32, to: f32, part: f32) -> f32 { from + (to - from) * part }
+
+/// Najkrótsza różnica kątów, od -π do π.
+fn turn_between(from: f32, to: f32) -> f32 {
+    std.f32.rem_euclid(to - from + std.f32.PI, std.f32.TAU) - std.f32.PI
+}
+
+/// Stała „losowość” z pozycji: plansza wygląda tak samo przy każdym wczytaniu.
+fn noise(x: i32, y: i32, salt: i32) -> f32 {
+    let mixed: i32 = x.wrapping_mul(374_761_393) ^ y.wrapping_mul(668_265_263) ^ salt.wrapping_mul(1_274_126_177)
+    let n: u32 = mixed.to_u32()
+    n = (n ^ (n >> 13)).wrapping_mul(1_274_126_177)
+    ((n ^ (n >> 16)) % 1000).to_f32() / 1000.0
+}
+
+/// Barwa sRGB `0xRRGGBB` jako liczby liniowe.
+fn linear(rgb: u32) -> krypta.models.Vec3 {
+    vec3(channel(rgb >> 16), channel(rgb >> 8), channel(rgb))
+}
+
+priv fn channel(bits: u32) -> f32 {
+    let c: f32 = (bits & 255).to_f32() / 255.0
+    if c <= 0.04045 { c / 12.92 } else { std.f32.pow((c + 0.055) / 1.055, 2.4) }
+}
+
+/// Macierz widoku z osi patrzącego: w prawo, w górę i do tyłu.
+fn view_from(
+    eye: krypta.models.Vec3, right: krypta.models.Vec3, up: krypta.models.Vec3, back: krypta.models.Vec3,
+) -> krypta.models.Mat4 {
+    krypta.models.Mat4 {
+        c0: right.x, c1: up.x, c2: back.x, c3: 0.0
+        c4: right.y, c5: up.y, c6: back.y, c7: 0.0
+        c8: right.z, c9: up.z, c10: back.z, c11: 0.0
+        c12: -right.dot(eye), c13: -up.dot(eye), c14: -back.dot(eye), c15: 1.0
+    }
+}
+
+/// Rzut perspektywiczny WebGL. `shift` przesuwa środek obrazu, gdy część ekranu zasłania pasek.
+fn perspective(slope: f32, aspect: f32, near: f32, far: f32, shift: Spot) -> krypta.models.Mat4 {
+    krypta.models.Mat4 {
+        c0: 1.0 / (slope * aspect), c1: 0.0, c2: 0.0, c3: 0.0
+        c4: 0.0, c5: 1.0 / slope, c6: 0.0, c7: 0.0
+        c8: -shift.x, c9: -shift.y, c10: (far + near) / (near - far), c11: -1.0
+        c12: 0.0, c13: 0.0, c14: 2.0 * far * near / (near - far), c15: 0.0
+    }
+}
+
+/// Rzut równoległy sześcianu o połowie boku `half` dla mapy cieni.
+fn parallel(half: f32, depth: f32) -> krypta.models.Mat4 {
+    krypta.models.Mat4 {
+        c0: 1.0 / half, c1: 0.0, c2: 0.0, c3: 0.0
+        c4: 0.0, c5: 1.0 / half, c6: 0.0, c7: 0.0
+        c8: 0.0, c9: 0.0, c10: -1.0 / depth, c11: 0.0
+        c12: 0.0, c13: 0.0, c14: 0.0, c15: 1.0
+    }
+}

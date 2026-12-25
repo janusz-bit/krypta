@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="pl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Scena próbna</title>
+<!--
+  Strona próbna sceny: bez serwera gry i bez zasad. Z katalogu głównego repozytorium:
+    mkdir -p dist
+    blood build krypta.stage.preview --emit cdylib --target wasm32-unknown-unknown --opt s -o dist/scena.wasm
+    python3 -m http.server 8080
+  i http://localhost:8080/web/podglad/scena.html. Parametry adresu to nazwy przycisków, np. ?plansza=1&mgla=1&panel=0.
+-->
+<style>
+  :root { --night: #11181a; --stone: #1c2628; --high: #273336; --lit: #344346; --seam: #3b494b; --bone: #eadfc8; --dust: #a9a392; --candle: #e2a24c; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--night); color: var(--bone); font: 1rem/1.35 "Alegreya Sans", system-ui, sans-serif; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  #names span { position: fixed; left: 0; top: 0; padding: 0 6px; font-weight: 700; text-shadow: 0 1px 2px var(--night), 0 0 6px var(--night); pointer-events: none; white-space: nowrap; }
+  #say { position: fixed; left: 16px; top: max(16px, env(safe-area-inset-top)); margin: 0; max-width: 60vw; }
+  details { position: fixed; right: 0; top: 0; width: 324px; max-width: 100%; max-height: 100%; overflow: auto; background: var(--stone); border: 1px solid var(--seam); border-width: 0 0 1px 1px; padding: 0 16px; }
+  details[open] { height: 100%; }
+  summary { min-height: 48px; display: flex; align-items: center; cursor: pointer; font-weight: 700; }
+  summary:focus-visible, button:focus-visible { outline: 2px solid var(--candle); outline-offset: 2px; }
+  fieldset { border: 0; margin: 0 0 14px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+  legend { color: var(--dust); padding: 0 0 4px; }
+  button { font: inherit; color: var(--bone); background: var(--high); border: 1px solid var(--seam); border-radius: 6px; min-height: 48px; padding: 0 12px; }
+  button:active { transform: translateY(1px); }
+  button[aria-pressed="true"] { background: var(--bone); color: var(--night); }
+  @media (hover: hover) { button:not([aria-pressed="true"]):hover { background: var(--lit); } }
+  @media (max-width: 640px) { details { top: auto; bottom: 0; width: 100%; border-width: 1px 0 0; } details[open] { height: auto; max-height: 45%; } }
+</style>
+<canvas aria-hidden="true"></canvas>
+<div id="names" aria-hidden="true"></div>
+<p id="say" role="status">Wczytuję…</p>
+<details id="panel" open><summary>Scena próbna</summary></details>
+<script type="module">
+  import { start } from '../host.js';
+
+  // Grupa: nazwa, polecenie, przyciski. „wybór” trzyma jeden wciśnięty, „przełącznik” każdy osobno, „raz” nie trzyma nic.
+  const GROUPS = [
+    ['Plansza', 'plansza', 'wybór', ['wszystko', 'walka', '32×32']],
+    ['Światło', 'swiatlo', 'wybór', ['jasno', 'ciemno']],
+    ['Mgła', 'mgla', 'wybór', ['odkryte', 'według wzroku']],
+    ['Ogień', 'ogien', 'wybór', ['nie', 'pali się'], 1],
+    ['Drzwi', 'drzwi', 'wybór', ['zamknięte', 'otwarte']],
+    ['Klip', 'klip', 'raz', ['idle', 'run', 'melee', 'shoot', 'cast', 'hit', 'death', 'spawn']],
+    ['Obszar', 'obszar', 'przełącznik', ['zasięg', 'ruch', 'wrogowie', 'czar', 'towarzysz', 'droga', 'zapowiedź', 'płonie', 'zapali się', 'hałas', 'pochodnia', 'kursor']],
+    ['Efekt', 'pocisk', 'raz', ['strzała', 'kamyk', 'ogień', 'mróz']],
+    ['Trafienie', 'fala', 'raz', ['fala']],
+    ['', 'blysk', 'raz', ['błysk i wstrząs']],
+    ['Marsz', 'marsz', 'wybór', ['stoi', 'idzie']],
+    ['Kamera', 'lot', 'raz', ['Bran', 'Ilsa', 'Mira', 'wieśniak', 'kapitan'], 0, [0, 1, 2, 3, 7]],
+    ['Mniej ruchu', 'spokoj', 'wybór', ['nie', 'tak']],
+    ['Rozmowa', 'rozmowa', 'wybór', ['nie', 'przyciemnij']],
+  ];
+  const $ = selector => document.querySelector(selector);
+  const names = ['Bran', 'Ilsa', 'Mira', 'Wieśniak', 'Szkielet', 'Łucznik', 'Mag', 'Kapitan'].map(name => {
+    const label = document.createElement('span');
+    label.textContent = name;
+    $('#names').append(label);
+    return label;
+  });
+  const query = new URLSearchParams(location.search);
+  const models = ['board', 'fighter', 'wizard', 'rogue', 'villager', 'skeleton', 'skeleton_archer', 'skeleton_mage', 'skeleton_captain'];
+  const pictures = ['board', 'fighter', 'wizard', 'rogue', 'villager', 'skeleton'];
+  const files = {};
+  for (const name of models) files[`${name}.kmod`] = `../../assets/models/${name}.kmod`;
+  for (const name of pictures) files[`${name}.png`] = `../../assets/models/${name}.png`;
+
+  const say = text => { $('#say').textContent = text; };
+  try {
+    const game = await start({
+      canvas: $('canvas'), module: '../../dist/scena.wasm', files,
+      progress: part => say(`Wczytuję… ${Math.round(part * 100)}%`),
+      failed: error => { say(`Błąd: ${error.message}`); console.error(error); },
+      imports: () => ({
+        page_label(i, x, y, shown) {
+          names[i].hidden = !shown;
+          if (shown) names[i].style.transform = `translate(calc(${x}px - 50%), calc(${y}px - 100%))`;
+        },
+        page_touched(x, y, button) { say(x < 0 ? '' : `[${x}, ${y}]${button === 0 ? ' klik' : button > 0 ? ' prawy przycisk' : ''}`); },
+      }),
+    });
+    const act = (what, value = 0) => game.memory.lendText(what, (at, length) => game.wasm.app_act(game.app, at, length, value));
+    window.podglad = { ...game, act };
+    say('');
+    for (const [title, what, kind, labels, chosen = 0, values] of GROUPS) {
+      const group = document.createElement('fieldset');
+      if (title) group.append(Object.assign(document.createElement('legend'), { textContent: title }));
+      labels.forEach((text, i) => {
+        const button = Object.assign(document.createElement('button'), { type: 'button', textContent: text });
+        if (kind !== 'raz') button.setAttribute('aria-pressed', kind === 'wybór' && i === chosen);
+        button.onclick = () => {
+          act(what, values ? values[i] : i);
+          if (kind === 'wybór') for (const other of group.querySelectorAll('button')) other.setAttribute('aria-pressed', other === button);
+          if (kind === 'przełącznik') button.setAttribute('aria-pressed', button.getAttribute('aria-pressed') !== 'true');
+          // Nowa plansza zaczyna bez obszarów.
+          if (what === 'plansza' || what === 'swiatlo') for (const b of document.querySelectorAll('[data-region]')) b.setAttribute('aria-pressed', false);
+        };
+        if (what === 'obszar') button.dataset.region = '';
+        group.append(button);
+      });
+      $('#panel').append(group);
+    }
+    if (query.get('panel') === '0') { $('#panel').remove(); $('#names').hidden = true; }
+    for (const [name, value] of query) if (name !== 'panel') for (const one of value.split(',')) act(name, +one);
+    document.body.dataset.ready = '';
+  } catch (error) {
+    say(error.message === 'webgl2' ? 'Ta przeglądarka nie obsługuje WebGL2.' : `Nie udało się wczytać sceny: ${error.message}`);
+    console.error(error);
+  }
+</script>
+</html>

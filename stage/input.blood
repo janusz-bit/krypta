@@ -1,0 +1,114 @@
+/// Wskaźnik i klawisze kamery. Scena sama obraca, przesuwa i przybliża widok,
+/// a dalej oddaje tylko to, co jest decyzją gracza: wskazanie i kliknięcie.
+namespace krypta.stage
+
+@derive(Copy, Eq, Show)
+pub enum Phase { Down, Move, Up, Cancel }
+
+/// Co wskaźnik znaczy dla gry; współrzędne w pikselach CSS płótna.
+@derive(Copy, Show)
+pub enum Touch {
+    Nothing
+    /// Mysz bez wciśniętego przycisku nad tym punktem.
+    Hover { x: f32, y: f32 }
+    /// Klik albo dotknięcie bez przeciągnięcia. `button` jak w przeglądarce: 0 główny, 2 prawy.
+    Tap { x: f32, y: f32, button: u32, finger: bool }
+}
+
+/// Dalej niż tyle pikseli od początku klik staje się przeciągnięciem.
+const SLOP: f32 = 8.0
+
+@derive(Copy)
+struct Finger { id: i32, x: f32, y: f32 }
+
+struct Hands {
+    down: Vec<Finger>
+    start: Spot
+    button: u32
+    dragged: bool
+    /// W, S, A, D, Q, E.
+    held: Vec<bool>
+}
+
+fn Hands.new() -> Hands {
+    Hands { down: [], start: Spot { x: 0.0, y: 0.0 }, button: 0, dragged: false, held: Vec.filled(6, false) }
+}
+
+priv fn apart(a: Finger, b: Finger) -> f32 { std.f32.max(std.f32.hypot(a.x - b.x, a.y - b.y), 1.0) }
+
+fn Hands.touch(mut h: Hands, mut camera: Camera, phase: Phase, id: i32, x: f32, y: f32, button: u32, finger: bool) -> Touch {
+    let now = Finger { id, x, y }
+    let place: u64 = h.down.len()
+    for i in 0u64..h.down.len() {
+        if h.down[i].id == id { place = i }
+    }
+    let known = place < h.down.len()
+    match phase {
+        .Down => {
+            if known || h.down.len() >= 2 { return .Nothing }
+            h.down.push(now)
+            if h.down.len() == 1 {
+                h.start = Spot { x, y }
+                h.button = button
+                h.dragged = false
+            } else {
+                h.dragged = true
+            }
+            .Nothing
+        }
+        .Move => {
+            if !known { return if finger || !h.down.is_empty() { .Nothing } else { .Hover { x, y } } }
+            let before = h.down[place]
+            if h.down.len() == 2 {
+                // Dwa palce: rozsunięcie przybliża, a ruch środka przesuwa.
+                let other = h.down[1 - place]
+                camera.zoom(apart(before, other) / apart(now, other))
+                camera.drag((x - before.x) * 0.5, (y - before.y) * 0.5)
+            } else if h.dragged || std.f32.hypot(x - h.start.x, y - h.start.y) > SLOP {
+                h.dragged = true
+                if h.button == 0 { camera.orbit(x - before.x, y - before.y) } else { camera.drag(x - before.x, y - before.y) }
+            } else {
+                return .Nothing
+            }
+            h.down[place] = now
+            .Nothing
+        }
+        .Up => {
+            if !known { return .Nothing }
+            h.down.swap_remove(place) ?? now
+            if h.dragged || !h.down.is_empty() { .Nothing } else { .Tap { x, y, button: h.button, finger } }
+        }
+        .Cancel => {
+            if known { h.down.swap_remove(place) ?? now }
+            h.dragged = true
+            .Nothing
+        }
+    }
+}
+
+/// Klawisz kamery według nazwy z przeglądarki (`KeyW`). Zwraca `false`, gdy klawisz nie należy do kamery.
+fn Hands.key(mut h: Hands, code: str, down: bool) -> bool {
+    let codes: [str; 6] = ["KeyW", "KeyS", "KeyA", "KeyD", "KeyQ", "KeyE"]
+    for i in 0u64..6 {
+        if codes[i] == code {
+            h.held[i] = down
+            return true
+        }
+    }
+    false
+}
+
+/// Puszcza wszystko, np. gdy karta traci fokus i nie dowie się o puszczeniu klawisza.
+fn Hands.let_go(mut h: Hands) {
+    h.down.clear()
+    for i in 0u64..6 { h.held[i] = false }
+}
+
+fn Hands.steer(h: Hands, mut camera: Camera, dt: f32) {
+    let right = axis(h.held[3]) - axis(h.held[2])
+    let down = axis(h.held[1]) - axis(h.held[0])
+    if right != 0.0 || down != 0.0 { camera.pan(right * dt * 16.0, down * dt * 16.0) }
+    camera.yaw += (axis(h.held[5]) - axis(h.held[4])) * dt * 1.8
+}
+
+priv fn axis(held: bool) -> f32 { if held { 1.0 } else { 0.0 } }

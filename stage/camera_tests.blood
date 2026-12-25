@@ -1,0 +1,122 @@
+/// Kamera: rzut, pole pod kursorem, granice i lot.
+namespace krypta.stage
+
+priv fn close(a: f32, b: f32, by: f32) -> bool { std.f32.abs(a - b) <= by }
+
+priv fn wide() -> Camera {
+    let c = Camera.new()
+    c.set_screen(1440.0, 900.0)
+    c.set_bounds(16, 12)
+    c.jump(7.0, 5.0)
+    c.update(0.016)
+    c
+}
+
+test "punkt, na ktory patrzy kamera, lezy na srodku ekranu" {
+    let c = wide()
+    let .Some(s) = c.project(c.target) else { assert false; return }
+    assert close(s.x, 720.0, 0.01) && close(s.y, 450.0, 0.01)
+    // Wyżej na planszy znaczy wyżej na ekranie, w prawo znaczy w prawo.
+    let .Some(up) = c.project(c.target.add(vec3(0.0, 2.0, 0.0))) else { assert false; return }
+    assert up.y < s.y - 20.0
+    let .Some(right) = c.project(c.target.add(c.right)) else { assert false; return }
+    assert right.x > s.x + 10.0 && close(right.y, s.y, 0.01)
+}
+
+test "punkt za kamera nie ma polozenia na ekranie" {
+    let c = wide()
+    assert c.project(c.eye.add(c.back.scale(5.0))) is .None
+    assert c.project(c.eye) is .None
+}
+
+test "macierz kamery i rzut punktu daja to samo" {
+    let c = wide()
+    c.set_cover(480.0, 200.0)
+    c.calm = true
+    c.update(0.016)
+    let m = c.matrix(krypta.models.Vec3.zero())
+    let p = vec3(9.0, 1.3, 4.0)
+    let clip = m.transform_point(p)
+    let w = m.c3 * p.x + m.c7 * p.y + m.c11 * p.z + m.c15
+    let .Some(s) = c.project(p) else { assert false; return }
+    assert close((clip.x / w + 1.0) * 720.0, s.x, 0.05)
+    assert close((1.0 - clip.y / w) * 450.0, s.y, 0.05)
+}
+
+test "pole pod pikselem to pole, ktorego srodek tam widac" {
+    let c = wide()
+    c.orbit(130.0, -40.0)
+    c.zoom(0.7)
+    c.update(1.0)
+    for x in 0i32..16 {
+        for y in 0i32..12 {
+            if c.project(ground(x.to_f32(), y.to_f32())) is .Some(s) {
+                assert c.floor_at(s.x, s.y) == .Some(Cell { x, y })
+            }
+        }
+    }
+    // Piksel nad horyzontem nie trafia w posadzkę.
+    c.pitch = 0.4
+    c.update(0.0)
+    assert c.floor_at(720.0, -4000.0) is .None
+}
+
+test "cel stoi na srodku wolnej czesci ekranu, gdy reszte zaslania interfejs" {
+    let c = wide()
+    c.calm = true
+    c.set_cover(480.0, 280.0)
+    c.update(0.016)
+    let .Some(s) = c.project(c.target) else { assert false; return }
+    assert close(s.x, 480.0, 0.05) && close(s.y, 310.0, 0.05)
+    assert c.floor_at(s.x, s.y) == .Some(Cell { x: 7, y: 5 })
+}
+
+test "kamera nie opuszcza mapy, a przyblizanie i pochylenie maja granice" {
+    let c = wide()
+    c.pan(-500.0, -500.0)
+    c.update(0.016)
+    assert c.target.x == 0.0 && c.target.z == 0.0
+    c.yaw = 0.0
+    c.pan(500.0, 500.0)
+    c.update(0.016)
+    assert close(c.target.x, 30.0, 0.001) && close(c.target.z, 22.0, 0.001)
+    c.zoom(100.0)
+    assert c.radius == 48.0
+    c.zoom(0.0001)
+    assert c.radius == 11.0
+    c.orbit(0.0, 9000.0)
+    assert close(c.pitch, 1.35, 0.0001)
+}
+
+test "waski ekran odsuwa kamere" {
+    let c = wide()
+    let far = c.eye.sub(c.target).len()
+    c.set_screen(390.0, 844.0)
+    c.update(0.016)
+    assert close(c.eye.sub(c.target).len() / far, 1.45, 0.001)
+}
+
+test "lot do celu trwa tyle samo przy kazdej liczbie klatek i przerywa go gracz" {
+    let few = wide()
+    let many = wide()
+    few.glide(2.0, 2.0)
+    many.glide(2.0, 2.0)
+    for _ in 0..3 { few.update(0.1) }
+    for _ in 0..30 { many.update(0.01) }
+    assert close(few.target.x, many.target.x, 0.01)
+    assert few.target.x > 4.0 && few.target.x < 14.0
+    few.pan(0.5, 0.0)
+    assert few.goal is .None
+    let calm = wide()
+    calm.calm = true
+    calm.glide(2.0, 2.0)
+    assert calm.target.x == 4.0 && calm.goal is .None
+}
+
+test "przesuniecie idzie za ekranem po obrocie kamery" {
+    let c = wide()
+    c.yaw = std.f32.HALF_PI
+    c.pan(1.0, 0.0)
+    // Kamera patrzy z prawej strony mapy, więc „w prawo” to w głąb mapy.
+    assert close(c.target.x, 14.0, 0.001) && close(c.target.z, 9.0, 0.001)
+}

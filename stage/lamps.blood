@@ -1,0 +1,129 @@
+/// Światła punktowe: karta liczy ich najwyżej sześć, więc scena wybiera te, które widać najlepiej.
+/// Światło, które wypada z wyboru, gaśnie płynnie i dopiero wtedy oddaje miejsce.
+namespace krypta.stage
+
+const LAMPS: u64 = 6
+const KEY_NONE: i32 = -1
+/// Światło niesione przez drużynę.
+const KEY_LANTERN: i32 = -2
+/// Błysk czaru.
+const KEY_BURST: i32 = -3
+
+@derive(Copy)
+struct Lamp {
+    key: i32
+    at: krypta.models.Vec3
+    color: krypta.models.Vec3
+    range: f32
+    level: f32
+    wanted: bool
+}
+
+fn Lamp.dead() -> Lamp {
+    let zero = krypta.models.Vec3.zero()
+    Lamp { key: KEY_NONE, at: zero, color: zero, range: 1.0, level: 0.0, wanted: false }
+}
+
+struct Lamps {
+    slots: Vec<Lamp>
+    picked: Vec<bool>
+    /// Gdzie i jak mocno świeci drużyna; moc 0 to brak światła.
+    lantern: krypta.models.Vec3
+    lantern_goal: krypta.models.Vec3
+    power: f32
+    power_goal: f32
+}
+
+fn Lamps.new() -> Lamps {
+    let zero = krypta.models.Vec3.zero()
+    Lamps { slots: Vec.filled(LAMPS, Lamp.dead()), picked: [], lantern: zero, lantern_goal: zero, power: 0.0, power_goal: 0.0 }
+}
+
+/// Nowa lista świateł planszy. Światła z tym samym polem świecą dalej bez przerwy.
+fn Lamps.set_sources(mut l: Lamps, count: u64) { l.picked = Vec.filled(count, false) }
+
+fn Lamps.reset(mut l: Lamps) {
+    for i in 0u64..LAMPS { l.slots[i] = Lamp.dead() }
+    l.power = 0.0
+}
+
+fn Lamps.carry(mut l: Lamps, at: krypta.models.Vec3, power: f32) {
+    l.lantern_goal = at.add(vec3(0.0, 3.4, 0.6))
+    if l.power <= 0.0 { l.lantern = l.lantern_goal }
+    l.power_goal = power
+}
+
+/// Migotanie: dwa niewspółmierne rytmy, żeby nie było widać powtórzeń.
+priv fn flicker(time: f32, key: i32) -> f32 {
+    let phase: f32 = key.to_f32()
+    1.0 + std.f32.sin(time * 11.0 + phase) * 0.05 + std.f32.sin(time * 27.0 + phase * 1.7) * 0.03
+}
+
+/// `flash` to błysk czaru, jeśli właśnie trwa. `time` stoi, gdy gracz chce mniej ruchu.
+fn Lamps.update(
+    mut l: Lamps, sources: [Source], veil: Veil, focus: krypta.models.Vec3, flash: Option<Source>, time: f32, dt: f32,
+) {
+    l.lantern = l.lantern.lerp(l.lantern_goal, ease(8.0, dt))
+    l.power = toward(l.power, l.power_goal, ease(4.0, dt))
+    for i in 0u64..LAMPS { l.slots[i].wanted = false }
+    for i in 0u64..l.picked.len() { l.picked[i] = false }
+    let free: u64 = LAMPS
+    if l.power > 0.02 {
+        l.want(Source { key: KEY_LANTERN, at: l.lantern, color: linear(0xffc27a).scale(10.6), range: 14.0 }, l.power * flicker(time, 0))
+        free -= 1
+    }
+    if flash is .Some(s) {
+        l.want(s, 1.0)
+        free -= 1
+    }
+    while free > 0 {
+        let best: u64 = sources.len()
+        let best_score: f32 = 0.0
+        for i in 0u64..sources.len() {
+            if l.picked[i] { continue }
+            let away = sources[i].at.sub(focus)
+            let score = sources[i].range * veil.at(sources[i].key.to_u64()) / (1.0 + away.dot(away) / 150.0)
+            if score > best_score {
+                best = i
+                best_score = score
+            }
+        }
+        if best == sources.len() { break }
+        let s = sources[best]
+        // Sąsiednie płonące pola świecą jednym, a nie kilkoma światłami.
+        for i in 0u64..sources.len() {
+            let gap = sources[i].at.sub(s.at)
+            if gap.dot(gap) < 3.0 * TILE * TILE { l.picked[i] = true }
+        }
+        l.picked[best] = true
+        l.want(s, veil.at(s.key.to_u64()) * flicker(time, s.key))
+        free -= 1
+    }
+    for i in 0u64..LAMPS {
+        if l.slots[i].key == KEY_NONE || l.slots[i].wanted { continue }
+        l.slots[i].level = toward(l.slots[i].level, 0.0, ease(9.0, dt))
+        if l.slots[i].level < 0.02 { l.slots[i] = Lamp.dead() }
+    }
+    for i in 0u64..LAMPS {
+        if l.slots[i].wanted { l.slots[i].level = toward(l.slots[i].level, 1.0, ease(9.0, dt)) }
+    }
+}
+
+/// Prosi o miejsce dla światła. Gdy wszystkie są zajęte przez gasnące, światło poczeka na następną klatkę.
+priv fn Lamps.want(mut l: Lamps, s: Source, power: f32) {
+    let place: u64 = LAMPS
+    for i in 0u64..LAMPS {
+        if l.slots[i].key == s.key { place = i }
+    }
+    if place == LAMPS {
+        for i in 0u64..LAMPS {
+            if l.slots[i].key == KEY_NONE { place = i }
+        }
+        if place == LAMPS { return }
+        l.slots[place] = Lamp { key: s.key, at: s.at, color: s.color, range: s.range, level: if s.key == KEY_BURST { 1.0 } else { 0.0 }, wanted: true }
+    }
+    l.slots[place].wanted = true
+    l.slots[place].at = s.at
+    l.slots[place].color = s.color.scale(power)
+    l.slots[place].range = s.range
+}

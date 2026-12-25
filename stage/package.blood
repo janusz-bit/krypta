@@ -1,0 +1,8 @@
+/// Scena 3D: plansza, światło, figurki, obszary, efekty i kamera.
+/// Nie zna zasad gry ani przeglądarki: dostaje gotowe dane, a rysuje przez usługę `Gpu`.
+Package {
+    name: "krypta.stage"
+    caps: []
+    test_caps: [.Fs]
+    deps: [Dep { name: "krypta.models", source: .Path { path: "../models" } }]
+}

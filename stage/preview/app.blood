@@ -1,0 +1,82 @@
+/// Funkcje, które woła `web/host.js`. Klient gry eksportuje te same nazwy.
+namespace krypta.stage.preview
+
+/// Funkcje, które daje strona próbna.
+extern service Page {
+    fn label(i: u32, x: f32, y: f32, shown: u32) = "page_label";
+    fn touched(x: i32, y: i32, button: i32) = "page_touched";
+}
+
+@export("app_new")
+pub fn app_new() -> u64 { std.hot.box_new(Show.new()) }
+
+@export("app_file")
+pub fn app_file(app: u64, name: [u8], bytes: [u8]) -> u32 {
+    std.hot.with_box_mut<Show, u32>(app) { mut s =>
+        try {
+            let full = std.text.from_utf8_slice(name)?
+            if s.stage.load(full.replace(".kmod", ""), bytes)? { 1 } else { 0 }
+        } catch {
+            _ => 0
+        }
+    }
+}
+
+@export("app_lost")
+pub fn app_lost(app: u64) { std.hot.with_box_mut<Show, ()>(app) { mut s => s.stage.lose_gpu() } }
+
+@export("app_resize")
+pub fn app_resize(app: u64, width: f32, height: f32, ratio: f32) {
+    std.hot.with_box_mut<Show, ()>(app) { mut s => s.stage.resize(width, height, ratio) }
+}
+
+@export("app_frame")
+pub fn app_frame(app: u64, dt: f32) {
+    provide { krypta.stage.Gpu.Web, Page } {
+        std.hot.with_box_mut<Show, ()>(app) { mut s =>
+            s.advance(std.f32.min(dt, 0.1))
+            s.stage.frame(dt)
+            for i in 0u64..8 {
+                let at: Option<krypta.stage.Spot> = if i < s.cast.len() { s.stage.head(s.cast[i].0) } else { .None }
+                if at is .Some(p) { Page.label(i.to_u32(), p.x, p.y, 1) } else { Page.label(i.to_u32(), 0.0, 0.0, 0) }
+            }
+        }
+    }
+}
+
+@export("app_touch")
+pub fn app_touch(app: u64, phase: u32, id: i32, x: f32, y: f32, button: u32, finger: u32) {
+    let kind: krypta.stage.Phase = match phase { 0 => .Down, 1 => .Move, 2 => .Up, _ => .Cancel }
+    provide { Page } {
+        std.hot.with_box_mut<Show, ()>(app) { mut s =>
+            match s.stage.touch(kind, id, x, y, button, finger == 1) {
+                .Hover { x, y } => report(s.stage, x, y, -1),
+                .Tap { x, y, button, .. } => report(s.stage, x, y, button.to_i32()),
+                .Nothing => {}
+            }
+        }
+    }
+}
+
+priv fn report(s: krypta.stage.Stage, x: f32, y: f32, button: i32) needs { Page } {
+    if s.pick(x, y) is .Some(c) { Page.touched(c.x, c.y, button) } else { Page.touched(-1, -1, button) }
+}
+
+@export("app_wheel")
+pub fn app_wheel(app: u64, lines: f32) { std.hot.with_box_mut<Show, ()>(app) { mut s => s.stage.wheel(lines) } }
+
+@export("app_key")
+pub fn app_key(app: u64, down: u32, code: [u8]) -> u32 {
+    let name = std.text.from_utf8_lossy(code)
+    std.hot.with_box_mut<Show, u32>(app) { mut s => if s.stage.key(name, down == 1) { 1 } else { 0 } }
+}
+
+@export("app_blur")
+pub fn app_blur(app: u64) { std.hot.with_box_mut<Show, ()>(app) { mut s => s.stage.let_go() } }
+
+/// Przyciski strony próbnej.
+@export("app_act")
+pub fn app_act(app: u64, what: [u8], value: f32) {
+    let name = std.text.from_utf8_lossy(what)
+    std.hot.with_box_mut<Show, ()>(app) { mut s => s.act(name, value) }
+}
