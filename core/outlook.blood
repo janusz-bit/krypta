@@ -26,25 +26,27 @@ priv struct Outlook {
     facts: Vec<Range> = []
     /// Decyzje, które bohater może zapamiętać: kto, czy uszanowana i treść.
     memories: Vec<(str, bool, str)> = []
+    /// Rzeczy każdego miejsca.
+    stock: Vec<Vec<PropSpec>>
 }
 
 /// Dopisuje uwagi o tym, co martwe albo bez wyjścia.
-priv fn survey(sc: Scenario, mut out: Vec<str>) {
-    storms(sc, mut out)
+priv fn survey(sc: Scenario, names: Names, mut out: Vec<str>) {
+    storms(sc, names.stock, mut out)
     barred_stairs(sc, mut out)
-    let o = Outlook.of(sc)
+    let o = Outlook.of(sc, names.stock)
     dead_places(sc, o, mut out)
-    dead_scenes(sc, o, mut out)
+    dead_scenes(sc, o, names.facts, mut out)
     endless_talks(sc, o, mut out)
     endings(sc, o, mut out)
 }
 
 // --- Rachunek ---------------------------------------------------------------------
 
-priv fn Outlook.of(sc: Scenario) -> Outlook {
+priv fn Outlook.of(sc: Scenario, stock: Vec<Vec<PropSpec>>) -> Outlook {
     let o = Outlook {
         ground: [[] for _ in sc.places], doors: [(0u64, sc.places[0].entries[0].at)]
-        fired: [false for _ in sc.scenes], nodes: [[false for _ in s.nodes] for s in sc.scenes]
+        fired: [false for _ in sc.scenes], nodes: [[false for _ in s.nodes] for s in sc.scenes], stock: stock.clone()
     }
     // Każdy obrót coś dodaje albo jest ostatni, a dodać można tylko tyle, ile scenariusz ma części.
     loop {
@@ -95,7 +97,7 @@ priv fn Outlook.flood(o: Outlook, sc: Scenario, i: u64) -> Vec<bool> {
     let h = place.map.len().to_i32()
     let shut = Vec.filled((w * h).to_u64(), false)
     for y in 0..h { for x in 0..w { shut[(y * w + x).to_u64()] = walled(place, Pos { x, y }) } }
-    for t in stock(place) {
+    for t in o.stock[i] {
         if t.kind is .Chest | .Tomb | .Altar | .Brazier || (t.kind == .Door && !t.open && !o.finds(sc, t)) { shut[(t.at.y * w + t.at.x).to_u64()] = true }
     }
     let out = Vec.filled(shut.len(), false)
@@ -308,7 +310,7 @@ priv fn Outlook.obstacle_to(o: Outlook, sc: Scenario, on: Moment) -> str {
         }
         .Use(prop) => {
             for i in 0..sc.places.len() {
-                for t in stock(sc.places[i]) { if t.id == prop && o.finds(sc, t) && o.near(sc, i, t.at) { return "" } }
+                for t in o.stock[i] { if t.id == prop && o.finds(sc, t) && o.near(sc, i, t.at) { return "" } }
             }
             "do rzeczy `$prop` nie da się dojść"
         }
@@ -340,7 +342,7 @@ priv fn dead_places(sc: Scenario, o: Outlook, mut out: Vec<str>) {
             continue
         }
         let here = "${NOTE}Miejsce `${place.id}`"
-        let things = stock(place)
+        let things = o.stock[i]
         let w = place.map[0].len().to_i32()
         let lost: Vec<Pos> = []
         for k in 0..o.ground[i].len() {
@@ -357,9 +359,8 @@ priv fn dead_places(sc: Scenario, o: Outlook, mut out: Vec<str>) {
     }
 }
 
-priv fn dead_scenes(sc: Scenario, o: Outlook, mut out: Vec<str>) {
+priv fn dead_scenes(sc: Scenario, o: Outlook, facts: Vec<str>, mut out: Vec<str>) {
     let called = played_by_name(o)
-    let facts = facts_of(sc)
     for i in 0..sc.scenes.len() {
         let scene = sc.scenes[i]
         let name = "${NOTE}Scena `${scene.id}`"
@@ -376,7 +377,7 @@ priv fn dead_scenes(sc: Scenario, o: Outlook, mut out: Vec<str>) {
         }
         let why = if called.contains(scene.id) { "" } else { o.obstacle_to(sc, scene.on) }
         // O miejscu, do którego nic nie prowadzi, mówi osobna uwaga.
-        if setting(sc, scene.on) is .Some(p) && !o.visited(p) { continue }
+        if setting(sc, o.stock, scene.on) is .Some(p) && !o.visited(p) { continue }
         if !why.is_empty() { out.push("$name nigdy nie ruszy: $why."); continue }
         for c in scene.needs {
             if o.possible(sc, c) { continue }
@@ -479,7 +480,7 @@ priv fn relentless(s: Scene) -> bool { s.again && s.needs.is_empty() && s.unless
 
 /// Sceny, które uruchamiają się nawzajem. Liczy tylko te bez warunków: reszta może się w porę zatrzymać,
 /// a jeśli nie, pokaże to symulacja.
-priv fn storms(sc: Scenario, mut out: Vec<str>) {
+priv fn storms(sc: Scenario, stock: Vec<Vec<PropSpec>>, mut out: Vec<str>) {
     let before = out.len()
     let told: Vec<u64> = []
     for i in 0..sc.scenes.len() {
@@ -501,7 +502,7 @@ priv fn storms(sc: Scenario, mut out: Vec<str>) {
     if out.len() > before { return }
     for i in 0..sc.scenes.len() {
         if !sc.scenes[i].effects.any({ e => e is .Play(_) | .Travel { .. } | .Tick { .. } }) { continue }
-        let storm = Storm { played: [false for _ in sc.scenes], clocks: [0 for _ in sc.clocks], place: (setting(sc, sc.scenes[i].on) ?? 0) }
+        let storm = Storm { played: [false for _ in sc.scenes], clocks: [0 for _ in sc.clocks], place: (setting(sc, stock, sc.scenes[i].on) ?? 0) }
         storm.rage(sc, i)
         if storm.steps < MAX_SETTLE && storm.spent < MAX_SPENT { continue }
         out.push("Scena `${sc.scenes[i].id}` uruchamia lawinę: w jednej czynności ponad $MAX_SPENT skutków albo $MAX_SETTLE kroków, a dalsze sceny milkną. Usuń `again` albo dodaj warunek.")

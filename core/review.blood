@@ -35,7 +35,7 @@ pub fn review(scenario: Scenario) -> Vec<str> {
     let names = Names.of(scenario)
     cast_and_goals(scenario, names, mut out)
     for scene in scenario.scenes { review_scene(scenario, names, scene, mut out) }
-    if only_notes(out) { survey(scenario, mut out) }
+    if only_notes(out) { survey(scenario, names, mut out) }
     out
 }
 
@@ -279,17 +279,20 @@ priv struct Names {
     scenes: Vec<str>
     endings: Vec<str>
     facts: Vec<str> = []
+    /// Rzeczy każdego miejsca. Lista powstaje raz, bo pyta o nią prawie każdy skutek.
+    stock: Vec<Vec<PropSpec>>
 }
 
 priv fn Names.of(sc: Scenario) -> Names {
     let n = Names {
         heroes: [h.id.clone() for h in sc.heroes], places: [p.id.clone() for p in sc.places], goals: [g.id.clone() for g in sc.goals]
         clocks: [c.id.clone() for c in sc.clocks], scenes: [s.id.clone() for s in sc.scenes], endings: [e.id.clone() for e in sc.endings]
+        stock: [stock(p) for p in sc.places]
     }
+    for things in n.stock { for t in things { n.props.push(t.id.clone()) } }
     for place in sc.places {
         for u in place.units { n.cast.push(u.id.clone()) }
         for z in place.zones { n.zones.push(z.id.clone()) }
-        for t in stock(place) { n.props.push(t.id.clone()) }
     }
     for scene in sc.scenes {
         for part in passages(scene) {
@@ -305,8 +308,6 @@ priv fn Names.of(sc: Scenario) -> Names {
     }
     n
 }
-
-priv fn facts_of(sc: Scenario) -> Vec<str> { Names.of(sc).facts }
 
 priv fn Names.anyone(n: Names) -> Vec<str> {
     let out = n.heroes.clone()
@@ -420,7 +421,7 @@ priv fn check_entry(mut out: Vec<str>, name: str, sc: Scenario, place: str, entr
 // --- Sceny ------------------------------------------------------------------------
 
 /// Miejsce, w którym scena na pewno ruszy, jeśli wynika to z jej momentu.
-priv fn setting(sc: Scenario, on: Moment) -> Option<u64> {
+priv fn setting(sc: Scenario, stocks: Vec<Vec<PropSpec>>, on: Moment) -> Option<u64> {
     let found: Vec<u64> = []
     for i in 0..sc.places.len() {
         let p = sc.places[i]
@@ -428,7 +429,7 @@ priv fn setting(sc: Scenario, on: Moment) -> Option<u64> {
             .Start => i == 0
             .Enter(place) | .BattleStarted(place) | .BattleWon(place) => p.id == place
             .Zone(zone) => p.zones.any { z => z.id == zone }
-            .Use(prop) => stock(p).any { t => t.id == prop }
+            .Use(prop) => stocks[i].any { t => t.id == prop }
             .Talk(unit) | .Down(unit) => p.units.any { u => u.id == unit }
             .Round(_) | .Rested | .GoalDone(_) | .Clock(_) | .PartyDown => false
         }
@@ -450,7 +451,7 @@ priv fn review_scene(sc: Scenario, n: Names, scene: Scene, mut out: Vec<str>) {
         .Start | .Rested | .PartyDown => {}
     }
     for part in passages(scene) { check_conds(mut out, part.name, n, part.conds) }
-    let here = setting(sc, scene.on)
+    let here = setting(sc, n.stock, scene.on)
     check_effects(sc, n, scene.effects, name, mut here, mut out)
     // Rozmowa, która przenosi drużynę, może toczyć się dalej gdzie indziej.
     let roams = scene.nodes.any { x => x.effects.any { e => e is .Travel { .. } } || x.choices.any { c => outcomes(c).any { o => o.effects.any { e => e is .Travel { .. } } } } }
@@ -517,9 +518,9 @@ priv fn check_effects(sc: Scenario, n: Names, effects: Vec<Effect>, name: str, m
                 check_conds(mut out, "$name, cel `${goal.id}`", n, goal.done)
             }
             .FinishGoal(goal) | .DropGoal(goal) => known_as(mut out, name, "nieznany cel", goal, n.goals)
-            .Light { prop, .. } => check_prop(mut out, sc, here, name, "light", prop)
-            .Open { prop, .. } => check_prop(mut out, sc, here, name, "open", prop)
-            .Reveal(prop) => check_prop(mut out, sc, here, name, "reveal", prop)
+            .Light { prop, .. } => check_prop(mut out, sc, n, here, name, "light", prop)
+            .Open { prop, .. } => check_prop(mut out, sc, n, here, name, "open", prop)
+            .Reveal(prop) => check_prop(mut out, sc, n, here, name, "reveal", prop)
             .Ignite(at) => check_field(mut out, sc, here, name, "ignite", at)
             .Noise { at, loud } => {
                 check_field(mut out, sc, here, name, "noise", at)
@@ -539,13 +540,13 @@ priv fn check_effects(sc: Scenario, n: Names, effects: Vec<Effect>, name: str, m
 }
 
 /// Skutki na rzeczach działają tylko w bieżącym miejscu i tylko na rzeczy właściwego rodzaju.
-priv fn check_prop(mut out: Vec<str>, sc: Scenario, here: Option<u64>, name: str, effect: str, id: str) {
+priv fn check_prop(mut out: Vec<str>, sc: Scenario, n: Names, here: Option<u64>, name: str, effect: str, id: str) {
     let what = match effect { "light" => "nieznany znicz", "open" => "nieznane drzwi, skrzynia albo grobowiec", _ => "nieznana ukryta rzecz" }
     let able: Vec<str> = []
     let near = here is .None
     let owner = ""
     for i in 0..sc.places.len() {
-        for t in stock(sc.places[i]) {
+        for t in n.stock[i] {
             let fits = match effect { "light" => t.kind == .Brazier, "open" => t.kind is .Door | .Chest | .Tomb, _ => t.hidden > 0 }
             if !fits { continue }
             able.push(t.id.clone())

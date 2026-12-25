@@ -246,6 +246,16 @@ step('dwie czynności naraz: każda odpowiedź opisuje swoją', async () => {
   assert.doesNotMatch(b.text, /Bran gasi/);
 });
 
+step('czynność z opisu stołu da się wkleić do act', async () => {
+  const rows = (await tool('get_state')).text.split('\n').filter(row => row.startsWith('- '));
+  assert.ok(rows.length > 2, rows.join('\n'));
+  const action = JSON.parse(rows[0].slice(rows[0].indexOf('{"type"')));
+  assert.equal(action.type, 'march');
+  const moved = await tool('act', { action });
+  assert.ok(!moved.failed, moved.text);
+  assert.match(moved.text, new RegExp(`Bran idzie na \\[${action.to[0]}, ${action.to[1]}\\]`));
+});
+
 step('wait_for_change nie blokuje i puszcza po cudzym ruchu', async () => {
   let news;
   const waiting = tool('wait_for_change').then(got => { news = got; });

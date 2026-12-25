@@ -8,10 +8,6 @@ Pełny stary kod: commit `cd3939d`. Lista powstała z audytu 2026-12-25. Skreśl
 **Rozgrywka i dane**
 
 - P1. Rdzeń bez wejścia-wyjścia i zegara: scenariusz, ziarno i lista komend odtwarzają stan. Klient i serwer porównują skróty.
-- P3. Kontrola scenariusza zgłasza wszystkie błędy naraz i wskazuje je po nazwie. Limity: `id` 1-60 znaków a-z0-9-, tytuł do 60, wstęp do 600, kwestia do 400, mapa 8-32, do 4 bohaterów, do 16 wrogów w miejscu.
-- P4. 200 gier botami i raport: wygrane, nierozstrzygnięte, średnie rundy i ocalali, na czym gra się zacina.
-- P5. Mapa tekstowa dla agentów: współrzędne na brzegach, drużyna wielkimi literami, reszta małymi, legenda, `?` dla nieznanych pól.
-- P6. Dziennik łączy kolejne kroki jednej istoty w jeden wiersz.
 - P7. Widok drużyny nie zdradza niewidzianych istot, pól ani kolejki; widok mistrza gry pokazuje wszystko, także strefy i budżet.
 - P8. Droga i cele uwzględniają okazyjne ataki; atak z daleka sam podpowiada najtańsze pole i po dojściu wykonuje cios.
 
@@ -39,8 +35,6 @@ Pełny stary kod: commit `cd3939d`. Lista powstała z audytu 2026-12-25. Skreśl
 
 ## Błędy, których nie wolno przenieść
 
-8. Boty w symulacji znały całą mapę, więc przechodziły misje, w których człowiek nie miałby wskazówki.
-9. Mapa tekstowa gubiła istoty powyżej 25.
 10. Serwer wpuszczał każdą stronę z `localhost` na innym porcie. Sprawdzaj cały `Origin` i `Host`.
 11. Brak limitów: wielkość wiadomości, długość historii, teksty i liczby od mistrza gry.
 12. Odpowiedź dla agenta powstawała już po zwolnieniu stołu, więc mogła opisywać cudzy ruch.

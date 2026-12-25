@@ -71,7 +71,7 @@ Hałas rzeczy powstaje na jej polu, a skrzyń tam, dokąd wjechały. Samotny pro
 
 ## 5. Eksploracja
 
-- Bez inicjatywy i limitu ruchu. Droga prowadzi tylko przez poznane pola.
+- Bez inicjatywy i limitu ruchu. Droga prowadzi tylko przez poznane pola, a rogu, którego drużyna nie zna, się nie ścina.
 - `march`: bohater prowadzi, a po każdym jego kroku reszta dochodzi za nim gęsiego i staje najbliżej, nie wyprzedzając go. Hałas robi (jeden na krok) i chwilę odmierza tylko prowadzący. Nikt nie kończy na zajętym polu, a wąski korytarz nie rozdziela drużyny. Nowy wróg, rozmowa i początek walki zatrzymują wszystkich. Leżący i nieobecny nie idzie. `move`: idzie jeden, ciszej.
 - Kamyk leci do 8 pól, na poznane pole w linii wzroku. Rzucają tylko bohaterowie.
 - Rzeczy używa się z sąsiedniego pola, a używają ich tylko bohaterowie. Drzwi i schody bez zamka nie wymagają próby.
@@ -204,7 +204,15 @@ Schemat danych: `core/content.blood`.
 - Deterministyczne: ten sam stan daje tę samą czynność. Nie znają niczego, czego nie widzi ich strona.
 - Wróg wybiera z ruchów i ciosów ten o najlepszym wyniku: szansa × obrażenia (z wrażliwością, nie więcej niż PW celu), premia za powalenie, kara za okazyjne ataki i drogę, dla strzelców premia za dystans, dla walczących wręcz za osaczenie. Omija ogień i światło go nie dziwi.
 - Na poziomie „Opowieść” wybiera drugi najlepszy cios, jeśli jest. Na poziomie „Próba” ceni osaczenie cztery razy bardziej i skupia ataki na najciężej rannym.
-- Bot drużyny gra cały scenariusz: walczy, zwiedza, używa rzeczy, rozmawia (losuje odpowiedzi z ziarna), odpoczywa, gdy PW spadną poniżej połowy, i wybiera talenty.
+
+**Bot drużyny** gra cały scenariusz w symulacji. Wie tyle, co drużyna: widziane istoty, poznane pola i rzeczy oraz czynności z podpowiedzi. Losuje własnym generatorem z ziarna gry, więc nie zmienia jej rzutów, a pamięta, czego próbował i którędy szedł.
+
+- **W walce:** podnosi leżącego (chyba że ma on już 4 rany), rzuca Roztrzaskanie na co najmniej dwóch wrogów i żadnego towarzysza, skupia ciosy na rannych, schodzi z ognia i zapowiedzianych pól. Gdy zostało mu mniej niż jedna trzecia PW, a wrogom więcej, wychodzi znanymi schodami. Gdy nikogo nie widać, idzie w mgłę, a potem przez kolejne odległe pola.
+- **Poza walką** robi pierwszą rzecz, która jest do zrobienia: talent, odpoczynek (poniżej połowy PW; gdy brak świec, wraca do kaplicy), rozmowy, rzeczy i zamki, najbliższy skraj mgły, krótki spacer, nieznane schody, miejsca nieodwiedzone od ostatniej nowiny. Widzianych wrogów, którzy jeszcze nie walczą, w trzech grach na cztery zaczepia od razu, a w pozostałych dopiero po zwiedzeniu reszty. Potem losuje między spacerem, powtórką, przepychaniem skrzyń, podpalaniem i noclegiem.
+- **W rozmowie** losuje odpowiedź: próby mają podwójną wagę, a to, co już wybierał, coraz mniejszą.
+- Czynności bez rzutu, po której nic się nie zmieniło, nie powtarza, dopóki drużyna nie dowie się czegoś nowego.
+
+**Symulacja** to 200 gier. Gra utknęła po 4000 komendach albo po 200 z rzędu, po których stan był już wcześniej taki sam. Położenie istot, licznik powyżej 9 i kolejna rana powyżej czwartej nie są zmianą, bo inaczej chodzenie w kółko wyglądałoby na postęp. Gra jest zapętlona, gdy sceny choć raz zamilkły (rozdz. 9). Starcie to wygrana (`battle_won` albo koniec opowieści, gdy nikt już nie walczy), odwrót (drużyna opuściła miejsce), klęska albo zgubiony trop.
 
 ## 12. Kontrakty, których łatwo nie dotrzymać
 
@@ -218,9 +226,15 @@ Schemat danych: `core/content.blood`.
 
 ## 13. Granice scenariusza
 
-Sprawdza je `review`, zanim ktokolwiek zbuduje świat: poza nimi rdzeń zjada całą pamięć albo się przepełnia.
+Sprawdza je `review`, zanim ktokolwiek zbuduje świat: poza nimi rdzeń zjada całą pamięć albo się przepełnia. Zwraca wszystko naraz. **Błąd** znaczy, że nie da się grać albo scenariusz powołuje się na coś, czego nie ma. **Uwaga** zaczyna się od `Uwaga:` i mówi o czymś martwym: gra się, a scenariusz wolno zapisać. `playable` mówi, czy są same uwagi.
 
 - Mapa od 8 do 32 pól w każdą stronę; od 1 do 12 miejsc i od 1 do 4 bohaterów.
 - W miejscu najwyżej 16 istot i 64 rzeczy, licząc te ze znaków mapy. Scen najwyżej 200.
 - `candles` 0-20, `sparks` 0-3, `director_budget` 0-50, `lock` i `hidden` 0-30, rozmiar zegara 2-12.
-- Wejścia, rzeczy, istoty i całe strefy leżą na mapie. Pola w skutkach `spawn`, `ignite` i `noise` (także w rozmowach) mają numery od 0 do 31.
+- Tytuł do 60 znaków, wstęp do 600, kwestia do 400, cel do 120, nazwy do 60. Identyfikatory jak w rozdz. 10; istoty i bohaterowie nie powtarzają się w całym scenariuszu, a wejścia, strefy i rzeczy w jednym miejscu. Rzecz nie ma identyfikatora istoty.
+- Próg próby 5-20, okoliczność od -20 do 20, siła hałasu 1-12, runda i `times` 1-50.
+- Każde miejsce ma wejście. Wejścia, rzeczy, istoty i całe strefy leżą na mapie, nie na ścianie, a istoty i rzeczy każda na swoim polu; wejście może być na schodach. Pola w skutkach `spawn`, `ignite` i `noise` (także w rozmowach) leżą na mapie miejsca, w którym rusza scena, a gdy nie wynika ono z jej momentu, na którejkolwiek.
+- Próba ma `fail`, a z każdego węzła rozmowy da się dojść do jej końca.
+- Sceny bez warunków nie wołają się w kółko, nie przenoszą drużyny tam i z powrotem, nie przekraczają limitu skutków i nie zamykają schodów rozmową, która wraca za każdym razem. Pętle z warunkami wykrywa dopiero symulacja.
+- Opowieść ma osiągalny koniec: scenę z `finish`, a bez `endings` komplet celów do spełnienia.
+- Osiągalność liczy się z góry: każda próba może się udać, zamek puścić, a skrzynie ustąpić. Ukrytą rzecz znajduje najlepsza czujność w drużynie albo skutek `reveal`. Co mimo to jest nieosiągalne (miejsce, pole, rzecz, istota, strefa, scena, węzeł, zakończenie, cel), dostaje uwagę. Sprawdza się to dopiero w scenariuszu bez błędów, bo z jednej literówki wynikałoby, że połowa opowieści jest martwa.
