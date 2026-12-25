@@ -348,9 +348,11 @@ test "perspective w act i control decyduje, czyimi oczami jest odpowiedź" {
         assert use_tool(mut lab, "get_state", r#"{"perspective":"director"}"#)?.text.contains("widok: director.")
         assert use_tool(mut lab, "wait_for_change", r#"{"since":1,"perspective":"director"}"#)?.text.contains("widok: director.")
         assert !use_tool(mut lab, "act", r#"{"action":{"type":"end_turn","unit":"bran"}}"#)?.failed
-        // Teraz tura szkieletu, którym gra agent: bez prośby widzi wszystko, a na prośbę tylko tyle, co drużyna.
-        let foe = use_tool(mut lab, "act", r#"{"action":{"type":"torch","unit":"kosc","lit":true},"perspective":"party"}"#)?
-        assert foe.failed
+        // Teraz tura szkieletu, którym gra agent: na prośbę widzi tylko tyle, co drużyna.
+        let asked_party = use_tool(mut lab, "act", r#"{"action":{"type":"end_turn","unit":"kosc"},"perspective":"party"}"#)?
+        assert !asked_party.failed && asked_party.text.contains("widok: party.")
+        // Bez prośby w turze swojego wroga widzi wszystko.
+        assert !use_tool(mut lab, "act", r#"{"action":{"type":"end_turn","unit":"bran"}}"#)?.failed
         let passed = use_tool(mut lab, "act", r#"{"action":{"type":"end_turn","unit":"kosc"}}"#)?
         assert !passed.failed && passed.text.contains("widok: director.")
     }

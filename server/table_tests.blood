@@ -215,6 +215,9 @@ test "scenariusze i zapis nie idą za dowiązaniem poza swój katalog" {
         outside("tajny.json", EXAMPLE.replace("\"id\": \"przyklad\"", "\"id\": \"tajny\"").replace("Strażnik spiżarni", "TAJNE"))
         outside("stol.json", good_save())
         link("scenarios/tajny.json", "/obcy/tajny.json")
+        // Sąsiedni katalog, którego nazwa tylko zaczyna się tak samo, to też „poza”.
+        put("scenarios-obcy/sasiad.json", EXAMPLE.replace("\"id\": \"przyklad\"", "\"id\": \"sasiad\"").replace("Strażnik spiżarni", "TAJNE"))
+        link("scenarios/sasiad.json", "../scenarios-obcy/sasiad.json")
         // Dowiązanie do sąsiada w tym samym katalogu jest w porządku.
         put("scenarios/kopie/brat.json", EXAMPLE.replace("\"id\": \"przyklad\"", "\"id\": \"brat\""))
         link("scenarios/brat.json", "kopie/brat.json")
@@ -228,6 +231,8 @@ test "scenariusze i zapis nie idą za dowiązaniem poza swój katalog" {
             assert list.text.contains("`brat`") && list.text.contains("`przyklad`") && !list.text.contains("TAJNE")
             let began = use_tool(mut lab, "start_mission", r#"{"id":"tajny"}"#)?
             assert began.failed && !began.text.contains("TAJNE") && began.text.contains("poza katalog")
+            let next_door = use_tool(mut lab, "start_mission", r#"{"id":"sasiad"}"#)?
+            assert next_door.failed && !next_door.text.contains("TAJNE") && next_door.text.contains("poza katalog")
         }
         // Zapisem stołu nie nadpisuje się też niczego na zewnątrz.
         let t = Table {}
