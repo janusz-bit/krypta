@@ -877,7 +877,8 @@
     {"do": {"type": "act", "action": {"type": "use", "unit": "mira", "thing": "gong", "verb": "pull"}}},
     {"do": {"type": "act", "action": {"type": "move", "unit": "mira", "to": [11, 4]}}},
     {"do": {"type": "act", "action": {"type": "attack", "unit": "mira", "attack": "dagger", "target": "przeciwnik"}}, "unless": [{"type": "down", "unit": "przeciwnik"}], "log": ["Mira znika: jeszcze 3 pola ruchu"], "events": ["slipped"]},
-    {"do": {"type": "act", "action": {"type": "move", "unit": "mira", "to": [5, 4]}}, "log": ["Mira idzie na [5, 4]"]}
+    {"do": {"type": "act", "action": {"type": "move", "unit": "mira", "to": [2, 4]}}, "refused": "Zostało ruchu: 8"},
+    {"do": {"type": "act", "action": {"type": "move", "unit": "mira", "to": [3, 4]}}, "log": ["Mira idzie na [3, 4]"]}
   ]},
   {"name": "talenty-linka", "setup": {"seed": 4, "challenge": "journey", "start": [{"type": "travel", "place": "talenty", "entry": "na-arenie"}, {"type": "milestone"}, {"type": "milestone"}]}, "steps": [
     {"do": {"type": "act", "action": {"type": "learn", "hero": "mira", "talent": "tripwire"}}},
