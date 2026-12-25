@@ -379,10 +379,7 @@ priv fn Game.offer(g: Game, v: View, perspective: Perspective, id: str, mut offe
         let score: i32 = 0
         match d.action {
             .Learn { talent, .. } => words = "Talent ${me.name}: ${d.label}. ${talent.text().rule.strip_suffix(".") ?? ""}"
-            .Trick { at: .Some(spot), .. } => {
-                words.push(" na ${spot.label()}; inne pola: ${spans(g.snares(id))}")
-                key = "linka"
-            }
+            .Trick { at: .Some(spot), .. } => words.push(" na ${spot.label()}; inne pola: ${spans(g.snares(id))}")
             .Cast { .. } => {
                 let .Some(at) = best_aim(g, v, me, aims) else { continue }
                 action = .Cast { unit: id.clone(), at }

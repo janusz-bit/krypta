@@ -254,7 +254,8 @@ test "Mira rozciąga linkę na drodze wroga, gdy nie ma dobrego ciosu, i tylko j
     g.state.units[2].movement = 0
     let .Trick { at: .Some(spot), .. } = choice_at(g) else { assert false; return }
     assert spot.dist(at(2, 5)) == 1 && spot.x == 3
-    g.state.boards[0].wires = [spot]
+    // Druga zdjęłaby pierwszą, choćby leżała gdzie indziej.
+    g.state.boards[0].wires = [at(5, 6)]
     assert !(choice_at(g) is .Trick { .. })
     g.state.boards[0].wires = []
     // Kapitan, który już kogoś bije, donikąd nie idzie, a Mira ma stąd dobry rzut.
@@ -280,8 +281,10 @@ test "Zimny płomień z daleka podpala oliwę pod wrogiem, gasi ogień pod towar
     let g = duel(sc, "ilsa")
     teach(mut g, "ilsa", [.Snuffer])
     assert choice_at(g) == .Use { unit: "ilsa", thing: "plama", verb: .Light }
-    g.state.units[0].at = at(9, 3)
+    // Oliwa, na której nikt nie stoi, nikogo nie zrani.
     g.state.units[2].at = at(9, 4)
+    assert !(choice_at(g) is .Use { .. })
+    g.state.units[0].at = at(9, 3)
     g.state.boards[0].fire[g.world.grids[0].index(at(9, 3))] = 2
     assert choice_at(g) == .Use { unit: "ilsa", thing: "plama", verb: .Snuff }
     sc.places[0].dark = true
