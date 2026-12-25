@@ -22,7 +22,8 @@
   <body>
     <canvas aria-hidden="true" id="stage"></canvas>
     <div aria-hidden="true" id="veil"></div>
-    <!-- Obszary wypełnia krypta.hud. Kolejność to kolejność fokusu; id stoi na końcu znacznika, bo po nim wstawia się treść. -->
+    <!-- Obszary wypełnia krypta.hud. Kolejność to kolejność fokusu; id stoi na końcu znacznika, bo po nim wstawia się treść.
+         Obszar z tabindex="-1" przyjmuje fokus, gdy zniknie z niego przycisk, który go miał. -->
     <div id="hud">
       <div role="alert" id="alert"></div>
       <header id="place"></header>
@@ -31,14 +32,14 @@
       <div class="sr" role="status" id="turn"></div>
       <div aria-hidden="true" id="labels"></div>
       <div aria-hidden="true" id="floats"></div>
-      <div role="group" aria-label="Cele" id="targets"></div>
-      <aside aria-label="Rozmowa" id="talk"></aside>
-      <div id="camp"></div>
+      <div role="group" aria-label="Cele" tabindex="-1" id="targets"></div>
+      <aside aria-label="Rozmowa" tabindex="-1" id="talk"></aside>
+      <div tabindex="-1" id="camp"></div>
       <div id="foot">
         <div id="card"></div>
         <div role="status" id="bubble"></div>
         <div role="status" id="tip"></div>
-        <div id="bar"></div>
+        <div tabindex="-1" id="bar"></div>
       </div>
       <div id="cover"></div>
       <div id="sheet"></div>

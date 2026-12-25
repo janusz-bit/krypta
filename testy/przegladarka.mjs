@@ -158,12 +158,13 @@ class Page {
     await this.tap(at.x, at.y);
   }
 
-  async key(code, { repeat = 0, up = true } = {}) {
+  /// Naciska klawisz. `held` to kolejna powtórka klawisza, który został wciśnięty z `up: false`.
+  async key(code, { up = true, held = false } = {}) {
     const digit = /^Digit(\d)$/.exec(code), letter = /^Key(.)$/.exec(code);
     const [number, text] = KEYS[code] ?? (digit ? [48 + +digit[1], digit[1]] : [letter[1].charCodeAt(0), letter[1].toLowerCase()]);
     const key = code === 'Space' ? ' ' : digit ? digit[1] : letter ? letter[1].toLowerCase() : code;
     const event = { code, key, windowsVirtualKeyCode: number, nativeVirtualKeyCode: number, ...(text && { text }) };
-    for (let i = 0; i <= repeat; i++) await this.send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', autoRepeat: i > 0, ...event });
+    await this.send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', autoRepeat: held, ...event });
     if (up) await this.send('Input.dispatchKeyEvent', { type: 'keyUp', ...event });
   }
 

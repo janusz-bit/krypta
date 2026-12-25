@@ -142,7 +142,7 @@ Klik albo dotyk: patrz karta próby. Poza walką dotknięcie posadzki od razu pr
 
 ## 9. Dostępność
 
-- Kolejność fokusu: miejsce, narzędzia, inicjatywa, lista celów, karta próby, pasek. Lista celów to ukryte wizualnie prawdziwe przyciski, np. `Szkielet łucznik, 6 pól, 65%`. Arkusze trzymają fokus i oddają go temu, co je otworzyło. Płótno ma `aria-hidden`.
+- Kolejność fokusu: miejsce, narzędzia, inicjatywa, lista celów, karta próby, pasek. Lista celów to ukryte wizualnie prawdziwe przyciski, np. `Szkielet łucznik, 6 pól, 65%`. Arkusze trzymają fokus i oddają go temu, co je otworzyło. Gdy przycisk z fokusem znika, fokus zostaje w tym samym obszarze (na karcie próby na niej samej), a z pustego schodzi na pasek. Płótno ma `aria-hidden`.
 - Dziennik to `role="log"`, wskazówka i zmiana tury `role="status"`. Pilny jest tylko komunikat `Utracono połączenie. Łączę ponownie…`.
 - `prefers-reduced-motion` i `Mniej ruchu`: kamera przeskakuje, płomienie stoją, kość nie wiruje.
 - Skala tekstu 100, 125 i 150%. Strona pozwala na przybliżanie. Przy 150% nic nie jest ucięte.

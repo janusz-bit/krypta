@@ -61,9 +61,9 @@ test "tempo 2× skraca wszystko o połowę" {
 
 test "po długiej klatce nic nie przepada: nadwyżka przechodzi na następne zdarzenia" {
     let r = seated(1)
-    r.show([.TurnStarted { unit: "bran" }, .TurnStarted { unit: "ilsa" }, .TurnStarted { unit: "mira" }])
-    // 3 razy 0,28 s.
-    assert std.f32.abs(lasts(mut r, 0.1) - 0.9) < 0.01
+    r.show([.TurnStarted { unit: "bran" }, .TurnStarted { unit: "ilsa" }, .TurnStarted { unit: "mira" }, .Vanished { unit: "wit" }])
+    // 3 razy 0,28 s i 0,18 s, a ostatnia klatka kończy się po czasie.
+    assert std.f32.abs(lasts(mut r, 0.1) - 1.1) < 0.01
 }
 
 test "ponad 80 zaległych zdarzeń: przeskok do końca bez dymków, dźwięków i figurek z połowy" {
@@ -278,4 +278,31 @@ test "fokus trafia na przycisk karty, która właśnie się otworzyła, a po zam
     r.app.key("Escape", Stroke { down: true })
     r.tick(0.02)
     assert r.focus == ["card-roll", "aim-use-unlock-skrzynia"]
+}
+
+test "tura przechodzi z bohatera na bohatera bez mignięcia paska" {
+    // Ziarno, w którym po pierwszym bohaterze gra drugi.
+    for seed in 0..60u32 {
+        let r = seated(seed)
+        r.play(.Direct { effects: [.Play { scene: "kapitan" }] })
+        r.settle()
+        let v = r.app.story[0].game.view(.Party)
+        if v.mode != .Battle || !r.page().contains(" id=\"act-end\" ") { continue }
+        r.click("act-end")
+        let missing: u32 = 0
+        let turns: Set<str> = []
+        let foes = false
+        for _ in 0..40 {
+            r.tick(0.02)
+            if r.app.frame.view is .Some(now) {
+                turns.insert(now.current.clone())
+                if now.units.any({ u => u.id == now.current && u.side != .Party }) { foes = true }
+            }
+            if !r.page().contains(" id=\"act-end\" ") { missing += 1 }
+        }
+        if foes || turns.len() != 2 || r.app.reel.busy() { continue }
+        assert missing == 0
+        return
+    }
+    assert false
 }

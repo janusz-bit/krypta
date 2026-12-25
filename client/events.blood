@@ -29,7 +29,10 @@ fn App.act_out(mut app: App, i: u64, event: krypta.core.Event) -> Option<Beat> {
             // Nowa tura oddaje kamerę temu, kto działa.
             app.loose = false
             if app.where_is(unit) is .Some(at) { app.follow(at) }
-            wait(0.28)
+            // Po ostatnim zdarzeniu nie ma na co czekać: pasek przechodzi wprost do czynności następnego bohatera.
+            let more = false
+            for k in i + 1..app.reel.queue[0].records.len() { if stirs(app.reel.queue[0].records[k].event) { more = true } }
+            if more { wait(0.28) } else { .None }
         }
         .Attacked { unit, target, attack, roll, crit, damage, hp, .. } => app.blow(unit, target, attack, roll, crit, damage, hp)
         .Cast { unit, at, hits } => app.spell(unit, at, hits)

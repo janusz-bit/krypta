@@ -329,9 +329,9 @@ function patch(old, fresh) {
   let at = old.firstChild;
   const wanted = new Set([...fresh.children].map(node => node.id).filter(Boolean));
   for (const node of [...fresh.childNodes]) {
+    const same = node.id ? [...old.children].find(child => child.id === node.id) : at;
     // Stare elementy, których już nie ma, ustępują miejsca temu, który został.
-    if (node.id) while (at && at.id !== node.id && !wanted.has(at.id)) { const next = at.nextSibling; at.remove(); at = next; }
-    let same = node.id ? [...old.children].find(child => child.id === node.id) : at;
+    if (node.id && same) while (at && at !== same && !wanted.has(at.id)) { const next = at.nextSibling; at.remove(); at = next; }
     if (!same || same.nodeName !== node.nodeName || (same.id ?? '') !== (node.id ?? '')) { old.insertBefore(node, at); continue; }
     if (same !== at) old.insertBefore(same, at);
     at = same.nextSibling;
@@ -356,8 +356,11 @@ function pageCalls(memory) {
       fresh.innerHTML = memory.text(html, htmlLength);
       const focus = region.contains(document.activeElement) && document.activeElement;
       patch(region, fresh.content);
-      // Element z fokusem zniknął: fokus zostaje w tym samym obszarze, a nie wraca na początek strony.
-      if (focus && !focus.isConnected) (region.querySelector('[tabindex="-1"]') ?? region).focus({ preventScroll: true });
+      // Element z fokusem zniknął: fokus zostaje w tym samym obszarze, a gdy ten opustoszał, schodzi na pasek.
+      if (focus && !focus.isConnected) for (const next of [region.querySelector('[tabindex="-1"]'), region, byId('bar')]) {
+        next?.focus({ preventScroll: true });
+        if (document.activeElement === next) break;
+      }
     },
     page_mark(name, nameLength, value, valueLength, on) {
       const root = document.documentElement, mark = memory.text(name, nameLength);

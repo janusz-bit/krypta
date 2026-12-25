@@ -298,6 +298,7 @@ step('agent przy stole, dwie karty, zerwanie i powrót serwera w trakcie tury', 
   await tool('start_mission', { id: MISSION, seed: 5 });
   const a = await browser.page(SMALL), b = await browser.page({ ...SMALL, context: a.context });
   for (const p of [a, b]) {
+    await p.send('Page.addScriptToEvaluateOnNewDocument', { source: 'const Real = EventSource; window.EventSource = class extends Real { constructor(url) { super(url); window.channel = this; } };' });
     await open(p, table());
     await p.press('start-continue');
     await p.wait('stół', "!!document.getElementById('act-torch')", 60000);
@@ -321,8 +322,12 @@ step('agent przy stole, dwie karty, zerwanie i powrót serwera w trakcie tury', 
   // Przytrzymany Enter kończy jedną turę, a nie wszystkie po kolei.
   const before = await version();
   await tabTo(a, 'act-end');
-  await a.key('Enter', { repeat: 12 });
+  await a.key('Enter', { up: false });
   await until('koniec jednej tury', async () => await version() > before);
+  await a.wait('przycisk następnej tury', "document.activeElement?.id === 'act-end'", 60000);
+  await idle(a);
+  for (let i = 0; i < 5; i++) await a.key('Enter', { up: false, held: true });
+  await a.key('Enter', { held: true });
   await idle(a);
   assert.equal(await version(), before + 1);
   await idle(b);
@@ -334,6 +339,7 @@ step('agent przy stole, dwie karty, zerwanie i powrót serwera w trakcie tury', 
   // Zasłonięta karta zwalnia kanał, a po odsłonięciu dogania stół bez komunikatu.
   const c = await browser.page({ ...SMALL, context: a.context, over: true });
   const covered = await until('zasłonięta karta', async () => (await Promise.all([a, b].map(async p => await p.run('document.hidden') && p))).find(Boolean));
+  await covered.wait('zamknięty kanał', 'channel.readyState === EventSource.CLOSED');
   const stock = await covered.text('stock-candles');
   await tool('direct', { effects: [{ type: 'supply', candles: 1 }] });
   await c.close();
@@ -363,7 +369,7 @@ step('agent przy stole, dwie karty, zerwanie i powrót serwera w trakcie tury', 
   for (const p of [a, b]) { p.errors = p.errors.filter(text => !offline(text)); clean(p); await p.close(); }
 });
 
-step('przycisk, który wyrósł pod palcem, nie jest naciskany; dźwięk rusza po pierwszym geście', async browser => {
+step('przycisk naciska tylko ten, kto na nim zaczął; fokus się nie gubi; dźwięk rusza po pierwszym geście', async browser => {
   await tool('start_mission', { id: MISSION, seed: 5 });
   // Na szerokim ekranie pasek kończy się przed kartą, więc pod nią jest plansza.
   const p = await browser.page({ ...SMALL, width: 1900 });
@@ -390,6 +396,27 @@ step('przycisk, który wyrósł pod palcem, nie jest naciskany; dźwięk rusza p
   // Kliknięcie należy do planszy, na której się zaczęło: zamyka kartę, a nic nie idzie do serwera.
   assert.equal(await version(), before);
   assert.equal(await has(p, 'card-roll'), false);
+  // Tak samo z przycisku na przycisk: wskaźnik, który się rozmyślił, nie naciska żadnego.
+  const from = await until('Pochodnia', () => p.spot('act-torch')), to = await until('Osobno', () => p.spot('form-apart'));
+  await p.move(from.x, from.y);
+  await p.point('mousePressed', from.x, from.y, { button: 'left', clickCount: 1, buttons: 1 });
+  await p.move(to.x, to.y);
+  await p.point('mouseReleased', to.x, to.y, { button: 'left', clickCount: 1 });
+  await idle(p);
+  assert.equal(await p.run("document.getElementById('form-apart').getAttribute('aria-pressed')"), 'false');
+  assert.equal(await version(), before);
+
+  // Fokus przeżywa zmianę treści karty, a gdy karta znika na czas podejścia do kraty, schodzi na pasek.
+  await pressTarget(p, 'aim-use-unlock-krata');
+  await p.wait('fokus na karcie', "document.activeElement?.id === 'card-roll'");
+  await tabTo(p, 'card-spark');
+  await p.key('Enter');
+  await p.wait('iskra', "document.getElementById('card-spark')?.getAttribute('aria-checked') === 'true'");
+  assert.equal(await p.run('document.activeElement.id'), 'card-spark');
+  await tabTo(p, 'card-roll');
+  await p.key('Enter');
+  await p.wait('wynik', "!!document.getElementById('card-result')", 60000);
+  assert.equal(await p.run('document.activeElement.id'), 'bar');
   await p.wait('dźwięki policzone i zagrane', 'played > 0', 60000);
   clean(p);
   await p.close();
