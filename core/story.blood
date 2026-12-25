@@ -26,6 +26,7 @@ priv fn met(w: World, s: State, need: Cond) -> bool {
         .At { place } => w.scenario.places[s.place].id == place
         .Round { at_least } => if s.battle is .Some(b) { b.round >= at_least } else { false }
         .Candles { at_least } => s.candles >= at_least
+        .Lit { prop } => s.boards[s.place].things.any { t => t.id == prop && t.lit && !t.gone }
     }
 }
 

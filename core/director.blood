@@ -164,6 +164,11 @@ priv fn knowable(w: World, s: State, need: Cond) fails { Refusal } {
         .At { place } => listed_in("Nieznane miejsce", place, [there.id.clone() for there in w.scenario.places])?
         .Round { at_least } => bounded("Runda", at_least, 1, MAX_TIMES)?
         .Candles { at_least } => bounded("Liczba świec", at_least, 0, MAX_CANDLES)?
+        .Lit { prop } => {
+            let lamps: Vec<str> = []
+            for board in s.boards { for t in board.things { if t.kind == .Brazier && !t.gone { lamps.push(t.id.clone()) } } }
+            listed_in("Nieznany znicz", prop, lamps)?
+        }
         .NoFoes => {}
     }
 }

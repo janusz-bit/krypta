@@ -198,11 +198,12 @@ test "warunek celu, który nie może się zdarzyć, to odmowa" {
         (.Fact { id: "x", at_most: .Some(-1000) }, "od -999 do 999"), (.Round(0), "Runda: od 1 do 50"), (.Round(51), "Runda: od 1 do 50")
         (.Honoured { hero: "bran", times: 0 }, "od 1 do 50"), (.Wronged { hero: "bran", times: 51 }, "od 1 do 50")
         (.Candles(-1), "Liczba świec: od 0 do 20"), (.Candles(21), "Liczba świec: od 0 do 20")
+        (.Lit("krata"), "Nieznany znicz: `krata`. Do wyboru: `znicz`"), (.Lit("nic"), "Nieznany znicz: `nic`")
     ]
     for pair in wrong { assert denied(mut g, [.AddGoal(Goal { id: "b", text: "B", done: [pair.0.clone()] })]).contains(pair.1) }
     let edge: Vec<Cond> = [
         .Fact { id: "x", at_least: .Some(-999), at_most: .Some(-999) }, .Fact { id: "x", at_most: .Some(999) }, .Round(50), .Round(1), .Honoured { hero: "bran", times: 50 }
-        .Wronged { hero: "bran" }, .Candles(20), .Candles(0), .NoFoes, .At("obok")
+        .Wronged { hero: "bran" }, .Candles(20), .Candles(0), .Lit("znicz"), .At("obok")
     ]
     let crowd = edge.clone()
     crowd.push(.NoFoes)

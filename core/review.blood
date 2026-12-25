@@ -331,6 +331,8 @@ priv struct Names {
     places: Vec<str>
     zones: Vec<str> = []
     props: Vec<str> = []
+    /// Rzeczy, które mogą świecić.
+    lamps: Vec<str> = []
     goals: Vec<str>
     clocks: Vec<str>
     scenes: Vec<str>
@@ -348,7 +350,10 @@ priv fn Names.of(sc: Scenario) -> Names {
         clocks: [c.id.clone() for c in sc.clocks], scenes: [s.id.clone() for s in sc.scenes], endings: [e.id.clone() for e in sc.endings]
         stock: [stock(p) for p in sc.places]
     }
-    for things in n.stock { for t in things { n.props.push(t.id.clone()) } }
+    for things in n.stock { for t in things {
+        n.props.push(t.id.clone())
+        if t.kind == .Brazier { n.lamps.push(t.id.clone()) }
+    } }
     for place in sc.places {
         for u in place.units {
             n.cast.push(u.id.clone())
@@ -449,6 +454,7 @@ priv fn check_conds(mut out: Vec<str>, name: str, n: Names, conds: Vec<Cond>) {
             .At(place) => known_as(mut out, name, "nieznane miejsce", place, n.places)
             .Round(at_least) => within_range(mut out, name, "at_least", at_least, 1, MAX_TIMES)
             .Candles(at_least) => within_range(mut out, name, "at_least", at_least, 0, MAX_CANDLES)
+            .Lit(prop) => known_as(mut out, name, "nieznany znicz", prop, n.lamps)
             .NoFoes => {}
         }
     }

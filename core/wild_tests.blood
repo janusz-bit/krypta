@@ -20,7 +20,7 @@ priv fn any_prop(mut dice: Rng) -> str { one_of(mut dice, ["drzwi-7-1", "drzwi-7
 priv fn any_pos(mut dice: Rng) -> Pos { at(dice.die(14) - 2, dice.die(10) - 2) }
 
 priv fn wild_cond(mut dice: Rng) -> Cond {
-    match dice.die(12) {
+    match dice.die(13) {
         1 | 2 => .Fact { id: any_fact(mut dice) }
         3 => .Fact { id: any_fact(mut dice), at_least: .Some(dice.die(4) - 2) }
         4 => .Down(any_unit(mut dice))
@@ -31,6 +31,7 @@ priv fn wild_cond(mut dice: Rng) -> Cond {
         9 => .Wronged { hero: any_hero(mut dice), times: dice.die(2) }
         10 => .GoalDone(one_of(mut dice, ["c1", "c2", "c3"]))
         11 => .At(any_place(mut dice))
+        12 => .Lit(any_prop(mut dice))
         _ => if dice.die(2) == 1 { .Round(dice.die(4)) } else { .Candles(dice.die(4)) }
     }
 }

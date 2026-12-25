@@ -204,6 +204,46 @@ test "warunki widzą istoty: kto padł, kto walczy, kto jest w drużynie i gdzie
     assert !true_after([.Hurt { unit: "ilsa", amount: 99 }], .PartyIn("nic"))
 }
 
+test "warunek lit: znicz świeci, dopóki ktoś go nie zgasi, nie rozbije albo nie odejdzie gdzie indziej" {
+    // Dwa znicze: palący się i zgaszony. Scena w strefie mówi, który świeci.
+    let sc = stage([])
+    sc.places[0].units = []
+    sc.scenes = [says("swieci", .Zone(LINE)), says("ciemno", .Zone(LINE)), says("drugi", .Zone(LINE))]
+    sc.scenes[0].needs = [.Lit("znicz")]
+    sc.scenes[1].unless = [.Lit("znicz")]
+    sc.scenes[2].needs = [.Lit("zimny")]
+    for i in 0..3u64 { sc.scenes[i].again = true }
+    sc.places[0].props = [PropSpec { id: "znicz", kind: .Brazier, at: at(5, 1), lit: true }, PropSpec { id: "zimny", kind: .Brazier, at: at(5, 6) }]
+    let ways: Vec<(str, Vec<str>)> = [
+        ("nic", ["swieci"]), ("ręką", ["ciemno"]), ("Zimnym płomieniem", ["ciemno"]), ("Roztrzaskaniem", ["ciemno"])
+        ("zgaszony i zapalony", ["swieci"]), ("skutkiem", ["ciemno"]), ("zapalony drugi", ["swieci", "drugi"])
+    ]
+    for way in ways {
+        let (g, _) = fresh(sc, Setup { seed: 3 })
+        know_all(mut g)
+        match way.0 {
+            "ręką" => { let _ = act_now(mut g, .Move { unit: "ilsa", to: at(5, 2) }); let _ = act_now(mut g, .Use { unit: "ilsa", thing: "znicz", verb: .Snuff }) }
+            "Zimnym płomieniem" => {
+                teach(mut g, "ilsa", [.Snuffer])
+                assert someone(g, "ilsa").at.dist(at(5, 1)) > 1
+                let _ = act_now(mut g, .Use { unit: "ilsa", thing: "znicz", verb: .Snuff })
+            }
+            "Roztrzaskaniem" => { let _ = act_now(mut g, .Cast { unit: "ilsa", at: at(6, 2) }) }
+            "zgaszony i zapalony" => {
+                let _ = act_now(mut g, .Move { unit: "ilsa", to: at(5, 2) })
+                for verb in [Verb.Snuff, .Light] { let _ = act_now(mut g, .Use { unit: "ilsa", thing: "znicz", verb }) }
+            }
+            "skutkiem" => { let _ = run(mut g, .Direct([.Light { prop: "znicz", lit: false }])) }
+            "zapalony drugi" => { let _ = run(mut g, .Direct([.Light { prop: "zimny" }])) }
+            _ => {}
+        }
+        assert "${way.0} ${said(step_in(mut g))}" == "${way.0} ${way.1}"
+    }
+    // Znicz z sali nie świeci w kaplicy, choć nikt go nie gasił.
+    let (w, p) = started(sc)
+    assert met(w, p.state, .Lit("znicz")) && travel(w, mut p, "kaplica", "") && !met(w, p.state, .Lit("znicz"))
+}
+
 test "warunki widzą wspomnienia i rundę walki" {
     let kept = Effect.Remember { hero: "bran", honoured: true, text: "Dotrzymaliście słowa." }
     let broken = Effect.Remember { hero: "bran", honoured: false, text: "Skłamaliście." }
