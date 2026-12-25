@@ -73,8 +73,30 @@ priv fn night_price(w: World, s: State) -> str {
     out
 }
 
-pub fn learn(_w: World, mut _p: Play, _hero: str, _talent: Talent) fails { Refusal } {
-    fail Refusal { why: "Nie da się jeszcze wybierać talentów." }
+/// Wybór albo darmowa zmiana talentu w bezpiecznym miejscu: po jednym z każdego progu, do poziomu drużyny.
+pub fn learn(w: World, mut p: Play, hero: str, talent: Talent) fails { Refusal } {
+    if p.state.battle is .Some(_) { fail Refusal { why: "W walce nie ma czasu na naukę." } }
+    if !w.scenario.places[p.state.place].safe { fail Refusal { why: "Talenty wybiera się tylko w bezpiecznym miejscu." } }
+    let .Some(i) = p.state.hero(hero) else { fail Refusal { why: "W drużynie nie ma `$hero`." } }
+    let u = p.state.units[i]
+    if !u.along() { fail Refusal { why: "Nie ma tu: ${u.name}." } }
+    let .Some(tier) = tier_of(u.kind, talent) else { fail Refusal { why: "${u.name} nie ma takiego talentu." } }
+    if tier > p.state.level { fail Refusal { why: "Próg $tier jest jeszcze zamknięty." } }
+    if u.knows(talent) { fail Refusal { why: CHOSEN } }
+    let kind = u.kind
+    let line = "${u.name} wybiera talent: ${talent.text().name}."
+    p.state.units[i].talents.retain { t => tier_of(kind, t) != .Some(tier) }
+    p.state.units[i].talents.push(talent)
+    p.emit(.Learned { hero: hero.clone(), talent }, true, move line)
+}
+
+const CHOSEN: str = "Już wybrany."
+
+priv fn tier_of(kind: Kind, talent: Talent) -> Option<i32> {
+    for tier in 1..(MAX_LEVEL + 1) {
+        if kind.talents(tier) is .Some(pair) && (pair[0] == talent || pair[1] == talent) { return .Some(tier) }
+    }
+    .None
 }
 
 /// Nie ma przytomnego bohatera. Skutki scen dzieją się od razu, a ich rozmowy dopiero po przebudzeniu.
@@ -115,8 +137,18 @@ pub fn camping(w: World, s: State, unit: u64) -> Vec<Deed> {
     let me = s.units[unit]
     if me.side != .Party || s.battle is .Some(_) { return [] }
     let long = w.scenario.places[s.place].safe
-    [Deed {
+    let out: Vec<Deed> = [Deed {
         action: .Rest(long), label: if long { "Nocleg" } else { "Postój" }, from: me.at, reason: restless(s, long)
         price: if long { night_price(w, s) } else { "spala świecę" }
     }]
+    if !long { return out }
+    for tier in 1..(s.level + 1) {
+        let .Some(pair) = me.kind.talents(tier) else { continue }
+        for talent in pair {
+            out.push(Deed {
+                action: .Learn { hero: me.id.clone(), talent }, label: talent.text().name, from: me.at, reason: if me.knows(talent) { CHOSEN } else { "" }
+            })
+        }
+    }
+    out
 }

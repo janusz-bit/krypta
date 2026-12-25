@@ -36,6 +36,16 @@ priv fn offers(t: Thing) -> Vec<Verb> {
     out
 }
 
+/// Czasowniki dla tego bohatera. Z Zimnym płomieniem da się zgasić każdą rzecz, na której polu widać ogień.
+priv fn offered_to(w: World, s: State, unit: u64, t: Thing) -> Vec<Verb> {
+    let out = offers(t)
+    if !s.units[unit].knows(.Snuffer) || !burning(w, s, t) || !party_sees(w, s, t.at) { return out }
+    // Płonącej rzeczy nie da się podpalić, więc gaszenie staje w miejscu podpalania.
+    out.retain { v => v != .Light || t.kind == .Brazier }
+    if !out.contains(.Snuff) { out.push(.Snuff) }
+    out
+}
+
 /// Napis na przycisku, np. „Otwórz zamek: Krata”.
 priv fn caption(t: Thing, verb: Verb) -> str {
     let word = match verb {
@@ -126,7 +136,7 @@ priv fn burning(w: World, s: State, t: Thing) -> bool { s.boards[s.place].fire[w
 /// odpowiedź dostaje podpowiedź i komenda. Mówi tylko o tym, co drużyna wie.
 priv fn obstacle(w: World, s: State, unit: u64, from: Pos, t: Thing, verb: Verb) -> str {
     let me = s.units[unit]
-    if burning(w, s, t) && party_sees(w, s, t.at) { return AFLAME }
+    if burning(w, s, t) && party_sees(w, s, t.at) && !quenches(me, verb) { return AFLAME }
     match verb {
         .Light if !me.torch && me.kind != .Wizard => "Potrzebna pochodnia."
         .Light if t.flammable() && from == t.at => STEP_OFF
@@ -144,15 +154,17 @@ pub fn use_thing(w: World, mut p: Play, unit: u64, thing: u64, verb: Verb, spark
     let t = p.state.boards[place].things[thing].clone()
     let me = p.state.units[unit]
     if me.side != .Party { fail Refusal { why: "Rzeczy używają tylko bohaterowie. Wrogowie otwierają drzwi po drodze." } }
-    let able = offers(t)
+    let able = offered_to(w, p.state, unit, t)
     if !able.contains(verb) {
         fail Refusal { why: if able.is_empty() { "${t.name}: nie ma tu nic do zrobienia." } else { "Tego się nie da. Można: ${std.text.join([caption(t, v) for v in able], ", ")}." } }
     }
-    if me.at.dist(t.at) > 1 && !from_afar(w, p.state, verb) { fail Refusal { why: "Za daleko." } }
+    if me.at.dist(t.at) > 1 && !from_afar(w, p.state, verb) && !from_distance(w, p.state, unit, me.at, t, verb) {
+        fail Refusal { why: if within_flame(me, me.at, t, verb) { BLOCKED } else { "Za daleko." } }
+    }
     let why = obstacle(w, p.state, unit, me.at, t, verb)
     if !why.is_empty() { fail Refusal { why } }
     // Ognia przy dalekich schodach podpowiedź mogła nie znać.
-    if burning(w, p.state, t) { fail Refusal { why: AFLAME } }
+    if burning(w, p.state, t) && !quenches(me, verb) { fail Refusal { why: AFLAME } }
     if p.state.battle is .Some(_) && costly(t, verb) {
         can_act(p.state, unit)?
         p.state.units[unit].action = false
@@ -179,7 +191,7 @@ priv fn work(w: World, mut p: Play, unit: u64, thing: u64, t: Thing, verb: Verb,
         }
         .Push => if t.kind != .Tomb { return shift(w, mut p, unit, thing) } else if won { let _ = set_open(w, mut p, t.id, true) }
         .Light => if t.kind == .Brazier { let _ = set_lit(w, mut p, t.id, true) } else { ignite(w, mut p, t.at) }
-        .Snuff => { let _ = set_lit(w, mut p, t.id, false) }
+        .Snuff => quench(w, mut p, thing)
         .Pull => changed(w, mut p, thing, "Pociągnięte")
         .Search => changed(w, mut p, thing, "Przeszukane")
         .Read => changed(w, mut p, thing, "Przeczytane")
@@ -195,6 +207,26 @@ priv fn work(w: World, mut p: Play, unit: u64, thing: u64, t: Thing, verb: Verb,
     }
     won
 }
+
+/// Gasi znicz, a z Zimnym płomieniem także ogień na polu rzeczy. Rzecz zostaje.
+priv fn quench(w: World, mut p: Play, thing: u64) {
+    let here = p.state.place
+    let t = p.state.boards[here].things[thing].clone()
+    let i = w.grids[here].index(t.at)
+    if p.state.boards[here].fire[i] == 0 {
+        let _ = set_lit(w, mut p, t.id, false)
+        return
+    }
+    p.state.boards[here].fire[i] = 0
+    if t.kind == .Brazier { p.state.boards[here].things[thing].lit = false }
+    // Wpis powstaje przed przeliczeniem światła: po zgaszeniu drużyna mogłaby już nie widzieć własnego dzieła.
+    changed(w, mut p, thing, "Zgaszone")
+    p.emit(.FireDied(t.at), party_sees(w, p.state, t.at), "")
+    look(w, mut p)
+}
+
+/// Czy ta istota zgasi tym czasownikiem coś, co płonie.
+priv fn quenches(u: Unit, verb: Verb) -> bool { verb == .Snuff && u.knows(.Snuffer) }
 
 /// Rana z własnej czynności.
 priv fn bruise(w: World, mut p: Play, unit: u64, damage: i32) {
@@ -251,7 +283,7 @@ pub fn verbs(w: World, s: State, unit: u64) -> Vec<Deed> {
     let out: Vec<Deed> = []
     for t in s.boards[s.place].things {
         if !familiar(w, s, t) { continue }
-        for verb in offers(t) { out.push(verb_deed(w, s, unit, ways, t, verb)) }
+        for verb in offered_to(w, s, unit, t) { out.push(verb_deed(w, s, unit, ways, t, verb)) }
         for attack in me.kind.stats().attacks {
             if attack.damage == .Fire && kindles(t) { out.push(shot_deed(w, s, unit, ways, t, attack)) }
         }
@@ -279,6 +311,10 @@ priv fn verb_deed(w: World, s: State, unit: u64, ways: Reach, t: Thing, verb: Ve
             rank = next
         }
     }
+    // Zimny płomień: z miejsca, a gdy stąd nie sięga, z najbliższego pola, z którego sięga.
+    if me.knows(.Snuffer) && verb is .Light | .Snuff && vantage(w, s, unit, ways, t, verb) is .Some(at) { best = .Some(at) }
+    // Widać ją stąd, ale coś innego przeszkadza: powód poda `obstacle`.
+    if best is .None && from_distance(w, s, unit, me.at, t, verb) { best = .Some(me.at) }
     let from = best ?? me.at
     let loud = loudest(t, verb)
     let warnings: Vec<str> = []
@@ -293,9 +329,21 @@ priv fn verb_deed(w: World, s: State, unit: u64, ways: Reach, t: Thing, verb: Ve
     let tired = s.battle is .Some(_) && costly(t, verb) && !me.action
     Deed {
         action: .Use { unit: me.id.clone(), thing: t.id.clone(), verb }, label: caption(t, verb), from
-        reason: if tired { spent(me) } else if best is .None { unreachable(s) } else { obstacle(w, s, unit, from, t, verb) }
+        reason: if tired { spent(me) } else if best is .None { if within_flame(me, me.at, t, verb) { BLOCKED } else { unreachable(s) } } else { obstacle(w, s, unit, from, t, verb) }
         preview: warned(me.id, move sheet, move warnings, ways.provokes[g.index(from)])
     }
+}
+
+/// Najtańsze pole, z którego Zimny płomień dosięgnie rzeczy.
+priv fn vantage(w: World, s: State, unit: u64, ways: Reach, t: Thing, verb: Verb) -> Option<Pos> {
+    let g = w.grids[s.place]
+    let best: Option<u64> = .None
+    for i in 0..g.len() {
+        if !ways.stops(i) || (best is .Some(old) && detour(ways, i) >= detour(ways, old)) { continue }
+        if !from_distance(w, s, unit, g.pos(i), t, verb) || !obstacle(w, s, unit, g.pos(i), t, verb).is_empty() { continue }
+        best = .Some(i)
+    }
+    match best { .Some(i) => .Some(g.pos(i)), .None => .None }
 }
 
 priv fn shot_deed(w: World, s: State, unit: u64, ways: Reach, t: Thing, attack: Attack) -> Deed {
@@ -422,6 +470,7 @@ priv fn kindle(w: World, mut p: Play, move queue: Vec<Pos>) {
         }
         if fuel == 0 { continue }
         p.state.boards[place].fire[g.index(at)] = fuel
+        snap(mut p, at)
         fresh.push((at, if names.is_empty() { "" } else { "${if burst { "Wybuch" } else { "W ogniu" }}: ${std.text.join(names, ", ")}." }))
         if !burst { continue }
         for by in AROUND {
@@ -429,6 +478,7 @@ priv fn kindle(w: World, mut p: Play, move queue: Vec<Pos>) {
             if !bursts_onto(w, p.state, at, q) || p.state.boards[place].fire[g.index(q)] > 0 { continue }
             if p.state.boards[place].things.any({ t => t.at == q && t.flammable() }) { queue.push(q); continue }
             p.state.boards[place].fire[g.index(q)] = 1
+            snap(mut p, q)
             fresh.push((q, ""))
         }
     }
@@ -515,6 +565,8 @@ pub fn set_lit(w: World, mut p: Play, id: str, lit: bool) -> bool {
     if p.state.boards[here].things[i].kind != .Brazier { return false }
     if p.state.boards[here].things[i].lit == lit { return true }
     p.state.boards[here].things[i].lit = lit
+    // Zapalenie najpierw rozjaśnia pole, żeby drużyna je zobaczyła. Gaszenie widać jeszcze przy starym świetle.
+    if lit { relight(w, mut p) }
     changed(w, mut p, i, if lit { "Zapalone" } else { "Zgaszone" })
     look(w, mut p)
     true

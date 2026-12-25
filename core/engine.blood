@@ -314,6 +314,8 @@ priv fn deed(w: World, mut p: Play, action: Action) fails { Refusal } {
         .Dash(unit) => {
             let u = fighter(p.state, unit)?
             can_act(p.state, u)?
+            let why = pinned(p.state.units[u])
+            if !why.is_empty() { fail Refusal { why } }
             p.state.units[u].action = false
             p.state.units[u].movement += p.state.units[u].kind.stats().speed
             let me = p.state.units[u]
@@ -345,7 +347,7 @@ priv fn deed(w: World, mut p: Play, action: Action) fails { Refusal } {
         }
         .Throw { unit, at } => throw_stone(w, mut p, actor(p.state, unit)?, at)?
         .Torch { unit, lit } => torch(w, mut p, actor(p.state, unit)?, lit)?
-        .Trick { unit, talent, target, at } => trick(w, mut p, actor(p.state, unit)?, talent, target, at)?
+        .Trick { unit, talent, target, at, spark } => trick(w, mut p, actor(p.state, unit)?, talent, target, at, spark)?
         .Talk { unit, to } => {
             if p.state.battle is .Some(_) { fail Refusal { why: "W walce nie ma czasu na rozmowy." } }
             talk(w, mut p, actor(p.state, unit)?, to)?
@@ -416,7 +418,8 @@ priv fn can_help(w: World, s: State, unit: u64, id: str) -> u64 fails { Refusal 
 
 priv fn go(w: World, mut p: Play, unit: u64, to: Pos) fails { Refusal } {
     let tiles = route(w, p.state, unit, to)?
-    let _ = walk(w, mut p, unit, tiles, if p.state.units[unit].side == .Party { STEP_NOISE } else { 0 })
+    let loud = if p.state.units[unit].side == .Party { pace(p.state, unit, false) } else { 0 }
+    let _ = walk(w, mut p, unit, tiles, loud, false)
 }
 
 /// Droga na pole bez pola startu. Marsz i ruch jednego bohatera odmawiają tak samo.
@@ -452,7 +455,7 @@ priv fn aim_attack(w: World, mut p: Play, unit: u64, key: str, target: str, spar
     if from.dist(to) > attack.long { fail Refusal { why: "Za daleko." } }
     if !in_range(w.grids[p.state.place], p.state.shut_doors(), from, attack, to) { fail Refusal { why: "Coś zasłania cel." } }
     p.state.units[unit].action = false
-    strike(w, mut p, unit, t, attack, if spark { .Spark } else { .Plain })
+    let _ = strike(w, mut p, unit, t, attack, if spark { .Spark } else { .Plain })
 }
 
 priv fn aim_spell(w: World, mut p: Play, unit: u64, at: Pos) fails { Refusal } {

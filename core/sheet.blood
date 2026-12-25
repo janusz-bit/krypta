@@ -18,6 +18,7 @@ pub fn Game.view(g: Game, perspective: Perspective) -> View {
         units: [unit_view(w, s, i) for i in 0..s.units.len() if shown[i]]
         things: thing_views(w, s, all)
         fires: fires(w, s, all)
+        wires: s.boards[s.place].wires.clone()
         stops: stops(w, s, all)
         waiting: [u.id.clone() for u in s.units if u.out]
         threats: [threat.clone() for threat in hidden_threats(s, shown)]
@@ -59,6 +60,7 @@ priv fn unit_view(w: World, s: State, i: u64) -> UnitView {
         stance: u.stance, lit: s.boards[s.place].lit[w.grids[s.place].index(u.at)], torch: u.torch, helped: u.helped, by: u.by
         attacks: [AttackView { key: a.id.key(), name: a.id.name(), ranged: a.ranged, range: a.range, long: a.long, dice: a.dice } for a in stats.attacks]
         threat: live_threat(u)
+        intent: if u.read && u.by == .Bot && s.battle is .Some(_) { intent(w, s, i) } else { "" }
     }
     for hero in w.scenario.heroes {
         if hero.id != u.id { continue }

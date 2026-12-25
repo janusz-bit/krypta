@@ -44,14 +44,14 @@ test "krok słychać o pole, drużynę o trzy, a gruz dodaje dwa" {
     let h = game_of(sc)
     let log = act_now(mut h, .March { unit: "bran", to: at(4, 1) })
     assert noises(log) == ["3 [2, 1]", "5 [3, 1]", "3 [4, 1]"] && steps_of(log, "ilsa") > 0
-    assert h.step_noise(at(3, 1), true) == 5 && h.step_noise(at(3, 1), false) == 3 && h.step_noise(at(5, 1), true) == 3 && h.step_noise(at(5, 1), false) == 1
+    assert h.step_noise("bran", at(3, 1), true) == 5 && h.step_noise("bran", at(3, 1), false) == 3 && h.step_noise("bran", at(5, 1), true) == 3 && h.step_noise("bran", at(5, 1), false) == 1
 }
 
 test "samotny prowadzący stąpa cicho, choć idzie jako drużyna" {
     let sc = hall(CORRIDOR, at(1, 1), trio(), [])
     for i in 1..3u64 { sc.heroes[i].present = false }
     let g = game_of(sc)
-    assert g.step_noise(at(2, 1), true) == 1 && noises(act_now(mut g, .March { unit: "bran", to: at(2, 1) })) == ["1 [2, 1]"]
+    assert g.step_noise("bran", at(2, 1), true) == 1 && noises(act_now(mut g, .March { unit: "bran", to: at(2, 1) })) == ["1 [2, 1]"]
 }
 
 /// Kto nasłuchuje po hałasie o sile `loud` na polu `spot`, gdy dwaj śpią w równej odległości, a jeden za murem.
