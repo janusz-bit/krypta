@@ -1,0 +1,65 @@
+/// Epilog: na każdy temat dokładnie jedno zdanie, bez względu na to, co się wydarzyło.
+namespace krypta.scenarios
+
+const TOPICS: [str; 7] = ["zakończenie", "Mira", "Maciej", "wójt", "kronika", "Bran", "Ilsa"]
+
+/// O czym jest zdanie epilogu.
+priv fn topic_of(line: krypta.core.EpilogueLine) -> str {
+    let t = line.text
+    if line.hero == "bran" { "Bran" } else if line.hero == "ilsa" { "Ilsa" }
+    else if line.hero == "mira" || t.contains("więźniarka z celi") || t.starts_with("W celi pod kaplicą") { "Mira" }
+    else if t.starts_with("Maciej") { "Maciej" }
+    else if t.contains("ójt") { "wójt" }
+    else if t.starts_with("Kronik") || t.starts_with("Po kronice") { "kronika" }
+    else { "zakończenie" }
+}
+
+/// Czego w epilogu brakuje albo co jest w nim dwa razy; pusty tekst, gdy wszystko jest po razie i w kolejności.
+priv fn epilogue_flaw(g: krypta.core.Game) -> str {
+    let .Some(ending) = g.view(.Party).ending else { return "gra się nie skończyła" }
+    let topics = [topic_of(l) for l in ending.lines]
+    let wanted: Vec<str> = [t.clone() for t in TOPICS]
+    if topics == wanted { "" } else { "${ending.id}: ${std.text.join([l.text.clone() for l in ending.lines], " | ")}" }
+}
+
+/// Fakty, o które pytają zakończenia, i największa wartość, jaką któryś z nich miewa.
+priv fn asked_facts(sc: krypta.core.Scenario) -> Vec<str> {
+    let out: Vec<str> = []
+    for e in sc.endings {
+        for l in e.lines {
+            for list in [l.needs.clone(), l.unless.clone()] {
+                for c in list { if c is .Fact { id, .. } && !out.contains(id) { out.push(id.clone()) } }
+            }
+        }
+    }
+    out
+}
+
+test "epilog ma jedno zdanie na temat przy każdym układzie faktów, śmierci i wspomnień" (seed: u64) {
+    provide { std.sys.Host } {
+        let dice = krypta.core.Rng.new(seed.to_u32() + 77)
+        let sc = load(WARTA)
+        let facts = asked_facts(sc)
+        assert facts.len() > 15
+        let base = started(WARTA, 1)
+        let _ = listen(mut base)
+        let _ = visit(mut base, "kaplica", "")
+        let seen: Set<str> = Set.new()
+        let g = krypta.core.Game { world: krypta.core.World.new(sc.clone()), state: base.state.clone() }
+        for _ in 0..60 {
+            for e in sc.endings {
+                g.state = base.state.clone()
+                for id in facts { conjure(mut g, .Set { fact: id.clone(), value: if dice.die(2) == 1 { 0 } else { dice.die(5) } }) }
+                for unit in ["wiezien", "sobek", "odzwierny"] { if dice.die(3) == 1 { conjure(mut g, .Remove { unit: unit.clone() }) } }
+                for hero in ["bran", "ilsa", "mira"] {
+                    for k in 0..dice.die(10) - 1 { conjure(mut g, .Remember { hero: hero.clone(), honoured: dice.die(2) == 1, text: "wspomnienie $k" }) }
+                }
+                conjure(mut g, .Finish { ending: e.id.clone() })
+                assert epilogue_flaw(g) == ""
+                if g.view(.Party).ending is .Some(end) { for l in end.lines { let _ = seen.insert(l.text.clone()) } }
+            }
+        }
+        // Bez tego test mógłby w kółko oglądać te same zdania.
+        assert seen.len() > 40
+    }
+}

@@ -226,6 +226,44 @@ priv fn wins(mut g: krypta.core.Game) -> Vec<krypta.core.Record> needs { std.tes
     []
 }
 
+/// Bot gra do końca opowieści i oddaje każdy wpis dziennika. Pilnuje tego, co musi zajść w każdej grze z osobna:
+/// opowieść się kończy, i to nie ekranem klęski, sceny się nie zapętlają, a bot nie dostaje odmowy.
+priv fn bot_plays(w: krypta.core.World, mut p: krypta.core.Play, seed: u32, hear: (krypta.core.Record) -> ()) needs { std.test.Asserts } {
+    let mind = krypta.core.Mind.new(w, seed)
+    let flaw = ""
+    for _ in 0..4000 {
+        if !p.state.ending.is_empty() || !flaw.is_empty() { break }
+        let command = krypta.core.party_command(w, p.state, mut mind)
+        p.log.clear()
+        krypta.core.perform(w, mut p, command) catch { krypta.core.Refusal { why } => { flaw = "odmowa: $why" } }
+        if p.looped { flaw = "sceny się zapętliły" }
+        for r in p.log { hear(r) }
+    }
+    if flaw.is_empty() && p.state.ending.is_empty() { flaw = "utknęła" }
+    if p.state.ending == krypta.core.DEFEAT { flaw = "skończyła się ekranem klęski" }
+    assert "Gra $seed: $flaw" == "Gra $seed: "
+}
+
+/// Starcia policzone z dziennika, osobno w każdym miejscu: ile było i ile drużyna wygrała.
+priv struct Score { fought: Vec<i32>, won: Vec<i32>, place: u64 = 0, open: bool = false, down: i32 = 0 }
+
+priv fn blank_score(w: krypta.core.World) -> Score { Score { fought: [0 for _ in w.scenario.places], won: [0 for _ in w.scenario.places] } }
+
+/// Czyta wpis dziennika. Wygrana to koniec walki na miejscu albo koniec opowieści, gdy nikt już nie walczy (`calm`),
+/// tak jak w `krypta.core.Report`.
+priv fn tallies(mut s: Score, w: krypta.core.World, r: krypta.core.Record, calm: bool) {
+    match r.event {
+        .Travelled(place) => {
+            s.place = w.scenario.places.find_index({ p => p.id == place }) ?? 0
+            s.open = false
+        }
+        .BattleStarted => { s.fought[s.place] += 1; s.open = true }
+        .BattleWon => if s.open { s.won[s.place] += 1; s.open = false }
+        .Finished(_) => if s.open && calm { s.won[s.place] += 1; s.open = false }
+        _ => {}
+    }
+}
+
 priv fn stance(g: krypta.core.Game, id: str) -> krypta.core.Stance { g.state.units[g.state.find(id) ?? 0].stance }
 
 priv fn up(g: krypta.core.Game, id: str) -> bool { g.state.find(id) is .Some(i) && g.state.units[i].up() }

@@ -169,15 +169,10 @@ test "każde zdanie kogoś albo o kimś, kto może zginąć, wie, czy ta osoba �
 
 /// Gra do końca tak jak próbne boty i zwraca, kto co powiedział.
 priv fn plays_out(mut g: krypta.core.Game, seed: u32) -> Vec<(str, str)> needs { std.test.Asserts } {
-    let mind = krypta.core.Mind.new(g.world, seed)
     let out: Vec<(str, str)> = []
-    for _ in 0..3000 {
-        if !g.state.ending.is_empty() { break }
-        let command = krypta.core.party_command(g.world, g.state, mut mind)
-        let log = try { g.apply(command)? } catch { krypta.core.Refusal { .. } => [] }
-        for r in log { if r.event is .Said { who, text, .. } { out.push((who.clone(), text.clone())) } }
-    }
-    if g.state.ending.is_empty() { std.test.fail_msg("Gra $seed się nie skończyła.") }
+    let p = krypta.core.Play { state: g.state.clone() }
+    bot_plays(g.world, mut p, seed) { r => if r.event is .Said { who, text, .. } { out.push((who.clone(), text.clone())) } }
+    g.state = p.state.clone()
     out
 }
 

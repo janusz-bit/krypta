@@ -1,0 +1,572 @@
+/// Mur: trzy drogi, rozmowa z Witem, pięć zakończeń i to, co drużyna z sobą przyniosła.
+namespace krypta.scenarios
+
+/// Stan ustawiony komendą mistrza gry: fakty, których nadanie ma własne testy.
+priv fn told(mut g: krypta.core.Game, facts: Vec<(str, i32)>) needs { std.test.Asserts } {
+    for f in facts {
+        try { let _ = g.apply(.Direct([.Set { fact: f.0.clone(), value: f.1 }]))? } catch { krypta.core.Refusal { why } => std.test.fail_msg("${f.0}: $why") }
+    }
+}
+
+/// Kaplica po pierwszych rozmowach, z Mirą i podanymi faktami.
+priv fn upstairs(facts: Vec<(str, i32)>) -> krypta.core.Game needs { std.sys.Fs, std.test.Asserts } {
+    let g = below(1)
+    let _ = visit(mut g, "kaplica", "")
+    told(mut g, facts)
+    g
+}
+
+/// Przez otwartą bramę w sali stróżów aż do pierwszego pytania Wita. Zwraca wszystko, co po drodze powiedziano.
+priv fn descends(mut g: krypta.core.Game) -> Vec<str> needs { std.test.Asserts } {
+    let _ = visit(mut g, "sala-strozow", "")
+    conjure(mut g, .Open { prop: "brama" })
+    conjure(mut g, .Set { fact: "brama", value: 2 })
+    let lines = does(mut g, "bran", "Przejdź: Zejście pod mur")
+    if place_of(g) != "mur" { lines.append_move(answer(mut g, "Idziemy.")) }
+    lines.append_move(listen(mut g))
+    assert place_of(g) == "mur"
+    lines
+}
+
+priv fn epilogue_says(g: krypta.core.Game, part: str) -> bool { epilogue(g).contains(part) }
+
+/// Światło na stół: niedopałek wyjmuje ten, kto go ma.
+priv fn lights_up(mut g: krypta.core.Game) needs { std.test.Asserts } {
+    let _ = answer(mut g, if fact(g, "niedopalek") == 1 { "Mira wyjmuje niedopałek" } else { "Mamy światło." })
+}
+
+/// Walka z kapitanem, który ma już tylko jeden punkt życia, aż do pytania o róg. Czary i ciosy rozdaje bot.
+priv fn fells_captain(mut g: krypta.core.Game) needs { std.test.Asserts } {
+    let _ = answer(mut g, "Zejdź z drogi, kapitanie.")
+    g.state.units[g.state.find("wit") ?? 0].hp = 1
+    let mind = krypta.core.Mind.new(g.world, 1)
+    for _ in 0..200 {
+        if asked_about(g, "Bran podnosi róg.") { return }
+        if talking(g) { let _ = answer(mut g, "Zejdź z drogi, kapitanie."); continue }
+        let command = krypta.core.party_command(g.world, g.state, mut mind)
+        let _ = try { g.apply(command)? } catch { krypta.core.Refusal { .. } => [] }
+    }
+    std.test.fail_msg("Kapitan dalej stoi.")
+}
+
+/// Dochodzi do zakończenia czynnościami gracza, od pytania Wita.
+priv fn concludes(mut g: krypta.core.Game, ending: str) needs { std.test.Asserts } {
+    match ending {
+        "nowa-warta" => { lights_up(mut g); let _ = answer(mut g, "Warta trwa."); let _ = answer(mut g, "Zostaje Bran.") }
+        "zgaszone" => { lights_up(mut g); let _ = answer(mut g, "Patrz, kapitanie.") }
+        "imiona" => {
+            let _ = attempts(mut g, "Za murem byli żywi.", .Success)
+            let _ = answer(mut g, if fact(g, "imiona") == 0 { "Zapytajcie zza muru" } else { "Ilsa czyta imiona" })
+        }
+        _ => { fells_captain(mut g); let _ = answer(mut g, "Bran podnosi róg.") }
+    }
+    assert g.state.ending == ending
+    assert epilogue_flaw(g) == ""
+}
+
+const CLUES: [str; 4] = ["trop-zeznanie", "trop-list", "trop-kronika", "trop-rysunki"]
+const FREE_ENDINGS: [str; 4] = ["nowa-warta", "imiona", "zgaszone", "cisza-sila"]
+
+// --- Macierz -------------------------------------------------------------------------------------
+
+/// Każde zakończenie przy jednym tropie i niedopałku u podanej osoby: 1 Mira, 2 drużyna, 3 wójt.
+priv fn assert_all_endings(clue: str, holder: i32) needs { std.sys.Fs, std.test.Asserts } {
+    let confession: i32 = match holder { 1 => 2, 2 => 3, _ => 1 }
+    let g = upstairs([(clue.clone(), 1), ("tropy", 1), ("niedopalek", holder), ("wyznanie", confession)])
+    if holder == 3 {
+        conjure(mut g, .Reveal { prop: "szuflada" })
+        let _ = tries(mut g, "mira", "Otwórz zamek: Szuflada wójta", .Success)
+        assert fact(g, "niedopalek") == 2
+    }
+    let _ = descends(mut g)
+    let start = g.state.clone()
+    for ending in FREE_ENDINGS {
+        g.state = start.clone()
+        concludes(mut g, ending)
+    }
+}
+
+test "zeznanie wystarcza do każdego zakończenia, ktokolwiek ma niedopałek" { provide { std.sys.Host } { for holder in 1..4i32 { assert_all_endings(CLUES[0], holder) } } }
+test "list wystarcza do każdego zakończenia, ktokolwiek ma niedopałek" { provide { std.sys.Host } { for holder in 1..4i32 { assert_all_endings(CLUES[1], holder) } } }
+test "kronika wystarcza do każdego zakończenia, ktokolwiek ma niedopałek" { provide { std.sys.Host } { for holder in 1..4i32 { assert_all_endings(CLUES[2], holder) } } }
+test "rysunki wystarczają do każdego zakończenia, ktokolwiek ma niedopałek" { provide { std.sys.Host } { for holder in 1..4i32 { assert_all_endings(CLUES[3], holder) } } }
+
+test "każdy trop mówi pod murem co innego: ktoś z drużyny powtarza to, co znalazła" {
+    provide { std.sys.Host } {
+        let words: Vec<str> = ["Śpiewał, żeby nie słyszeć.", "z całą pieczęcią", "jeszcze trzy dni po śmierci", "Z dłonią na murze."]
+        let g = upstairs([])
+        let start = g.state.clone()
+        for i in 0..4u64 {
+            g.state = start.clone()
+            told(mut g, [(CLUES[i].clone(), 1), ("tropy", 1)])
+            let _ = descends(mut g)
+            let lines = attempts(mut g, "Za murem byli żywi.", .Success)
+            for k in 0..4u64 { assert "$i $k ${heard(lines, words[k])}" == "$i $k ${i == k}" }
+            assert heard(lines, "To był mój rozkaz i moje kłamstwo.")
+        }
+        // Bez żadnego tropu nie ma czym przekonać, a powód stoi przy odpowiedzi.
+        g.state = start.clone()
+        let _ = descends(mut g)
+        assert replies(g).any { c => c.text.starts_with("Za murem byli żywi.") && c.locked == "Nie wiecie, kto był za murem." }
+    }
+}
+
+// --- Trzy drogi ------------------------------------------------------------------------------------
+
+test "droga frontem: ostrzeżenie, że nie ma powrotu, i kapitan, który widzi drużynę w świetle" {
+    provide { std.sys.Host } {
+        let g = upstairs([])
+        let _ = visit(mut g, "sala-strozow", "")
+        conjure(mut g, .Open { prop: "brama" })
+        conjure(mut g, .Set { fact: "brama", value: 2 })
+        assert heard(does(mut g, "bran", "Przejdź: Zejście pod mur"), "Kto zejdzie, ten nie wróci")
+        assert heard(answer(mut g, "Jeszcze nie."), "do dokończenia na górze") && place_of(g) == "sala-strozow" && !talking(g)
+        // Kto już słyszał ostrzeżenie, schodzi bez pytania.
+        let lines = does(mut g, "bran", "Przejdź: Zejście pod mur")
+        assert place_of(g) == "mur" && heard(lines, "Mur jest zamknięty.") && spot_of(g, "bran").y >= 9
+        assert g.view(.Party).stops.all { s => s.go is .None }
+    }
+}
+
+test "„Idziemy” przenosi od razu, bez drugiego użycia schodów" {
+    provide { std.sys.Host } {
+        let g = upstairs([])
+        assert heard(descends(mut g), "Kto zejdzie, ten nie wróci") && fact(g, "wejscie") == 1
+    }
+}
+
+test "droga z boku: pieczęć zdejmuje się wiedzą albo łamie, a drużyna wychodzi za osłoną" {
+    provide { std.sys.Host } {
+        let g = upstairs([])
+        let _ = visit(mut g, "skryptorium", "")
+        let _ = does(mut g, "ilsa", "Przeczytaj: Pieczęć wójta")
+        let before = g.state.clone()
+        let _ = attempts(mut g, "Odczytajcie formułę", .Failure)
+        assert fact(g, "pieczec") == 2
+        // Ani po porażce, ani przedtem nie sięga się do schodów przez ścianę.
+        assert !offers(g, "bran", "Przejdź: Schody za pieczęcią")
+        let _ = tries(mut g, "bran", "Wyważ: Zapieczętowane drzwi", .Success)
+        assert offers(g, "bran", "Przejdź: Schody za pieczęcią")
+        g.state = move before
+        assert heard(attempts(mut g, "Odczytajcie formułę", .Success), "jak skórka z mleka")
+        assert heard(does(mut g, "bran", "Przejdź: Schody za pieczęcią"), "stopnie są urwane")
+        let lines = answer(mut g, "Idziemy.")
+        assert place_of(g) == "mur" && fact(g, "wejscie") == 2 && heard(lines, "Ty za skrzyniami.") && spot_of(g, "bran").x <= 4
+        // W ciemności i za skrzyniami nikt drużyny jeszcze nie atakuje.
+        assert g.state.battle is .None
+    }
+}
+
+test "droga od tyłu: wyłom odkrywa ten, kto poczekał przy szparze, i wychodzi się nim za plecami Wita" {
+    provide { std.sys.Host } {
+        let g = upstairs([])
+        let _ = visit(mut g, "ossuarium", "")
+        assert !g.view(.Party).things.any { t => t.id == "rysunki" || t.id == "wylom" }
+        sneaks(mut g, "ilsa", [at(23, 3)])
+        let _ = does(mut g, "ilsa", "Przeczytaj: Szpara w murze")
+        let _ = listen(mut g)
+        assert heard(answer(mut g, "Przepisz wszystkie."), "jest przejście") && fact(g, "imiona") == 2 && fact(g, "trop-rysunki") == 1
+        assert heard(does(mut g, "bran", "Przejdź: Wyłom za szparą"), "za ich plecami")
+        let lines = answer(mut g, "Idziemy.")
+        assert place_of(g) == "mur" && fact(g, "wejscie") == 3 && heard(lines, "Stoi tyłem do nas.")
+        assert spot_of(g, "bran").x >= 18 && spot_of(g, "bran").y <= 5 && g.state.battle is .None
+    }
+}
+
+// --- Przysięga ----------------------------------------------------------------------------------------
+
+test "kto przysiągł na serio, słyszy przed każdym zejściem, że złamie słowo, a Wit to wie" {
+    provide { std.sys.Host } {
+        let g = upstairs([("przysiega", 1), ("szczera", 1), ("tropy", 1), ("trop-list", 1)])
+        let _ = visit(mut g, "sala-strozow", "")
+        conjure(mut g, .Open { prop: "brama" })
+        conjure(mut g, .Set { fact: "brama" })
+        for _ in 0..2 {
+            assert heard(does(mut g, "bran", "Przejdź: Zejście pod mur"), "Zejdziemy, to je złamię.")
+            let _ = answer(mut g, "Jeszcze nie.")
+        }
+        let _ = does(mut g, "bran", "Przejdź: Zejście pod mur")
+        let lines = answer(mut g, "Idziemy.")
+        assert fact(g, "zlamana") == 1 && remembers(g, "bran", false, "Złamaliście przysięgę") && heard(lines, "Wierzył w nie.")
+        assert odds(g, "Za murem byli żywi.").any { m => m.text == "złamaliście słowo" && m.by == -2 }
+    }
+}
+
+test "kto przysiągł kłamiąc, słyszy to od Wita i ma trudniejszą próbę, także przy świetle" {
+    provide { std.sys.Host } {
+        let g = upstairs([("przysiega", 2), ("tropy", 1), ("trop-list", 1), ("niedopalek", 2), ("wyznanie", 3)])
+        assert heard(descends(mut g), "więc wiem, ile waży")
+        assert odds(g, "Za murem byli żywi.").any { m => m.text == "skłamaliście pod przysięgą" && m.by == -4 }
+        lights_up(mut g)
+        let start = g.state.clone()
+        assert heard(attempts(mut g, "Warta trwa.", .Failure), "Drugi raz nie przyjmuję.") && !(g.state.battle is .None)
+        g.state = move start
+        assert heard(attempts(mut g, "Warta trwa.", .Success), "patrzę wam w oczy")
+        let _ = answer(mut g, "Zostaje Ilsa.")
+        assert g.state.ending == "nowa-warta" && epilogue_says(g, "Bran przysiągł na kłamstwo")
+    }
+}
+
+test "odmowa i przyłapane kłamstwo też doszły do kapitana" {
+    provide { std.sys.Host } {
+        let ways: Vec<(str, str, str, i32)> = [("odmowa", "Pierwszą od stu lat.", "odmówiliście pustej przysięgi", 2), ("przylapani", "fałszywą przysięgę", "złapano was na kłamstwie", -2)]
+        for way in ways {
+            let g = upstairs([(way.0.clone(), 1), ("tropy", 1), ("trop-list", 1)])
+            assert heard(descends(mut g), way.1) && odds(g, "Za murem byli żywi.").any { m => m.text == way.2 && m.by == way.3 }
+        }
+    }
+}
+
+test "dotrzymana przysięga: Odźwierny sam niesie światło pod mur, a drużyna tam nie schodzi" {
+    provide { std.sys.Host } {
+        for holder in [1i32, 2] {
+            let g = before_gate([("niedopalek", holder), ("wyznanie", if holder == 1 { 2 } else { 3 })])
+            let _ = answer(mut g, "Otwórzcie.")
+            let _ = answer(mut g, "Przysięgamy. Nie podejdziemy")
+            let _ = does(mut g, "bran", "Porozmawiaj: o tym, co dalej")
+            let _ = listen(mut g)
+            assert heard(does(mut g, "bran", "Porozmawiaj: o świetle dla kapitana"), "zanieślibyśmy je sami")
+            let _ = answer(mut g, if holder == 1 { "Miro, oddaj im niedopałek." } else { "Weźcie niedopałek." })
+            let start = g.state.clone()
+            for who in ["Bran", "Ilsa", "Mira"] {
+                g.state = start.clone()
+                let _ = answer(mut g, "Zostaje $who.")
+                assert g.state.ending == "nowa-warta" && place_of(g) == "sala-strozow" && epilogue_flaw(g) == ""
+                assert who == "Bran" || epilogue_says(g, "nigdy nie zobaczył muru z bliska")
+            }
+            g.state = move start
+            assert heard(answer(mut g, "Zatrzymajcie światło."), "Kapie.") && offers(g, "bran", "Porozmawiaj: o świetle dla kapitana")
+        }
+        // Bez niedopałka przy sobie rozmowa mówi, czego brakuje.
+        let g = before_gate([("niedopalek", 3), ("wyznanie", 1)])
+        let _ = answer(mut g, "Otwórzcie.")
+        let _ = answer(mut g, "Przysięgamy. Nie podejdziemy")
+        for topic in ["Porozmawiaj: o tym, co dalej", "Porozmawiaj: o świetle dla kapitana"] { let _ = listen(mut g); let _ = does(mut g, "bran", topic) }
+        assert replies(g)[0].locked == "Nie macie przy sobie niedopałka."
+        assert heard(answer(mut g, "Jeszcze nie."), "Będziemy.")
+    }
+}
+
+// --- Niedopałek ------------------------------------------------------------------------------------------
+
+test "niedopałek od wójta: prośbą, za świecę albo z szuflady, za każdym razem za co innego" {
+    provide { std.sys.Host } {
+        let ways: Vec<str> = ["prośba", "świeca", "szuflada"]
+        for way in ways {
+            let g = with_mira()
+            conjure(mut g, .Supply { candles: 1 })
+            let _ = does(mut g, "bran", "Porozmawiaj: o tym, co ma w torbie")
+            let _ = listen(mut g)
+            let _ = answer(mut g, "Wójcie, proszę tu podejść.")
+            // Rozmowa o Macieju stoi wcześniej, ale tylko raz.
+            for topic in ["Porozmawiaj: o gromnicy", "Porozmawiaj: o tym, kogo tu brakuje"] {
+                let _ = does(mut g, "bran", topic)
+                let _ = listen(mut g)
+                if talking(g) { let _ = answer(mut g, "Nieważne.") }
+            }
+            match way {
+                "prośba" => {
+                    let _ = does(mut g, "bran", "Porozmawiaj: o niedopałku w szufladzie")
+                    assert heard(attempts(mut g, "Bez światła tego nie skończymy.", .Success), "wyrzucić to już nie umiałem") && g.state.candles == 1
+                }
+                "świeca" => {
+                    let _ = does(mut g, "bran", "Porozmawiaj: o niedopałku w szufladzie")
+                    let _ = attempts(mut g, "Bez światła tego nie skończymy.", .Failure)
+                    let _ = does(mut g, "bran", "Porozmawiaj: o niedopałku w szufladzie")
+                    // Drugi raz prosić nie ma po co, zostaje wymiana.
+                    assert !asked_about(g, "Bez światła tego nie skończymy.")
+                    let _ = answer(mut g, "Świeca za świecę.")
+                    assert g.state.candles == 0
+                }
+                _ => {
+                    assert heard(tries(mut g, "mira", "Otwórz zamek: Szuflada wójta", .Success), "To moja szuflada.")
+                    assert remembers(g, "bran", false, "z cudzej szuflady") && remembers(g, "mira", true, "co jej odebrał")
+                }
+            }
+            assert fact(g, "niedopalek") == 2
+            let _ = descends(mut g)
+            concludes(mut g, "nowa-warta")
+        }
+    }
+}
+
+test "martwy wójt nie zamyka drogi do szuflady" {
+    provide { std.sys.Host } {
+        let g = upstairs([("niedopalek", 3), ("wyznanie", 1)])
+        conjure(mut g, .Reveal { prop: "szuflada" })
+        conjure(mut g, .Hurt { unit: "sobek", amount: 100 })
+        let lines = tries(mut g, "mira", "Otwórz zamek: Szuflada wójta", .Success)
+        assert heard(lines, "Rachunki za dach.") && !heard(lines, "To moja szuflada.") && fact(g, "niedopalek") == 2
+    }
+}
+
+test "wezwany wójt schodzi pod mur, sam przynosi niedopałek i może przejąć wartę" {
+    provide { std.sys.Host } {
+        let g = upstairs([("niedopalek", 3), ("wyznanie", 1), ("wojt-wezwany", 1), ("przytrzymali", 1), ("tropy", 1), ("trop-list", 1)])
+        let start = g.state.clone()
+        let topics: Vec<str> = ["Porozmawiaj: o liście jego pradziada", "Porozmawiaj: o tym, kogo tu brakuje"]
+        for topic in topics { let _ = does(mut g, "bran", topic); let _ = listen(mut g) }
+        assert heard(does(mut g, "bran", "Porozmawiaj: o tym, kto pyta o niego na dole"), "Jeden przytrzymał mi drzwi.")
+        let sheet = odds(g, "To samo, co nam")
+        for text in ["raz już tam był", "czytał list pradziada"] { assert sheet.any { m => m.text == text && m.by == 2 } }
+        let asked = g.state.clone()
+        let _ = attempts(mut g, "To samo, co nam", .Success)
+        let _ = descends(mut g)
+        assert heard(answer(mut g, "Wójcie, pora."), "leżał w szufladzie".replace("leżał", "Leżał")) && fact(g, "niedopalek") == 2
+        assert odds(g, "Za murem byli żywi.").any { m => m.text == "wójt stoi obok" }
+        lights_up(mut g)
+        let _ = answer(mut g, "Warta trwa.")
+        assert heard(answer(mut g, "Zostaje wójt."), "Tym razem bez listów.") && g.state.ending == "nowa-warta" && epilogue_says(g, "Wójt przysłał z dołu klucz")
+        // Kto nie przyszedł, o tym Wit mówi wprost.
+        for no in ["Niech pan siedzi.", "To samo, co nam"] {
+            g.state = asked.clone()
+            let _ = if no == "Niech pan siedzi." { answer(mut g, no) } else { attempts(mut g, no, .Failure) }
+            assert heard(descends(mut g), "Wójtowie się nie stawiają.") && !asked_about(g, "Wójcie, pora.")
+        }
+        g.state = move start
+        conjure(mut g, .Hurt { unit: "sobek", amount: 100 })
+        told(mut g, [("wezwanie", 1)])
+        assert !heard(descends(mut g), "Wójt") && !asked_about(g, "Wójcie, pora.")
+    }
+}
+
+test "Mira, która nic nie powiedziała w kaplicy, przyznaje się dopiero pod murem" {
+    provide { std.sys.Host } {
+        let g = upstairs([])
+        let _ = descends(mut g)
+        assert heard(answer(mut g, "Miro, co ty masz"), "Trzy razy zaczynałam.") && fact(g, "niedopalek") == 1
+        let _ = answer(mut g, "Patrz, kapitanie.")
+        assert g.state.ending == "zgaszone" && epilogue_says(g, "przyznała się do gromnicy dopiero pod murem")
+    }
+}
+
+test "nadpalony niedopałek jest krótszy, a ci, których uspokoił, nie przychodzą na róg" {
+    provide { std.sys.Host } {
+        let g = upstairs([("niedopalek", 2), ("wyznanie", 3), ("nadpalony", 1)])
+        let _ = descends(mut g)
+        let start = g.state.clone()
+        lights_up(mut g)
+        assert heard(on_screen(g), "Raz już się palił") && heard(answer(mut g, "Zasłońcie je."), "Światła się nie zasłania.")
+        g.state = move start
+        let _ = answer(mut g, "Zejdź z drogi, kapitanie.")
+        assert up(g, "strzelec-pod-murem") && up(g, "klucznik-pod-murem") && !up(g, "lucznik-pod-murem") && !up(g, "wartownik-pod-murem")
+    }
+}
+
+// --- Róg ----------------------------------------------------------------------------------------------------
+
+test "na róg przychodzą ci, których drużyna zna: pokonani nadłamani, ominięci cali i już nie ma ich na starym miejscu" {
+    provide { std.sys.Host } {
+        let g = below(1)
+        conjure(mut g, .Hurt { unit: "lucznik", amount: 100 })
+        let _ = visit(mut g, "kaplica", "")
+        // Kto odstąpił, liczy się jak pokonany, więc strażnik przy skrzyniach dalej czuwa.
+        g.state.boards[2].away[g.state.boards[2].away.find_index({ u => u.id == "wartownik" }) ?? 0].stance = .Watching
+        conjure(mut g, .Travel { place: "mur", entry: "od-bramy" })
+        let _ = listen(mut g)
+        let lines = answer(mut g, "Zejdź z drogi, kapitanie.")
+        assert heard(lines, "Do mnie!") && heard(lines, "Ominęliśmy go w kruchcie")
+        let men = g.view(.Director).units
+        for want in [("lucznik-pod-murem", "Łucznik", 8i32), ("wartownik-pod-murem", "Strażnik przy skrzyniach", 13), ("klucznik-pod-murem", "Strażnik z kluczem", 13)] {
+            assert men.any { u => u.id == want.0 && u.name == want.1 && u.hp <= want.2 && u.stance == .Alert }
+        }
+        // Zabrany z kruchty nie stoi w dwóch miejscach naraz.
+        let _ = visit(mut g, "kruchta", "z-gory")
+        assert !up(g, "klucznik")
+    }
+}
+
+test "Wit słucha znowu w trzeciej rundzie, a z walki da się wyjść słowem" {
+    provide { std.sys.Host } {
+        let g = upstairs([("tropy", 2), ("trop-list", 1), ("trop-rysunki", 1)])
+        let _ = descends(mut g)
+        assert heard(attempts(mut g, "Za murem byli żywi.", .Failure), "A tu rozkazuję ja.")
+        for u in mut g.state.units { u.hp = 200 }
+        for _ in 0..40 { if !talking(g) { let _ = act(mut g, .EndTurn { unit: g.view(.Party).current }) } }
+        assert talking(g) && heard(on_screen(g), "Mówić, dopóki stoję.") && g.view(.Party).round == 3
+        let _ = listen(mut g)
+        let _ = attempts(mut g, "Za murem byli żywi.", .Success)
+        let _ = answer(mut g, "Kapitanie, proszę zapytać.")
+        assert g.state.ending == "imiona" && !g.state.units.any { u => u.side == .Foes && u.stance == .Alert }
+    }
+}
+
+test "po śmierci kapitana jego ludzie odstępują, a róg podnosi ten, kogo wskaże gracz" {
+    provide { std.sys.Host } {
+        let g = upstairs([])
+        let _ = descends(mut g)
+        let start = g.state.clone()
+        for who in [("Bran", 1i32), ("Ilsa", 2), ("Mira", 3)] {
+            g.state = start.clone()
+            fells_captain(mut g)
+            assert !g.state.units.any { u => u.side == .Foes && u.up() && u.stance == .Alert }
+            if replies(g).any({ c => c.text == "${who.0} podnosi róg." && !c.locked.is_empty() }) { continue }
+            let _ = answer(mut g, "${who.0} podnosi róg.")
+            assert g.state.ending == "cisza-sila" && fact(g, "rog") == who.1 && epilogue_flaw(g) == ""
+        }
+    }
+}
+
+// --- Imiona -------------------------------------------------------------------------------------------------
+
+test "imiona po spaleniu kroniki: pamięta je Maciej, który kosi czterdzieści jeden pustych grobów" {
+    provide { std.sys.Host } {
+        let g = upstairs([("maciej", 1), ("kronika", 1), ("trop-kronika", 1), ("tropy", 1), ("imiona", 1)])
+        let _ = does(mut g, "bran", "Porozmawiaj: o tym, kto puka")
+        let _ = listen(mut g)
+        let _ = does(mut g, "bran", "Porozmawiaj: o kronice, którą niesie")
+        let _ = listen(mut g)
+        assert heard(answer(mut g, "Do świecy z nią."), "Imion nie zdążyłam.") && fact(g, "imiona") == 0 && fact(g, "tropy") == 1
+        let _ = visit(mut g, "kaplica", "")
+        for topic in ["Porozmawiaj: o drodze na górę", "Porozmawiaj: o czterdziestu jeden grobach"] { let _ = does(mut g, "bran", topic); let _ = listen(mut g) }
+        assert fact(g, "imiona") == 2
+        let _ = descends(mut g)
+        let _ = attempts(mut g, "Za murem byli żywi.", .Success)
+        let start = g.state.clone()
+        assert heard(answer(mut g, "Podajcie listę kapitanowi."), "Dalej czytam w marszu.") && g.state.ending == "imiona"
+        g.state = move start
+        assert heard(answer(mut g, "Ilsa czyta imiona"), "Hanka Kos, lat sześć") && g.state.ending == "imiona"
+        assert epilogue_says(g, "garść popiołu") && epilogue_says(g, "czytano następne imię")
+    }
+}
+
+test "bez imion pyta się zza muru, a odpowiedź to jedyne zdanie, które stamtąd pada" {
+    provide { std.sys.Host } {
+        for odpukali in [0i32, 1] {
+            let g = upstairs([("tropy", 1), ("trop-list", 1), ("odpukali", odpukali), ("imiona-warty", 1)])
+            let _ = descends(mut g)
+            let lines = attempts(mut g, "Za murem byli żywi.", .Success)
+            assert heard(lines, "Pukpukpuk") == (odpukali == 1) && heard(lines, "Pańskich ośmiu też zapiszę.")
+            assert heard(answer(mut g, "Zapytajcie zza muru"), "Zza muru: Hanka. A ty?") && g.state.ending == "imiona"
+            assert epilogue_says(g, "pytali o następne imię") && epilogue_says(g, "osiem imion warty na tej samej stronie")
+        }
+        let spoken: Vec<str> = []
+        for line in everything_said(load(WARTA)) { if line.who == "Zza muru" && !line.text.starts_with("Puk") { spoken.push(line.text.clone()) } }
+        // Dwie drogi do tego samego zdania: pyta drużyna albo pyta kapitan.
+        assert spoken == ["Hanka. A ty?", "Hanka. A pan?"]
+    }
+}
+
+test "bez Miry dochodzi się i do imion, i do rogu, a po jej śmierci niedopałek zostaje w torbie" {
+    provide { std.sys.Host } {
+        let g = asked()
+        let _ = answer(mut g, "Nie. Wieś")
+        told(mut g, [("tropy", 1), ("trop-list", 1)])
+        let alone = g.state.clone()
+        let _ = descends(mut g)
+        let start = g.state.clone()
+        for ending in ["imiona", "cisza-sila"] {
+            g.state = start.clone()
+            concludes(mut g, ending)
+            assert epilogue_says(g, "W celi pod kaplicą dalej ktoś siedzi")
+        }
+        g.state = move alone
+        let _ = visit(mut g, "kruchta", "z-gory")
+        conjure(mut g, .Hurt { unit: "wiezien", amount: 100 })
+        conjure(mut g, .Open { prop: "cela" })
+        assert heard(walks(mut g, "bran", at(22, 3)), "pół gromnicy") && fact(g, "niedopalek") == 2
+        let _ = descends(mut g)
+        concludes(mut g, "zgaszone")
+        assert epilogue_says(g, "jak miała na imię więźniarka")
+    }
+}
+
+// --- Klęska i zegar --------------------------------------------------------------------------------------------
+
+/// Drużyna z jednym punktem życia oddaje tury, aż ktoś ją stamtąd zabierze albo opowieść się skończy.
+priv fn gives_up(mut g: krypta.core.Game) needs { std.test.Asserts } {
+    let place = g.state.place
+    let nights = g.state.clocks[0]
+    for i in 0..g.world.scenario.heroes.len() { if g.state.units[i].along() { g.state.units[i].hp = 1 } }
+    for _ in 0..120 {
+        if g.state.place != place || !g.state.ending.is_empty() || g.state.clocks[0] != nights || (g.state.battle is .None && !talking(g)) { return }
+        if talking(g) { let _ = answer(mut g, "Zejdź z drogi, kapitanie."); continue }
+        let _ = act(mut g, .EndTurn { unit: g.view(.Party).current })
+    }
+}
+
+test "klęska przy murze: strażnicy wynoszą drużynę, zegar rusza, a drugi raz Wit poznaje gości" {
+    provide { std.sys.Host } {
+        let g = upstairs([("tropy", 1), ("trop-list", 1)])
+        let _ = descends(mut g)
+        let _ = answer(mut g, "Zejdź z drogi, kapitanie.")
+        gives_up(mut g)
+        assert place_of(g) == "kaplica" && g.state.clocks[0] == 1 && g.state.ending.is_empty() && heard(on_screen(g), "jak na noszach")
+        let _ = listen(mut g)
+        let _ = visit(mut g, "sala-strozow", "")
+        // Ludzie Wita zostali przy nim, ale nikt już nie ostrzega przed schodami.
+        let lines = does(mut g, "bran", "Przejdź: Zejście pod mur")
+        lines.append_move(listen(mut g))
+        assert place_of(g) == "mur" && heard(lines, "Wróciliście. Mówić.") && !heard(lines, "Mur jest zamknięty.")
+        concludes(mut g, "imiona")
+    }
+}
+
+test "zegar zapełniony klęską w sali i przy murze: drużyna budzi się pod murem, a bez rozmowy zaczyna się walka" {
+    provide { std.sys.Host } {
+        for place in ["sala-strozow", "mur"] {
+            let g = upstairs([("maciej-idzie", 0)])
+            g.state.clocks[0] = 2
+            if place == "mur" { let _ = descends(mut g); let _ = answer(mut g, "Zejdź z drogi, kapitanie.") } else {
+                g.state.boards[2].away[g.state.boards[2].away.find_index({ u => u.id == "lucznik" }) ?? 0].stance = .Watching
+                conjure(mut g, .Travel { place: "sala-strozow" })
+                conjure(mut g, .Rouse { unit: "lucznik" })
+                let _ = act(mut g, .Torch { unit: "bran", lit: true })
+                learn_map(mut g)
+                for _ in 0..6 { if g.state.battle is .None { let _ = act(mut g, .March { unit: "bran", to: at(8, 8) }) } }
+            }
+            gives_up(mut g)
+            assert "$place ${place_of(g)} ${g.state.clocks[0]} ${fact(g, "mur-puszcza")}" == "$place mur 3 1"
+            assert heard(on_screen(g), "Pod posadzką coś osiada") && !heard(on_screen(g), "jak na noszach")
+            let _ = listen(mut g)
+            assert !(g.state.battle is .None) && !talking(g) && g.state.units[0].hp > 1
+            gives_up(mut g)
+            assert g.state.ending == "mur-puscil" && epilogue_says(g, "a was wyniesiono") && epilogue_flaw(g) == ""
+        }
+    }
+}
+
+test "przy otwartym murze Wit nie słucha, a wygrana kończy się tak samo jak przegrana, tylko innym zdaniem" {
+    provide { std.sys.Host } {
+        let g = upstairs([("szczera", 1), ("przysiega", 1)])
+        g.state.clocks[0] = 2
+        let _ = act(mut g, .Rest(true))
+        let _ = listen(mut g)
+        for _ in 0..3 { if talking(g) && asked_about(g, "(Nie wtrącajcie się.)") { let _ = answer(mut g, "(Nie wtrącajcie się.)") } }
+        let _ = listen(mut g)
+        assert place_of(g) == "mur" && !(g.state.battle is .None)
+        g.state.units[g.state.find("wit") ?? 0].hp = 1
+        let mind = krypta.core.Mind.new(g.world, 1)
+        for _ in 0..200 {
+            if !g.state.ending.is_empty() { break }
+            assert !talking(g)
+            let command = krypta.core.party_command(g.world, g.state, mut mind)
+            let _ = try { g.apply(command)? } catch { krypta.core.Refusal { .. } => [] }
+        }
+        assert g.state.ending == "mur-puscil" && epilogue_says(g, "a kapitan został na cegłach") && epilogue_says(g, "a mur przyszedł do niego sam")
+    }
+}
+
+test "progi drugiej połowy są takie, jak je wyceniono" {
+    provide { std.sys.Host } {
+        let g = upstairs([("tropy", 1), ("trop-list", 1), ("niedopalek", 3), ("wyznanie", 1), ("wojt-wezwany", 1), ("wojt-wie", 1)])
+        for topic in ["Porozmawiaj: o liście jego pradziada", "Porozmawiaj: o tym, kogo tu brakuje", "Porozmawiaj: o tym, kto pyta o niego na dole"] { let _ = listen(mut g); let _ = does(mut g, "bran", topic) }
+        assert bar(g, "To samo, co nam") == 13
+        let _ = answer(mut g, "Niech pan siedzi.")
+        let _ = does(mut g, "bran", "Porozmawiaj: o niedopałku w szufladzie")
+        assert bar(g, "Bez światła tego nie skończymy.") == 14
+        let _ = answer(mut g, "Niech leży.")
+        conjure(mut g, .Reveal { prop: "szuflada" })
+        assert g.legal("mira").deeds.any { d => d.label == "Otwórz zamek: Szuflada wójta" && d.preview is .Some(p) && threshold(p) == 13 }
+        let _ = visit(mut g, "skryptorium", "")
+        assert g.legal("bran").deeds.any { d => d.label == "Wyważ: Zapieczętowane drzwi" && d.preview is .Some(p) && threshold(p) == 16 }
+        let _ = does(mut g, "ilsa", "Przeczytaj: Pieczęć wójta")
+        assert bar(g, "Odczytajcie formułę") == 12
+        let _ = answer(mut g, "Zostawcie ją na razie.")
+        told(mut g, [("niedopalek", 2), ("przysiega", 2)])
+        let _ = descends(mut g)
+        assert bar(g, "Za murem byli żywi.") == 15
+        lights_up(mut g)
+        assert bar(g, "Warta trwa.") == 12
+    }
+}
