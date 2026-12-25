@@ -611,6 +611,14 @@ test "nazwa, której nie ma na wskazanej liście, daje uwagę" {
         let fine = with(book, c, good)
         expect(mut wrong, label(c), fine, true)
         if fine.any({ n => n.contains("`${sample_name(c.field.refers, c.variant)}`, a nie ma") || n.contains("nieznan") }) { wrong.push("${label(c)}: dobra nazwa z uwagą $fine") }
+        // Księga obiecuje każdą z tych list, więc nazwa z każdej musi przejść bez uwagi o niej.
+        for list in c.field.refers.lists() {
+            let name = sample_name(list, c.variant)
+            let notes = with(book, c, quote(name))
+            expect(mut wrong, "${label(c)} = $name", notes, true)
+            // Inne uwagi mogą ją wymieniać, np. o scenie, która nie ruszy; liczy się zarzut, że to nie ta nazwa.
+            if notes.any({ n => misses(n, name) }) { wrong.push("${label(c)}: `$name` z listy odrzucone $notes") }
+        }
         // Nazwy dozwolone, choć nie stoją na żadnej liście.
         let free = c.field.refers.builtins()
         if c.field.open && c.field.refers == .Unit { free.push("Narrator") }
@@ -715,9 +723,10 @@ test "lista o dozwolonej długości przechodzi, a o element za krótka albo za d
 /// Więcej niż największa lista, jaką kontrola w ogóle ogranicza.
 const PLENTY: u64 = 201
 
-/// Uwaga, która mówi, że nazwa niczego nie wskazuje.
+/// Uwaga, która zarzuca właśnie tej nazwie, że nie wskazuje tego, co powinna.
 priv fn misses(note: str, name: str) -> bool {
-    note.contains("`$name`") && (note.contains("nieznan") || note.contains("a nie ma takiej") || note.contains("którego nic nie ustawia"))
+    (note.contains("nieznan") && note.contains(" `$name`. ")) || note.contains("mówi `$name`, a nie ma") || note.contains("fakt `$name`, którego nic")
+        || note.contains("`$name` nim nie jest") || note.contains("nie zabiera bohaterów, a wskazuje `$name`")
 }
 
 test "liczba i tekst bez atrybutu przyjmują skrajne wartości" {
