@@ -83,11 +83,19 @@ Typy wiadomości: `core/protocol.blood`. Wzorce do przeniesienia, sprawdzone na 
 - WebSocket odpada: w `pkg/http` trzeba by samemu napisać zbiór klientów, ping i kontrolę przepływu.
 - Przeglądarka trzyma najwyżej 6 połączeń do jednego adresu, dlatego ukryta karta zamyka `/events`, a po powrocie łączy się od nowa.
 
-**Agent.** `POST /mcp`, Streamable HTTP bez sesji. `pkg/mcp` powstał po wersji 0.0.22, więc jest przypięty do commita `6458f632c8ed307cf847e7b504cfc53e0417abd7`; warstwa HTTP jest nasza. `wait_for_change` parkuje żądanie przez `Outcome.Pull` i nie zajmuje wątku. Kontrola scenariusza liczy się po kawałku na tym samym mechanizmie albo w osobnym wątku, nigdy w reaktorze.
+**Agent.** `POST /mcp`, Streamable HTTP bez sesji. `pkg/mcp` powstał po wersji 0.0.22, więc jest przypięty do commita `6458f632c8ed307cf847e7b504cfc53e0417abd7`; warstwa HTTP jest nasza. Powitanie MCP serwer odtwarza sam, chyba że treść niesie wersję w `_meta`. `wait_for_change` parkuje żądanie przez `Outcome.Pull` i nie zajmuje wątku. Kontrola scenariusza idzie na tym samym mechanizmie po kroku: jedna mapa, potem początek gry, potem po jednej próbnej grze, z `ServerHandle.wake` między krokami, więc inne żądania nie czekają na całość. Kontrole stoją w kolejce i w jednym obrocie posuwa się tylko pierwsza. `start_mission`, start z karty i powrót po restarcie budują świat od razu.
 
-**Granice.** Nasłuch tylko na `127.0.0.1`. `Host` i `Origin` muszą zgadzać się z adresem serwera co do portu; żądanie bez `Origin` przechodzi tylko na `/mcp`. `POST` wymaga `application/json` i mieści się w 256 KB. Pliki `.gz` obok oryginału są wysyłane, gdy przeglądarka je przyjmuje.
+**Program.** `blood run krypta.server.main` słucha na `127.0.0.1:8787`; `KRYPTA_PORT` zmienia port, a `KRYPTA_ROOT` katalog, z którego serwer bierze `dist/` (strona pod `/`), `scenarios/*.json` (tylko przez protokół) i w którym trzyma `saves/`. W żadnym z tych trzech katalogów dowiązanie nie wyprowadzi poza katalog; plików ukrytych z `dist/` nie ma (404). Teksty idą z `charset=utf-8`, a strony HTML nie dają się osadzić w ramce; 206 i 304 mają te same nagłówki o kodowaniu i ramce co 200.
 
-**Zapis.** Serwer po każdej komendzie zapisuje `Session` do `saves/`, a klient bez serwera do `localStorage`. Wczytanie odtwarza komendy.
+**Kto może pytać.** `Host` to `127.0.0.1` albo `localhost` z portem serwera. `Origin`, jeśli jest, to dokładnie `http://` i ten `Host`. Przeglądarka nie wysyła `Origin`, gdy czyta własną stronę, więc `GET` i `HEAD` przechodzą bez niego; `/events` dodatkowo wymaga, żeby `Sec-Fetch-Site`, jeśli jest, miał wartość `same-origin` albo `none`. `POST /ask` bez `Origin` dostaje 403, `POST /mcp` przechodzi. Podwojony albo nieczytelny `Host`, `Origin` lub `Sec-Fetch-Site` to 403, a nie brak nagłówka. Na `/mcp` każda metoda poza `POST` dostaje 405.
+
+**Granice.** 403 dla obcego `Host` albo `Origin`, 415 dla `POST` bez `application/json`, 413 powyżej 256 KB, 408, gdy żądanie nie dochodzi w całości (5 s ciszy w środku albo 15 s razem), 429 przy 33. karcie i 33. czekającym wywołaniu agenta. Karta, która zalega z odbiorem ponad powitanie i 1 MiB, jest odcinana. Po 20 000 komend `Ask` z komendą i `act` dostają odmowę `Ta rozgrywka jest za długa. Zacznijcie nową.`; nową grę da się zacząć.
+
+**Stół.** Jeden na program. `version` na starcie to 1 i rośnie o 1 z każdą zmianą; po restarcie z zapisu to 2 plus liczba komend. Karta dostaje `library`, a gdy gra trwa, także `table`; `id` zdarzenia SSE to wersja. `save_mission` wysyła wszystkim nowe `library`.
+
+**Narzędzia.** `get_state {perspective?}`, `act {action, perspective?}`, `direct {effects}`, `control {who, by}`, `wait_for_change {since?, timeout_seconds?, perspective?}`, `list_missions`, `mission_guide`, `check_mission {mission}`, `save_mission {mission, overwrite?}`, `start_mission {id, seed?, challenge?}`. Odpowiedź po czynności to jej wiersze dziennika, `Wersja N, widok: party.` (albo `director`) i `Game.describe`. `perspective` to domyślnie `party`; `act` bez niej patrzy jak `director`, gdy trwa tura wroga, którym gra agent, a `direct` zawsze. `since` bez wartości to wersja bieżąca, a numer większy od niej (sprzed restartu) kończy czekanie od razu. `timeout_seconds` mieści się w 1-50, domyślnie 30. `check_mission` i `save_mission` uwagi z samej kontroli oddają od razu, a gdy jest czysto, rozgrywają `GAMES` gier.
+
+**Zapis.** Serwer po każdej komendzie zapisuje `Session` do `saves/stol.json` (plik tymczasowy i podmiana), zanim roześle zmianę, a klient bez serwera do `localStorage`. Wczytanie odtwarza komendy i porównuje skrót. Zapis, którego nie da się odtworzyć, idzie do `saves/stol.uszkodzony-N.json`, a gra zaczyna od listy scenariuszy.
 
 ## Budżety
 
@@ -103,4 +111,5 @@ Typy wiadomości: `core/protocol.blood`. Wzorce do przeniesienia, sprawdzone na 
 - **Rdzeń:** zachowanie przez `Game.apply`, własności na losowych wejściach (`seed`, `std.Tape`), symulacje.
 - **Zgodność:** ta sama lista komend w natywnym programie i w WASM daje ten sam skrót.
 - **Obraz i pasek:** zapis wywołań GPU, HTML z widoku, zrzuty w Chromium.
+- **Serwer:** prawdziwy reaktor `pkg/http` z siecią, dyskiem i zegarem w pamięci, a na prawdziwym gnieździe `node testy/mcp.mjs`.
 - **Całość:** Chromium bez okna przechodzi pierwszą scenę na zbudowanym `dist/`, z serwerem i bez.

@@ -1,0 +1,256 @@
+/// Laboratorium serwera: prawdziwy reaktor `pkg/http`, a zamiast gniazd równorzędni klienci w pamięci.
+namespace krypta.server
+
+const LISTENER: i32 = 3
+
+struct Peer {
+    /// Wysłane przez klienta i jeszcze nieprzeczytane przez serwer.
+    inbox: Vec<u8> = []
+    /// Wszystko, co serwer mu zapisał.
+    got: Vec<u8> = []
+    /// Ile bajtów weźmie jeszcze jego gniazdo, zanim się zapcha.
+    room: u64 = 1_000_000_000
+    gone: bool = false
+    closed: bool = false
+}
+
+pub struct MemNet {
+    priv backlog: Vec<i32> = []
+    priv peers: Vec<Peer> = []
+}
+
+impl http.Transport for MemNet {
+    fn accept(mut t: Self) -> http.Accepted {
+        if t.backlog.is_empty() { return .Empty }
+        .Conn { fd: t.backlog.remove(0) ?? -1 }
+    }
+    fn read(mut t: Self, fd: i32, mut rx: std.bytes.Bytes) -> http.Flow {
+        let i: u64 = (fd - 100).to_u64()
+        let n: u64 = t.peers[i].inbox.len()
+        if n > 0 {
+            rx.push_bytes(t.peers[i].inbox.view_of())
+            t.peers[i].inbox = []
+            .Moved { n }
+        } else if t.peers[i].gone { .Ended } else { .Blocked }
+    }
+    fn write(mut t: Self, fd: i32, tx: std.bytes.Bytes, from: u64) -> http.Flow {
+        let i: u64 = (fd - 100).to_u64()
+        let n: u64 = std.num.min(t.peers[i].room, tx.len() - from)
+        if n == 0 { return .Blocked }
+        let all: [u8] = tx.view_of()
+        t.peers[i].got.push_bytes(all[from..from + n])
+        t.peers[i].room -= n
+        .Moved { n }
+    }
+    fn shutdown_write(mut _t: Self, _fd: i32) {}
+    fn close(mut t: Self, fd: i32) { t.peers[(fd - 100).to_u64()].closed = true }
+}
+
+/// Kolejka gotowości, w której zawsze coś się dzieje: reaktor i tak czyta tylko to, co przyszło.
+pub layer AllReady: std.sys.Poll needs { std.sys.Poll } {
+    fn open() -> std.sys.Poller fails { std.sys.IoError } { std.sys.Poll.open()? }
+    fn register(mut p: std.sys.Poller, fd: i32, token: std.sys.Token, interest: std.sys.Interest) fails { std.sys.IoError } {
+        std.sys.Poll.register(mut p, fd, token, interest)?
+    }
+    fn modify(mut p: std.sys.Poller, fd: i32, token: std.sys.Token, interest: std.sys.Interest) fails { std.sys.IoError } {
+        std.sys.Poll.modify(mut p, fd, token, interest)?
+    }
+    fn deregister(mut p: std.sys.Poller, fd: i32) fails { std.sys.IoError } { std.sys.Poll.deregister(mut p, fd)? }
+    fn wait(mut p: std.sys.Poller, mut out: Vec<std.sys.PollEvent>, timeout_ns: Option<u64>) -> u64 fails { std.sys.IoError } {
+        let ready = std.sys.ReadySet.of(.Readable).with(.Writable)
+        std.sys.test_poll_ready(mut p, LISTENER, ready) ?? ()
+        for fd in 100..612i32 { std.sys.test_poll_ready(mut p, fd, ready) ?? () }
+        std.sys.Poll.wait(mut p, mut out, timeout_ns)?
+    }
+    fn close(mut p: std.sys.Poller) fails { std.sys.IoError } { std.sys.Poll.close(mut p)? }
+}
+
+pub linear struct Lab {
+    pub net: MemNet
+    priv reactor: http.Reactor
+    priv session: http.ExchangeSession
+    priv router: http.Router
+    pub ms: u64 = 0
+}
+
+pub fn Lab.open() -> Lab needs { http.Exchange, std.sys.Poll } fails { std.sys.IoError, http.RouteConflict } {
+    let router = http.compile_exchange()?
+    let reactor = http.Reactor.open(server_config(8787).config, LISTENER, 512)?
+    Lab { net: MemNet {}, reactor: move reactor, session: http.ExchangeSession.new(), router: move router }
+}
+
+pub fn Lab.close(move lab: Lab) needs { std.sys.Poll } {
+    let Lab { net, reactor, session, router: _, ms: _ } = move lab
+    reactor.close(mut net)
+    session.close()
+}
+
+/// Kilka obrotów serwera: przyjęcie, odczyt, odpowiedź i rozesłanie.
+pub fn Lab.turn(mut lab: Lab) needs { http.Exchange, http.SseHub, http.WorkerLane, http.PipeLane, std.sys.Poll } fails { std.sys.IoError } {
+    for _ in 0..4 {
+        lab.ms += 1
+        let now = http.Now { ms: lab.ms, date: http.date_header(std.time.Timestamp { ns: 1_800_000_000_000_000_000 }) }
+        lab.reactor.wait(lab.ms)?
+        lab.reactor.dispatch_exchange(mut lab.net, lab.router, lab.session, now)?
+        http.flush_sse_hub(mut lab.reactor, mut lab.net, lab.ms)
+    }
+}
+
+/// Nowy klient z gotowym żądaniem; zwraca jego numer. Obsłuży je następny obrót.
+pub fn Lab.send(mut lab: Lab, request: str) -> u64 { lab.send_bytes(std.bytes.of_str(request)) }
+
+pub fn Lab.send_bytes(mut lab: Lab, move request: Vec<u8>) -> u64 {
+    let i = lab.net.peers.len()
+    lab.net.backlog.push(100 + i.to_i32())
+    lab.net.peers.push(Peer { inbox: move request })
+    i
+}
+
+/// Jedno żądanie i odpowiedź na nie.
+pub fn Lab.call(mut lab: Lab, request: str) -> Answer needs { http.Exchange, http.SseHub, http.WorkerLane, http.PipeLane, std.sys.Poll } fails { std.sys.IoError } {
+    let i = lab.send(request)
+    lab.turn()?
+    let got = lab.answer(i)
+    // Klient kończy połączenie, żeby długie testy nie zapełniły stołu.
+    lab.net.peers[i].gone = true
+    got
+}
+
+/// To, co klient dostał do tej pory: status, nagłówki i treść bez ramek `chunked`.
+@derive(Show)
+pub struct Answer { pub status: u64 = 0, pub head: str = "", pub body: str = "", pub closed: bool = false }
+
+pub fn Lab.answer(lab: Lab, i: u64) -> Answer {
+    let peer = lab.net.peers[i]
+    let text = std.text.from_utf8_lossy(peer.got.view_of())
+    let at = try { text.find("\r\n\r\n")? } catch { std.NotFound => return Answer { closed: peer.closed } }
+    // Z końcem wiersza ostatniego nagłówka, żeby szukanie całego wiersza działało dla każdego.
+    let head: str = text[0..at + 2].clone()
+    let rest: str = text[at + 4..].clone()
+    let status: u64 = try { std.num.parse_u64(head[9..12])? } catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }
+    let body = if head.contains("Transfer-Encoding: chunked") { unchunk(rest) } else { move rest }
+    Answer { status, head: move head, body: move body, closed: peer.closed }
+}
+
+priv fn unchunk(text: str) -> str {
+    let out: str = ""
+    let at: u64 = 0
+    while at < text.len() {
+        let end = try { text.find_from("\r\n", at)? } catch { std.NotFound => break }
+        let size = hex(text[at..end])
+        if size == 0 { break }
+        out.push(text[end + 2..end + 2 + size])
+        at = end + 4 + size
+    }
+    out
+}
+
+priv fn hex(digits: str) -> u64 {
+    let n: u64 = 0
+    for i in 0..digits.len() {
+        let c = digits.byte(i)
+        n = n * 16 + (if c <= '9' { c - '0' } else if c >= 'a' { c - 'a' + 10 } else { c - 'A' + 10 }).to_u64()
+    }
+    n
+}
+
+/// Nagłówki karty w przeglądarce, która gra pod `127.0.0.1:8787`.
+pub fn browser_get(path: str) -> str { "GET $path HTTP/1.1\r\nHost: 127.0.0.1:8787\r\n\r\n" }
+
+pub fn browser_post(path: str, body: str) -> str {
+    "POST $path HTTP/1.1\r\nHost: 127.0.0.1:8787\r\nOrigin: http://127.0.0.1:8787\r\nContent-Type: application/json\r\nContent-Length: ${body.len()}\r\n\r\n$body"
+}
+
+pub fn agent_post(body: str) -> str {
+    "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:8787\r\nContent-Type: application/json\r\nAccept: application/json, text/event-stream\r\nMCP-Protocol-Version: 2025-06-18\r\nContent-Length: ${body.len()}\r\n\r\n$body"
+}
+
+pub fn tool_call(id: u64, name: str, args: str) -> str {
+    agent_post("{\"jsonrpc\":\"2.0\",\"id\":$id,\"method\":\"tools/call\",\"params\":{\"name\":\"$name\",\"arguments\":$args}}")
+}
+
+// --- Stanowisko ------------------------------------------------------------------
+
+/// Wszystko poza rozsyłaczem i samym serwerem: sieć, dysk, zegar i dziennik w pamięci.
+pub bundle Bench = { std.sys.Poll.Test, AllReady, http.WorkerLane.None, http.PipeLane.None, std.sys.MemFs, Disk.Live, std.sys.Clock.Test, std.sys.Stdio.Capture, std.sys.Random.Fixed }
+
+pub const ROOT: str = "/krypta"
+
+pub fn config() -> Config { Config { port: 8787, root: ROOT.clone() } }
+
+pub fn hub() -> http.SseHubConfig { http.SseHubConfig { max_pending_per_conn: 256 } }
+
+/// Zapisuje plik w katalogu serwera.
+pub fn put(path: str, text: str) needs { Disk } {
+    try { Disk.write("$ROOT/$path", text)? } catch { DiskError { why } => assert why == "" }
+}
+
+pub fn slurp(path: str) -> str needs { Disk } {
+    try { Disk.read("$ROOT/$path")? ?? "" } catch { DiskError { why } => why.clone() }
+}
+
+/// Półka z jednym scenariuszem z przewodnika.
+pub fn shelve_example() needs { Disk } { put("scenarios/przyklad.json", EXAMPLE) }
+
+pub const START: str = r#"{"type":"start","scenario":"przyklad","setup":{"seed":7}}"#
+
+pub fn torch(hero: str, lit: bool) -> str {
+    "{\"type\":\"play\",\"command\":{\"type\":\"act\",\"action\":{\"type\":\"torch\",\"unit\":\"$hero\",\"lit\":$lit}}}"
+}
+
+pub fn asked(mut lab: Lab, body: str) -> krypta.core.Reply needs { http.Exchange, http.SseHub, http.WorkerLane, http.PipeLane, std.sys.Poll } fails { std.sys.IoError } {
+    let answer = lab.call(browser_post("/ask", body))?
+    assert answer.status == 200
+    try { std.json.decode(answer.body)? } catch { std.json.Bad { .. } => { assert answer.body == ""; .Done { version: 0 } } }
+}
+
+/// Otwiera kanał karty; zwraca numer klienta.
+pub fn card(mut lab: Lab) -> u64 needs { http.Exchange, http.SseHub, http.WorkerLane, http.PipeLane, std.sys.Poll } fails { std.sys.IoError } {
+    let i = lab.send(browser_get("/events"))
+    lab.turn()?
+    i
+}
+
+/// Wiadomości, które karta dostała do tej pory.
+pub fn frames_of(lab: Lab, i: u64) -> Vec<krypta.core.ToBrowser> {
+    let out: Vec<krypta.core.ToBrowser> = []
+    for line in lab.answer(i).body.lines() {
+        if !line.starts_with("data: ") { continue }
+        try {
+            out.push(std.json.decode(line[6..])?)
+        } catch {
+            std.json.Bad { .. } => assert line == ""
+        }
+    }
+    out
+}
+
+@derive(std.Json)
+struct McpReply { result: McpResult }
+
+@derive(std.Json)
+struct McpResult { content: Vec<McpText>, @std.Json(rename: "isError") failed: bool = false }
+
+@derive(std.Json)
+struct McpText { text: str }
+
+/// Wynik narzędzia: tekst i to, czy jest błędem. Pusty tekst, gdy odpowiedź jeszcze nie przyszła.
+@derive(Eq, Show)
+pub struct Told { pub text: str = "", pub failed: bool = false }
+
+pub fn told(lab: Lab, i: u64) -> Told {
+    let body = lab.answer(i).body
+    if body.is_empty() { return Told {} }
+    try {
+        let reply: McpReply = std.json.decode(body)?
+        Told { text: reply.result.content[0].text.clone(), failed: reply.result.failed }
+    } catch {
+        std.json.Bad { .. } => Told { text: move body, failed: true }
+    }
+}
+
+pub fn use_tool(mut lab: Lab, name: str, args: str) -> Told needs { http.Exchange, http.SseHub, http.WorkerLane, http.PipeLane, std.sys.Poll } fails { std.sys.IoError } {
+    let i = lab.send(tool_call(1, name, args))
+    lab.turn()?
+    told(lab, i)
+}

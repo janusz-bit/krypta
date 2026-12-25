@@ -1,0 +1,154 @@
+/// Karty przy stole: co dostają przy wejściu, co potem i co z tymi, które nie nadążają.
+namespace krypta.server
+
+/// Stan, który karta odtworzy z wiadomości: skrót po rozegraniu komend od początku.
+priv fn replayed(frames: Vec<krypta.core.ToBrowser>) -> str {
+    let checksum = ""
+    let games: Vec<krypta.core.Game> = []
+    for frame in frames {
+        match frame {
+            .Table { session, .. } => try {
+                games = [krypta.core.Game.new(session.scenario.clone(), session.setup)?.0]
+                for command in session.commands { let _ = games[0].apply(command)? }
+                checksum = games[0].checksum()
+                assert checksum == session.checksum
+            } catch {
+                krypta.core.Refusal { why } => assert why == ""
+            }
+            .Played { command, checksum: theirs, .. } => try {
+                let _ = games[0].apply(command)?
+                checksum = games[0].checksum()
+                assert checksum == theirs.clone()
+            } catch {
+                krypta.core.Refusal { why } => assert why == ""
+            }
+            .Library { .. } => {}
+        }
+    }
+    checksum
+}
+
+priv fn versions(frames: Vec<krypta.core.ToBrowser>) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for frame in frames {
+        match frame {
+            .Table { version, .. } => out.push(version)
+            .Played { version, .. } => out.push(version)
+            .Library { .. } => {}
+        }
+    }
+    out
+}
+
+test "przy pustym stole karta dostaje tylko menu, a po rozpoczęciu gry całą rozgrywkę" {
+    provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
+        shelve_example()
+        let lab = Lab.open()?
+        defer lab.close()
+        let a = card(mut lab)?
+        assert lab.answer(a).head.contains("text/event-stream")
+        let first = frames_of(lab, a)
+        assert first.len() == 1
+        assert first[0] == .Library { scenarios: [krypta.core.ScenarioInfo { id: "przyklad", title: "Strażnik spiżarni", intro: "Za drzwiami ktoś chrapie kośćmi. Zapasy są po tamtej stronie." }] }
+        assert asked(mut lab, START)? == .Done { version: 2 }
+        assert versions(frames_of(lab, a)) == [2]
+    }
+}
+
+test "karta, która dołącza w trakcie gry, dostaje całość, a potem same komendy" {
+    provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
+        shelve_example()
+        let lab = Lab.open()?
+        defer lab.close()
+        let early = card(mut lab)?
+        let _ = asked(mut lab, START)?
+        let _ = asked(mut lab, torch("bran", true))?
+        let late = card(mut lab)?
+        assert versions(frames_of(lab, late)) == [3]
+        let _ = asked(mut lab, torch("ilsa", true))?
+        assert versions(frames_of(lab, late)) == [3, 4]
+        assert versions(frames_of(lab, early)) == [2, 3, 4]
+        assert replayed(frames_of(lab, late)) == replayed(frames_of(lab, early))
+        assert frames_of(lab, late).len() == 3
+    }
+}
+
+test "dwie prośby naraz dostają dwie kolejne wersje i obie trafiają do kart w tej kolejności" {
+    provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
+        shelve_example()
+        let lab = Lab.open()?
+        defer lab.close()
+        let _ = asked(mut lab, START)?
+        let watcher = card(mut lab)?
+        let one = lab.send(browser_post("/ask", torch("bran", true)))
+        let two = lab.send(browser_post("/ask", torch("ilsa", true)))
+        lab.turn()?
+        let answers = [lab.answer(one).body, lab.answer(two).body]
+        answers.sort()
+        assert answers == ["{\"type\":\"done\",\"version\":3}", "{\"type\":\"done\",\"version\":4}"]
+        assert versions(frames_of(lab, watcher)) == [2, 3, 4]
+        assert replayed(frames_of(lab, watcher)).len() == 16
+    }
+}
+
+test "odmowa rdzenia wraca ze zdaniem i niczego nie zmienia" {
+    provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
+        shelve_example()
+        let lab = Lab.open()?
+        defer lab.close()
+        assert asked(mut lab, torch("bran", true))? == .Refused { why: NO_GAME.clone() }
+        let _ = asked(mut lab, START)?
+        let watcher = card(mut lab)?
+        assert asked(mut lab, torch("bran", false))? == .Refused { why: "Pochodnia jest zgaszona." }
+        assert asked(mut lab, torch("bran", true))? == .Done { version: 3 }
+        assert versions(frames_of(lab, watcher)) == [2, 3]
+        let .Refused(why) = asked(mut lab, "{\"type\":\"start\",\"scenario\":\"../saves/stol\",\"setup\":{\"seed\":1}}")? else { assert false; return }
+        assert why.contains("Nie ma scenariusza")
+    }
+}
+
+test "karta, która przestała czytać, jest odcinana, a pozostałe grają dalej" {
+    provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
+        // Duży wstęp sprawia, że każde rozpoczęcie gry to setki kilobajtów na kartę.
+        let long = ""
+        for _ in 0..20_000 { long.push("dziesięć. ") }
+        put("scenarios/przyklad.json", EXAMPLE.replace("Za drzwiami ktoś chrapie kośćmi. Zapasy są po tamtej stronie.", long))
+        let lab = Lab.open()?
+        defer lab.close()
+        let slow = card(mut lab)?
+        let fast = card(mut lab)?
+        lab.net.peers[slow].room = 0
+        for i in 0..12u64 { assert asked(mut lab, START)? == .Done { version: 2 + i } }
+        assert lab.answer(slow).closed
+        assert !lab.answer(fast).closed
+        assert versions(frames_of(lab, fast)) == [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
+        assert http.SseHub.subscriber_count(CARDS) == 1
+    }
+}
+
+/// Numery `id` kolejnych zdarzeń, które karta dostała.
+priv fn ids_of(lab: Lab, i: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    for line in lab.answer(i).body.lines() {
+        if line.starts_with("id: ") { out.push(line[4..].clone()) }
+    }
+    out
+}
+
+test "id każdego zdarzenia to wersja stołu, przy dołączaniu i przy zmianie" {
+    provide { Bench, http.SseHub.Memory(hub()), Nudge.None, Web(config(), Table {}) } {
+        shelve_example()
+        let lab = Lab.open()?
+        defer lab.close()
+        let early = card(mut lab)?
+        assert ids_of(lab, early) == ["1"]
+        let _ = asked(mut lab, START)?
+        let _ = asked(mut lab, torch("bran", true))?
+        assert ids_of(lab, early) == ["1", "2", "3"]
+        let late = card(mut lab)?
+        // Powitanie to menu i cała rozgrywka, oba z bieżącą wersją.
+        assert ids_of(lab, late) == ["3", "3"]
+        let _ = asked(mut lab, torch("ilsa", true))?
+        assert ids_of(lab, late) == ["3", "3", "4"]
+    }
+}

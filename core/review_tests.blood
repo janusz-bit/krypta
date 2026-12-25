@@ -15,3 +15,128 @@ test "scenariusz bez mapy, miejsca albo bohatera wraca do autora z nazwą miejsc
     empty.heroes = []
     assert review(empty).len() == 2
 }
+
+/// Sala bez uwag, z której testy granic psują po jednej rzeczy.
+priv fn sound() -> Scenario { hall(OPEN, at(1, 1), [hero("bran", .Fighter)], []) }
+
+priv fn floor(width: u64, height: u64) -> Vec<str> {
+    let row = ""
+    for _ in 0..width { row.push(".") }
+    [row.clone() for _ in 0..height]
+}
+
+test "mapa ma od 8 do 32 pól w każdą stronę, zanim ktokolwiek zbuduje świat" {
+    let s = sound()
+    for (w, h) in [(8u64, 8u64), (32, 32)] {
+        s.places[0].map = floor(w, h)
+        assert review(s).is_empty()
+    }
+    for (w, h) in [(7u64, 8u64), (8, 7), (33, 8), (8, 33), (400, 400)] {
+        s.places[0].map = floor(w, h)
+        assert review(s) == ["Miejsce `sala`: mapa ma $w na $h pól, a musi mieć od 8 do 32 w każdą stronę."]
+    }
+}
+
+test "liczby miejsc, bohaterów, istot, rzeczy i scen mają górne granice" {
+    let s = sound()
+    let room = s.places[0].clone()
+    for _ in 1..12 { s.places.push(room.clone()) }
+    for name in ["b", "c", "d"] { s.heroes.push(hero(name, .Rogue)) }
+    for i in 0..16 { s.places[0].units.push(foe("u$i", .Skeleton, 3, 3, .Asleep)) }
+    // Znaki mapy to też rzeczy: cztery skrzynie, oliwa, drzwi i znicz dopełniają 57 z listy do 64.
+    s.places[0].map[2] = "#.oooo%+*..#"
+    for i in 0..57 { s.places[0].props.push(PropSpec { id: "r$i", kind: .Barrel, at: at(4, 4) }) }
+    for i in 0..200 { s.scenes.push(Scene { id: "s$i", on: .Start }) }
+    assert review(s).is_empty()
+    let over = s.clone()
+    over.places.push(room.clone())
+    assert review(over) == ["Scenariusz ma 13 miejsc, a może mieć od 1 do 12."]
+    let crowd = s.clone()
+    crowd.heroes.push(hero("e", .Rogue))
+    assert review(crowd) == ["Scenariusz ma 5 bohaterów, a może mieć od 1 do 4."]
+    let horde = s.clone()
+    horde.places[0].units.push(foe("u16", .Skeleton, 3, 3, .Asleep))
+    assert review(horde) == ["Miejsce `sala`: 17 istot, a może być najwyżej 16."]
+    let junk = s.clone()
+    junk.places[0].props.push(PropSpec { id: "r57", kind: .Barrel, at: at(4, 4) })
+    assert review(junk) == ["Miejsce `sala`: 65 rzeczy (z listy i ze znaków mapy), a może być najwyżej 64."]
+    let saga = s.clone()
+    saga.scenes.push(Scene { id: "s200", on: .Start })
+    assert review(saga) == ["Scenariusz ma 201 scen, a może mieć najwyżej 200."]
+}
+
+/// Uwagi po jednej zmianie w dobrym scenariuszu.
+priv fn notes(scenario: Scenario) -> str { std.text.join(review(scenario), "\n") }
+
+priv fn with_number(field: str, value: i32) -> Scenario {
+    let s = sound()
+    s.places[0].props = [PropSpec { id: "kufer", kind: .Chest, at: at(4, 4) }]
+    s.clocks = [Clock { id: "mur", name: "Mur", size: 6 }]
+    match field {
+        "candles" => s.candles = value
+        "sparks" => s.sparks = value
+        "director_budget" => s.director_budget = value
+        "lock" => s.places[0].props[0].lock = value
+        "hidden" => s.places[0].props[0].hidden = value
+        _ => s.clocks[0].size = value
+    }
+    s
+}
+
+test "liczby spoza zakresu wracają z nazwą pola" {
+    for (field, low, high, place) in [("candles", 0i32, 20i32, "Scenariusz"), ("sparks", 0, 3, "Scenariusz"), ("director_budget", 0, 50, "Scenariusz"),
+        ("lock", 0, 30, "Miejsce `sala`, rzecz `kufer`"), ("hidden", 0, 30, "Miejsce `sala`, rzecz `kufer`"), ("size", 2, 12, "Zegar `mur`")] {
+        for good in [low, high] { assert review(with_number(field, good)).is_empty() }
+        for bad in [low - 1, high + 1, 2_147_483_647, -2_147_483_648] {
+            assert notes(with_number(field, bad)) == "$place: pole `$field` ma wartość $bad, a może od $low do $high."
+        }
+    }
+}
+
+test "wejścia, rzeczy, istoty i strefy leżą na mapie" {
+    let s = sound()
+    for (x, y) in [(12i32, 1i32), (1, 8), (-1, 1), (1, -1), (2_147_483_647, 1)] {
+        let door = s.clone()
+        door.places[0].entries[0].at = at(x, y)
+        assert notes(door) == "Miejsce `sala`: wejście `wejscie` na polu [$x, $y], poza mapą."
+        let prop = s.clone()
+        prop.places[0].props = [PropSpec { id: "kufer", kind: .Chest, at: at(x, y) }]
+        assert notes(prop) == "Miejsce `sala`: rzecz `kufer` na polu [$x, $y], poza mapą."
+        let unit = s.clone()
+        unit.places[0].units = [foe("kosc", .Skeleton, x, y, .Asleep)]
+        assert notes(unit) == "Miejsce `sala`: istota `kosc` na polu [$x, $y], poza mapą."
+    }
+    s.places[0].zones = [Zone { id: "caly", at: at(0, 0), size: at(12, 8) }]
+    assert review(s).is_empty()
+    for (from, size) in [(at(0, 0), at(13, 8)), (at(11, 7), at(1, 2)), (at(-1, 0), at(2, 2)), (at(2, 2), at(0, 1)), (at(2, 2), at(2_147_483_647, 1)), (at(0, -1), at(2, 2)), (at(2, 2), at(1, 0))] {
+        let zone = s.clone()
+        zone.places[0].zones = [Zone { id: "z", at: from, size }]
+        assert notes(zone) == "Miejsce `sala`: strefa `z` od pola [${from.x}, ${from.y}] o rozmiarze [${size.x}, ${size.y}] nie mieści się na mapie."
+    }
+}
+
+test "skutki sceny, rozmowy i odpowiedzi celują w pola od 0 do 31" {
+    let far = at(32, 0)
+    let blast = Effect.Ignite { at: far }
+    let din = Effect.Noise { at: at(0, -1), loud: 3 }
+    let comer = Effect.Spawn { unit: foe("gosc", .Skeleton, 0, 32, .Asleep) }
+    let reply = Outcome { effects: [blast.clone()] }
+    let choice = Choice { text: "Tak", then: Outcome { effects: [din.clone()] }, cost: .Some(move reply), failed: .Some(Outcome { effects: [comer.clone()] }) }
+    let s = sound()
+    s.scenes = [Scene { id: "burza", on: .Start, effects: [blast.clone()], nodes: [Node { id: "pytanie", say: [], effects: [comer.clone()], choices: [move choice] }] }]
+    let out = review(s)
+    assert out == [
+        "Scena `burza`: skutek `ignite` ma pole [32, 0], a pola mają numery od 0 do 31.",
+        "Scena `burza`, węzeł `pytanie`: skutek `spawn` ma pole [0, 32], a pola mają numery od 0 do 31.",
+        "Scena `burza`, węzeł `pytanie`: skutek `noise` ma pole [0, -1], a pola mają numery od 0 do 31.",
+        "Scena `burza`, węzeł `pytanie`: skutek `ignite` ma pole [32, 0], a pola mają numery od 0 do 31.",
+        "Scena `burza`, węzeł `pytanie`: skutek `spawn` ma pole [0, 32], a pola mają numery od 0 do 31.",
+    ]
+    s.scenes[0].nodes = []
+    for (x, y) in [(-1i32, 0i32), (32, 0), (0, -1), (0, 32)] {
+        s.scenes[0].effects = [.Ignite { at: at(x, y) }]
+        assert review(s) == ["Scena `burza`: skutek `ignite` ma pole [$x, $y], a pola mają numery od 0 do 31."]
+    }
+    s.scenes[0].effects = [.Ignite { at: at(0, 0) }, .Ignite { at: at(31, 31) }]
+    assert review(s).is_empty()
+}
