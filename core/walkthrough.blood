@@ -199,7 +199,10 @@ pub fn Walkthrough.reseed(t: Walkthrough, w: World) -> Option<u32> {
 
 priv fn retrace(t: Walkthrough, w: World, setup: Setup, conds: Vec<Cond>, traced: bool) -> Playback {
     let out = Playback { trace: Trace { name: t.name.clone() } }
-    let first = launch(w, setup, traced) catch { Refusal { why } => {
+    let first = try {
+        setup.vet(w.scenario)?
+        launch(w, setup, traced)?
+    } catch { Refusal { why } => {
         out.stumble = .Some(Stumble { step: .None, unmet: [.Unstarted(why)] })
         return out
     } }

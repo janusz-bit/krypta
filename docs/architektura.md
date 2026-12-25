@@ -61,10 +61,14 @@ Typy są gotowe i stanowią kontrakt: `content`, `command`, `state`, `view`, `ta
 | `bot` | wrogowie i drużyna w symulacji | `foe_action(w, s, unit)`, `Mind.new(w, seed)`, `party_command(w, s, mut mind)` |
 | `legal`, `sheet` | czynności z rachunkiem, widok | `Game.legal(g, unit)`, `Game.path(g, unit, to)`, `Game.blast(g, unit, at)`, `Game.view(g, perspective)`, `Game.looks(g, at, perspective)`: jak wygląda pole |
 | `text` | opis dla agentów i dziennik | `Game.describe(g, perspective)`, `summarize(records)` |
-| `review` | granice i nazwy w scenariuszu | `review(scenario) -> Vec<str>`, `playable(scenario)`, `only_notes(notes)` |
+| `review` | granice i nazwy w scenariuszu | `review(scenario) -> Vec<str>`, `playable(scenario)`, `only_notes(notes)`, `Setup.vet(scenario)`: odmowa złego `start` |
 | `outlook` | co jest osiągalne, zapętlenia, koniec opowieści; woła je `review` | `survey` |
-| `described` | opis języka scenariuszy wyprowadzony z typów | `@derive(Described)`, `Book.game()`, `Book.find`, `Book.reachable` |
+| `described` | opis języka scenariuszy wyprowadzony z typów | `@derive(Described)`, `Book.game()`, `Book.find`, `Book.reachable`, `Book.unfold(root, json)`: wszystkie wartości w dokumencie z ich typami |
+| `walkthrough` | nagrane gry z oczekiwaniami ([testy.md](testy.md), „Poligon”) | `review_walks(scenario, walks)`, `Walkthrough.play(world) -> Playback`, `Walkthrough.reseed(world)`, `Stumble.text(walkthrough)` |
+| `trace` | zapis tego, co silnik wykonał, i braki w pokryciu; w zwykłej grze wyłączony (`Play.traced`) | `Trace`, `Book.gaps(files, runs) -> Gaps`, `Gaps.text`, `@derive(Tagged)`: nazwa wariantu jak w JSON-ie |
 | `sim` | gry botów i raport | `Report.play(mut r, world, setup)` po jednej grze albo `Rehearsal.new` i `advance(world, most)` po kilka komend, a na końcu `Report.add`; `Report.text`, `Report.winnable`, `replay(world, setup)` |
+
+Rdzeń ufa temu, co przeszło kontrolę, i jej nie powtarza, dlatego moduł w przeglądarce jej nie zawiera. Kto dostaje scenariusz z zewnątrz, woła `review`, zanim zbuduje świat, a kto dostaje `Setup`, `Setup.vet`, zanim zacznie grę. Robią to stół serwera (także po restarcie) i wykonanie przejścia.
 
 Funkcje rdzenia dostają świat do odczytu i komendę w toku do zmiany: `fn strike(w: World, mut p: Play, …)`. `Game.apply` pracuje na kopii stanu i podmienia ją po sukcesie.
 
@@ -77,7 +81,7 @@ Cztery pułapki, o których silnik nie przypomni:
 
 ## Opis języka scenariuszy
 
-Jedynym źródłem są typy (`content`, `command`, `talents`). Każdy, który da się napisać w scenariuszu, komendzie albo `Setup`, ma `@derive(Described)`, a `Book.game()` zbiera z nich księgę: typ, wariant i pole z opisem z komentarza `///`, klucz JSON, rodzaj (tekst, liczba, tak/nie, pole mapy albo inny typ), czy to lista, czy jest wymagane, wartość domyślną i to, co mówią atrybuty `@Described`:
+Jedynym źródłem są typy (`content`, `command`, `talents`). Każdy, który da się napisać w scenariuszu, komendzie, `Setup` albo przejściu, ma `@derive(Described)`, a `Book.game()` zbiera z nich księgę: typ, wariant i pole z opisem z komentarza `///`, klucz JSON, rodzaj (tekst, liczba, tak/nie, pole mapy albo inny typ), czy to lista, czy jest wymagane, wartość domyślną i to, co mówią atrybuty `@Described`:
 
 | Atrybut | Co znaczy |
 |---|---|
@@ -165,6 +169,6 @@ Zasady, poziomy i to, co musi być sprawdzone w każdym pakiecie, są w [testy.m
 - **Zgodność:** ta sama lista komend w natywnym programie i w WASM daje ten sam skrót.
 - **Obraz i pasek:** zapis wywołań GPU, HTML z widoku, zrzuty w Chromium.
 - **Serwer:** prawdziwy reaktor `pkg/http` z siecią, dyskiem i zegarem w pamięci, a na prawdziwym gnieździe `node testy/mcp.mjs`.
-- **Scenariusz:** `blood run --release krypta.tools.scenario.main -- PLIK [--gry N] [--ziarno N] [--wyzwanie story|journey|trial]` drukuje uwagi i raport, a z `--zagraj ZIARNO` przebieg jednej gry. Kod wyjścia 1 to błędy, 2 gry, które utknęły albo się zapętliły.
+- **Scenariusz:** `blood run --release krypta.tools.scenario.main -- PLIK [--gry N] [--ziarno N] [--wyzwanie story|journey|trial]` drukuje uwagi, wynik przejść z `tests/<id>.json` obok pliku i raport, a z `--zagraj ZIARNO` przebieg jednej gry. `--napraw` szuka zepsutym przejściom innych ziaren. Kod wyjścia 1 to błędy i zepsute przejście, 2 gry, które utknęły albo się zapętliły.
 - **Całość:** Chromium bez okna przechodzi pierwszą scenę na zbudowanym `dist/`, z serwerem i bez.
 - **Dokumenty:** `node testy/dokumenty.mjs` pilnuje odnośników, umiejętności i pól w `TODO.md`.

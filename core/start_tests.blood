@@ -39,11 +39,16 @@ priv fn stations(extra: Vec<Scene>) -> Scenario {
     sc
 }
 
-priv fn begun(sc: Scenario, start: Vec<Effect>) -> (Game, Vec<Record>) { fresh(sc, Setup { seed: 3, start: start.clone() }) }
+/// Gra z podanych skutków, które muszą przejść kontrolę.
+priv fn begun(sc: Scenario, start: Vec<Effect>) -> (Game, Vec<Record>) {
+    let setup = Setup { seed: 3, start: start.clone() }
+    try { setup.vet(sc)? } catch { Refusal { why } => { assert why == "" } }
+    fresh(sc, setup)
+}
 
-/// Powód, dla którego gra się nie zaczęła.
+/// Powód, dla którego gra się nie zacznie.
 priv fn unstarted(sc: Scenario, start: Vec<Effect>) -> str {
-    let why = try { let _ = Game.new(sc.clone(), Setup { seed: 3, start: start.clone() })?; "" } catch { Refusal { why } => why }
+    let why = try { Setup { seed: 3, start: start.clone() }.vet(sc)?; "" } catch { Refusal { why } => why }
     assert !why.is_empty()
     why
 }
@@ -108,12 +113,17 @@ test "zły skutek w start to odmowa z jego numerem, nawet gdy stoi za końcem op
         assert "$why ${why.starts_with("`start`, skutek 3: ") && why.contains(pair.1)}" == "$why true"
     }
     // Uwaga, która nie jest błędem, nie zatrzymuje gry, tak jak w scenie.
-    let _ = begun(sc, [.StandDown("kosc"), .Rouse("kosc")])
+    sc.places[0].units = [foe("wojt", .Villager, 9, 6, .Watching)]
+    let noted: Vec<Effect> = [.Rouse("wojt"), .Set { fact: "x" }]
+    assert review_start(sc, noted).len() == 1
+    let _ = begun(sc, noted)
 }
 
 test "skutek w start może powołać się na to, co wprowadził wcześniejszy" {
     let sc = stations([])
-    let (g, _) = begun(sc, [.Spawn(foe("gosc", .Skeleton, 9, 6, .Asleep)), .Hurt { unit: "gosc", amount: 1 }, .AddGoal(Goal { id: "nowy", text: "Nowy" }), .FinishGoal("nowy")])
+    let start: Vec<Effect> = [.Spawn(foe("gosc", .Skeleton, 9, 6, .Asleep)), .Hurt { unit: "gosc", amount: 1 }, .AddGoal(Goal { id: "nowy", text: "Nowy" }), .FinishGoal("nowy")]
+    assert review_start(sc, start) == []
+    let (g, _) = begun(sc, start)
     assert someone(g, "gosc").hp == Kind.Skeleton.stats().hp - 1 && g.view(.Party).goals.any({ q => q.id == "nowy" && q.done })
 }
 
@@ -122,15 +132,31 @@ test "pole ze skutku sprawdza się na mapie miejsca, do którego doszła drużyn
     sc.places[2].map = [row.clone() for row in "##############\n#............#\n#............#\n#............#\n#............#\n#............#\n#............#\n##############".lines()]
     let far = Effect.Noise { at: at(13, 1), loud: 1 }
     assert unstarted(sc, [far.clone()]).contains("mapa miejsca `sala` ma 12 na 8 pól")
-    let _ = begun(sc, [.Travel { place: "dalej" }, far.clone()])
+    assert review_start(sc, [.Travel { place: "dalej" }, far.clone()]) == []
     // Dokąd zaprowadzi scena, nie widać z listy, więc wystarczy dowolna mapa.
-    let _ = begun(sc, [.Play("podroz"), far])
+    assert review_start(sc, [.Play("podroz"), far]) == []
+}
+
+test "skrajne liczby w skutkach niczego nie przepełniają" {
+    let low: i32 = -2147483648
+    let high: i32 = 2147483647
+    for n in [low, high] {
+        for m in [low, high] {
+            let (g, _) = begun(stations([]), [
+                .Set { fact: "x", value: n }, .Add { fact: "x", by: m }, .Tick { clock: "mur", by: n }, .Tick { clock: "mur", by: m }, .Supply { candles: n, sparks: m }
+                .Supply { candles: m, sparks: n }, .Hurt { unit: "ilsa", amount: low }, .Remember { hero: "bran", honoured: true, text: "x" }
+            ])
+            assert_sane(g)
+            assert g.view(.Party).candles >= 0 && std.json.encode(g.state.fact("x")).len() > 0 && !g.describe(.Director).is_empty()
+        }
+        assert begun(stations([]), [.Hurt { amount: n }]).0.state.ending == if n > 0 { "defeat" } else { "" }
+    }
 }
 
 test "najwyżej 50 skutków" {
     let sc = stations([])
     let many: Vec<Effect> = [.Add { fact: "x" } for _ in 0..50]
-    assert begun(sc, many).0.state.fact("x") == 50
+    assert review_start(sc, many) == [] && begun(sc, many).0.state.fact("x") == 50
     many.push(.Milestone)
     assert unstarted(sc, many) == "`start` ma 51 skutków, a może mieć najwyżej 50."
 }
@@ -143,7 +169,7 @@ test "start przeżywa zapis, a pusty nie zostawia w nim śladu" {
     assert again == setup && std.json.encode(Setup { seed: 1 }) == r#"{"seed":1,"challenge":"journey"}"#
 }
 
-test "losowe skutki w start: gra rusza cała i zawsze jest co zrobić, albo odmawia z numerem skutku" {
+test "losowe skutki w start: gra rusza cała i zawsze jest co zrobić, a zły skutek ma swój numer" {
     let started: i32 = 0
     let refused: i32 = 0
     let moved: i32 = 0
@@ -151,19 +177,16 @@ test "losowe skutki w start: gra rusza cała i zawsze jest co zrobić, albo odma
         let sc = wild_tale(seed)
         let dice = Rng.new(seed + 400)
         let setup = Setup { seed, start: [wild_effect(mut dice, sc.scenes.len()) for _ in 0..dice.die(4)] }
-        try {
-            let (g, log) = Game.new(sc.clone(), setup)?
-            started += 1
-            if log.any({ r => r.event is .Travelled(_) }) { moved += 1 }
-            assert_alive(g)
-            assert_sane(g)
-            assert fresh(sc, setup).0.checksum() == g.checksum()
-        } catch {
-            Refusal { why } => {
-                refused += 1
-                assert why.starts_with("`start`, skutek ")
-            }
-        }
+        // Rdzeń nie wywraca się także na skutkach, których nikt nie sprawdził.
+        let (g, log) = fresh(sc, setup)
+        assert_alive(g)
+        assert_sane(g)
+        assert fresh(sc, setup).0.checksum() == g.checksum()
+        if log.any({ r => r.event is .Travelled(_) }) { moved += 1 }
+        try { setup.vet(sc)?; started += 1 } catch { Refusal { why } => {
+            refused += 1
+            assert why.starts_with("`start`, skutek ")
+        } }
     }
     assert started > 40 && refused > 40 && moved > 10
 }

@@ -112,7 +112,8 @@ pub fn Game.apply(mut g: Game, command: Command) -> Vec<Record> fails { Refusal 
     log
 }
 
-/// Stan początkowy razem z pierwszymi scenami i turami botów. Odmawia też, gdy `start` ma błąd.
+/// Stan początkowy razem z pierwszymi scenami i turami botów. Skutki ze `start` mają już za sobą `Setup.vet`, tak jak
+/// scenariusz `review`: rdzeń w przeglądarce dostaje jedno i drugie sprawdzone, więc nie wozi z sobą kontroli.
 pub fn begin(w: World, setup: Setup) -> Play fails { Refusal } { launch(w, setup, false)? }
 
 /// Początek z zapisem pokrycia albo bez.
@@ -126,7 +127,7 @@ priv fn launch(w: World, setup: Setup, traced: bool) -> Play fails { Refusal } {
         // Po podróży w pierwszej scenie, także na inne wejście, drużyna ma je już za sobą.
         if !p.left(place) && !p.travelled(0) { trigger(w, mut p, .Enter(w.scenario.places[place].id.clone())) }
     } else {
-        prologue(w, mut p, setup.start)?
+        prologue(w, mut p, setup.start)
     }
     settle(w, mut p)
     run_bots(w, mut p)
@@ -156,8 +157,7 @@ pub fn perform(w: World, mut p: Play, command: Command) fails { Refusal } {
 // --- Początek -------------------------------------------------------------------
 
 /// Skutki, od których zaczyna się gra, wykonane tak jak w scenie, a po nich jedno wejście: tam, gdzie stoi drużyna.
-priv fn prologue(w: World, mut p: Play, start: Vec<Effect>) fails { Refusal } {
-    for note in review_start(w.scenario, start) { if !only_notes([note.clone()]) { fail Refusal { why: note.clone() } } }
+priv fn prologue(w: World, mut p: Play, start: Vec<Effect>) {
     p.opening = true
     p.depth += 1
     affect_all(w, mut p, start)

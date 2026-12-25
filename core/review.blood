@@ -637,6 +637,11 @@ priv fn check_effects(sc: Scenario, n: Names, effects: Vec<Effect>, name: str, m
 /// Tyle skutków może mieć `start`.
 const MAX_START: u64 = 50
 
+/// Odmawia, gdy `start` ma błąd, i podaje pierwszy z nich. Każdy, kto dostaje `Setup` z zewnątrz, woła to, zanim zacznie grę.
+pub fn Setup.vet(setup: Setup, sc: Scenario) fails { Refusal } {
+    for note in review_start(sc, setup.start) { if !note.starts_with(NOTE) { fail Refusal { why: note.clone() } } }
+}
+
 /// Uwagi do skutków, od których zaczyna się gra, każda z numerem skutku od 1: te same, które dostałyby w scenie.
 pub fn review_start(sc: Scenario, start: Vec<Effect>) -> Vec<str> {
     if start.is_empty() { return [] }
