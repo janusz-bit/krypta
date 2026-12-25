@@ -357,55 +357,52 @@ test "wszystkie pary efektów różnią się, a krytyczne i wyważanie stoją >=
     }
 }
 
-test "pętle: długość, -28 LUFS, gładki szew (1. i 2. różnica), >200 Hz, bez prążka i różne pary" {
+/// Długość, głośność, szew, słyszalność na telefonie i brak prążka jednej pętli, w obu wariantach.
+/// Każda pętla ma osobny test: razem nie mieszczą się w limicie czasu na wolnej maszynie CI.
+priv fn assert_bed(bed: Bed, shortest_s: f32, longest_s: f32) {
+    let first = render_bed(bed, 0u32)
+    let again = render_bed(bed, 0u32)
+    assert first == again
+    for v in 0..2u32 {
+        let s = if v == 0u32 { first.clone() } else { render_bed(bed, v) }
+        assert s.len() > 0 && (s.len() & 1) == 0
+        assert all_in_bounds(s.view_of())
+        assert dc_offset(s.view_of()) < 0.002
+        let dur_s = (s.len() / 2).to_f32() / RATE.to_f32()
+        assert dur_s >= shortest_s && dur_s <= longest_s
+
+        assert_smooth_seam(s.view_of())
+
+        if bed != .Fire {
+            assert hpf200_loss_db(s.view_of()) <= 8.0
+            let mono = stereo_to_mono(s.view_of())
+            assert max_tone_energy_share(mono.view_of()) <= 0.15
+        }
+
+        let buf = audio.Buffer { sample_rate: RATE, samples: move s }
+        let lufs = audio.measure_lufs(buf.samples.view_of(), RATE)
+        assert (lufs.integrated_lufs + 28.0).abs() <= 1.5
+        assert lufs.true_peak_dbtp <= -1.45
+        assert lufs.clipped_samples == 0
+        assert buf.stitched_wrap_clicks() == 0
+    }
+}
+
+test "pętla kaplicy: długość, -28 LUFS, gładki szew, >200 Hz i bez prążka" { assert_bed(.Chapel, 20.0, 40.0) }
+
+test "pętla krypty: długość, -28 LUFS, gładki szew, >200 Hz i bez prążka" { assert_bed(.Crypt, 20.0, 40.0) }
+
+test "pętla walki: długość, -28 LUFS, gładki szew, >200 Hz i bez prążka" { assert_bed(.Battle, 20.0, 40.0) }
+
+test "pętla ognia: długość, -28 LUFS i gładki szew" { assert_bed(.Fire, 4.0, 8.0) }
+
+test "wszystkie pary pętli wyraźnie się różnią" {
     let beds = all_beds()
     assert beds.len() == 4
-    let bed_profiles: Vec<Vec<f32>> = Vec.with_capacity(beds.len())
-    for i in 0..beds.len() {
-        let bed = beds[i]
-        for v in 0..2u32 {
-            let s = render_bed(bed, v)
-            let b = render_bed(bed, v)
-            assert s.len() > 0 && (s.len() & 1) == 0
-            assert s.len() == b.len()
-            assert s[0] == b[0] && s[s.len() - 1] == b[b.len() - 1]
-            assert all_in_bounds(s.view_of())
-            assert dc_offset(s.view_of()) < 0.002
-
-            let frames = s.len() / 2
-            let dur_s = frames.to_f32() / RATE.to_f32()
-            if bed == .Fire {
-                assert dur_s >= 4.0 && dur_s <= 8.0
-            } else {
-                assert dur_s >= 20.0 && dur_s <= 40.0
-            }
-
-            assert_smooth_seam(s.view_of())
-
-            if bed != .Fire {
-                assert hpf200_loss_db(s.view_of()) <= 8.0
-                let mono = stereo_to_mono(s.view_of())
-                assert max_tone_energy_share(mono.view_of()) <= 0.15
-            }
-
-            if v == 0u32 {
-                let mono = stereo_to_mono(s.view_of())
-                bed_profiles.push(log_mel_profile(mono.view_of()))
-            }
-
-            let buf = audio.Buffer { sample_rate: RATE, samples: move s }
-            let lufs = audio.measure_lufs(buf.samples.view_of(), RATE)
-            assert (lufs.integrated_lufs + 28.0).abs() <= 1.5
-            assert lufs.true_peak_dbtp <= -1.45
-            assert lufs.clipped_samples == 0
-            assert buf.stitched_wrap_clicks() == 0
-        }
-    }
-
-    // Wszystkie pary pętli wyraźnie się różnią.
+    let profiles = [log_mel_profile(stereo_to_mono(render_bed(bed, 0u32).view_of()).view_of()) for bed in beds]
     for i in 0..beds.len() {
         for j in (i + 1)..beds.len() {
-            assert log_mel_dist_db(bed_profiles[i].view_of(), bed_profiles[j].view_of()) > 2.5
+            assert log_mel_dist_db(profiles[i].view_of(), profiles[j].view_of()) > 2.5
         }
     }
 }
@@ -560,8 +557,8 @@ priv fn envelope_autocorr(mono: [f32], lag_s: f32) -> f32 {
     (num / denom).to_f32()
 }
 
-test "tła: kontrast kropel, dzwonu i chóru, udział pasm oraz niejednakowe takty walki" {
-    // Krypta: 5 kropel w 1–4 kHz >= +15 dB nad medianą, <150 Hz w 10–30%, >1,5 kHz <= 8%.
+test "krypta: krople wystają nad przeciąg, a szum nie syczy" {
+    // 5 kropel w 1–4 kHz >= +15 dB nad medianą, <150 Hz w 10–30%, >1,5 kHz <= 8%.
     let crypt_m = stereo_to_mono(render_bed(.Crypt, 0u32).view_of())
     let drips: [f32; 5] = [1.6, 4.1, 13.7, 16.5, 29.3]
     let (min_drip, _) = band_contrast_db(crypt_m.view_of(), 1000.0, 4000.0, drips, 0.25)
@@ -570,8 +567,10 @@ test "tła: kontrast kropel, dzwonu i chóru, udział pasm oraz niejednakowe tak
     assert cr_lo >= 0.10 && cr_lo <= 0.30
     let cr_hi = band_energy_share(crypt_m.view_of(), 1500.0, 24000.0)
     assert cr_hi <= 0.08
+}
 
-    // Kaplica: dzwon w 400–1000 Hz >= +12 dB, chór w 150–400 Hz >= +8 dB, <150 Hz w 5–20%, >3 kHz <= 5%.
+test "kaplica: słychać dzwon i trzy fale chóru, a dół nie dudni" {
+    // Dzwon w 400–1000 Hz >= +12 dB, chór w 150–400 Hz >= +8 dB, <150 Hz w 5–20%, >3 kHz <= 5%.
     let chapel_m = stereo_to_mono(render_bed(.Chapel, 0u32).view_of())
     let bell_t: [f32; 1] = [16.4]
     let (min_bell, _) = band_contrast_db(chapel_m.view_of(), 400.0, 1000.0, bell_t, 0.5)
@@ -583,10 +582,12 @@ test "tła: kontrast kropel, dzwonu i chóru, udział pasm oraz niejednakowe tak
     assert ch_lo >= 0.05 && ch_lo <= 0.20
     let ch_hi = band_energy_share(chapel_m.view_of(), 3000.0, 24000.0)
     assert ch_hi <= 0.05
+}
 
-    // Walka: różne takty (autokorelacja obwiedni przy 2,5, 5 i 10 s <= 0,85).
+test "walka: takty się nie powtarzają" {
+    // Autokorelacja obwiedni przy 2,5, 5 i 10 s <= 0,5; ten sam takt co 5 s daje 0,75.
     let battle_m = stereo_to_mono(render_bed(.Battle, 0u32).view_of())
-    assert envelope_autocorr(battle_m.view_of(), 2.5) <= 0.85
-    assert envelope_autocorr(battle_m.view_of(), 5.0) <= 0.85
-    assert envelope_autocorr(battle_m.view_of(), 10.0) <= 0.85
+    assert envelope_autocorr(battle_m.view_of(), 2.5) <= 0.5
+    assert envelope_autocorr(battle_m.view_of(), 5.0) <= 0.5
+    assert envelope_autocorr(battle_m.view_of(), 10.0) <= 0.5
 }
