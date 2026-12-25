@@ -17,6 +17,12 @@ Brak.
 
 ## Przyjęte
 
+- **2026-12-25 (W): oprogramowanie produkcyjne.** Stabilne, w pełni przetestowane, gotowe do wdrożenia, bez obejść i dróg na skróty. Co to znaczy na co dzień, mówi rozdział „Standard” w [AGENTS.md](../AGENTS.md).
+- **2026-12-25 (W): scena testowa z każdą funkcją silnika** i całym językiem scenariuszy, sprawdzana automatycznie. Zastosowanie: poligon w [testy.md](testy.md).
+- **2026-12-25 (W): edytor w pełni sterowany przez agenta.** Właściciel prosi o grę, a agent buduje ją sam, bez jego udziału. Zastosowanie: [edytor.md](edytor.md).
+- **2026-12-25 (O): edytor to operacje na dokumencie, a nie ekran.** Agent i przeglądarka wysyłają te same zmiany do tego samego kodu, więc nie da się zrobić funkcji dostępnej tylko myszą.
+- **2026-12-25 (O): opis języka scenariuszy powstaje z typów.** Z niego biorą się przewodnik agenta, formularze edytora i lista rzeczy, które musi mieć poligon.
+- **2026-12-25 (O): nowa gra trafia na stronę przed edytorem w przeglądarce.** Edytor potrzebuje serwera, a strona publiczna go nie ma, więc gracze nie muszą na niego czekać.
 - **2026-12-25 (W): język Blood** z <https://github.com/anomalyco/blood>.
 - **2026-12-25 (W): przepis na drużynowe RPG** jako podstawa projektu. Zastosowanie: [projekt.md](projekt.md).
 - **2026-12-25 (W): praca przez orkiestratora** z doborem modeli do zadań. Zasady: [TODO.md](../TODO.md).
