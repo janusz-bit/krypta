@@ -275,6 +275,19 @@ test "iskra przy zamku to dwa rzuty, a znany wróg, który usłyszy, stoi w ostr
     assert rolled(log).dice.len() == 2
 }
 
+test "komu brakuje akcji, ten słyszy o akcji, a nie o iskrze" {
+    let sc = hall(OPEN, at(2, 3), [hero("bran", .Fighter)], [foe("wit", .SkeletonCaptain, 9, 3, .Alert)])
+    sc.places[0].props = [PropSpec { id: "napis", kind: .Inscription, at: at(2, 2) }, PropSpec { id: "kufer", kind: .Chest, at: at(3, 3), lock: 10 }]
+    let g = duel(sc, "bran")
+    let _ = act_now(mut g, .Dash("bran"))
+    for sparks in [0i32, 2] {
+        g.state.sparks = sparks
+        for (thing, verb) in [("napis", Verb.Read), ("kufer", Verb.Unlock)] {
+            assert refusal(mut g, .Use { unit: "bran", thing: thing.clone(), verb, spark: true }).contains("nie ma już akcji")
+        }
+    }
+}
+
 test "iskra przy rzeczy bez rzutu to odmowa, bez względu na to, ile ich zostało" {
     let sc = stocked([
         PropSpec { id: "napis", kind: .Inscription, at: at(2, 1) }, PropSpec { id: "oliwa", kind: .Oil, at: at(5, 1) }, PropSpec { id: "kufer", kind: .Chest, at: at(1, 2), lock: 12 }

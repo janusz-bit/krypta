@@ -186,6 +186,10 @@ test "na każde stanowisko wraca się spokojnie, a po klęsce można odpocząć,
         let world = krypta.core.World.new(scenario("poligon"))
         let missing: Vec<str> = []
         for place in world.scenario.places {
+            // Bez tego test przeszedłby pusto, gdyby nikt nie dał się obudzić.
+            if place.units.any({ u => u.kind.stats().side == .Foes && u.side is .None | .Some(.Foes) }) && stirred(world, place, []).view(.Party).mode != .Battle {
+                missing.push("Na `${place.id}` nikt się nie obudził.")
+            }
             let back = stirred(world, place, [.Travel { place: "plac" }, .Travel { place: place.id.clone() }])
             if back.view(.Party).mode != .Explore { missing.push("Powrót na `${place.id}` od razu zaczyna walkę.") }
             let woken = stirred(world, place, [.Hurt { amount: 99 }])
