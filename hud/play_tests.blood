@@ -119,3 +119,82 @@ test "rozmowa samą klawiaturą" { talk_through(.Keys) }
 test "rozmowa samym dotykiem" { talk_through(.Fingers) }
 
 test "rozmowa samą myszą" { talk_through(.Mouse) }
+
+/// Kaplica z jednymi schodami w dół, do ciemnej piwnicy.
+priv fn chapel_world() -> krypta.core.Scenario {
+    let top = krypta.core.Place {
+        id: "kaplica", name: "Kaplica", safe: true, entries: [krypta.core.Entry { id: "wejscie", at: at(2, 2) }]
+        map: ["########", "#......#", "#......#", "#......#", "#......#", "#......#", "#......#", "########"]
+        props: [krypta.core.PropSpec { id: "w-dol", kind: .Stairs, name: "Schody", at: at(5, 5), to: "piwnica" }]
+    }
+    let below = krypta.core.Place {
+        id: "piwnica", name: "Piwnica", dark: true, entries: [krypta.core.Entry { id: "wejscie", at: at(2, 2) }]
+        map: ["########", "#......#", "#......#", "#......#", "#......#", "#......#", "#......#", "########"]
+    }
+    krypta.core.Scenario { id: "kaplica", title: "Kaplica", intro: "Próba.", heroes: heroes(), places: [move top, move below] }
+}
+
+test "z kaplicy schodzi się przez mapę zejścia, a kamera idzie za drużyną" {
+    let b = browse(chapel_world(), 2)
+    assert shown(b, "camp").contains("Zejdź niżej")
+    click(mut b, "camp-descend", .Some(.Mouse))
+    let sheet = shown(b, "sheet")
+    assert sheet.contains("Piwnica") && sheet.contains("nieznane")
+    take(mut b)
+    click(mut b, "go-piwnica", .Some(.Mouse))
+    let orders = take(mut b)
+    assert orders.any({ o => o is .Send { ask } && ask is .Play { command } && command is .Act { action } && action is .Use { verb: .Go, .. } })
+    assert view(b).place == "piwnica" && play_of(b).panel.is_none() && shown(b, "sheet").is_empty()
+    assert orders.contains(.Camera { at: unit_pos(b, "bran") })
+}
+
+test "nocleg wysyła się od razu i ma cenę z rdzenia" {
+    let b = browse(chapel_world(), 2)
+    assert shown(b, "camp").contains("Rany znikną.")
+    take(mut b)
+    click(mut b, "camp-rest", .Some(.Touch))
+    assert sends(mut b) == [.Rest { long: true }]
+}
+
+test "kamera idzie do tego, czyja teraz tura" {
+    let b = duel("bran")
+    take(mut b)
+    click(mut b, "act-end", .Some(.Mouse))
+    let next = view(b).current
+    assert next != "bran"
+    assert take(mut b).contains(.Camera { at: unit_pos(b, next) })
+}
+
+test "z góry w dół także samą klawiaturą: arkusz, wybór schodów i powrót fokusu" {
+    let b = browse(chapel_world(), 2)
+    activate(mut b, "camp-descend")
+    assert take(mut b).contains(.Focus { id: "sheet-close" })
+    keyboard(mut b, .Escape)
+    assert take(mut b).contains(.Focus { id: "camp-descend" })
+}
+
+test "pomoc leżącemu: podchodzi i podnosi" {
+    let b = duel("bran")
+    let i = b.game.state.find("ilsa") ?? 0
+    b.game.state.units[i].hp = 0
+    b.game.state.units[i].at = at(2, 6)
+    feed(mut b, .Table { version: b.version })
+    let fallen = unit_pos(b, "ilsa")
+    take(mut b)
+    tap(mut b, fallen)
+    tap(mut b, fallen)
+    let got = sends(mut b)
+    assert got.len() == 2 && got[0] is .Move { unit: "bran", .. } && got[1] is .Help { unit: "bran", target: "ilsa" }
+    assert view(b).units.any({ u => u.id == "ilsa" && u.hp > 0 })
+}
+
+test "czar: pole obejmujące wrogów pokazuje się, a drugie dotknięcie rzuca" {
+    let b = duel("ilsa")
+    let foe = unit_pos(b, "straznik-1")
+    click(mut b, "act-cast", .Some(.Touch))
+    tap(mut b, foe)
+    assert sends(mut b).is_empty() && play_of(b).aim == .Glance { action: .Cast { unit: "ilsa", at: foe } }
+    tap(mut b, foe)
+    assert sends(mut b) == [.Cast { unit: "ilsa", at: foe }]
+    assert play_of(b).tool.is_none()
+}
