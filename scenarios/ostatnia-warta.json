@@ -49,11 +49,11 @@
         {"id": "schody-dol", "kind": "stairs", "name": "Schody w dół", "at": [24, 5], "to": "sala-strozow", "entry": "z-kruchty"}
       ],
       "units": [
-        {"id": "spiacy", "kind": "skeleton", "name": "Strażnik bez hełmu", "at": [10, 5], "stance": "asleep"},
+        {"id": "spiacy", "kind": "skeleton", "name": "Strażnik bez hełmu", "at": [12, 4], "stance": "asleep"},
         {"id": "drzemiacy", "kind": "skeleton", "name": "Strażnik w kapturze", "at": [11, 9], "stance": "asleep"},
-        {"id": "klucznik", "kind": "skeleton", "name": "Strażnik z kluczem", "at": [18, 8], "stance": "watching"},
+        {"id": "klucznik", "kind": "skeleton", "name": "Strażnik z kluczem", "at": [17, 8], "stance": "watching"},
         {"id": "lampnik", "kind": "skeleton", "name": "Strażnik z lampą", "at": [17, 5], "stance": "watching"},
-        {"id": "celnik", "kind": "skeleton", "name": "Strażnik celi", "at": [21, 6], "stance": "watching"},
+        {"id": "celnik", "kind": "skeleton", "name": "Strażnik celi", "at": [21, 7], "stance": "asleep"},
         {"id": "wiezien", "kind": "rogue", "name": "Więźniarka", "at": [22, 2], "side": "others"}
       ],
       "zones": [
@@ -351,7 +351,13 @@
             {
               "who": "wiezien",
               "text": "Nie śpieszyło się wam. Siedziałam i słuchałam, jak pukają. Trzy razy, przerwa, trzy razy.",
-              "if": [{"type": "fact", "id": "zostawiona"}]
+              "if": [{"type": "fact", "id": "zostawiona"}, {"type": "fact", "id": "noce"}]
+            },
+            {
+              "who": "wiezien",
+              "text": "Szybko zmieniacie zdanie. Zdążyłam posłuchać, jak pukają. Trzy razy, przerwa, trzy razy.",
+              "if": [{"type": "fact", "id": "zostawiona"}],
+              "unless": [{"type": "fact", "id": "noce"}]
             }
           ],
           "do": [{"type": "open", "prop": "cela"}, {"type": "play", "scene": "mira-zapamieta"}, {"type": "play", "scene": "mira-od-reki"}]
@@ -587,15 +593,6 @@
               }
             },
             {
-              "text": "Dobrze. Cisza za świecę.",
-              "if": [{"type": "fact", "id": "urazony"}],
-              "stakes": [{"hero": "ilsa", "honoured": false, "text": "Sprzedaliście milczenie za jedną świecę."}],
-              "then": {
-                "say": [{"who": "sobek", "text": "Jedna. Drugą spaliłem, czekając, aż ktoś przeprosi."}],
-                "do": [{"type": "set", "fact": "cisza"}, {"type": "supply", "candles": 1}]
-              }
-            },
-            {
               "text": "Nie. Wieś powinna wiedzieć.",
               "stakes": [{"hero": "ilsa", "honoured": true, "text": "Nie sprzedaliście wójtowi milczenia."}],
               "then": {
@@ -605,17 +602,48 @@
             },
             {
               "text": "Czego się boicie, wójcie?",
-              "unless": [{"type": "fact", "id": "podejrzenie"}, {"type": "fact", "id": "urazony"}],
               "check": {"skill": "wits", "dc": 13},
               "then": {
                 "say": [{"who": "sobek", "text": "Że zejdziecie i ich obudzicie. To znaczy… że się obudzą. Że już nie śpią. No."}, {"who": "ilsa", "text": "„Ich”."}],
                 "do": [{"type": "set", "fact": "podejrzenie"}],
-                "next": "prosba"
+                "next": "targ"
               },
               "fail": {
                 "say": [{"who": "sobek", "text": "Ja? Ja się boję o dach, bo przecieka. Sto lat nikt nas tu nie straszył, a przyszliście wy."}],
                 "do": [{"type": "set", "fact": "urazony"}],
-                "next": "prosba"
+                "next": "targ"
+              }
+            }
+          ]
+        },
+        {
+          "id": "targ",
+          "say": [
+            {"who": "sobek", "text": "To jak będzie z tą ciszą? Dwie świece mam, więcej nie.", "unless": [{"type": "fact", "id": "urazony"}]},
+            {"who": "sobek", "text": "To jak będzie z tą ciszą? Jedną świecę mam. Drugą właśnie przestałem mieć.", "if": [{"type": "fact", "id": "urazony"}]}
+          ],
+          "choices": [
+            {
+              "text": "Dobrze. Cisza za świece.",
+              "unless": [{"type": "fact", "id": "urazony"}],
+              "stakes": [{"hero": "ilsa", "honoured": false, "text": "Sprzedaliście milczenie za dwie świece."}],
+              "then": {
+                "say": [{"who": "sobek", "text": "Dwie, porządne, z wosku. Wykupiłem wszystkie, żeby ludzie nie siedzieli po nocy i nie nasłuchiwali. Dziękuję wam."}],
+                "do": [{"type": "set", "fact": "cisza"}, {"type": "supply", "candles": 2}]
+              }
+            },
+            {
+              "text": "Dobrze. Cisza za świecę.",
+              "if": [{"type": "fact", "id": "urazony"}],
+              "stakes": [{"hero": "ilsa", "honoured": false, "text": "Sprzedaliście milczenie za jedną świecę."}],
+              "then": {"say": [{"who": "sobek", "text": "No. I po co było tak pytać."}], "do": [{"type": "set", "fact": "cisza"}, {"type": "supply", "candles": 1}]}
+            },
+            {
+              "text": "Nie. Wieś powinna wiedzieć.",
+              "stakes": [{"hero": "ilsa", "honoured": true, "text": "Nie sprzedaliście wójtowi milczenia."}],
+              "then": {
+                "say": [{"who": "sobek", "text": "To chociaż do rana poczekajcie. Rano wszystko jest mniejsze."}],
+                "do": [{"type": "set", "fact": "cisza", "value": 2}]
               }
             }
           ]
@@ -766,7 +794,7 @@
         {
           "id": "n",
           "say": [
-            {"who": "bran", "text": "Stałem na bramie w Olszy. Szło wojsko, przed wojskem ludzie. Rozkaz był: nie otwierać."},
+            {"who": "bran", "text": "Stałem na bramie w Olszy. Szło wojsko, przed wojskiem ludzie. Rozkaz był: nie otwierać."},
             {"who": "bran", "text": "Rano był spokój. Dostałem pochwałę."},
             {"who": "bran", "text": "Tej w celi otworzyliście od razu. Ja nie umiem tak szybko.", "if": [{"type": "fact", "id": "mira", "at_least": 1, "at_most": 1}]},
             {
@@ -886,8 +914,14 @@
             },
             {
               "who": "ilsa",
-              "text": "Dwie świece za milczenie. Policzyłam: wychodzi rok ciszy za pół palca wosku.",
-              "if": [{"type": "fact", "id": "cisza", "at_least": 1, "at_most": 1}]
+              "text": "Dwie świece za sto lat milczenia. Wychodzi pół wieku za sztukę.",
+              "if": [{"type": "fact", "id": "cisza", "at_least": 1, "at_most": 1}],
+              "unless": [{"type": "fact", "id": "urazony"}]
+            },
+            {
+              "who": "ilsa",
+              "text": "Jedna świeca za sto lat milczenia. Nawet się nie targowaliśmy.",
+              "if": [{"type": "fact", "id": "cisza", "at_least": 1, "at_most": 1}, {"type": "fact", "id": "urazony"}]
             },
             {"who": "ilsa", "text": "I nikt mi nie każe milczeć. To się rzadko zdarza.", "if": [{"type": "fact", "id": "cisza", "at_least": 2, "at_most": 2}]}
           ]
@@ -1217,36 +1251,15 @@
         {
           "id": "n",
           "say": [
-            {"who": "odzwierny", "text": "Myślimy. My myślimy nocą, a noc się jeszcze nie zaczęła.", "if": [{"type": "fact", "id": "odmowa"}]},
+            {"who": "odzwierny", "text": "Myślimy. Jedna rzecz na jedną noc. Nową prosimy przynieść rano.", "if": [{"type": "fact", "id": "odmowa"}]},
             {
               "who": "odzwierny",
-              "text": "Dziś już od was nie przyjmujemy. Kto skłamał, przysięga jutro, wolniej.",
+              "text": "Kto skłamał, dziś już nic nie mówi. Prosimy przyjść po nocy i mówić wolniej.",
               "if": [{"type": "fact", "id": "przylapani"}],
               "unless": [{"type": "fact", "id": "odmowa"}]
             }
-          ],
-          "choices": [
-            {
-              "text": "Za murem byli żywi. Pilnowaliście ich.",
-              "if": [{"type": "fact", "id": "tropy", "at_least": 1}],
-              "locked": "Nie wiecie, kto był za murem.",
-              "stakes": [
-                {"hero": "ilsa", "honoured": true, "text": "Powiedzieliście umarłemu prawdę o jego warcie."},
-                {"hero": "bran", "honoured": false, "text": "Zwolniliście wartę ze służby bez rozkazu jej kapitana."}
-              ],
-              "then": {
-                "say": [
-                  {"who": "odzwierny", "text": "Ośmiu nas przysięgało. Nikt nie zapytał, na co."},
-                  {"who": "odzwierny", "text": "Otwieramy. Prosimy zapisać godzinę. My już nie umiemy przestać liczyć."}
-                ],
-                "do": [{"type": "set", "fact": "brama", "value": 2}, {"type": "open", "prop": "brama"}],
-                "next": "otwarta"
-              }
-            },
-            {"text": "Wrócimy po nocy.", "then": {"say": [{"who": "odzwierny", "text": "Będziemy."}]}}
           ]
-        },
-        {"id": "otwarta", "say": [{"who": "odzwierny", "text": "Brama otwarta. Pierwszy raz. Przepraszamy, że skrzypi."}]}
+        }
       ]
     },
     {
