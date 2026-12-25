@@ -1,0 +1,355 @@
+/// Cudzy ruch, śmierć celu, zerwane połączenie i odmowa: nic nie dzieje się z tego, co gracz widział wcześniej.
+namespace krypta.hud
+
+priv fn door() -> krypta.core.Pos { at(12, 4) }
+
+/// Długa sala z zamkniętymi na zamek wrotami: Bran daleko przed nimi, żeby dało się odejść mu spod ręki.
+priv fn corridor() -> krypta.core.Scenario {
+    let place = krypta.core.Place {
+        id: "sala", name: "Sala", entries: [krypta.core.Entry { id: "wejscie", at: at(6, 4) }]
+        map: [
+            "####################", "#..................#", "#..................#", "#..................#", "#..................#",
+            "#..................#", "#..................#", "####################",
+        ]
+        props: [krypta.core.PropSpec { id: "wrota", kind: .Door, name: "Wrota", at: door(), lock: 12 }]
+        units: [krypta.core.Spawn { id: "wit", kind: .Villager, name: "Wit", at: at(3, 1), side: .Some(.Others) }]
+    }
+    krypta.core.Scenario { id: "sala", title: "Sala", intro: "Próba.", heroes: heroes(), places: [move place], scenes: [chat("o bramie")] }
+}
+
+/// Bran gra agent, więc można nim ruszać spod ręki gracza.
+priv fn with_agent(scenario: krypta.core.Scenario, hero: str) -> Browser {
+    let b = browse(scenario, 3)
+    others(mut b, .Control { who: hero.clone(), by: .Agent })
+    take(mut b)
+    b
+}
+
+test "po ruchu agenta dotknięcie zaczyna się od pokazania" {
+    let b = with_agent(porch(), "ilsa")
+    tap(mut b, at(6, 5))
+    assert !shown(b, "card").is_empty()
+    others(mut b, .Act(.Move { unit: "ilsa", to: at(9, 1) }))
+    // Karta zostaje, bo próba nadal jest dozwolona, ale to dotknięcie jej nie zatwierdza.
+    assert !shown(b, "card").is_empty()
+    tap(mut b, at(6, 5))
+    assert sends(mut b).is_empty()
+    tap(mut b, at(6, 5))
+    assert sends(mut b).len() > 0
+}
+
+test "po ruchu agenta Enter i klik też pokazują, a przycisk Rzuć rzuca od razu" {
+    let b = with_agent(porch(), "ilsa")
+    arrows_to(mut b, at(6, 5))
+    others(mut b, .Act(.Move { unit: "ilsa", to: at(9, 1) }))
+    keyboard(mut b, .Enter)
+    assert sends(mut b).is_empty()
+    keyboard(mut b, .Enter)
+    assert sends(mut b).len() > 0
+    let c = with_agent(porch(), "ilsa")
+    tap(mut c, at(6, 5))
+    others(mut c, .Act(.Move { unit: "ilsa", to: at(9, 1) }))
+    click(mut c, "card-roll", .Some(.Touch))
+    assert sends(mut c).len() > 0
+}
+
+test "ruch agenta w drodze nie przerywa podchodzenia, a czynność rusza po dojściu" {
+    let b = with_agent(porch(), "ilsa")
+    tap(mut b, at(6, 5))
+    b.auto = false
+    tap(mut b, at(6, 5))
+    assert sends(mut b) == [.March { unit: "bran", to: at(5, 4) }] || b.applied.len() > 0
+    // Poczta jeszcze nie doszła, a agent rusza swoim bohaterem.
+    others(mut b, .Act(.Move { unit: "ilsa", to: at(9, 1) }))
+    deliver(mut b)
+    assert sends(mut b).any({ a => a is .Use { verb: .Unlock, .. } })
+}
+
+/// Kruchta z drugimi, zwykłymi drzwiami: za nimi w głębi śpi strażnik.
+priv fn alcove_hall() -> krypta.core.Scenario {
+    let sc = porch()
+    sc.places[0].map = [
+        "############", "#..........#", "#....%.....#", "#...o......#", "#.*........#", "######.##.##", "#..........#", "#..........#",
+        "#..........#", "############",
+    ]
+    sc.places[0].props.push(krypta.core.PropSpec { id: "drzwi", kind: .Door, name: "Drzwi", at: at(9, 5) })
+    sc.places[0].units[1].at = at(9, 8)
+    sc
+}
+
+test "nowy wróg w drodze przerywa plan: po dojściu nic nie rusza" {
+    let b = with_agent(alcove_hall(), "ilsa")
+    click(mut b, "form-apart", .Some(.Touch))
+    others(mut b, .Act(.Move { unit: "ilsa", to: at(9, 4) }))
+    assert !view(b).units.any({ u => u.id == "straznik" })
+    tap(mut b, at(6, 5))
+    b.auto = false
+    tap(mut b, at(6, 5))
+    assert play_of(b).plan.is_some()
+    take(mut b)
+    others(mut b, .Act(.Use { unit: "ilsa", thing: "drzwi", verb: .Open }))
+    assert view(b).units.any({ u => u.id == "straznik" }) && view(b).mode == .Explore
+    deliver(mut b)
+    assert play_of(b).plan.is_none() && sends(mut b).is_empty()
+}
+
+test "rozmowa w drodze przerywa plan" {
+    let b = with_agent(porch(), "ilsa")
+    tap(mut b, at(6, 5))
+    b.auto = false
+    tap(mut b, at(6, 5))
+    take(mut b)
+    others(mut b, .Direct([.Play { scene: "o-bramie" }]))
+    assert view(b).mode == .Talk
+    deliver(mut b)
+    assert play_of(b).plan.is_none() && sends(mut b).is_empty()
+}
+
+test "klawisz albo dotknięcie gracza w drodze przerywa plan" {
+    for stop in 0..3u32 {
+        let b = browse(porch(), 5)
+        tap(mut b, at(6, 5))
+        b.auto = false
+        tap(mut b, at(6, 5))
+        take(mut b)
+        if stop == 0 { keyboard(mut b, .Left) } else if stop == 1 { keyboard(mut b, .Escape) } else { tap(mut b, at(2, 1)) }
+        assert play_of(b).plan.is_none()
+        deliver(mut b)
+        assert sends(mut b).is_empty()
+    }
+}
+
+test "gorsza szansa po dojściu nie rzuca sama, tylko pokazuje kartę" {
+    let b = browse(corridor(), 3)
+    click(mut b, "form-apart", .Some(.Touch))
+    tap(mut b, unit_pos(b, "mira"))
+    assert play_of(b).leader == "mira"
+    tap(mut b, door())
+    click(mut b, "card-verb-bash", .Some(.Touch))
+    click(mut b, "card-who-mira", .Some(.Touch))
+    // Bran stoi blisko, więc pomaga Mirze.
+    assert shown(b, "card").contains("Bran pomaga +2") && shown(b, "card").contains("Mira wyważa")
+    others(mut b, .Control { who: "bran", by: .Agent })
+    b.auto = false
+    click(mut b, "card-roll", .Some(.Touch))
+    take(mut b)
+    others(mut b, .Act(.Move { unit: "bran", to: at(1, 1) }))
+    deliver(mut b)
+    assert sends(mut b).is_empty()
+    assert play_of(b).aim is .Pointed { .. } && !shown(b, "card").contains("Bran pomaga")
+}
+
+test "bez zmian szansy wyważanie rusza po dojściu samo" {
+    let b = browse(corridor(), 3)
+    click(mut b, "form-apart", .Some(.Touch))
+    tap(mut b, unit_pos(b, "mira"))
+    tap(mut b, door())
+    click(mut b, "card-verb-bash", .Some(.Touch))
+    click(mut b, "card-who-mira", .Some(.Touch))
+    take(mut b)
+    click(mut b, "card-roll", .Some(.Touch))
+    let got = sends(mut b)
+    assert got.len() == 2 && got[0] is .Move { unit: "mira", .. } && got[1] is .Use { verb: .Bash, .. }
+}
+
+test "cel, którego już nie ma, znika razem z kartą, a narzędzie zostaje" {
+    let b = duel("bran")
+    click(mut b, "act-attack-longsword", .Some(.Mouse))
+    mouse_target(mut b, unit_pos(b, "straznik-1"))
+    assert !shown(b, "card").is_empty()
+    others(mut b, .Direct([.StandDown { unit: "straznik-1" }]))
+    assert shown(b, "card").is_empty() && play_of(b).aim == .Idle
+    assert play_of(b).tool == .Some(.Attack { attack: "longsword" })
+}
+
+priv fn mouse_target(mut b: Browser, p: krypta.core.Pos) { hover(mut b, p) }
+
+test "śmierć celu w drodze przerywa plan i zamyka kartę" {
+    let b = duel("bran")
+    let foe = unit_pos(b, "straznik-1")
+    click(mut b, "act-attack-longsword", .Some(.Touch))
+    tap(mut b, foe)
+    b.auto = false
+    tap(mut b, foe)
+    take(mut b)
+    let i = b.game.state.find("straznik-1") ?? 0
+    b.game.state.units[i].hp = 0
+    feed(mut b, .Table { version: b.version })
+    assert play_of(b).plan.is_none() && shown(b, "card").is_empty()
+    deliver(mut b)
+    assert sends(mut b).is_empty()
+}
+
+test "komenda w drodze blokuje następną, a karta pokazuje kość" {
+    let b = browse(porch(), 5)
+    b.auto = false
+    tap(mut b, at(6, 5))
+    tap(mut b, at(6, 5))
+    assert sends(mut b).len() == 1
+    tap(mut b, at(2, 1))
+    keyboard(mut b, .Digit(3))
+    assert sends(mut b).is_empty()
+    assert shown(b, "bar").contains("data-do") && marks(frame(b)).any({ m => m.name == "data-busy" && m.value.is_some() })
+}
+
+test "zerwane połączenie z komendą przyjętą: pełny stan ją zamyka i nic się nie powtarza" {
+    let b = browse(porch(), 5)
+    b.auto = false
+    click(mut b, "act-torch", .Some(.Mouse))
+    assert sends(mut b).len() == 1
+    feed(mut b, .Lost)
+    // Odpowiedzi i zmiany przepadły razem z połączeniem.
+    b.post = []
+    assert shown(b, "alert").contains("Utracono połączenie")
+    // Zerwane łącze nie wysyła niczego nowego.
+    click(mut b, "act-throw", .Some(.Mouse))
+    tap(mut b, at(4, 2))
+    tap(mut b, at(4, 2))
+    assert sends(mut b).is_empty()
+    b.auto = true
+    feed(mut b, .Restored)
+    feed(mut b, .Table { version: b.version, full: true })
+    assert b.desk.sent.is_none() && sends(mut b).is_empty() && shown(b, "alert").is_empty()
+    assert b.applied.len() == 1 && view(b).units.any({ u => u.id == "bran" && u.torch })
+    click(mut b, "act-torch", .Some(.Mouse))
+    assert sends(mut b).len() == 1
+}
+
+test "zerwane połączenie z komendą nieprzyjętą: ten sam stan pozwala wysłać ją jeszcze raz" {
+    let b = browse(porch(), 5)
+    // Bran staje przed kratą, więc rzut idzie bez podchodzenia.
+    tap(mut b, at(6, 4))
+    take(mut b)
+    let walked = b.applied.len()
+    tap(mut b, at(6, 5))
+    click(mut b, "card-who-bran", .Some(.Touch))
+    // Serwer komendy nie dostał: gra jej nie zna.
+    b.auto = false
+    let now = scene(b)
+    let _ = b.desk.handle(now, .Button { id: "card-roll", decision: .Confirm, pointer: .Some(.Touch) })
+    assert b.desk.sent.is_some()
+    feed(mut b, .Lost)
+    b.auto = true
+    feed(mut b, .Restored)
+    feed(mut b, .Table { version: b.version, full: true })
+    assert b.desk.sent.is_none() && b.applied.len() == walked
+    click(mut b, "card-roll", .Some(.Touch))
+    assert sends(mut b).len() == 1 && b.applied.len() == walked + 1
+}
+
+test "odmowa serwera zamyka kartę i mówi powód" {
+    let b = browse(porch(), 5)
+    b.auto = false
+    let now = scene(b)
+    tap(mut b, at(6, 5))
+    let _ = b.desk.handle(now, .Button { id: "card-roll", decision: .Confirm, pointer: .Some(.Touch) })
+    feed(mut b, .Reply { reply: .Refused { why: "Ktoś był szybszy." } })
+    assert b.desk.sent.is_none() && play_of(b).plan.is_none() && shown(b, "card").is_empty()
+    assert shown(b, "tip").contains("Ktoś był szybszy.")
+}
+
+test "stan szybszy od odpowiedzi też zamyka prośbę" {
+    let b = browse(porch(), 5)
+    b.auto = false
+    click(mut b, "act-torch", .Some(.Mouse))
+    let reply = b.post[0].clone()
+    let table = b.post[1].clone()
+    b.post = []
+    feed(mut b, table)
+    assert b.desk.sent.is_some()
+    feed(mut b, reply)
+    assert b.desk.sent.is_none()
+}
+
+// --- Czekanie ----------------------------------------------------------------------
+
+test "po ośmiu sekundach tury agenta jest Przejmij, a zmiana stanu zeruje licznik" {
+    let b = duel("bran")
+    others(mut b, .Control { who: "bran", by: .Agent })
+    assert shown(b, "bar").contains("Bran wybiera…") && shown(b, "card").is_empty()
+    feed(mut b, .Tick { ms: 7999 })
+    assert !shown(b, "bar").contains("Przejmij")
+    feed(mut b, .Tick { ms: 1 })
+    assert shown(b, "bar").contains("Przejmij")
+    feed(mut b, .Table { version: b.version })
+    assert !shown(b, "bar").contains("Przejmij")
+    feed(mut b, .Tick { ms: 4000 })
+    feed(mut b, .Tick { ms: 4000 })
+    click(mut b, "wait-take", .Some(.Mouse))
+    assert b.applied[b.applied.len() - 1] == .Control { who: "bran", by: .Player }
+    assert shown(b, "bar").contains("data-do") && !shown(b, "bar").contains("wybiera…")
+}
+
+test "w turze agenta nie ma celu, narzędzia ani karty, a klawisze niczego nie ruszają" {
+    let b = duel("bran")
+    click(mut b, "act-attack-longsword", .Some(.Mouse))
+    hover(mut b, unit_pos(b, "straznik-1"))
+    others(mut b, .Control { who: "bran", by: .Agent })
+    assert play_of(b).tool.is_none() && play_of(b).aim == .Idle && play_of(b).cursor.is_none()
+    take(mut b)
+    keyboard(mut b, .Right)
+    keyboard(mut b, .Digit(1))
+    keyboard(mut b, .Enter)
+    mouse(mut b, at(3, 3))
+    assert sends(mut b).is_empty() && play_of(b).cursor.is_none()
+}
+
+// --- Ekrany i arkusze ----------------------------------------------------------------
+
+test "na początku stół się nie pokazuje, dopóki gracz o to nie poprosi" {
+    let b = visit(porch(), 5)
+    b.live = true
+    feed(mut b, .Table { version: 7, full: true })
+    assert b.desk.screen == .Start { saved: true } && shown(b, "bar").is_empty()
+    assert shown(b, "cover").contains("Kontynuuj")
+    click(mut b, "start-continue", .Some(.Mouse))
+    assert take(mut b).contains(.Resume) && b.desk.screen is .Table { .. } && shown(b, "bar").contains("Razem")
+}
+
+test "nowa gra wysyła kampanię i wyzwanie z ustawień" {
+    let b = visit(porch(), 5)
+    click(mut b, "start-settings", .Some(.Mouse))
+    click(mut b, "set-challenge-trial", .Some(.Mouse))
+    let orders = take(mut b)
+    assert orders.any({ o => o is .Save { prefs } && prefs.settings.challenge == .Trial })
+    click(mut b, "sheet-close", .Some(.Mouse))
+    assert take(mut b).contains(.Focus { id: "start-settings" })
+    click(mut b, "start-new", .Some(.Mouse))
+    assert take(mut b).contains(.Start { scenario: "ostatnia-warta", challenge: .Trial })
+}
+
+test "w menu i ustawieniach fokus wraca do tego, co je otworzyło" {
+    let b = browse(porch(), 5)
+    click(mut b, "tool-menu", .Some(.Mouse))
+    assert take(mut b) == [.Click, .Focus { id: "sheet-close" }]
+    click(mut b, "menu-settings", .Some(.Mouse))
+    click(mut b, "set-calm", .Some(.Mouse))
+    let orders = take(mut b)
+    assert orders.any({ o => o is .Save { prefs } && prefs.settings.calm })
+    assert marks(frame(b)).any({ m => m.name == "data-calm" && m.value.is_some() })
+    click(mut b, "sheet-close", .Some(.Mouse))
+    assert take(mut b).contains(.Focus { id: "menu-settings" })
+    click(mut b, "sheet-close", .Some(.Mouse))
+    assert take(mut b).contains(.Focus { id: "tool-menu" }) && shown(b, "sheet").is_empty()
+    click(mut b, "tool-journal", .Some(.Mouse))
+    take(mut b)
+    click(mut b, "tab-rules", .Some(.Mouse))
+    assert take(mut b) == [.Click] && shown(b, "sheet").contains("Kliknij posadzkę, żeby iść.")
+    // Arkusz zasłania scenę: dotknięcie ani klawisze niczego pod nim nie ruszają.
+    tap(mut b, at(4, 2))
+    keyboard(mut b, .Right)
+    assert sends(mut b).is_empty() && play_of(b).cursor.is_none()
+    keyboard(mut b, .Escape)
+    assert take(mut b).contains(.Focus { id: "tool-journal" })
+}
+
+test "wyjście do początku zostawia zapis, a misje mają drogę powrotną" {
+    let b = browse(porch(), 5)
+    click(mut b, "tool-menu", .Some(.Mouse))
+    click(mut b, "menu-home", .Some(.Mouse))
+    assert b.desk.screen == .Start { saved: true }
+    click(mut b, "start-missions", .Some(.Mouse))
+    assert b.desk.screen == .Missions
+    keyboard(mut b, .Escape)
+    assert b.desk.screen == .Start { saved: true }
+}

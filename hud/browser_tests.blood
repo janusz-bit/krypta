@@ -210,11 +210,12 @@ priv fn arrows_to(mut b: Browser, target: krypta.core.Pos) {
     }
 }
 
-/// Komenda kogoś innego: agenta albo drugiej karty.
+/// Komenda kogoś innego: agenta albo drugiej karty. Gdy poczta stoi, zmiana czeka w niej za naszymi.
 priv fn others(mut b: Browser, command: krypta.core.Command) {
     try { let _ = b.game.apply(command)? } catch { krypta.core.Refusal { why } => assert "$command: $why" == "" }
     b.version += 1
-    feed(mut b, .Table { version: b.version })
+    let table = krypta.desk.Event.Table { version: b.version }
+    if b.auto { feed(mut b, table) } else { b.post.push(move table) }
 }
 
 /// Numer od 1 przycisku paska o tym kluczu.

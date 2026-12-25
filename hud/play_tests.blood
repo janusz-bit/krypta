@@ -1,0 +1,121 @@
+/// Cała pierwsza walka i rozmowa jednym sposobem sterowania. Gracz jest prosty: bije, co ma pod ręką,
+/// inaczej podchodzi, a gdy nie może, kończy turę.
+namespace krypta.hud
+
+@derive(Copy, Eq)
+priv enum With { Keys, Fingers, Mouse }
+
+priv fn pointer_of(w: With) -> Option<krypta.desk.Pointer> {
+    match w { .Keys => .None, .Fingers => .Some(.Touch), .Mouse => .Some(.Mouse) }
+}
+
+/// Czynność z paska.
+priv fn use_slot(mut b: Browser, w: With, slot: str) {
+    if w == .Keys {
+        let n = digit_of(b, slot)
+        keyboard(mut b, .Digit(n))
+    } else {
+        click(mut b, "act-$slot", pointer_of(w))
+    }
+}
+
+/// Wskazanie i zatwierdzenie pola.
+priv fn aim_at(mut b: Browser, w: With, p: krypta.core.Pos) {
+    match w {
+        .Keys => {
+            arrows_to(mut b, p)
+            keyboard(mut b, .Enter)
+        }
+        .Fingers => {
+            tap(mut b, p)
+            tap(mut b, p)
+        }
+        .Mouse => mouse(mut b, p)
+    }
+}
+
+priv fn end_turn_button(mut b: Browser, w: With) { click(mut b, "act-end", pointer_of(w)) }
+
+/// Jedna czynność bohatera, którego trwa tura.
+priv fn take_turn(mut b: Browser, w: With) {
+    let v = view(b)
+    let now = scene(b)
+    let who = v.current.clone()
+    let .Some(li) = now.legal.find_index({ l => l.unit == who }) else { return }
+    let l = now.legal[li]
+    let me = unit_pos(b, who)
+    for d in l.deeds {
+        if !(d.action is .Attack { .. }) || !d.reason.is_empty() { continue }
+        let .Attack { attack, target, .. } = d.action else { continue }
+        use_slot(mut b, w, "attack-$attack")
+        aim_at(mut b, w, unit_pos(b, target))
+        return
+    }
+    // Do najbliższego wroga, jeśli ruch go przybliża.
+    let goal = me
+    let near: i32 = 999
+    for u in v.units {
+        if u.side != .Foes { continue }
+        if me.dist(u.at) < near {
+            near = me.dist(u.at)
+            goal = u.at
+        }
+    }
+    let step = me
+    for m in l.moves {
+        if m.to.dist(goal) < step.dist(goal) && m.provokes == 0 { step = m.to }
+    }
+    if step != me && step.dist(goal) < me.dist(goal) && near > 1 {
+        aim_at(mut b, w, step)
+        return
+    }
+    end_turn_button(mut b, w)
+}
+
+priv fn fight(w: With) {
+    let b = duel("bran")
+    for _ in 0..80 {
+        if view(b).mode != .Battle { break }
+        take_turn(mut b, w)
+    }
+    let v = view(b)
+    assert v.mode == .Explore
+    assert !v.units.any({ u => u.side == .Foes })
+    // Stół nie trzyma niczego z walki.
+    assert play_of(b).plan.is_none() && b.desk.sent.is_none()
+    assert b.applied.len() > 4
+}
+
+test "cała pierwsza walka samą klawiaturą" { fight(.Keys) }
+
+test "cała pierwsza walka samym dotykiem" { fight(.Fingers) }
+
+test "cała pierwsza walka samą myszą" { fight(.Mouse) }
+
+priv fn talk_through(w: With) {
+    let b = browse(porch(), 5)
+    aim_at(mut b, w, unit_pos(b, "wit"))
+    if w == .Keys { keyboard(mut b, .Enter) }
+    assert view(b).mode == .Talk
+    // Odpowiedź z próbą: karta, a potem rzut.
+    if w == .Keys {
+        keyboard(mut b, .Digit(1))
+        assert take(mut b).contains(.Focus { id: "card-roll" })
+        activate(mut b, "card-roll")
+    } else {
+        click(mut b, "choice-0", pointer_of(w))
+        click(mut b, "card-roll", pointer_of(w))
+    }
+    assert shown(b, "card").contains("na próg 12")
+    assert view(b).mode == .Talk || view(b).mode == .Explore
+    if view(b).mode == .Talk {
+        if w == .Keys { keyboard(mut b, .Digit(2)) } else { click(mut b, "choice-1", pointer_of(w)) }
+    }
+    assert view(b).mode == .Explore && shown(b, "talk").is_empty()
+}
+
+test "rozmowa samą klawiaturą" { talk_through(.Keys) }
+
+test "rozmowa samym dotykiem" { talk_through(.Fingers) }
+
+test "rozmowa samą myszą" { talk_through(.Mouse) }
