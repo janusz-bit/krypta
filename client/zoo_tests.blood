@@ -152,3 +152,10 @@ test "opowieść z każdym skutkiem przechodzi kontrolę" {
     let notes = [n.clone() for n in krypta.core.review(zoo()) if !n.starts_with("Uwaga")]
     assert "$notes" == "[]"
 }
+
+test "ta sama opowieść leży w testy/wszystko.json, z którego nagrywa się gry do porównania z WASM" {
+    provide { std.sys.Host } {
+        let saved: krypta.core.Scenario = std.json.decode(std.sys.Fs.read_text("testy/wszystko.json")?)?
+        assert saved == zoo()
+    }
+}

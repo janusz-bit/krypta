@@ -434,13 +434,14 @@ step('przycisk, który wyrósł pod palcem, nie jest naciskany; dźwięk rusza p
   await p.wait('karta zamknięta', "!document.getElementById('card-roll')");
   assert.equal(await p.run(`document.elementFromPoint(${roll.x}, ${roll.y}).id`), 'stage');
   await p.move(roll.x, roll.y);
+  const before = await version();
   await p.point('mousePressed', roll.x, roll.y, { button: 'left', clickCount: 1, buttons: 1 });
   await pressTarget(p, 'aim-use-unlock-krata');
   await until('Rzuć pod wskaźnikiem', () => p.spot('card-roll'));
   await p.point('mouseReleased', roll.x, roll.y, { button: 'left', clickCount: 1 });
   await idle(p);
   // Kliknięcie należy do planszy, na której się zaczęło: zamyka kartę, a nic nie idzie do serwera.
-  assert.equal(await version(), 2);
+  assert.equal(await version(), before);
   assert.equal(await has(p, 'card-roll'), false);
   await p.wait('dźwięki policzone i zagrane', 'played > 0', 60000);
   clean(p);

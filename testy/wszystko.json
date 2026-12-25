@@ -1,0 +1,903 @@
+{
+  "id": "zoo",
+  "title": "Wszystko naraz",
+  "intro": "Próba.",
+  "heroes": [
+    {
+      "id": "bran",
+      "kind": "fighter",
+      "name": "Bran",
+      "present": true
+    },
+    {
+      "id": "ilsa",
+      "kind": "wizard",
+      "name": "Ilsa",
+      "present": true
+    },
+    {
+      "id": "mira",
+      "kind": "rogue",
+      "name": "Mira",
+      "present": true
+    },
+    {
+      "id": "maciej",
+      "kind": "villager",
+      "name": "Maciej",
+      "present": false
+    }
+  ],
+  "places": [
+    {
+      "id": "sala",
+      "name": "Sala",
+      "map": [
+        ".###########",
+        "#*....#....#",
+        "#..o..#..o.#",
+        "#..%%.+....#",
+        "#..~~.#..%.#",
+        "#..oo......#",
+        "#.....#....#",
+        "#..........#",
+        "############"
+      ],
+      "safe": false,
+      "dark": true,
+      "entries": [
+        {
+          "id": "pierwsze",
+          "at": [
+            2,
+            7
+          ]
+        },
+        {
+          "id": "drugie",
+          "at": [
+            9,
+            7
+          ]
+        }
+      ],
+      "props": [
+        {
+          "id": "przejscie",
+          "kind": "door",
+          "at": [
+            6,
+            5
+          ],
+          "lit": false,
+          "open": false,
+          "lock": 0,
+          "hidden": 30
+        },
+        {
+          "id": "beczka",
+          "kind": "barrel",
+          "at": [
+            9,
+            5
+          ],
+          "lit": false,
+          "open": false,
+          "lock": 0,
+          "hidden": 0
+        },
+        {
+          "id": "dzwignia",
+          "kind": "lever",
+          "at": [
+            1,
+            5
+          ],
+          "lit": false,
+          "open": false,
+          "lock": 0,
+          "hidden": 0
+        },
+        {
+          "id": "skrzynia",
+          "kind": "chest",
+          "at": [
+            10,
+            1
+          ],
+          "lit": false,
+          "open": false,
+          "lock": 8,
+          "hidden": 0
+        },
+        {
+          "id": "pajeczyna",
+          "kind": "web",
+          "at": [
+            8,
+            7
+          ],
+          "lit": false,
+          "open": false,
+          "lock": 0,
+          "hidden": 0
+        },
+        {
+          "id": "w-dol",
+          "kind": "stairs",
+          "at": [
+            10,
+            7
+          ],
+          "lit": false,
+          "open": false,
+          "lock": 0,
+          "hidden": 0,
+          "to": "krypta"
+        }
+      ],
+      "units": [
+        {
+          "id": "wit",
+          "kind": "villager",
+          "name": "Wit",
+          "at": [
+            2,
+            5
+          ],
+          "stance": "watching",
+          "side": "others"
+        },
+        {
+          "id": "spioch",
+          "kind": "skeleton",
+          "name": "Śpioch",
+          "at": [
+            9,
+            3
+          ],
+          "stance": "asleep"
+        }
+      ],
+      "zones": [
+        {
+          "id": "nigdy",
+          "at": [
+            0,
+            0
+          ],
+          "size": [
+            1,
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "id": "krypta",
+      "name": "Krypta",
+      "map": [
+        "##########",
+        "#........#",
+        "#..oo....#",
+        "#........#",
+        "#....~...#",
+        "#........#",
+        "#........#",
+        "##########"
+      ],
+      "safe": false,
+      "dark": false,
+      "entries": [
+        {
+          "id": "a",
+          "at": [
+            2,
+            5
+          ]
+        }
+      ],
+      "props": [
+        {
+          "id": "w-gore",
+          "kind": "stairs",
+          "at": [
+            1,
+            6
+          ],
+          "lit": false,
+          "open": false,
+          "lock": 0,
+          "hidden": 0,
+          "to": "kaplica"
+        }
+      ],
+      "units": [
+        {
+          "id": "stroz",
+          "kind": "skeleton",
+          "name": "Stróż",
+          "at": [
+            7,
+            2
+          ],
+          "stance": "watching"
+        },
+        {
+          "id": "strzelec",
+          "kind": "skeleton_archer",
+          "name": "Strzelec",
+          "at": [
+            8,
+            5
+          ],
+          "stance": "asleep"
+        }
+      ]
+    },
+    {
+      "id": "kaplica",
+      "name": "Kaplica",
+      "map": [
+        "########",
+        "#......#",
+        "#......#",
+        "#......#",
+        "#......#",
+        "#......#",
+        "#......#",
+        "########"
+      ],
+      "safe": true,
+      "dark": false,
+      "entries": [
+        {
+          "id": "a",
+          "at": [
+            3,
+            3
+          ]
+        }
+      ],
+      "props": [
+        {
+          "id": "do-sali",
+          "kind": "stairs",
+          "at": [
+            6,
+            6
+          ],
+          "lit": false,
+          "open": false,
+          "lock": 0,
+          "hidden": 0,
+          "to": "sala"
+        }
+      ]
+    }
+  ],
+  "scenes": [
+    {
+      "id": "mowa",
+      "on": {
+        "type": "zone",
+        "zone": "nigdy"
+      },
+      "again": true,
+      "do": [
+        {
+          "type": "say",
+          "who": "Narrator",
+          "text": "Coś skrzypi."
+        },
+        {
+          "type": "say",
+          "who": "bran",
+          "text": "Słyszę."
+        }
+      ]
+    },
+    {
+      "id": "mowa-i-gosc",
+      "on": {
+        "type": "zone",
+        "zone": "nigdy"
+      },
+      "again": true,
+      "do": [
+        {
+          "type": "say",
+          "who": "Narrator",
+          "text": "Ziemia drży."
+        },
+        {
+          "type": "spawn",
+          "unit": {
+            "id": "gosc",
+            "kind": "skeleton",
+            "at": [
+              3,
+              6
+            ],
+            "stance": "watching"
+          }
+        },
+        {
+          "type": "say",
+          "who": "mira",
+          "text": "Uwaga!"
+        }
+      ]
+    },
+    {
+      "id": "mag",
+      "on": {
+        "type": "zone",
+        "zone": "nigdy"
+      },
+      "again": true,
+      "do": [
+        {
+          "type": "spawn",
+          "unit": {
+            "id": "mag",
+            "kind": "skeleton_mage",
+            "at": [
+              9,
+              6
+            ],
+            "stance": "watching"
+          }
+        }
+      ]
+    },
+    {
+      "id": "kapitan",
+      "on": {
+        "type": "zone",
+        "zone": "nigdy"
+      },
+      "again": true,
+      "do": [
+        {
+          "type": "spawn",
+          "unit": {
+            "id": "kapitan",
+            "kind": "skeleton_captain",
+            "at": [
+              3,
+              6
+            ],
+            "stance": "watching"
+          }
+        },
+        {
+          "type": "spawn",
+          "unit": {
+            "id": "lucznik",
+            "kind": "skeleton_archer",
+            "at": [
+              9,
+              2
+            ],
+            "stance": "watching"
+          }
+        }
+      ]
+    },
+    {
+      "id": "znika",
+      "on": {
+        "type": "zone",
+        "zone": "nigdy"
+      },
+      "again": true,
+      "do": [
+        {
+          "type": "remove",
+          "unit": "wit"
+        }
+      ]
+    },
+    {
+      "id": "pokoj",
+      "on": {
+        "type": "zone",
+        "zone": "nigdy"
+      },
+      "again": true,
+      "do": [
+        {
+          "type": "stand_down"
+        }
+      ]
+    },
+    {
+      "id": "pobudka",
+      "on": {
+        "type": "zone",
+        "zone": "nigdy"
+      },
+      "again": true,
+      "do": [
+        {
+          "type": "rouse"
+        }
+      ]
+    },
+    {
+      "id": "zapasy",
+      "on": {
+        "type": "zone",
+        "zone": "nigdy"
+      },
+      "again": true,
+      "do": [
+        {
+          "type": "supply",
+          "candles": 1,
+          "sparks": 2
+        }
+      ]
+    },
+    {
+      "id": "brak",
+      "on": {
+        "type": "zone",
+        "zone": "nigdy"
+      },
+      "again": true,
+      "do": [
+        {
+          "type": "supply",
+          "candles": -1,
+          "sparks": -1
+        }
+      ]
+    },
+    {
+      "id": "maciej",
+      "on": {
+        "type": "zone",
+        "zone": "nigdy"
+      },
+      "again": true,
+      "do": [
+        {
+          "type": "join",
+          "hero": "maciej"
+        }
+      ]
+    },
+    {
+      "id": "maciej-odchodzi",
+      "on": {
+        "type": "zone",
+        "zone": "nigdy"
+      },
+      "again": true,
+      "do": [
+        {
+          "type": "leave",
+          "hero": "maciej"
+        }
+      ]
+    },
+    {
+      "id": "ciemno",
+      "on": {
+        "type": "zone",
+        "zone": "nigdy"
+      },
+      "again": true,
+      "do": [
+        {
+          "type": "light",
+          "prop": "znicz-1-1",
+          "lit": false
+        }
+      ]
+    },
+    {
+      "id": "jasno",
+      "on": {
+        "type": "zone",
+        "zone": "nigdy"
+      },
+      "again": true,
+      "do": [
+        {
+          "type": "light",
+          "prop": "znicz-1-1",
+          "lit": true
+        }
+      ]
+    },
+    {
+      "id": "odkrycie",
+      "on": {
+        "type": "zone",
+        "zone": "nigdy"
+      },
+      "again": true,
+      "do": [
+        {
+          "type": "reveal",
+          "prop": "przejscie"
+        }
+      ]
+    },
+    {
+      "id": "pozar",
+      "on": {
+        "type": "zone",
+        "zone": "nigdy"
+      },
+      "again": true,
+      "do": [
+        {
+          "type": "ignite",
+          "at": [
+            4,
+            5
+          ]
+        }
+      ]
+    },
+    {
+      "id": "huk",
+      "on": {
+        "type": "zone",
+        "zone": "nigdy"
+      },
+      "again": true,
+      "do": [
+        {
+          "type": "noise",
+          "at": [
+            5,
+            5
+          ],
+          "loud": 9
+        }
+      ]
+    },
+    {
+      "id": "rana",
+      "on": {
+        "type": "zone",
+        "zone": "nigdy"
+      },
+      "again": true,
+      "do": [
+        {
+          "type": "hurt",
+          "amount": 3
+        }
+      ]
+    },
+    {
+      "id": "mocna-rana",
+      "on": {
+        "type": "zone",
+        "zone": "nigdy"
+      },
+      "again": true,
+      "do": [
+        {
+          "type": "hurt",
+          "unit": "ilsa",
+          "amount": 40
+        }
+      ]
+    },
+    {
+      "id": "leczenie",
+      "on": {
+        "type": "zone",
+        "zone": "nigdy"
+      },
+      "again": true,
+      "do": [
+        {
+          "type": "hurt",
+          "amount": -6
+        }
+      ]
+    },
+    {
+      "id": "prog",
+      "on": {
+        "type": "zone",
+        "zone": "nigdy"
+      },
+      "again": true,
+      "do": [
+        {
+          "type": "milestone"
+        }
+      ]
+    },
+    {
+      "id": "nauka",
+      "on": {
+        "type": "zone",
+        "zone": "nigdy"
+      },
+      "again": true,
+      "do": [
+        {
+          "type": "milestone"
+        },
+        {
+          "type": "milestone"
+        },
+        {
+          "type": "travel",
+          "place": "kaplica"
+        }
+      ]
+    },
+    {
+      "id": "w-dol",
+      "on": {
+        "type": "zone",
+        "zone": "nigdy"
+      },
+      "again": true,
+      "do": [
+        {
+          "type": "say",
+          "who": "Narrator",
+          "text": "Podłoga się zapada."
+        },
+        {
+          "type": "travel",
+          "place": "krypta"
+        }
+      ]
+    },
+    {
+      "id": "w-gore",
+      "on": {
+        "type": "zone",
+        "zone": "nigdy"
+      },
+      "again": true,
+      "do": [
+        {
+          "type": "travel",
+          "place": "sala",
+          "entry": "drugie"
+        }
+      ]
+    },
+    {
+      "id": "dwa-razy",
+      "on": {
+        "type": "zone",
+        "zone": "nigdy"
+      },
+      "again": true,
+      "do": [
+        {
+          "type": "travel",
+          "place": "krypta"
+        },
+        {
+          "type": "say",
+          "who": "Narrator",
+          "text": "I dalej."
+        },
+        {
+          "type": "travel",
+          "place": "kaplica"
+        }
+      ]
+    },
+    {
+      "id": "tyka",
+      "on": {
+        "type": "zone",
+        "zone": "nigdy"
+      },
+      "again": true,
+      "do": [
+        {
+          "type": "tick",
+          "clock": "mur",
+          "by": 1
+        }
+      ]
+    },
+    {
+      "id": "pamiec",
+      "on": {
+        "type": "zone",
+        "zone": "nigdy"
+      },
+      "again": true,
+      "do": [
+        {
+          "type": "remember",
+          "hero": "bran",
+          "honoured": true,
+          "text": "Tak trzeba."
+        }
+      ]
+    },
+    {
+      "id": "cel",
+      "on": {
+        "type": "zone",
+        "zone": "nigdy"
+      },
+      "again": true,
+      "do": [
+        {
+          "type": "add_goal",
+          "goal": {
+            "id": "drugi",
+            "text": "Drugi cel"
+          }
+        },
+        {
+          "type": "finish_goal",
+          "goal": "drugi"
+        }
+      ]
+    },
+    {
+      "id": "gadanie",
+      "on": {
+        "type": "zone",
+        "zone": "nigdy"
+      },
+      "again": true,
+      "nodes": [
+        {
+          "id": "n",
+          "say": [
+            {
+              "who": "Narrator",
+              "text": "Nikt nie odpowiada."
+            },
+            {
+              "who": "mira",
+              "text": "To chodźmy."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pytanie",
+      "on": {
+        "type": "zone",
+        "zone": "nigdy"
+      },
+      "again": true,
+      "nodes": [
+        {
+          "id": "n",
+          "say": [
+            {
+              "who": "wit",
+              "text": "Kto idzie?"
+            }
+          ],
+          "choices": [
+            {
+              "text": "Swoi.",
+              "then": {
+                "say": [
+                  {
+                    "who": "wit",
+                    "text": "To dobrze."
+                  }
+                ],
+                "next": "dalej"
+              }
+            },
+            {
+              "text": "Zgadnij.",
+              "check": {
+                "skill": "voice",
+                "dc": 12
+              },
+              "then": {
+                "say": [
+                  {
+                    "who": "wit",
+                    "text": "Ha."
+                  }
+                ],
+                "do": [
+                  {
+                    "type": "spawn",
+                    "unit": {
+                      "id": "cien",
+                      "kind": "skeleton",
+                      "at": [
+                        7,
+                        2
+                      ],
+                      "stance": "watching"
+                    }
+                  }
+                ]
+              },
+              "fail": {
+                "say": [
+                  {
+                    "who": "wit",
+                    "text": "Nie mam czasu."
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "dalej",
+          "say": [
+            {
+              "who": "bran",
+              "text": "Szukamy schodów."
+            }
+          ],
+          "choices": [
+            {
+              "text": "Bywaj.",
+              "then": {
+                "say": [
+                  {
+                    "who": "wit",
+                    "text": "Bywajcie."
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "koniec",
+      "on": {
+        "type": "down",
+        "unit": "maciej"
+      },
+      "again": false,
+      "do": [
+        {
+          "type": "set",
+          "fact": "nigdy",
+          "value": 1
+        }
+      ]
+    }
+  ],
+  "goals": [
+    {
+      "id": "wieczny",
+      "text": "Nigdy",
+      "done": [
+        {
+          "type": "fact",
+          "id": "nigdy"
+        }
+      ]
+    }
+  ],
+  "clocks": [
+    {
+      "id": "mur",
+      "name": "Mur pęka",
+      "size": 12
+    }
+  ],
+  "candles": 3,
+  "sparks": 2,
+  "director_budget": 6
+}
