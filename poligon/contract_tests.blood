@@ -6,6 +6,12 @@ const STATIONS: [str; 9] = ["plac", "rzeczy", "ogien", "walka", "rozmowa", "skut
 /// Z tylu pól od wejścia widać tablicę bez światła i bez szukania.
 const NEAR_ENTRY: i32 = 2
 
+/// Wywraca test z całą listą braków, każdy po nazwie: sama asercja jej nie wypisze.
+priv fn nothing_missing(missing: Vec<str>) needs { std.test.Asserts } {
+    if !missing.is_empty() { std.test.fail_msg(std.text.join(missing, "\n")) }
+    assert missing.is_empty()
+}
+
 /// Co mówi rzecz, gdy jej użyć: kwestie ze sceny.
 priv fn told(sc: krypta.core.Scenario, prop: str) -> Vec<str> {
     let out: Vec<str> = []
@@ -84,6 +90,7 @@ test "każde przejście poligonu nazywa się od stanowiska, a pierwsze kroki rob
 
 test "dźwignie, napisy i zadania są kompletne: skutek na dźwigni, warunek na napisie, talent w zadaniu" {
     provide { std.sys.Host } {
+        let missing: Vec<str> = []
         let sc = scenario("poligon")
         let pulled: Vec<str> = []
         let asked: Vec<str> = []
@@ -99,12 +106,13 @@ test "dźwignie, napisy i zadania są kompletne: skutek na dźwigni, warunek na 
                 for c in scene.unless { asked.push("${c.tag()} nie") }
             }
         }
-        for tag in krypta.core.Effect.tags() { if !pulled.contains(tag) { std.test.fail_msg("Na stanowisku `skutki` nie ma dźwigni na skutek `$tag`.") } }
-        for tag in krypta.core.Cond.tags() { for way in ["tak", "nie"] { if !asked.contains("$tag $way") { std.test.fail_msg("Na stanowisku `warunki` nie ma napisu na warunek `$tag` ($way).") } } }
+        for tag in krypta.core.Effect.tags() { if !pulled.contains(tag) { missing.push("Na stanowisku `skutki` nie ma dźwigni na skutek `$tag`.") } }
+        for tag in krypta.core.Cond.tags() { for way in ["tak", "nie"] { if !asked.contains("$tag $way") { missing.push("Na stanowisku `warunki` nie ma napisu na warunek `$tag` ($way).") } } }
         for tag in krypta.core.Talent.tags() {
             let shown = walks("poligon").any { t => t.name.starts_with("talenty-") && t.steps.any { s => s.command is .Act(.Learn { talent, .. }) && talent.tag() == tag } }
-            if !shown { std.test.fail_msg("Na stanowisku `talenty` nie ma przejścia z talentem `$tag`.") }
+            if !shown { missing.push("Na stanowisku `talenty` nie ma przejścia z talentem `$tag`.") }
         }
+        nothing_missing(missing)
     }
 }
 
@@ -115,37 +123,41 @@ test "boty przechodzą każdy z trzech scenariuszy do końca" {
             let w = krypta.core.World.new(scenario(id))
             let r = krypta.core.Report {}
             for seed in 0..6u32 { r.play(w, krypta.core.Setup { seed }) }
-            if !r.stuck.is_empty() || !r.looped.is_empty() || r.refused > 0 { std.test.fail_msg("$id: ${r.text()}") }
+            nothing_missing(if r.stuck.is_empty() && r.looped.is_empty() && r.refused == 0 { [] } else { ["$id: ${r.text()}"] })
         }
     }
 }
 
 test "każda rzecz, istota i wejście ma przejście, które ich używa, więc usunięte wywraca test swoją nazwą" {
     provide { std.sys.Host } {
+        let missing: Vec<str> = []
         for id in FILES {
             let sc = scenario(id)
             let text = std.json.encode(walks(id))
             // Do dalszych wejść prowadzą też schody i dźwignie, a te mają własne przejścia.
             let whole = std.json.encode(sc)
             for p in sc.places {
-                for t in p.props { if !text.contains("\"${t.id}\"") && (t.name.is_empty() || !text.contains(": ${t.name}")) { std.test.fail_msg("Rzeczy `${t.id}` z miejsca `${p.id}` nie dotyka żadne przejście.") } }
-                for u in p.units { if !text.contains("\"${u.id}\"") && (u.name.is_empty() || !text.contains(u.name)) { std.test.fail_msg("Istoty `${u.id}` z miejsca `${p.id}` nie dotyka żadne przejście.") } }
+                for t in p.props { if !text.contains("\"${t.id}\"") && (t.name.is_empty() || !text.contains(": ${t.name}")) { missing.push("Rzeczy `${t.id}` z miejsca `${p.id}` nie dotyka żadne przejście.") } }
+                for u in p.units { if !text.contains("\"${u.id}\"") && (u.name.is_empty() || !text.contains(u.name)) { missing.push("Istoty `${u.id}` z miejsca `${p.id}` nie dotyka żadne przejście.") } }
                 // Pierwsze wejście jest domyślne, więc nikt go nie wymienia.
-                for i in 1..p.entries.len() { if !text.contains("\"${p.entries[i].id}\"") && !whole.contains("\"entry\":\"${p.entries[i].id}\"") { std.test.fail_msg("Wejścia `${p.entries[i].id}` z miejsca `${p.id}` nie używa żadne przejście.") } }
+                for i in 1..p.entries.len() { if !text.contains("\"${p.entries[i].id}\"") && !whole.contains("\"entry\":\"${p.entries[i].id}\"") { missing.push("Wejścia `${p.entries[i].id}` z miejsca `${p.id}` nie używa żadne przejście.") } }
             }
         }
+        nothing_missing(missing)
     }
 }
 
 test "stanowisko da się powtórzyć: dźwignia, napis i ołtarz odpowiadają za każdym razem" {
     provide { std.sys.Host } {
+        let missing: Vec<str> = []
         let sc = scenario("poligon")
         for p in sc.places {
             for t in p.props {
                 let mine = [s.again for s in sc.scenes if s.on == .Use(t.id.clone())]
-                if !mine.is_empty() && !mine.contains(true) { std.test.fail_msg("`${t.id}` działa tylko raz.") }
-                if t.kind is .Lever | .Altar | .Inscription && mine.is_empty() { std.test.fail_msg("`${t.id}` nie odpowiada wcale.") }
+                if !mine.is_empty() && !mine.contains(true) { missing.push("`${t.id}` działa tylko raz.") }
+                if t.kind is .Lever | .Altar | .Inscription && mine.is_empty() { missing.push("`${t.id}` nie odpowiada wcale.") }
             }
         }
+        nothing_missing(missing)
     }
 }
