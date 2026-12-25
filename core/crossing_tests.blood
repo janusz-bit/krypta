@@ -237,3 +237,94 @@ test "zapętlony zegar nie rośnie z czynności na czynność i nie blokuje gry"
         assert g.view(.Party).mode == .Explore && g.state.due.len() <= 1
     }
 }
+
+// --- Granice jednej czynności -------------------------------------------------------
+
+/// Skutki, z których ostatni jest dokładnie tym, na którym kończy się limit jednej czynności.
+priv fn brimful(last: Effect) -> Vec<Effect> {
+    let out = [Effect.Add { fact: "licznik" } for _ in 1..MAX_SPENT]
+    out.push(last.clone())
+    out
+}
+
+test "gdy limit skutków skończy się razem z siłami drużyny, klęska budzi ją jak zwykle, a scena klęski gra zaraz potem" {
+    let sc = two_places([])
+    sc.scenes = [
+        Scene { id: "start", on: .Start, effects: [.Travel { place: "kaplica" }, .Travel { place: "sala" }] }
+        Scene { id: "lawina", on: .Zone("nigdzie"), effects: brimful(.Hurt { amount: 99 }) }
+        says("klęska", .PartyDown)
+    ]
+    let (g, _) = fresh(sc, Setup { seed: 1 })
+    let candles = g.view(.Party).candles
+    let log = run(mut g, .Direct([.Play("lawina")]))
+    let v = g.view(.Party)
+    assert v.mode == .Explore && v.place == "kaplica" && v.candles == candles - 1 && said(log).is_empty()
+    for id in ["bran", "ilsa"] { assert someone(g, id).hp == 1 && someone(g, id).wounds == 1 }
+    assert said(act_now(mut g, .Torch { unit: "bran", lit: true })) == ["klęska"]
+}
+
+test "scena wywołana ostatnim skutkiem z limitu czeka na następny raz, zamiast ruszyć bez skutków" {
+    let sc = two_places([])
+    sc.scenes = [
+        Scene { id: "lawina", on: .Zone("nigdzie"), effects: brimful(.Play("cel")) }
+        Scene { id: "cel", on: .Zone("nigdzie"), effects: [.Set { fact: "skutek" }], nodes: [Node { id: "n", say: [Line { who: "ilsa", text: "Cel." }] }] }
+    ]
+    let (g, _) = fresh(sc, Setup { seed: 1 })
+    let _ = run(mut g, .Direct([.Play("lawina")]))
+    assert g.view(.Party).mode == .Explore && g.state.fact("skutek") == 0
+    let _ = run(mut g, .Direct([.Play("cel")]))
+    assert g.view(.Party).mode == .Talk && g.state.fact("skutek") == 1
+}
+
+test "jedno miejsce mieści 32 żywe istoty spoza drużyny, a kto padnie, zwalnia miejsce" {
+    let sc = two_places([foe("kosc", .Skeleton, 10, 6, .Asleep)])
+    let one = Effect.Spawn(foe("fala", .Skeleton, 8, 5, .Yielded))
+    sc.scenes = [Scene { id: "fala", on: .Zone("nigdzie"), again: true, effects: [one.clone() for _ in 0..40u64] }, Scene { id: "cios", on: .Zone("nigdzie"), effects: [.Hurt { unit: "kosc", amount: 99 }] }]
+    let (g, _) = fresh(sc, Setup { seed: 1 })
+    for scene in ["fala", "fala", "cios", "fala"] {
+        let _ = run(mut g, .Direct([.Play(scene.clone())]))
+        assert g.state.units.count({ u => u.side != .Party && u.up() }) == if scene == "cios" { 31 } else { 32 }
+    }
+    assert denied(mut g, [.Spawn(Spawn { id: "gosc", kind: .Villager, name: "Gość", at: at(10, 1), side: .Some(.Others) })]) == "W jednym miejscu mieszczą się najwyżej 32 żywe istoty spoza drużyny."
+}
+
+const CLOSET: str = "############\n#..#.......#\n####.......#\n#..........#\n#..........#\n#..........#\n#..........#\n############"
+
+test "gdy przy wejściu nie ma wolnego pola, bohater staje na najbliższym wolnym, a nie na kimś" {
+    let sc = hall(CLOSET, at(1, 1), [hero("bran", .Fighter), hero("ilsa", .Wizard), HeroSpec { id: "mira", kind: .Rogue, name: "mira", present: false }], [foe("wojt", .Villager, 2, 1, .Watching)])
+    sc.scenes = [Scene { id: "mira", on: .Zone("nigdzie"), effects: [.Join { hero: "mira" }] }]
+    let (g, _) = fresh(sc, Setup { seed: 1 })
+    assert_sane(g)
+    assert someone(g, "bran").at == at(1, 1) && someone(g, "ilsa").at == at(1, 3)
+    let _ = run(mut g, .Direct([.Play("mira")]))
+    assert_sane(g)
+    assert g.view(.Party).units.any({ u => u.id == "mira" })
+}
+
+test "scena początku, która przenosi na inne wejście tego samego miejsca, wchodzi do niego raz" {
+    let sc = two_places([])
+    sc.places[0].entries.push(Entry { id: "kat", at: at(10, 6) })
+    sc.scenes = [
+        Scene { id: "start", on: .Start, effects: [.Travel { place: "sala", entry: "kat" }] }
+        Scene { id: "wejscie", on: .Enter("sala"), again: true, effects: [.Add { fact: "wejscia" }] }
+    ]
+    let (g, _) = fresh(sc, Setup { seed: 1 })
+    assert g.state.fact("wejscia") == 1 && someone(g, "bran").at == at(10, 6)
+}
+
+test "gdy śmierć w ogniu między rundami przeniesie drużynę na inne wejście, scena rundy już nie rusza" {
+    let sc = two_places([foe("wrog", .SkeletonCaptain, 10, 6, .Alert), foe("wojt", .Villager, 10, 1, .Watching)])
+    sc.places[0].entries.push(Entry { id: "kat", at: at(1, 6) })
+    sc.scenes = [Scene { id: "ratunek", on: .Down("wojt"), effects: [.Travel { place: "sala", entry: "kat" }] }, says("runda", .Round(2))]
+    let g = duel(sc, "bran")
+    let i = g.state.find("wojt") ?? 0
+    g.state.units[i].hp = 1
+    g.state.boards[0].fire[g.world.grids[0].index(at(10, 1))] = 9
+    for _ in 0..6 {
+        let log = act_now(mut g, .EndTurn(g.view(.Director).current))
+        if !log.any({ r => r.event is .Travelled(_) }) { continue }
+        assert log.any({ r => r.event is .RoundStarted(2) }) && said(log).is_empty()
+        return
+    }
+    assert false
+}

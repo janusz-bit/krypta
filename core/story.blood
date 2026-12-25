@@ -96,7 +96,7 @@ pub fn affect(w: World, mut p: Play, effect: Effect) {
         }
         .Travel { place, entry } => { let _ = travel(w, mut p, place, entry) }
         .Play { scene } => {
-            if w.scenario.scenes.find_index({ s => s.id == scene }) is .Some(i) && p.depth < MAX_NESTED && fits(w, p.state, i) { play(w, mut p, i) }
+            if w.scenario.scenes.find_index({ s => s.id == scene }) is .Some(i) && !p.muted && p.depth < MAX_NESTED && fits(w, p.state, i) { play(w, mut p, i) }
         }
         .Finish { ending } => conclude(w, mut p, ending)
     }
@@ -115,7 +115,7 @@ priv fn affect_all(w: World, mut p: Play, effects: Vec<Effect>) {
 /// Kwestia: w dzienniku zawsze, a w trakcie rozmowy także na jej ekranie.
 priv fn speak(mut p: Play, who: str, text: str) {
     let name = p.state.called(who)
-    if p.state.talk.clone() is .Some(talk) {
+    if move std.mem.take(mut p.state.talk) is .Some(talk) {
         talk.said.push(Spoken { who: who.clone(), name: name.clone(), text: text.clone() })
         p.state.talk = .Some(move talk)
     }
@@ -213,7 +213,7 @@ priv fn join(w: World, mut p: Play, id: str) {
     let entries = w.scenario.places[p.state.place].entries
     let door = if entries.is_empty() { p.state.units[i].at } else { entries[0].at }
     for u in p.state.units { if u.side == .Party && u.present { door = u.at; break } }
-    let at = free_near(w, p.state, door) ?? door
+    let at = nearest_free(w, p.state, door)
     p.state.units[i].calm()
     p.state.units[i].hp = std.num.max(p.state.units[i].hp, 1)
     p.state.units[i].at = at

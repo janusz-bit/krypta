@@ -165,7 +165,7 @@ Schemat danych: `core/content.blood`.
 - **Kto odpowiada:** bohater z `who`, wskazany w komendzie albo ten z najlepszą szansą. Iskra bez próby to odmowa `Tu nie ma rzutu.`
 - **`stakes`** zapisują wspomnienia od razu po wyborze, bez względu na wynik próby. Dziennik mówi tylko `Bran to zapamięta.` To samo zdanie nie zapisuje się u bohatera drugi raz.
 - **Kolejność skutków odpowiedzi:** wspomnienia, próba, kwestie, `do`, przejście do `next`. Rachunek próby powstaje przed wspomnieniami: decyzja, która zraża Brana, odbierze jego pomoc dopiero w następnej próbie, bo inaczej podpowiedź by kłamała.
-- **`play`** uruchamia scenę na tych samych warunkach co moment (`if`, `unless`, raz bez `again`). Naraz rozgrywa się najwyżej 8 scen uruchomionych jedna z drugiej: głębiej `play` nic nie robi, a momenty czekają w kolejce. Sceny, które bez końca budzą się nawzajem albo wołają po wiele razy, po 500 krokach kolejki albo 1000 skutkach milkną do końca czynności, żeby ktoś doszedł do głosu. Skutki ponad limit przepadają, a momenty, które nie dotyczą miejsca, np. spełniony cel albo upadek bohatera, poczekają do następnej czynności.
+- **`play`** uruchamia scenę na tych samych warunkach co moment (`if`, `unless`, raz bez `again`). Naraz rozgrywa się najwyżej 8 scen uruchomionych jedna z drugiej: głębiej `play` nic nie robi, a momenty czekają w kolejce. Sceny, które bez końca budzą się nawzajem albo wołają po wiele razy, po 500 krokach kolejki albo 1000 skutkach milkną do końca czynności, żeby ktoś doszedł do głosu. Skutki ponad limit przepadają, a momenty, które nie dotyczą miejsca, np. spełniony cel albo upadek bohatera, poczekają do następnej czynności. Klęska obudzi wtedy drużynę od razu, a jej sceny zagrają potem.
 - **Kolejność po czynności.** Gra robi po jednej rzeczy i za każdym razem zaczyna od początku listy:
   1. opowieść się skończyła: nic więcej się nie dzieje, a czekające momenty przepadają;
   2. trwa rozmowa: sprawdzają się tylko cele, a ich momenty idą na koniec kolejki;
@@ -177,7 +177,8 @@ Schemat danych: `core/content.blood`.
 - **Rzeczy i podróż w skutkach.** `light`, `open` i `reveal` dotyczą bieżącego miejsca. `open` zdejmuje zamek na dobre, a drzwi, w których ktoś stoi, nie zamknie. `travel` kończy walkę bez zwycięstwa: leżący wstają z raną, wrogowie z opuszczonego miejsca wracają na posterunki, a poza tym zostaje ono takie, jakie było.
 - **Pozostałe skutki.**
   - `tick` zatrzymuje zegar na `size` i na zerze; moment `clock` pada raz, w chwili zapełnienia.
-  - `join` stawia bohatera obok drużyny, a w walce od razu daje mu inicjatywę. `leave` nie zabierze ostatniego bohatera z mapy.
+  - `spawn` nie doda do miejsca trzydziestej trzeciej żywej istoty spoza drużyny.
+  - `join` stawia bohatera obok drużyny, a gdy jest tam pełno, na najbliższym wolnym polu; w walce od razu daje mu inicjatywę. `leave` nie zabierze ostatniego bohatera z mapy.
   - `hurt` z ujemną wartością leczy do maksimum i nie stawia leżących na nogi. `supply` nie schodzi poniżej zera, a iskier jest najwyżej 3.
   - `milestone` działa najwyżej do poziomu 2. `add_goal` o znanym identyfikatorze nic nie robi, a `drop_goal` nie skreśla spełnionego celu.
   - `stand_down` i `rouse` bez `unit` dotyczą wszystkich wrogów w miejscu; kto już odstąpił, rusza znów tylko wywołany wprost. `remove` nie dotyczy bohaterów.
@@ -195,7 +196,7 @@ Schemat danych: `core/content.blood`.
 - Warunki w `add_goal` muszą się móc zdarzyć: `at_least` nie większe od `at_most`, runda i `times` od 1 do 50, świece od 0 do 20. Sprzecznych par warunków gra nie szuka: taki cel zdejmuje `drop_goal`. Cel z pustym `done` jest dozwolony i czeka na `finish_goal`.
 - Nieznana rzecz, strefa, scena, istota, zegar albo cel to odmowa, która wymienia, co można podać. To samo dotyczy warunków w `add_goal`. Cel, który już jest, i scena, która teraz nie ruszy, też są odmową: mistrz gry ma wiedzieć, że nic się nie stało.
 - Nie wolno: `finish`, `travel`, `hurt`, `ignite`, `remove`, `remember`, `milestone`, `join`, `leave`. Mistrz gry nie rozstrzyga za gracza.
-- `spawn` kosztuje `threat` z katalogu, wymaga wolnego pola poza wzrokiem drużyny, z którego da się do niej dojść (drzwi bez zamka nie przeszkadzają), i identyfikatora, którego nie używa żadna istota ani rzecz w żadnym miejscu, żaden cel ani scenariusz. Odmowa podaje najbliższe dobre pole. Wrogiem może być tylko istota, która ma `threat`; postronny, także szkielet, nic nie kosztuje.
+- `spawn` kosztuje `threat` z katalogu, wymaga wolnego pola poza wzrokiem drużyny, z którego da się do niej dojść (drzwi bez zamka nie przeszkadzają), i identyfikatora, którego nie używa żadna istota ani rzecz w żadnym miejscu, żaden cel ani scenariusz. Odmowa podaje najbliższe dobre pole. W jednym miejscu mieszczą się 32 żywe istoty spoza drużyny. Wrogiem może być tylko istota, która ma `threat`; postronny, także szkielet, nic nie kosztuje.
 - Ostatniego niespełnionego celu nie można usunąć.
 
 ## 11. Boty

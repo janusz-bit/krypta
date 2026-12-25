@@ -90,7 +90,8 @@ pub fn defeat(w: World, mut p: Play) {
 /// w ostatnim bezpiecznym miejscu, a gdy takiego nie ma, opowieść się kończy.
 priv fn wake(w: World, mut p: Play) {
     let from = p.log.len()
-    happen(w, mut p, .PartyDown)
+    // Gdy sceny milczą, scena klęski poczeka do następnej czynności, a budzi się od razu.
+    if p.muted { trigger(w, mut p, .PartyDown) } else { happen(w, mut p, .PartyDown) }
     if !p.state.ending.is_empty() { return }
     if p.travelled(from) { return }
     if !w.scenario.places[p.state.refuge].safe { return conclude(w, mut p, DEFEAT) }

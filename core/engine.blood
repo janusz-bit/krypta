@@ -107,8 +107,8 @@ pub fn begin(w: World, setup: Setup) -> Play fails { Refusal } {
     look(w, mut p)
     let place = p.state.place
     trigger(w, mut p, .Start)
-    // Po podróży w pierwszej scenie wejście do nowego miejsca ma już za sobą.
-    if !p.left(place) { trigger(w, mut p, .Enter(w.scenario.places[place].id.clone())) }
+    // Po podróży w pierwszej scenie, także na inne wejście, drużyna ma je już za sobą.
+    if !p.left(place) && !p.travelled(0) { trigger(w, mut p, .Enter(w.scenario.places[place].id.clone())) }
     settle(w, mut p)
     run_bots(w, mut p)
     p
@@ -169,7 +169,7 @@ priv fn opening(w: World, setup: Setup) -> State {
 pub fn gather(w: World, mut s: State, who: Vec<bool>, door: Pos) {
     for i in 0..who.len() {
         if !who[i] { continue }
-        let at = free_near(w, s, door) ?? door
+        let at = nearest_free(w, s, door)
         s.units[i].at = at
         s.units[i].post = at
         s.units[i].present = true
@@ -193,11 +193,21 @@ pub fn Unit.spawn(spawn: Spawn, by: Controller) -> Unit {
     }
 }
 
+/// Tyle żywych istot spoza drużyny mieści jedno miejsce. Fala wrogów z zapętlonej sceny nie zatrzyma gry.
+const MAX_CROWD: u64 = 32
+
+/// Odmowa, gdy w miejscu nie ma już gdzie dodać istoty.
+pub fn roomy(s: State) fails { Refusal } {
+    if s.units.count({ u => u.side != .Party && u.up() }) < MAX_CROWD { return }
+    fail Refusal { why: "W jednym miejscu mieszczą się najwyżej $MAX_CROWD żywe istoty spoza drużyny." }
+}
+
 /// Wprowadza nową istotę w trakcie gry: na najbliższe wolne pole i pod wolnym identyfikatorem
 /// (`stroz`, `stroz-2`, `stroz-3`). Wróg od razu wie o drużynie, a do walki dopisze go silnik.
 /// Zwraca numer istoty.
 pub fn arrive(w: World, mut p: Play, spawn: Spawn) -> u64 fails { Refusal } {
     not_a_hero(spawn)?
+    roomy(p.state)?
     let .Some(at) = free_near(w, p.state, spawn.at) else { fail Refusal { why: "Obok pola ${spawn.at.label()} nie ma wolnego miejsca." } }
     let u = Unit.spawn(spawn, p.state.enemies)
     // Walczyć zaczyna dopiero na planszy: wtedy podnosi alarm.
@@ -487,7 +497,8 @@ priv fn settle(w: World, mut p: Play) {
         if !settle_step(w, mut p) { return }
     }
     // Sceny powalają drużynę za każdym razem, gdy się budzi: bez nikogo na nogach nie byłoby już czym grać.
-    if p.state.talk is .None && !p.state.standing(w) { return conclude(w, mut p, DEFEAT) }
+    // Gdy skończył się tylko limit skutków, zwykła klęska obudzi ją już bez scen.
+    if !p.muted && p.state.talk is .None && !p.state.standing(w) { return conclude(w, mut p, DEFEAT) }
     // Bez scen kolejka zawsze dochodzi do czyjejś czynności, więc walka nie zostanie między turami. Z czekających
     // momentów zostają te spoza miejsca, każdy raz: zapętlony nie może rosnąć z czynności na czynność.
     p.muted = true

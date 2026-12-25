@@ -188,6 +188,7 @@ priv fn guest(w: World, s: State, spawn: Spawn) -> i32 fails { Refusal } {
     if side == .Party { fail Refusal { why: "Drużyna to tylko bohaterowie scenariusza. Podaj `side`: `foes` albo `others`." } }
     if side == .Foes && stats.threat == 0 { fail Refusal { why: "Tylko szkielety mogą być dodanymi wrogami: `skeleton`, `skeleton_archer`, `skeleton_mage`, `skeleton_captain`." } }
     let threat = if side == .Foes { stats.threat } else { 0 }
+    roomy(s)?
     if threat > s.budget { fail Refusal { why: "To zagrożenie $threat, a w budżecie zostało ${s.budget}." } }
     on_map(w, s, spawn.at)?
     let near = approaches(w, s)
