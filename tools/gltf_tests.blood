@@ -196,7 +196,7 @@ priv fn synthetic_full_glb() -> Vec<u8> {
     build_glb(json, bin)
 }
 
-test "syntetyczny GLB z niejednostkowym IBM, przycieta koscia przed uzywana, obrotem, czescia sztywna i bronia" {
+test "syntetyczny GLB z niejednostkowym IBM, przyciętą kością przed używaną, obrotem, częścią sztywną i bronią" {
     let glb: Vec<u8> = synthetic_full_glb()
     let doc: GltfDoc = parse_glb_bytes(glb)?
     // Zewnętrzna broń doczepiona do `arm`: trójkąt w lokalnym (0, 0, 1), (0, -0.2, 1), (0.2, -0.2, 1).
@@ -279,7 +279,7 @@ test "syntetyczny GLB z niejednostkowym IBM, przycieta koscia przed uzywana, obr
     assert krypta.models.encode(back).eq(encoded)
 }
 
-test "obcinanie siatki na wysokosci 1.25 dzieli trojkat i nic nie wystaje" {
+test "obcinanie siatki na wysokości 1,25 dzieli trójkąt i nic nie wystaje" {
     let m: RawMesh = RawMesh.empty("wall", false)
     let n: krypta.models.Vec3 = krypta.models.Vec3 { x: 0.0, y: 0.0, z: 1.0 }
     m.verts.push(RawVertex { pos: krypta.models.Vec3 { x: 0.0, y: 0.0, z: 0.0 }, normal: n, u: 0.0, v: 0.0, emissive: false, joints: [0, 0, 0, 0], weights: [0, 0, 0, 0] })
@@ -293,7 +293,7 @@ test "obcinanie siatki na wysokosci 1.25 dzieli trojkat i nic nie wystaje" {
     assert packed.bounds.min.y >= -0.0001
 }
 
-test "odrzuca niebezpieczne URI, zle indeksy w GLB oraz bledne flagi CLI" {
+test "odrzuca niebezpieczne URI, złe indeksy w GLB oraz błędne flagi CLI" {
     let up_bad: bool = try { validate_relative_uri("../tajne.bin")?; false } catch { GltfError { .. } => true }
     assert up_bad
     let abs_bad: bool = try { validate_relative_uri("/etc/passwd")?; false } catch { GltfError { .. } => true }

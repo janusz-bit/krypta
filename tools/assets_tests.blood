@@ -123,7 +123,7 @@ priv fn check_character_kmod(exp: CharExpect) needs { std.sys.Fs } fails { std.s
     assert max_diff > 0.15
 }
 
-test "zapisane pliki kmod wszystkich 8 istot maja dokladne kosci, klipy, nawiniecie i swiecenie" {
+test "zapisane pliki kmod wszystkich 8 istot mają dokładne kości, klipy, nawinięcie i świecenie" {
     provide { std.sys.Host } {
         let table: Vec<CharExpect> = [
             CharExpect {
@@ -205,7 +205,7 @@ test "zapisane pliki kmod wszystkich 8 istot maja dokladne kosci, klipy, nawinie
     }
 }
 
-test "plansza board.kmod ma wspolny uklad pola 2x2, rdzen sciany, poprawne nawiniecie i swiecenie" {
+test "plansza board.kmod ma wspólny układ pola 2×2, rdzeń ściany, poprawne nawinięcie i świecenie" {
     provide { std.sys.Host } {
         let bytes: Vec<u8> = std.sys.Fs.read("assets/models/board.kmod")?
         let m: krypta.models.Model = krypta.models.decode(bytes)?
@@ -270,7 +270,7 @@ test "plansza board.kmod ma wspolny uklad pola 2x2, rdzen sciany, poprawne nawin
     }
 }
 
-test "nowe portrety i 23 ikony UI maja wlasciwe wymiary" {
+test "nowe portrety i 23 ikony UI mają właściwe wymiary" {
     provide { std.sys.Host } {
         let portraits: [str; 2] = ["rogue", "villager"]
         for i in 0u64..portraits.len() {
@@ -292,7 +292,7 @@ test "nowe portrety i 23 ikony UI maja wlasciwe wymiary" {
     }
 }
 
-test "pierwsza scena miesci sie w budzecie 2.5 MB" {
+test "pierwsza scena mieści się w budżecie 2,5 MB" {
     provide { std.sys.Host } {
         let files: [str; 12] = [
             "assets/models/board.kmod",
