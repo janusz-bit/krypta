@@ -1,8 +1,9 @@
 /// Kontrola scenariusza: wszystko, co da się stwierdzić bez grania.
 ///
 /// Rdzeń ufa tym granicom i ich nie sprawdza: mapa spoza nich kosztuje gigabajty albo wywraca grę,
-/// a zbyt duża liczba kończy się przepełnieniem. Dlatego `World.new` wolno zbudować dopiero po
-/// kontroli bez uwag. Reszta reguł z P3 (`docs/parytet.md`) należy do pozycji o kontroli scenariuszy.
+/// a zbyt duża liczba kończy się przepełnieniem. Dlatego `World.new` wolno zbudować dopiero wtedy, gdy
+/// `playable` mówi „tak”. Granice i nazwy sprawdza ten plik, a to, dokąd da się dojść i co może się
+/// wydarzyć, `outlook`.
 namespace krypta.core
 
 const MIN_SIDE: u64 = 8
@@ -12,13 +13,47 @@ const MAX_HEROES: u64 = 4
 const MAX_UNITS: u64 = 16
 const MAX_THINGS: u64 = 64
 const MAX_SCENES: u64 = 200
-/// Najdalsze pole, jakie w ogóle istnieje: skutki nie mówią, w którym miejscu zadziałają.
+const MAX_TITLE: u64 = 60
+const MAX_INTRO: u64 = 600
+const MAX_ABOUT: u64 = 300
+/// Odpowiedź i to, co bohater z niej zapamięta.
+const MAX_REPLY: u64 = 160
+const MAX_REASON: u64 = 120
+/// Najdalsze pole, jakie w ogóle istnieje.
 const FARTHEST: i32 = 31
+/// Najmocniejsza okoliczność w zasadach to 4; zapas jest na scenariusze, a granica przed przepełnieniem.
+const MAX_FACTOR: i32 = 20
 
-/// Uwagi dla autora, każda z nazwą miejsca, sceny albo osoby, której dotyczy. Pusta lista znaczy,
-/// że scenariusz można zagrać.
+/// Uwaga zaczyna się od tego, gdy da się grać, ale coś jest martwe. Reszta to błędy.
+const NOTE: str = "Uwaga: "
+
+/// Uwagi dla autora, wszystkie naraz, każda z nazwą miejsca, sceny albo osoby, której dotyczy. Pusta lista
+/// znaczy, że nie ma nic do poprawienia. Dokąd da się dojść, sprawdza się dopiero bez błędów: z jednej literówki
+/// wynikałoby, że połowa opowieści jest nieosiągalna.
 pub fn review(scenario: Scenario) -> Vec<str> {
     let out: Vec<str> = []
+    limits(scenario, mut out)
+    identities(scenario, mut out)
+    // Każda następna uwaga powtarzałaby taki identyfikator w całości.
+    if out.any({ n => n.contains(TOO_LONG) }) { return out }
+    wording(scenario, mut out)
+    for place in scenario.places { review_place(place, mut out) }
+    let names = Names.of(scenario)
+    cast_and_goals(scenario, names, mut out)
+    for scene in scenario.scenes { review_scene(scenario, names, scene, mut out) }
+    if only_notes(out) { survey(scenario, names, mut out) }
+    out
+}
+
+/// Czy scenariusz da się zagrać: kontrola znalazła najwyżej uwagi, a żadnego błędu.
+pub fn playable(scenario: Scenario) -> bool { only_notes(review(scenario)) }
+
+/// Czy na liście są same uwagi.
+pub fn only_notes(notes: Vec<str>) -> bool { notes.all { n => n.starts_with(NOTE) } }
+
+// --- Granice ----------------------------------------------------------------------
+
+priv fn limits(scenario: Scenario, mut out: Vec<str>) {
     if scenario.heroes.is_empty() { out.push("Scenariusz nie ma żadnego bohatera.") }
     if scenario.places.is_empty() { out.push("Scenariusz nie ma żadnego miejsca.") }
     let places = scenario.places.len()
@@ -31,26 +66,155 @@ pub fn review(scenario: Scenario) -> Vec<str> {
     within_range(mut out, "Scenariusz", "sparks", scenario.sparks, 0, 3)
     within_range(mut out, "Scenariusz", "director_budget", scenario.director_budget, 0, 50)
     for clock in scenario.clocks { within_range(mut out, "Zegar `${clock.id}`", "size", clock.size, 2, 12) }
-    for place in scenario.places { review_place(place, mut out) }
-    for scene in scenario.scenes { review_scene(scene, mut out) }
-    out
 }
 
 priv fn within_range(mut out: Vec<str>, owner: str, field: str, value: i32, low: i32, high: i32) {
     if value < low || value > high { out.push("$owner: pole `$field` ma wartość $value, a może od $low do $high.") }
 }
 
-priv fn review_place(place: Place, mut out: Vec<str>) {
-    let here = "Miejsce `${place.id}`"
+// --- Identyfikatory -----------------------------------------------------------------
+
+priv fn well_named(id: str) -> bool { try { identifier(id)?; true } catch { Refusal { .. } => false } }
+
+/// Nazwa z pliku do pokazania w uwadze: krótka i bez znaków, które rozbiłyby listę.
+priv fn clipped(id: str) -> str {
+    let out = ""
+    let n: u64 = 0
+    for c in id.chars() {
+        n += 1
+        if n > MAX_NAME { return "${out}…" }
+        if unprintable(c) { out.push("�") } else { out.push_scalar(c) }
+    }
+    out
+}
+
+const TOO_LONG: str = "jest za długi"
+
+/// Sprawdza zapis i powtórzenia. `what` to rodzaj w dopełniaczu, np. „miejsca”.
+priv fn distinct(mut out: Vec<str>, owner: str, what: str, ids: Vec<str>) {
+    let seen: Set<str> = Set.new()
+    let told: Set<str> = Set.new()
+    for id in ids {
+        if id.len() > MAX_NAME {
+            out.push("$owner: identyfikator $what `${clipped(id)}` $TOO_LONG, bo może mieć najwyżej $MAX_NAME znaków.")
+        } else if !well_named(id) {
+            out.push("$owner: identyfikator $what `${clipped(id)}` jest zły. To 1-$MAX_NAME znaków: małe litery a-z, cyfry i myślniki.")
+        } else if !seen.insert(id.clone()) && told.insert(id.clone()) {
+            out.push("$owner: powtórzony identyfikator $what `$id`. Każdy musi być inny.")
+        }
+    }
+}
+
+priv fn identities(sc: Scenario, mut out: Vec<str>) {
+    if !well_named(sc.id) { out.push("`id` scenariusza to od 1 do 60 znaków a-z, 0-9 i myślników.") }
+    let whole = "Scenariusz"
+    distinct(mut out, whole, "wartości", [v.id.clone() for v in sc.values])
+    distinct(mut out, whole, "miejsca", [p.id.clone() for p in sc.places])
+    distinct(mut out, whole, "sceny", [s.id.clone() for s in sc.scenes])
+    distinct(mut out, whole, "celu", [g.id.clone() for g in sc.goals])
+    distinct(mut out, whole, "zegara", [c.id.clone() for c in sc.clocks])
+    distinct(mut out, whole, "zakończenia", [e.id.clone() for e in sc.endings])
+    // Warunki i sceny szukają istoty po nazwie we wszystkich miejscach, więc bohaterowie i reszta są razem.
+    let cast = [h.id.clone() for h in sc.heroes]
+    for place in sc.places { for u in place.units { cast.push(u.id.clone()) } }
+    distinct(mut out, whole, "istoty", cast)
+    for place in sc.places {
+        let here = "Miejsce `${place.id}`"
+        distinct(mut out, here, "wejścia", [e.id.clone() for e in place.entries])
+        distinct(mut out, here, "strefy", [z.id.clone() for z in place.zones])
+        distinct(mut out, here, "rzeczy", [t.id.clone() for t in stock(place)])
+        for t in place.props {
+            // Cel ataku to istota albo rzecz, a szuka się go po samej nazwie.
+            if cast.contains(t.id) { out.push("$here: rzecz `${t.id}` ma identyfikator istoty. Zmień jeden z nich.") }
+        }
+    }
+    for scene in sc.scenes { distinct(mut out, "Scena `${scene.id}`", "węzła", [n.id.clone() for n in scene.nodes]) }
+}
+
+/// Rzeczy miejsca: z listy i ze znaków mapy, z tymi samymi identyfikatorami co w `World.board`.
+priv fn stock(place: Place) -> Vec<PropSpec> {
+    let out: Vec<PropSpec> = []
+    for y in 0..place.map.len() {
+        for x in 0..place.map[y].len() {
+            let kind: Option<(str, PropKind)> = match place.map[y].byte(x) {
+                'o' => .Some(("skrzynie", .Crates)), '%' => .Some(("oliwa", .Oil)), '+' => .Some(("drzwi", .Door)), '*' => .Some(("znicz", .Brazier)), _ => .None
+            }
+            let .Some((name, kind)) = kind else { continue }
+            out.push(PropSpec { id: "$name-$x-$y", kind, at: Pos { x: x.to_i32(), y: y.to_i32() }, lit: kind == .Brazier })
+        }
+    }
+    for t in place.props { out.push(t.clone()) }
+    out
+}
+
+// --- Teksty -----------------------------------------------------------------------
+
+priv fn length(text: str) -> u64 {
+    let n: u64 = 0
+    for _ in text.chars() { n += 1 }
+    n
+}
+
+/// Granica długości i zakaz znaków, które rozbijają wiersze dziennika i opisu dla agenta.
+priv fn short(mut out: Vec<str>, what: str, text: str, most: u64) {
+    let n = length(text)
+    if n > most { out.push("$what ma $n znaków, a może najwyżej $most.") }
+    for c in text.chars() {
+        if unprintable(c) { out.push("$what: bez znaków sterujących, końców wiersza i znaków zmieniających kierunek pisma."); break }
+    }
+}
+
+priv fn wording(sc: Scenario, mut out: Vec<str>) {
+    if sc.title.trim().is_empty() { out.push("Scenariusz nie ma tytułu (`title`).") }
+    short(mut out, "Tytuł scenariusza", sc.title, MAX_TITLE)
+    short(mut out, "Wstęp scenariusza (`intro`)", sc.intro, MAX_INTRO)
+    for h in sc.heroes {
+        if h.name.trim().is_empty() { out.push("Bohater `${h.id}` nie ma imienia (`name`).") }
+        short(mut out, "Imię bohatera `${h.id}`", h.name, MAX_NAME)
+        short(mut out, "Opis bohatera `${h.id}` (`about`)", h.about, MAX_ABOUT)
+    }
+    for v in sc.values { short(mut out, "Nazwa wartości `${v.id}`", v.name, MAX_NAME) }
+    for c in sc.clocks { short(mut out, "Nazwa zegara `${c.id}`", c.name, MAX_NAME) }
+    for place in sc.places {
+        if place.name.trim().is_empty() { out.push("Miejsce `${place.id}` nie ma nazwy (`name`).") }
+        short(mut out, "Nazwa miejsca `${place.id}`", place.name, MAX_NAME)
+        for u in place.units { short(mut out, "Nazwa istoty `${u.id}`", u.name, MAX_NAME) }
+        for t in place.props { short(mut out, "Nazwa rzeczy `${t.id}`", t.name, MAX_NAME) }
+    }
+    for goal in sc.goals { short(mut out, "Cel `${goal.id}`", goal.text, MAX_GOAL) }
+    for ending in sc.endings {
+        short(mut out, "Tytuł zakończenia `${ending.id}`", ending.title, MAX_TITLE)
+        for line in ending.lines { short(mut out, "Zakończenie `${ending.id}`: epilog", line.text, MAX_SPEECH) }
+    }
+}
+
+// --- Miejsce ----------------------------------------------------------------------
+
+/// Czy mapa jest prostokątem o dozwolonym rozmiarze i z dozwolonych znaków. Dopiero wtedy pola coś znaczą.
+priv fn review_map(place: Place, here: str, mut out: Vec<str>) -> bool {
+    let before = out.len()
     let width = if place.map.is_empty() { 0u64 } else { place.map[0].len() }
-    if width == 0 { out.push("$here nie ma mapy.") }
+    if width == 0 { out.push("$here nie ma mapy."); return false }
     for row in place.map {
         if row.len() != width { out.push("$here: wiersze mapy mają różną długość."); break }
     }
     let height = place.map.len()
-    if width > 0 && (width < MIN_SIDE || width > MAX_SIDE || height < MIN_SIDE || height > MAX_SIDE) {
+    if width < MIN_SIDE || width > MAX_SIDE || height < MIN_SIDE || height > MAX_SIDE {
         out.push("$here: mapa ma $width na $height pól, a musi mieć od $MIN_SIDE do $MAX_SIDE w każdą stronę.")
     }
+    for y in 0..height {
+        for c in place.map[y].chars() {
+            if c == '#' || c == '.' || c == '~' || c == 'o' || c == '%' || c == '+' || c == '*' { continue }
+            out.push("$here: nieznany znak `${std.text.from_scalar(c)}` w wierszu $y mapy. Dozwolone: `# . ~ o % + *`.")
+            break
+        }
+    }
+    out.len() == before
+}
+
+priv fn review_place(place: Place, mut out: Vec<str>) {
+    let here = "Miejsce `${place.id}`"
+    let whole = review_map(place, here, mut out)
     let units = place.units.len()
     if units > MAX_UNITS { out.push("$here: $units istot, a może być najwyżej $MAX_UNITS.") }
     let things = place.props.len() + marked(place.map)
@@ -59,11 +223,17 @@ priv fn review_place(place: Place, mut out: Vec<str>) {
         let what = "$here, rzecz `${prop.id}`"
         within_range(mut out, what, "lock", prop.lock, 0, 30)
         within_range(mut out, what, "hidden", prop.hidden, 0, 30)
+        if prop.hidden > 0 && prop.kind is .Crates | .Barrel | .Oil | .Web | .Brazier { out.push("$what: pole `hidden` mają tylko drzwi, skrzynia, grobowiec, schody, dźwignia, ołtarz i inskrypcja. Usuń je.") }
     }
-    // Bez mapy każde pole leżałoby poza nią.
-    if width == 0 { return }
-    let right = width.to_i64()
-    let bottom = height.to_i64()
+    if place.entries.is_empty() { out.push("$here nie ma żadnego wejścia (`entries`).") }
+    for unit in place.units {
+        if (unit.side ?? unit.kind.stats().side) == .Party { out.push("$here: istota `${unit.id}` gra po stronie drużyny, a należą do niej tylko bohaterowie z `heroes`. Podaj `side: others`.") }
+    }
+    // Bez mapy każde pole leżałoby poza nią, a w krzywej nie wiadomo, gdzie.
+    if place.map.is_empty() || place.map[0].is_empty() { return }
+    let right = place.map[0].len().to_i64()
+    let bottom = place.map.len().to_i64()
+    let before = out.len()
     for entry in place.entries { check_spot(mut out, here, "wejście", entry.id, entry.at, right, bottom) }
     for prop in place.props { check_spot(mut out, here, "rzecz", prop.id, prop.at, right, bottom) }
     for unit in place.units { check_spot(mut out, here, "istota", unit.id, unit.at, right, bottom) }
@@ -76,6 +246,7 @@ priv fn review_place(place: Place, mut out: Vec<str>) {
             out.push("$here: strefa `${zone.id}` od pola ${zone.at.label()} o rozmiarze ${zone.size.label()} nie mieści się na mapie.")
         }
     }
+    if whole && out.len() == before { crowding(place, here, mut out) }
 }
 
 /// Rzeczy, które powstają ze znaków mapy (tak jak w `World.board`).
@@ -95,34 +266,382 @@ priv fn check_spot(mut out: Vec<str>, here: str, what: str, id: str, at: Pos, ri
     if x < 0 || y < 0 || x >= right || y >= bottom { out.push("$here: $what `$id` na polu ${at.label()}, poza mapą.") }
 }
 
-priv fn review_scene(scene: Scene, mut out: Vec<str>) {
+priv fn walled(p: Place, at: Pos) -> bool { p.map[at.y.to_u64()].byte(at.x.to_u64()) == '#' }
+
+/// Rzecz, która zajmuje całe pole. Otwarte drzwi nie zajmują.
+priv fn fills(t: PropSpec) -> bool { t.kind is .Crates | .Barrel | .Chest | .Tomb | .Altar | .Brazier || (t.kind == .Door && !t.open) }
+
+/// Nic nie stoi na ścianie ani na czymś innym.
+priv fn crowding(place: Place, here: str, mut out: Vec<str>) {
+    let things = stock(place)
+    let brick = "a tam jest ściana. Przesuń na podłogę"
+    for i in 0..things.len() {
+        let t = things[i]
+        if walled(place, t.at) { out.push("$here: rzecz `${t.id}` na polu ${t.at.label()}, $brick."); continue }
+        for k in 0..i {
+            if things[k].at != t.at { continue }
+            out.push("$here: rzeczy `${things[k].id}` i `${t.id}` są na tym samym polu ${t.at.label()}. Przesuń jedną z nich.")
+            break
+        }
+    }
+    for e in place.entries {
+        if walled(place, e.at) { out.push("$here: wejście `${e.id}` na polu ${e.at.label()}, $brick."); continue }
+        if things.find_index({ t => t.at == e.at && fills(t) }) is .Some(i) { out.push("$here: wejście `${e.id}` na polu ${e.at.label()}, które zajmuje rzecz `${things[i].id}`. Przesuń jedno z nich.") }
+    }
+    for i in 0..place.units.len() {
+        let u = place.units[i]
+        if walled(place, u.at) { out.push("$here: istota `${u.id}` na polu ${u.at.label()}, $brick."); continue }
+        if things.find_index({ t => t.at == u.at && fills(t) }) is .Some(k) { out.push("$here: istota `${u.id}` na polu ${u.at.label()}, które zajmuje rzecz `${things[k].id}`. Przesuń jedno z nich.") }
+        for k in 0..i { if place.units[k].at == u.at { out.push("$here: istoty `${place.units[k].id}` i `${u.id}` są na tym samym polu ${u.at.label()}. Przesuń jedną z nich."); break } }
+    }
+    for z in place.zones {
+        let open = false
+        for y in z.at.y..z.at.y + z.size.y { for x in z.at.x..z.at.x + z.size.x { open = open || !walled(place, Pos { x, y }) } }
+        if !open { out.push("$here: strefa `${z.id}` od pola ${z.at.label()} to same ściany.") }
+    }
+}
+
+// --- Nazwy ------------------------------------------------------------------------
+
+/// Wszystko, na co wolno się powołać. Skutki sceny też wprowadzają istoty, cele i fakty.
+priv struct Names {
+    heroes: Vec<str>
+    /// Istoty ze wszystkich miejsc i ze skutków `spawn`, bez bohaterów.
+    cast: Vec<str> = []
+    places: Vec<str>
+    zones: Vec<str> = []
+    props: Vec<str> = []
+    goals: Vec<str>
+    clocks: Vec<str>
+    scenes: Vec<str>
+    endings: Vec<str>
+    facts: Vec<str> = []
+    /// Sceny, które woła `play`.
+    called: Vec<str> = []
+    /// Rzeczy każdego miejsca. Lista powstaje raz, bo pyta o nią prawie każdy skutek.
+    stock: Vec<Vec<PropSpec>>
+}
+
+priv fn Names.of(sc: Scenario) -> Names {
+    let n = Names {
+        heroes: [h.id.clone() for h in sc.heroes], places: [p.id.clone() for p in sc.places], goals: [g.id.clone() for g in sc.goals]
+        clocks: [c.id.clone() for c in sc.clocks], scenes: [s.id.clone() for s in sc.scenes], endings: [e.id.clone() for e in sc.endings]
+        stock: [stock(p) for p in sc.places]
+    }
+    for things in n.stock { for t in things { n.props.push(t.id.clone()) } }
+    for place in sc.places {
+        for u in place.units { n.cast.push(u.id.clone()) }
+        for z in place.zones { n.zones.push(z.id.clone()) }
+    }
+    for scene in sc.scenes {
+        for part in passages(scene) {
+            for effect in part.effects {
+                match effect {
+                    .Set { fact, .. } | .Add { fact, .. } => n.facts.push(fact.clone())
+                    .Spawn { unit } => n.cast.push(unit.id.clone())
+                    .AddGoal { goal } => n.goals.push(goal.id.clone())
+                    .Play(id) => n.called.push(id.clone())
+                    _ => {}
+                }
+            }
+        }
+    }
+    n
+}
+
+priv fn Names.anyone(n: Names) -> Vec<str> {
+    let out = n.heroes.clone()
+    for id in n.cast { out.push(id.clone()) }
+    out
+}
+
+/// Kawałek sceny pod jedną nazwą: warunki i skutki, bez względu na to, gdzie stoją.
+priv struct Passage { name: str, conds: Vec<Cond>, effects: Vec<Effect> }
+
+priv fn both(needs: Vec<Cond>, unless: Vec<Cond>) -> Vec<Cond> {
+    let out = needs.clone()
+    for c in unless { out.push(c.clone()) }
+    out
+}
+
+priv fn passages(scene: Scene) -> Vec<Passage> {
     let name = "Scena `${scene.id}`"
-    aimed(scene.effects, name, mut out)
+    let out: Vec<Passage> = [Passage { name: name.clone(), conds: both(scene.needs, scene.unless), effects: scene.effects.clone() }]
     for node in scene.nodes {
         let inside = "$name, węzeł `${node.id}`"
-        aimed(node.effects, inside, mut out)
-        for choice in node.choices {
-            aimed(choice.then.effects, inside, mut out)
-            if choice.cost is .Some(cost) { aimed(cost.effects, inside, mut out) }
-            if choice.failed is .Some(failed) { aimed(failed.effects, inside, mut out) }
+        let conds: Vec<Cond> = []
+        for line in node.say { conds.append_move(both(line.needs, line.unless)) }
+        for c in node.choices { conds.append_move(both(c.needs, c.unless)) }
+        for c in node.choices { if c.check is .Some(check) { for f in check.factors { conds.append_move(both(f.needs, f.unless)) } } }
+        out.push(Passage { name: inside.clone(), conds: move conds, effects: node.effects.clone() })
+        for c in node.choices {
+            for outcome in outcomes(c) {
+                let said: Vec<Cond> = []
+                for line in outcome.say { said.append_move(both(line.needs, line.unless)) }
+                out.push(Passage { name: inside.clone(), conds: move said, effects: outcome.effects.clone() })
+            }
+        }
+    }
+    out
+}
+
+priv fn outcomes(c: Choice) -> Vec<Outcome> {
+    let out = [c.then.clone()]
+    if c.cost is .Some(cost) { out.push(cost.clone()) }
+    if c.failed is .Some(failed) { out.push(failed.clone()) }
+    out
+}
+
+/// Zgłasza nazwę spoza listy i mówi, co można podać.
+priv fn known_as(mut out: Vec<str>, spot: str, what: str, id: str, known: Vec<str>) {
+    if known.contains(id) { return }
+    if known.is_empty() { out.push("$spot: $what `${clipped(id)}`. Scenariusz nie ma żadnych do wyboru."); return }
+    let shown = ["`${known[i]}`" for i in 0..std.num.min(known.len(), MAX_LISTED)]
+    out.push("$spot: $what `${clipped(id)}`. Do wyboru: ${std.text.join(shown, ", ")}${if known.len() > MAX_LISTED { " i inne" } else { "" }}.")
+}
+
+const NO_UNIT: str = "nieznana istota"
+const NO_HERO: str = "nieznany bohater"
+
+priv fn check_conds(mut out: Vec<str>, name: str, n: Names, conds: Vec<Cond>) {
+    for c in conds {
+        match c {
+            .Fact { id, at_least, at_most } => {
+                if check_fact(name, id, mut out) && !n.facts.contains(id) { out.push("$NOTE$name: warunek pyta o fakt `$id`, którego nic nie ustawia. Dodaj skutek `set` albo popraw nazwę.") }
+                if at_least is .Some(low) && at_most is .Some(high) && low > high { out.push("$name: warunek na fakt `${clipped(id)}` ma `at_least` $low większe od `at_most` $high.") }
+            }
+            .Down(unit) => known_as(mut out, name, NO_UNIT, unit, n.anyone())
+            .PartyIn(zone) => known_as(mut out, name, "nieznana strefa", zone, n.zones)
+            .With(hero) => known_as(mut out, name, NO_HERO, hero, n.heroes)
+            .Honoured { hero, times } | .Wronged { hero, times } => {
+                known_as(mut out, name, NO_HERO, hero, n.heroes)
+                within_range(mut out, name, "times", times, 1, MAX_TIMES)
+            }
+            .GoalDone(goal) => known_as(mut out, name, "nieznany cel", goal, n.goals)
+            .At(place) => known_as(mut out, name, "nieznane miejsce", place, n.places)
+            .Round(at_least) => within_range(mut out, name, "at_least", at_least, 1, MAX_TIMES)
+            .Candles(at_least) => within_range(mut out, name, "at_least", at_least, 0, MAX_CANDLES)
+            .NoFoes => {}
         }
     }
 }
 
-/// Skutki, które wskazują pole.
-priv fn aimed(effects: Vec<Effect>, name: str, mut out: Vec<str>) {
+/// Czy fakt ma dobrą nazwę. Złej nie szuka się już wśród ustawianych.
+priv fn check_fact(name: str, fact: str, mut out: Vec<str>) -> bool {
+    if well_named(fact) { return true }
+    out.push("$name: nazwa faktu `${clipped(fact)}` jest zła. To 1-$MAX_NAME znaków: małe litery a-z, cyfry i myślniki.")
+    false
+}
+
+priv fn cast_and_goals(sc: Scenario, n: Names, mut out: Vec<str>) {
+    if !sc.heroes.is_empty() && !sc.heroes.any({ h => h.present }) { out.push("Żaden bohater nie jest w drużynie od początku. Usuń któremuś `present: false`.") }
+    let values = [v.id.clone() for v in sc.values]
+    for h in sc.heroes {
+        if !h.value.is_empty() { known_as(mut out, "Bohater `${h.id}`", "nieznana wartość", h.value, values) }
+    }
+    for goal in sc.goals { check_conds(mut out, "Cel `${goal.id}`", n, goal.done) }
+    for ending in sc.endings {
+        let name = "Zakończenie `${ending.id}`"
+        for line in ending.lines {
+            if !line.hero.is_empty() { known_as(mut out, name, NO_HERO, line.hero, n.heroes) }
+            check_conds(mut out, name, n, both(line.needs, line.unless))
+        }
+    }
+    for place in sc.places {
+        for t in place.props {
+            if t.kind != .Stairs { continue }
+            let name = "Miejsce `${place.id}`, schody `${t.id}`"
+            if t.to.is_empty() { out.push("$name donikąd nie prowadzą. Podaj miejsce w `to`."); continue }
+            known_as(mut out, name, "nieznane miejsce", t.to, n.places)
+            check_entry(mut out, name, sc, t.to, t.entry)
+        }
+    }
+    let milestone = sc.scenes.any { s => passages(s).any { p => p.effects.contains(.Milestone) } }
+    if milestone && !sc.places.any({ p => p.safe }) { out.push("${NOTE}skutek `milestone` nic nie da: talenty wybiera się w bezpiecznym miejscu, a żadne nie ma `safe: true`.") }
+}
+
+priv fn check_entry(mut out: Vec<str>, name: str, sc: Scenario, place: str, entry: str) {
+    if entry.is_empty() { return }
+    for p in sc.places { if p.id == place { known_as(mut out, name, "nieznane wejście", entry, [e.id.clone() for e in p.entries]) } }
+}
+
+// --- Sceny ------------------------------------------------------------------------
+
+/// Miejsce, w którym scena na pewno ruszy, jeśli wynika to z jej momentu.
+priv fn setting(sc: Scenario, stocks: Vec<Vec<PropSpec>>, on: Moment) -> Option<u64> {
+    let found: Vec<u64> = []
+    for i in 0..sc.places.len() {
+        let p = sc.places[i]
+        let here = match on {
+            .Start => i == 0
+            .Enter(place) | .BattleStarted(place) | .BattleWon(place) => p.id == place
+            .Zone(zone) => p.zones.any { z => z.id == zone }
+            .Use(prop) => stocks[i].any { t => t.id == prop }
+            .Talk(unit) | .Down(unit) => p.units.any { u => u.id == unit }
+            .Round(_) | .Rested | .GoalDone(_) | .Clock(_) | .PartyDown => false
+        }
+        if here { found.push(i) }
+    }
+    if found.len() == 1 { .Some(found[0]) } else { .None }
+}
+
+priv fn review_scene(sc: Scenario, n: Names, scene: Scene, mut out: Vec<str>) {
+    let name = "Scena `${scene.id}`"
+    short(mut out, "$name: temat", scene.topic, MAX_NAME)
+    match scene.on {
+        .Enter(place) | .BattleStarted(place) | .BattleWon(place) => known_as(mut out, name, "nieznane miejsce", place, n.places)
+        .Zone(zone) => known_as(mut out, name, "nieznana strefa", zone, n.zones)
+        .Talk(unit) | .Down(unit) => known_as(mut out, name, NO_UNIT, unit, n.anyone())
+        .Use(prop) => known_as(mut out, name, "nieznana rzecz", prop, n.props)
+        .GoalDone(goal) => known_as(mut out, name, "nieznany cel", goal, n.goals)
+        .Clock(clock) => known_as(mut out, name, "nieznany zegar", clock, n.clocks)
+        .Round(round) => within_range(mut out, name, "round", round, 1, MAX_TIMES)
+        .Start | .Rested | .PartyDown => {}
+    }
+    for part in passages(scene) { check_conds(mut out, part.name, n, part.conds) }
+    let here = setting(sc, n.stock, scene.on)
+    // Scena wołana przez `play` działa tam, gdzie ją zawołano.
+    if n.called.contains(scene.id) { here = .None }
+    check_effects(sc, n, scene.effects, name, mut here, mut out)
+    // Rozmowa, która przenosi drużynę, może toczyć się dalej gdzie indziej.
+    let roams = scene.nodes.any { x => x.effects.any { e => e is .Travel { .. } } || x.choices.any { c => outcomes(c).any { o => o.effects.any { e => e is .Travel { .. } } } } }
+    if roams { here = .None }
+    for node in scene.nodes {
+        let inside = "$name, węzeł `${node.id}`"
+        let ids = [x.id.clone() for x in scene.nodes]
+        check_lines(mut out, inside, n, node.say)
+        check_effects(sc, n, node.effects, inside, mut here, mut out)
+        if !node.next.is_empty() { known_as(mut out, inside, "nieznany węzeł", node.next, ids) }
+        for i in 0..node.choices.len() {
+            let c = node.choices[i]
+            check_choice(n, c, "$inside, odpowiedź $i", ids, mut out)
+            for outcome in outcomes(c) {
+                let there = here
+                check_lines(mut out, inside, n, outcome.say)
+                check_effects(sc, n, outcome.effects, inside, mut there, mut out)
+            }
+        }
+    }
+}
+
+priv fn check_choice(n: Names, c: Choice, name: str, nodes: Vec<str>, mut out: Vec<str>) {
+    if !c.who.is_empty() { known_as(mut out, name, NO_HERO, c.who, n.heroes) }
+    short(mut out, "$name: tekst", c.text, MAX_REPLY)
+    short(mut out, "$name: powód (`locked`)", c.locked, MAX_REASON)
+    for k in c.stakes {
+        known_as(mut out, name, NO_HERO, k.hero, n.heroes)
+        short(mut out, "$name: wspomnienie (`stakes`)", k.text, MAX_REPLY)
+    }
+    for outcome in outcomes(c) { if !outcome.next.is_empty() { known_as(mut out, name, "nieznany węzeł", outcome.next, nodes) } }
+    match c.check {
+        .Some(check) => {
+            if check.dc < 5 || check.dc > 20 { out.push("$name: próg `dc` ${check.dc}, a może od 5 do 20: 8 to łatwa próba, 12 zwykła, 15 trudna.") }
+            for f in check.factors {
+                within_range(mut out, name, "by", f.by, -MAX_FACTOR, MAX_FACTOR)
+                short(mut out, "$name: okoliczność (`factors`)", f.text, MAX_NAME)
+            }
+            if c.failed is .None { out.push("$name: próba bez `fail`. Dopisz, co dzieje się po porażce: ma popychać sprawę dalej.") }
+        }
+        .None => if c.cost is .Some(_) || c.failed is .Some(_) { out.push("$NOTE$name: `cost` i `fail` działają tylko z próbą (`check`), której tu nie ma.") }
+    }
+}
+
+priv fn check_lines(mut out: Vec<str>, name: str, n: Names, lines: Vec<Line>) { for line in lines { check_speech(mut out, name, n, line.who, line.text) } }
+
+/// Mówi istota albo głos. Głos pisany jak identyfikator to prawie zawsze literówka.
+priv fn check_speech(mut out: Vec<str>, name: str, n: Names, who: str, text: str) {
+    short(mut out, "$name: mówiący (`who`)", who, MAX_NAME)
+    short(mut out, "$name: kwestia", text, MAX_SPEECH)
+    if well_named(who) && !n.heroes.contains(who) && !n.cast.contains(who) { out.push("$NOTE$name: mówi `$who`, a nie ma takiej istoty, więc gracz zobaczy ten identyfikator zamiast imienia.") }
+}
+
+/// Skutki po kolei. `here` to miejsce, w którym się dzieją, jeśli je znamy; zmienia je `travel`.
+priv fn check_effects(sc: Scenario, n: Names, effects: Vec<Effect>, name: str, mut here: Option<u64>, mut out: Vec<str>) {
     for effect in effects {
         match effect {
-            .Spawn { unit } => check_field(mut out, name, "spawn", unit.at)
-            .Ignite { at } => check_field(mut out, name, "ignite", at)
-            .Noise { at, .. } => check_field(mut out, name, "noise", at)
-            _ => {}
+            .Say { who, text } => check_speech(mut out, name, n, who, text)
+            .Set { fact, .. } | .Add { fact, .. } => { let _ = check_fact(name, fact, mut out) }
+            .Tick { clock, .. } => known_as(mut out, name, "nieznany zegar", clock, n.clocks)
+            .Remember { hero, text, .. } => {
+                known_as(mut out, name, NO_HERO, hero, n.heroes)
+                short(mut out, "$name: wspomnienie (`remember`)", text, MAX_REPLY)
+            }
+            .Join(hero) | .Leave(hero) => known_as(mut out, name, NO_HERO, hero, n.heroes)
+            .Spawn(unit) => {
+                check_field(mut out, sc, here, name, "spawn", unit.at)
+                short(mut out, "$name: nazwa istoty `${unit.id}`", unit.name, MAX_NAME)
+                if n.heroes.contains(unit.id) || n.props.contains(unit.id) { out.push("$name: skutek `spawn` ma identyfikator `${unit.id}`, który nosi już ${if n.heroes.contains(unit.id) { "bohater" } else { "rzecz" }}. Podaj inny.") }
+                if !well_named(unit.id) { out.push("$name: identyfikator istoty `${clipped(unit.id)}` jest zły. To 1-$MAX_NAME znaków: małe litery a-z, cyfry i myślniki.") }
+                if (unit.side ?? unit.kind.stats().side) == .Party { out.push("$name: skutek `spawn` daje istocie `${unit.id}` stronę drużyny, a należą do niej tylko bohaterowie z `heroes`. Podaj `side: others`.") }
+            }
+            .Remove(unit) => if n.heroes.contains(unit) { out.push("$NOTE$name: skutek `remove` nie zabiera bohaterów, a wskazuje `$unit`. Użyj `leave`.") } else { known_as(mut out, name, NO_UNIT, unit, n.cast) }
+            .StandDown(unit) | .Rouse(unit) => if !unit.is_empty() { known_as(mut out, name, NO_UNIT, unit, n.cast) }
+            .Hurt { unit, .. } => if !unit.is_empty() { known_as(mut out, name, NO_UNIT, unit, n.anyone()) }
+            .AddGoal(goal) => {
+                if !well_named(goal.id) { out.push("$name: identyfikator celu `${clipped(goal.id)}` jest zły. To 1-$MAX_NAME znaków: małe litery a-z, cyfry i myślniki.") }
+                short(mut out, "$name: cel `${goal.id}`", goal.text, MAX_GOAL)
+                check_conds(mut out, "$name, cel `${goal.id}`", n, goal.done)
+            }
+            .FinishGoal(goal) | .DropGoal(goal) => known_as(mut out, name, "nieznany cel", goal, n.goals)
+            .Light { prop, .. } => check_prop(mut out, sc, n, here, name, "light", prop)
+            .Open { prop, .. } => check_prop(mut out, sc, n, here, name, "open", prop)
+            .Reveal(prop) => check_prop(mut out, sc, n, here, name, "reveal", prop)
+            .Ignite(at) => check_field(mut out, sc, here, name, "ignite", at)
+            .Noise { at, loud } => {
+                check_field(mut out, sc, here, name, "noise", at)
+                within_range(mut out, name, "loud", loud, 1, MAX_LOUD)
+            }
+            .Travel { place, entry } => {
+                known_as(mut out, name, "nieznane miejsce", place, n.places)
+                check_entry(mut out, name, sc, place, entry)
+                here = sc.places.find_index { p => p.id == place }
+            }
+            .Play(scene) => known_as(mut out, name, "nieznana scena", scene, n.scenes)
+            // Klęskę i zwycięstwo gra zna bez pomocy scenariusza.
+            .Finish(ending) => if ending != DEFEAT && ending != VICTORY { known_as(mut out, name, "nieznane zakończenie", ending, n.endings) }
+            .Supply { .. } | .Milestone => {}
         }
     }
 }
 
-priv fn check_field(mut out: Vec<str>, name: str, effect: str, at: Pos) {
+/// Skutki na rzeczach działają tylko w bieżącym miejscu i tylko na rzeczy właściwego rodzaju.
+priv fn check_prop(mut out: Vec<str>, sc: Scenario, n: Names, here: Option<u64>, name: str, effect: str, id: str) {
+    let what = match effect { "light" => "nieznany znicz", "open" => "nieznane drzwi, skrzynia albo grobowiec", _ => "nieznana ukryta rzecz" }
+    let able: Vec<str> = []
+    let near = here is .None
+    let owner = ""
+    for i in 0..sc.places.len() {
+        for t in n.stock[i] {
+            let fits = match effect { "light" => t.kind == .Brazier, "open" => t.kind is .Door | .Chest | .Tomb, _ => t.hidden > 0 }
+            if !fits { continue }
+            able.push(t.id.clone())
+            if t.id != id { continue }
+            near = near || here == .Some(i)
+            owner = sc.places[i].id.clone()
+        }
+    }
+    known_as(mut out, name, what, id, able)
+    if able.contains(id) && !near { out.push("$NOTE$name: skutek `$effect` działa tylko w bieżącym miejscu, a `$id` jest w `$owner`.") }
+}
+
+/// Pole ze skutku leży na mapie miejsca, w którym on zadziała, a gdy nie wiadomo, gdzie, to na którejkolwiek.
+priv fn check_field(mut out: Vec<str>, sc: Scenario, here: Option<u64>, name: str, effect: str, at: Pos) {
     if at.x < 0 || at.x > FARTHEST || at.y < 0 || at.y > FARTHEST {
         out.push("$name: skutek `$effect` ma pole ${at.label()}, a pola mają numery od 0 do $FARTHEST.")
+        return
     }
+    let on_any = false
+    for i in 0..sc.places.len() {
+        let map = sc.places[i].map
+        if here is .Some(only) && only != i { continue }
+        let inside = at.y.to_u64() < map.len() && at.x.to_u64() < map[at.y.to_u64()].len()
+        on_any = on_any || inside
+        if here is .None || map.is_empty() { continue }
+        let place = sc.places[i]
+        if !inside {
+            out.push("$name: skutek `$effect` ma pole ${at.label()}, a mapa miejsca `${place.id}` ma ${map[0].len()} na ${map.len()} pól.")
+        } else if effect == "spawn" && walled(place, at) { out.push("$name: skutek `spawn` stawia istotę na polu ${at.label()} miejsca `${place.id}`, a tam jest ściana. Przesuń na podłogę.") }
+        return
+    }
+    if here is .None && !on_any && !sc.places.is_empty() { out.push("$name: skutek `$effect` ma pole ${at.label()}, którego nie ma na żadnej mapie.") }
 }

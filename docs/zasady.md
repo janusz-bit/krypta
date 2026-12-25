@@ -25,7 +25,7 @@ Drużyna to tylko bohaterowie scenariusza. Istota z listy miejsca albo ze skutku
 
 ## 2. Światło i wzrok
 
-- Wzrok blokują ściany i zamknięte drzwi. Skrzynie, beczki i ogień go nie blokują.
+- Wzrok blokują ściany, zamknięte drzwi i nieodkryte rzeczy, które zajmują pole. Skrzynie, beczki i ogień go nie blokują.
 - Źródła światła: pochodnia bohatera 5, znicz 5, ogień 4, wszystkie w linii wzroku. Pochodnia leżącego pali się dalej. W miejscu bez `dark` jasno jest wszędzie.
 - Pole **widać**, gdy bohater ma je w linii wzroku i jest oświetlone albo leży najwyżej 2 pola od niego. Pole raz widziane zostaje zapamiętane.
 - Istotę widać na tych samych warunkach. Drużyna zna tylko istoty, które widzi. Walczący wrogowie widzą bohaterów tak samo i dzielą się tą wiedzą; gdy wszyscy stracą drużynę z oczu, idą tam, gdzie ją ostatnio widzieli, a potem na posterunek.
@@ -35,6 +35,7 @@ Drużyna to tylko bohaterowie scenariusza. Istota z listy miejsca albo ze skutku
 - Kto zauważy drużynę, podnosi alarm: wrogowie do 5 pól w jego linii wzroku też ruszają do walki, śpiący również. Alarm przechodzi dalej łańcuchem. Podnosi go w tej jednej chwili każdy, kto zaczyna walczyć: zauważył, oberwał albo został poderwany przez scenę.
 - Zauważenie przez drużynę nowej wrogiej istoty przerywa ruch na pierwszym polu, na którym można stanąć. Nowa to także ta, która wyszła zza rogu ponownie. Tak samo przerywa ruch początek walki, a rozmowa zatrzymuje go od razu, choćby na cudzym polu. Niewykorzystany ruch zostaje.
 - Rzeczy z `hidden` odsłaniają się same, gdy przytomny bohater widzi ich pole (w świetle albo do 2 pól), najdalej z 5 pól, i `10 + czujność ≥ hidden`. Ukryte drzwi, które ktoś otworzył, odkrywa każdy, kto zobaczy przejście.
+- Nieodkryta rzecz, która zajmuje pole, jest ścianą we wszystkim: na mapie, w opisie i na planszy, w drodze i na rogu, dla wzroku, światła, hałasu, strzału, czaru, kamyka i talentów, w ostrzeżeniach i odmowach. Dla wrogów też, więc ich zachowanie jej nie zdradza; tylko drzwi bez zamka otwierają sobie po drodze także wtedy, gdy drużyna o nich nie wie. Roztrzaskanie jej nie rozbija, a ogień nie zapala ani jej, ani jej pola. Kto ją odkryje, od razu widzi, co stało za nią, o ile ona sama nie zasłania. Mistrz gry widzi prawdę.
 
 ## 3. Hałas
 
@@ -61,17 +62,17 @@ Hałas rzeczy powstaje na jej polu, a skrzyń tam, dokąd wjechały. Samotny pro
 
 ## 4. Ogień
 
-- Palne są: oliwa, pajęczyna, skrzynie, beczka i drzwi. Podpala je ognisty pocisk, bohater obok (z pochodnią albo jako Ilsa), płonący sąsiad i skutek `ignite`. Ognistym pociskiem można celować w rzecz: trafia zawsze, zapala też znicz i robi hałas strzału.
+- Palne są: oliwa, pajęczyna, skrzynie, beczka i odkryte drzwi. Podpala je ognisty pocisk, bohater obok (z pochodnią albo jako Ilsa), płonący sąsiad i skutek `ignite`. Ognistym pociskiem można celować w rzecz: trafia zawsze, zapala też znicz i robi hałas strzału.
 - Płonie się: pajęczyna 1 chwilę, oliwa 2, skrzynie i drzwi 3. Potem rzecz znika. Beczka wybucha: znika i zapala od razu wszystkie sąsiednie pola na 1 chwilę, a palne rzeczy na nich na ich własny czas. Rogów wybuch nie ścina, tak jak ruch.
 - Co chwilę ogień przechodzi na palne rzeczy stojące obok w linii prostej (nie na skos). Najpierw rozchodzi się ogień istniejący, potem ubywa mu czasu; świeżemu dopiero w następnej chwili, więc obejmie cały łańcuch.
-- Kto wejdzie na płonące pole albo zacznie na nim turę, dostaje 1k6 od ognia. Nikt nie wchodzi w ogień z własnej woli; wpycha się tam innych. Kto już stoi w ogniu, może z niego wyjść. Kto nie ma własnej tury (poza walką każdy, w walce śpiący, nasłuchujący i postronny), płonie co chwilę, zanim ubędzie jej ogniowi.
+- Kto wejdzie na płonące pole albo zacznie na nim turę, dostaje 1k6 od ognia. Nikt nie wchodzi w ogień z własnej woli; wpycha się tam innych. Kto już stoi w ogniu, może z niego wyjść. Ogień, którego drużyna nie widzi, nie zmienia ani listy pól, ani drogi: kto w niego wejdzie, płonie. Kto nie ma własnej tury (poza walką każdy, w walce śpiący, nasłuchujący i postronny), płonie co chwilę, zanim ubędzie jej ogniowi.
 - Płonącej rzeczy nie da się użyć, a pola pod własnymi nogami podpalić ani pochodnią, ani pociskiem.
 
 **Chwila** to runda walki, a poza walką każda czynność oraz każde 6 kroków. Kroki liczy się osobno dla każdego bohatera i sumuje między ruchami, więc krótki ruch nie jest ani czynnością, ani darmowy. Rozmowa, podróż (także na inne wejście tego samego miejsca) i czynność, która zaczęła walkę, nie zużywają chwili. Gdy w jej trakcie zacznie się rozmowa, podróż albo klęska, reszta chwili przepada. Nie zaczyna się też, gdy nikt z drużyny już nie stoi.
 
 ## 5. Eksploracja
 
-- Bez inicjatywy i limitu ruchu. Droga prowadzi tylko przez poznane pola.
+- Bez inicjatywy i limitu ruchu. Droga prowadzi tylko przez poznane pola, a rogu, którego drużyna nie zna, się nie ścina.
 - `march`: bohater prowadzi, a po każdym jego kroku reszta dochodzi za nim gęsiego i staje najbliżej, nie wyprzedzając go. Hałas robi (jeden na krok) i chwilę odmierza tylko prowadzący. Nikt nie kończy na zajętym polu, a wąski korytarz nie rozdziela drużyny. Nowy wróg, rozmowa i początek walki zatrzymują wszystkich. Leżący i nieobecny nie idzie. `move`: idzie jeden, ciszej.
 - Kamyk leci do 8 pól, na poznane pole w linii wzroku. Rzucają tylko bohaterowie.
 - Rzeczy używa się z sąsiedniego pola, a używają ich tylko bohaterowie. Drzwi i schody bez zamka nie wymagają próby.
@@ -123,7 +124,7 @@ Podpowiedź liczona z pola, na które bohater dopiero dojdzie, nie uwzględnia k
 - **Pomoc:** leżący sąsiad wstaje z 1 PW i raną; ruszy się dopiero w swojej następnej turze. Stojący sąsiad ma +4 do następnego rzutu.
 - **Odpychanie:** krzepa przeciw progowi 10 + wyższa z krzepy i zwinności celu. Sukces przesuwa sąsiedniego przeciwnika o pole od siebie. Gdy pole jest zajęte, to ściana albo droga ścinałaby róg, cel zostaje i traci reakcję. Z okoliczności działa tu tylko pomoc. Próba podrywa cel do walki. Odepchnięcie nie prowokuje ataków, ale wpycha w ogień.
 - **Okazyjny atak:** reakcja walczącego wręcz, gdy przeciwnik wychodzi z jego zasięgu. Każdy ma jedną reakcję, więc droga z kilkoma wyjściami z zasięgu tego samego wroga prowokuje raz.
-- **Roztrzaskanie:** 3k8 w promieniu 2 (kwadrat odległości ≤ 4) w linii wzroku środka; krzepa ≥ 13 zmniejsza o połowę (to zwykły rzut, więc naturalna 1 i 20 działają). Celuje się w poznane pole, ale nie w same zamknięte drzwi: rozbija się je, celując obok, a czar nie przechodzi przy tym na drugą stronę. Rani też swoich, rozbija skrzynie, beczki, znicze i drzwi. Jeden rzut obrażeń na czar, potem obrony w kolejności listy istot.
+- **Roztrzaskanie:** 3k8 w promieniu 2 (kwadrat odległości ≤ 4) w linii wzroku środka; krzepa ≥ 13 zmniejsza o połowę (to zwykły rzut, więc naturalna 1 i 20 działają). Celuje się w poznane pole, ale nie w same zamknięte drzwi: rozbija się je, celując obok, a czar nie przechodzi przy tym na drugą stronę. Rani też swoich, rozbija odkryte skrzynie, beczki, znicze i drzwi. Jeden rzut obrażeń na czar, potem obrony w kolejności listy istot.
 - **Każdy cios, także chybiony, i każdy zraniony wróg** podrywa cel do walki.
 
 **Zapowiedzi.** Szkielet mag, który widzi co najmniej dwóch bohaterów w kwadracie 3×3 i ostatnio nie zapowiadał, zamiast ataku zapowiada „Zimny krąg” na te 9 pól. Środek ma w linii wzroku, do 12 pól, a po zapowiedzi ma turę przerwy. Na początku jego następnej tury każdy w kręgu, także szkielet, dostaje 3k6 (krzepa ≥ 12 to połowa). Dowolne obrażenia albo odepchnięcie maga przerywają zapowiedź. Gracz widzi pola od razu.
@@ -142,7 +143,7 @@ Podpowiedź liczona z pola, na które bohater dopiero dojdzie, nie uwzględnia k
 
 - **Krótki postój** (poza walką i poza bezpiecznym miejscem): spala świecę, leczy połowę maksimum PW w górę i oddaje Ilsie komórkę.
 - **Nocleg** (tylko w bezpiecznym miejscu): pełne PW, komórki i świece do stanu początkowego, rany znikają. Świec znalezionych ponad ten stan nie zabiera. Potem sceny `rested`; to one przesuwają zegar.
-- Powody odmowy: `Ktoś was szuka.` (w miejscu ktoś nasłuchuje; dotyczy też noclegu) i `Brak świec.`
+- Powody odmowy: `Ktoś was szuka.` (w miejscu ktoś nasłuchuje; dotyczy też noclegu) i `Brak świec.` Pierwszy z nich to jedyna wiadomość o kimś, kogo drużyna nie widzi, i jest świadoma: słychać, że ktoś chodzi. Nie mówi, kto ani gdzie.
 - **Cena jest znana przed odpoczynkiem:** `spala świecę` albo `Rany znikną. Mur pęka: 2 z 3.` Liczy ją cała noc przespana na kopii stanu: wymienia zegary, które przesuną sceny `rested` pasujące w tej chwili i to, co z nich wyniknie, czyli cele, następne sceny i klęska. Zmian z odpowiedzi w rozmowie po noclegu nie zapowiada.
 - Na poziomie „Próba” nocleg leczy jedną ranę, a cena mówi `Zniknie jedna rana.` Na poziomie „Opowieść” drużyna zaczyna z dwiema iskrami więcej.
 
@@ -229,7 +230,22 @@ Schemat danych: `core/content.blood`.
 - Deterministyczne: ten sam stan daje tę samą czynność. Nie znają niczego, czego nie widzi ich strona.
 - Wróg wybiera z ruchów i ciosów ten o najlepszym wyniku: szansa × obrażenia (z wrażliwością, nie więcej niż PW celu), premia za powalenie, kara za okazyjne ataki i drogę, dla strzelców premia za dystans, dla walczących wręcz za osaczenie. Omija ogień i światło go nie dziwi.
 - Na poziomie „Opowieść” wybiera drugi najlepszy cios, jeśli jest. Na poziomie „Próba” ceni osaczenie cztery razy bardziej i skupia ataki na najciężej rannym.
-- Bot drużyny gra cały scenariusz: walczy, zwiedza, używa rzeczy, rozmawia (losuje odpowiedzi z ziarna), odpoczywa, gdy PW spadną poniżej połowy, i wybiera talenty.
+
+**Bot drużyny** gra cały scenariusz w symulacji. Wie tyle, co drużyna: widziane istoty, poznane pola i rzeczy oraz czynności z podpowiedzi. Losuje własnym generatorem z ziarna gry, więc nie zmienia jej rzutów, a pamięta, czego próbował i którędy szedł.
+
+- **W walce:** podnosi leżącego (chyba że ma on już 4 rany), rzuca Roztrzaskanie na co najmniej dwóch wrogów i żadnego towarzysza, skupia ciosy na rannych, schodzi z ognia i zapowiedzianych pól. Gdy zostało mu mniej niż jedna trzecia PW, a wrogom więcej, wychodzi znanymi schodami. Gdy nikogo nie widać, idzie w mgłę, a potem przez kolejne odległe pola.
+- **Talenty w walce.** Bierze czynność z talentu tylko wtedy, gdy jest lepsza od zwykłego ciosu:
+  - Zimny płomień (z miejsca, bez podchodzenia): gasi ogień pod kimś z drużyny, podpala rzecz pod wrogiem, gdy nikt z drużyny nie stoi obok, zapala znicz do 5 pól od wroga ukrytego w ciemności.
+  - Czytanie kości: najsilniejszy nierozpoznany wróg, który ma co najmniej 16 PW, o ile stoi co najmniej dwoje bohaterów. Najwyżej dwie próby na wroga, a iskra tylko przy szansie poniżej 80%, tak jak przy ciosie.
+  - Rozkaz: gdy cios towarzysza jest wart więcej punktów niż najlepszy własny.
+  - Linka: na pierwszym polu drogi do najbliższego wroga walczącego wręcz, gdy nie ma jeszcze żadnej. Tylko wtedy, gdy zostaje strzał z szansą poniżej 50% albo gdy wróg z co najmniej 16 PW, który umie bić tylko wręcz, nie stoi jeszcze przy nikim.
+  - Kształt czaru: Roztrzaskanie liczy wtedy samych wrogów, więc leci też w tłok z towarzyszami.
+  - Znikam: po ciosie odskakuje na pole najdalsze od wrogów, na które dojdzie bez okazyjnych ataków.
+- **Poza walką** robi pierwszą rzecz, która jest do zrobienia: talent, odpoczynek (poniżej połowy PW; gdy brak świec, wraca do kaplicy), rozmowy, rzeczy i zamki, najbliższy skraj mgły, krótki spacer, nieznane schody, miejsca nieodwiedzone od ostatniej nowiny. Widzianych wrogów, którzy jeszcze nie walczą, w trzech grach na cztery zaczepia od razu, a w pozostałych dopiero po zwiedzeniu reszty. Do zasadzki liczy czterech najbliższych i tylko pola najwyżej o 3 droższe od najtańszego, z którego sięga cios. Kto ma Zimny płomień, raz próbuje każdego znicza, którego sięga z miejsca. Potem losuje między spacerem, powtórką, przepychaniem skrzyń, podpalaniem i noclegiem. W jasnym miejscu zapala pochodnię, gdy drogę zastawia coś palnego, a nie ma jej czym podpalić.
+- **W rozmowie** losuje odpowiedź: próby mają podwójną wagę, a to, co już wybierał, coraz mniejszą.
+- Czynności bez rzutu, po której nic się nie zmieniło, nie powtarza, dopóki drużyna nie dowie się czegoś nowego.
+
+**Symulacja** to 200 gier. Każdą można rozgrywać po kawałku, a raport nie zależy od podziału ani od kolejności gier. Gra utknęła po 4000 komendach albo po 200 z rzędu, po których stan był już wcześniej taki sam. Położenie istot, licznik powyżej 9 i kolejna rana powyżej czwartej nie są zmianą, bo inaczej chodzenie w kółko wyglądałoby na postęp. Gra jest zapętlona, gdy sceny choć raz zamilkły (rozdz. 9). Starcie to wygrana (`battle_won` albo koniec opowieści, gdy nikt już nie walczy), odwrót (drużyna opuściła miejsce), klęska albo zgubiony trop.
 
 ## 12. Kontrakty, których łatwo nie dotrzymać
 
@@ -243,9 +259,17 @@ Schemat danych: `core/content.blood`.
 
 ## 13. Granice scenariusza
 
-Sprawdza je `review`, zanim ktokolwiek zbuduje świat: poza nimi rdzeń zjada całą pamięć albo się przepełnia.
+Sprawdza je `review`, zanim ktokolwiek zbuduje świat: poza nimi rdzeń zjada całą pamięć albo się przepełnia. Zwraca wszystko naraz. **Błąd** znaczy, że nie da się grać albo scenariusz powołuje się na coś, czego nie ma. **Uwaga** zaczyna się od `Uwaga:` i mówi o czymś martwym: gra się, a scenariusz wolno zapisać. `playable` mówi, czy są same uwagi.
 
 - Mapa od 8 do 32 pól w każdą stronę; od 1 do 12 miejsc i od 1 do 4 bohaterów.
 - W miejscu najwyżej 16 istot i 64 rzeczy, licząc te ze znaków mapy. Scen najwyżej 200.
 - `candles` 0-20, `sparks` 0-3, `director_budget` 0-50, `lock` i `hidden` 0-30, rozmiar zegara 2-12.
-- Wejścia, rzeczy, istoty i całe strefy leżą na mapie. Pola w skutkach `spawn`, `ignite` i `noise` (także w rozmowach) mają numery od 0 do 31.
+- Teksty: wstęp do 600 znaków, kwestia i epilog do 400, `about` do 300, odpowiedź i wspomnienie (`stakes`, `remember`) do 160, cel i powód `locked` do 120, a do 60 wszystko, co jest nazwą: tytuł, imię, istota (także ze `spawn`), rzecz, miejsce, wartość, zegar, `topic`, okoliczność i `who`. Obowiązują je te same znaki co w rozdz. 10. Imię bohatera i nazwa miejsca nie mogą być puste.
+- `hidden` mają tylko drzwi, skrzynia, grobowiec, schody, dźwignia, ołtarz i inskrypcja. Skrzynie, beczka, oliwa, pajęczyna i znicz działają same z siebie (płoną, zasłaniają, świecą), więc ukryte zdradzałyby się skutkiem.
+- Identyfikatory i nazwy faktów, także w warunkach, jak w rozdz. 10; istoty i bohaterowie nie powtarzają się w całym scenariuszu, a wejścia, strefy i rzeczy w jednym miejscu. Rzecz nie ma identyfikatora istoty, a `spawn` nie bierze identyfikatora bohatera ani rzeczy.
+- Próg próby 5-20, okoliczność od -20 do 20, siła hałasu 1-12, runda i `times` 1-50.
+- Każde miejsce ma wejście. Wejścia, rzeczy, istoty i całe strefy leżą na mapie, nie na ścianie, a istoty i rzeczy każda na swoim polu; wejście może być na schodach. Pola w skutkach `spawn`, `ignite` i `noise` (także w rozmowach) leżą na mapie miejsca, w którym rusza scena, a gdy nie wynika ono z jej momentu, na którejkolwiek.
+- Próba ma `fail`, a z każdego węzła rozmowy da się dojść do jej końca.
+- Sceny bez warunków nie wołają się w kółko (także przez `play` w rozmowie, w której nie ma innej odpowiedzi), nie przenoszą drużyny tam i z powrotem, nie przekraczają limitu skutków i nie zamykają schodów rozmową, która wraca za każdym razem. Pętle z warunkami i takie, w których każda z kilku odpowiedzi prowadzi do tego samego `play`, wychodzą dopiero w próbnych grach.
+- Opowieść ma osiągalny koniec: scenę z `finish`, a bez `endings` komplet celów do spełnienia.
+- Osiągalność liczy się z góry: każda próba może się udać, zamek puścić, a skrzynie ustąpić. Ukrytą rzecz znajduje najlepsza czujność w drużynie albo skutek `reveal`. Ukryte drzwi może też otworzyć skutek `open`, a scena wołana przez `play` działa tam, gdzie ją zawołano. Cele, które czekają na siebie nawzajem, nie spełnią się nigdy. Co mimo to jest nieosiągalne (miejsce, pole, rzecz, istota, strefa, scena, węzeł, zakończenie, cel), dostaje uwagę. Sprawdza się to dopiero w scenariuszu bez błędów, bo z jednej literówki wynikałoby, że połowa opowieści jest martwa.

@@ -381,7 +381,8 @@ priv fn may_step(mut r: Room, request: u64, job: Job) -> bool needs { Nudge } {
 priv fn resume(mut r: Room, config: Config, request: u64, mut out: std.bytes.Bytes) -> http.PullStep needs { Disk, http.SseHub, Nudge, std.sys.Stdio, std.sys.Clock } {
     let .Some(parked) = r.parked.remove(request) else { return .Abort }
     let Parked { session, call, job } = move parked
-    if !may_step(mut r, request, job) {
+    // Kontrola, której skończył się czas, odpowiada od razu, choćby nie doczekała się swojej kolei.
+    if !may_step(mut r, request, job) && !job.overdue() {
         r.parked.insert(request, Parked { session: move session, call, job: move job })
         return .Wait
     }

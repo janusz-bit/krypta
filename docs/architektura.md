@@ -45,7 +45,7 @@ Typy są gotowe i stanowią kontrakt: `content`, `command`, `state`, `view`, `ta
 | Plik | Odpowiada za | Główne funkcje |
 |---|---|---|
 | `engine` | rozgrywka, kolejność w komendzie, kolejka momentów | `Game.new(move scenario, setup)`, `Game.apply(mut g, command) -> Vec<Record>`, `begin` i `perform` dla symulacji, `trigger(w, mut p, moment)`, `Game.checksum` |
-| `sight` | wzrok, światło, mgła, zauważanie, alarm | `sees(w, s, a, b)`, `known(w, s, side)`, `look(w, mut p)`, `rouse(w, mut p, foe)` |
+| `sight` | wzrok, światło, mgła, zauważanie, alarm; co zasłania poza murem, mówi `State.barriers(s)` | `sees(w, s, a, b)`, `known(w, s, side)`, `look(w, mut p)`, `rouse(w, mut p, foe)` |
 | `path` | zasięg, drogi i jedyny sposób chodzenia | `reach(w, s, unit, budget) -> Reach`, `Reach.stops`, `walk` |
 | `attempt` | próby poza walką: rachunek, pomoc towarzysza, rzut, iskra za porażkę | `attempt_odds`, `attempt` |
 | `battle` | inicjatywa, tury, ciosy, czar, pomoc, odpychanie, zapowiedzi, powalenie, odwrót, zgubiony trop | `attack_odds`, `strike`, `cast`, `hurt`, `shove`, `next_turn`, `withdraw` |
@@ -55,17 +55,20 @@ Typy są gotowe i stanowią kontrakt: `content`, `command`, `state`, `view`, `ta
 | `story` | warunki, skutki, sceny, rozmowy, cele, zegary, zakończenia | `holds`, `affect`, `happen(w, mut p, moment)`, `choose` |
 | `camp` | postój, nocleg, talenty, klęska | `rest`, `learn`, `defeat` |
 | `director` | skutki mistrza gry i ich granice | `direct` |
-| `bot` | wrogowie i drużyna w symulacji | `foe_action`, `party_command` |
-| `legal`, `sheet` | czynności z rachunkiem, widok | `Game.legal(g, unit)`, `Game.path(g, unit, to)`, `Game.blast(g, unit, at)`, `Game.view(g, perspective)` |
+| `bot` | wrogowie i drużyna w symulacji | `foe_action(w, s, unit)`, `Mind.new(w, seed)`, `party_command(w, s, mut mind)` |
+| `legal`, `sheet` | czynności z rachunkiem, widok | `Game.legal(g, unit)`, `Game.path(g, unit, to)`, `Game.blast(g, unit, at)`, `Game.view(g, perspective)`, `Game.looks(g, at, perspective)`: jak wygląda pole |
 | `text` | opis dla agentów i dziennik | `Game.describe(g, perspective)`, `summarize(records)` |
-| `review`, `sim` | kontrola i symulacja scenariusza | `review(scenario) -> Vec<str>`, `Report.play(mut r, world, setup)` po jednej grze, `Report.text` |
+| `review` | granice i nazwy w scenariuszu | `review(scenario) -> Vec<str>`, `playable(scenario)`, `only_notes(notes)` |
+| `outlook` | co jest osiągalne, zapętlenia, koniec opowieści; woła je `review` | `survey` |
+| `sim` | gry botów i raport | `Report.play(mut r, world, setup)` po jednej grze albo `Rehearsal.new` i `advance(world, most)` po kilka komend, a na końcu `Report.add`; `Report.text`, `Report.winnable`, `replay(world, setup)` |
 
 Funkcje rdzenia dostają świat do odczytu i komendę w toku do zmiany: `fn strike(w: World, mut p: Play, …)`. `Game.apply` pracuje na kopii stanu i podmienia ją po sukcesie.
 
-Trzy pułapki, o których silnik nie przypomni:
+Cztery pułapki, o których silnik nie przypomni:
 
 - Każde `hurt` i `trigger` może uruchomić scenę, a ta przenieść drużynę, także na inne wejście tego samego miejsca. Zapamiętaj miejsce i długość dziennika, a zaraz potem zapytaj `p.left(place)` i `p.travelled(since)`: po podróży reszta czynności przepada, a w nowym miejscu numery istot i rzeczy znaczą co innego.
 - Scen szuka się przez `trigger`, nigdy wprost przez `happen`: w trakcie rozmowy moment ma poczekać w `State.due`.
+- Krok ma opis `Bran idzie na [4, 7].`, więc dziennik składa się z `summarize`, a nie wprost z `Record.line`: z ciągu kroków jednej istoty zostaje ostatni.
 - Istoty nie usuwa się z listy w trakcie walki, bo kolejka trzyma numery. Służy do tego `present: false`. Podróż zeruje `battle`.
 
 ## Scena, stół i pasek
@@ -84,7 +87,7 @@ Typy wiadomości: `core/protocol.blood`. Wzorce do przeniesienia, sprawdzone na 
 - WebSocket odpada: w `pkg/http` trzeba by samemu napisać zbiór klientów, ping i kontrolę przepływu.
 - Przeglądarka trzyma najwyżej 6 połączeń do jednego adresu, dlatego ukryta karta zamyka `/events`, a po powrocie łączy się od nowa.
 
-**Agent.** `POST /mcp`, Streamable HTTP bez sesji. `pkg/mcp` powstał po wersji 0.0.22, więc jest przypięty do commita `6458f632c8ed307cf847e7b504cfc53e0417abd7`; warstwa HTTP jest nasza. Powitanie MCP serwer odtwarza sam, chyba że treść niesie wersję w `_meta`. `wait_for_change` parkuje żądanie przez `Outcome.Pull` i nie zajmuje wątku. Kontrola scenariusza idzie na tym samym mechanizmie po kroku: jedna mapa, potem początek gry, potem po jednej próbnej grze, z `ServerHandle.wake` między krokami, więc inne żądania nie czekają na całość. Kontrole stoją w kolejce i w jednym obrocie posuwa się tylko pierwsza. `start_mission`, start z karty i powrót po restarcie budują świat od razu.
+**Agent.** `POST /mcp`, Streamable HTTP bez sesji. `pkg/mcp` powstał po wersji 0.0.22, więc jest przypięty do commita `6458f632c8ed307cf847e7b504cfc53e0417abd7`; warstwa HTTP jest nasza. Powitanie MCP serwer odtwarza sam, chyba że treść niesie wersję w `_meta`. `wait_for_change` parkuje żądanie przez `Outcome.Pull` i nie zajmuje wątku. Kontrola scenariusza idzie na tym samym mechanizmie po kroku: po jednej mapie, potem po 10 komend próbnej gry (jedna gra dużego scenariusza potrafi trwać sekundy), z `ServerHandle.wake` między krokami, więc inne żądania nie czekają na całość. Po 45 s odpowiada tym, co ma, z wierszem `rozegrane: 57 z 200, dalej trwałoby to za długo`, bo typowy klient MCP zrywa żądanie po minucie. Narzędzie w terminalu limitu nie ma. Kontrole stoją w kolejce i w jednym obrocie posuwa się tylko pierwsza. `start_mission`, start z karty i powrót po restarcie budują świat od razu.
 
 **Program.** `blood run krypta.server.main` słucha na `127.0.0.1:8787`; `KRYPTA_PORT` zmienia port, a `KRYPTA_ROOT` katalog, z którego serwer bierze `dist/` (strona pod `/`), `scenarios/*.json` (tylko przez protokół) i w którym trzyma `saves/`. W żadnym z tych trzech katalogów dowiązanie nie wyprowadzi poza katalog; plików ukrytych z `dist/` nie ma (404). Teksty idą z `charset=utf-8`, a strony HTML nie dają się osadzić w ramce; 206 i 304 mają te same nagłówki o kodowaniu i ramce co 200.
 
@@ -94,7 +97,9 @@ Typy wiadomości: `core/protocol.blood`. Wzorce do przeniesienia, sprawdzone na 
 
 **Stół.** Jeden na program. `version` na starcie to 1 i rośnie o 1 z każdą zmianą; po restarcie z zapisu to 2 plus liczba komend. Karta dostaje `library`, a gdy gra trwa, także `table`; `id` zdarzenia SSE to wersja. `save_mission` wysyła wszystkim nowe `library`.
 
-**Narzędzia.** `get_state {perspective?}`, `act {action, perspective?}`, `direct {effects}`, `control {who, by}`, `wait_for_change {since?, timeout_seconds?, perspective?}`, `list_missions`, `mission_guide`, `check_mission {mission}`, `save_mission {mission, overwrite?}`, `start_mission {id, seed?, challenge?}`. Odpowiedź po czynności to jej wiersze dziennika, `Wersja N, widok: party.` (albo `director`) i `Game.describe`. `perspective` to domyślnie `party`; `act` bez niej patrzy jak `director`, gdy trwa tura wroga, którym gra agent, a `direct` zawsze. `since` bez wartości to wersja bieżąca, a numer większy od niej (sprzed restartu) kończy czekanie od razu. `timeout_seconds` mieści się w 1-50, domyślnie 30. `check_mission` i `save_mission` uwagi z samej kontroli oddają od razu, a gdy jest czysto, rozgrywają `GAMES` gier.
+**Narzędzia.** `get_state {perspective?}`, `act {action, perspective?}`, `direct {effects}`, `control {who, by}`, `wait_for_change {since?, timeout_seconds?, perspective?}`, `list_missions`, `mission_guide`, `check_mission {mission}`, `save_mission {mission, overwrite?}`, `start_mission {id, seed?, challenge?}`. Odpowiedź po czynności to jej wiersze dziennika, `Wersja N, widok: party.` (albo `director`) i `Game.describe`. `perspective` to domyślnie `party`; `act` bez niej patrzy jak `director`, gdy trwa tura wroga, którym gra agent, a `direct` zawsze. `since` bez wartości to wersja bieżąca, a numer większy od niej (sprzed restartu) kończy czekanie od razu. `timeout_seconds` mieści się w 1-50, domyślnie 30. `check_mission` i `save_mission` błędy z samej kontroli oddają od razu, a gdy ich nie ma, rozgrywają `GAMES` gier i dołączają uwagi do raportu. `save_mission` bez `overwrite` odmawia zajętego id przed próbnymi grami, a po nich, gdy żadna gra nie skończyła się inaczej niż klęską albo utknięciem.
+
+**Opis dla agenta** (`Game.describe`) ma stałą kolejność: miejsce i tura, mapa z legendą, istoty, rzeczy, cele i zapasy, sprawy mistrza gry, rozmowa, czynności. Czynność to jeden wiersz zakończony JSON-em do pola `action`, który zadziała od razu: gdy najpierw trzeba dojść, jest to ruch. Wyjątkiem jest odmowa, która zdradza coś nowego, np. schody w kaplicy, które płoną poza wzrokiem drużyny: opis nie może o tym uprzedzić. Poza walką tę samą czynność różnych bohaterów reprezentuje ten, komu pójdzie najlepiej, a gdy któregoś prowadzi agent, widać tylko jego bohaterów. Linki widzi drużyna i mistrz gry. Gdy wrogami gra agent, widok mistrza gry nie mówi o nich nic i nie podaje czynności bohaterów, którymi agent nie gra. Typowa walka to 2500-4000 znaków. Całość ma najwyżej 20 000 bajtów. Każda część ma własny limit i mówi, ile wierszy pominęła, a czynności dostają miejsce pierwsze, bo bez nich nie da się grać.
 
 **Zapis.** Serwer po każdej komendzie zapisuje `Session` do `saves/stol.json` (plik tymczasowy i podmiana), zanim roześle zmianę, a klient bez serwera do `localStorage`. Wczytanie odtwarza komendy i porównuje skrót. Zapis, którego nie da się odtworzyć, idzie do `saves/stol.uszkodzony-N.json`, a gra zaczyna od listy scenariuszy.
 
@@ -113,4 +118,5 @@ Typy wiadomości: `core/protocol.blood`. Wzorce do przeniesienia, sprawdzone na 
 - **Zgodność:** ta sama lista komend w natywnym programie i w WASM daje ten sam skrót.
 - **Obraz i pasek:** zapis wywołań GPU, HTML z widoku, zrzuty w Chromium.
 - **Serwer:** prawdziwy reaktor `pkg/http` z siecią, dyskiem i zegarem w pamięci, a na prawdziwym gnieździe `node testy/mcp.mjs`.
+- **Scenariusz:** `blood run --release krypta.tools.scenario.main -- PLIK [--gry N] [--ziarno N] [--wyzwanie story|journey|trial]` drukuje uwagi i raport, a z `--zagraj ZIARNO` przebieg jednej gry. Kod wyjścia 1 to błędy, 2 gry, które utknęły albo się zapętliły.
 - **Całość:** Chromium bez okna przechodzi pierwszą scenę na zbudowanym `dist/`, z serwerem i bez.

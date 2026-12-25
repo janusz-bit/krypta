@@ -103,14 +103,14 @@ priv fn covered(w: World, s: State, shut: Vec<Pos>, from: Pos, to: Pos) -> bool 
     let ray = w.grids[s.place].line_of_sight(shut, from, to)
     let things = s.boards[s.place].things
     while ray.next() is .Some(at) {
-        if things.any({ t => t.at == at && t.covers() }) { return true }
+        if things.any({ t => t.at == at && t.hidden == 0 && t.covers() }) { return true }
     }
     false
 }
 
 /// Rachunek ciosu z pola `aim.from`.
 pub fn attack_odds(w: World, s: State, aim: Aim) -> Odds {
-    let all = edges(w, s, s.shut_doors(), known(w, s, s.units[aim.unit].side), aim)
+    let all = edges(w, s, s.barriers(), known(w, s, s.units[aim.unit].side), aim)
     Odds { bonus: aim.attack.bonus, dc: s.units[aim.target].kind.stats().ac, modifiers: all.modifiers(), cost: false }
 }
 
@@ -135,7 +135,7 @@ pub enum Swing { Plain, Spark, Reaction }
 pub fn strike(w: World, mut p: Play, unit: u64, aimed: u64, attack: Attack, swing: Swing) -> bool {
     let target = if swing == .Reaction { aimed } else { take_blow(w, mut p, unit, aimed) }
     let aim = Aim { unit, from: p.state.units[unit].at, target, attack }
-    let all = edges(w, p.state, p.state.shut_doors(), known(w, p.state, p.state.units[unit].side), aim)
+    let all = edges(w, p.state, p.state.barriers(), known(w, p.state, p.state.units[unit].side), aim)
     let odds = Odds { bonus: attack.bonus, dc: p.state.units[target].kind.stats().ac, modifiers: all.modifiers(), cost: false }
     if swing == .Spark { p.state.sparks -= 1 }
     p.state.units[unit].helped = false
@@ -242,7 +242,8 @@ pub fn can_aim(w: World, s: State, unit: u64, spell: Spell, at: Pos) -> bool {
     let g = w.grids[s.place]
     let from = s.units[unit].at
     // Z progu zamkniętych drzwi czar szedłby na obie strony naraz.
-    g.tile(at) != .Wall && !s.shut_doors().contains(at) && from.dist(at) <= spell.range && s.boards[s.place].explored[g.index(at)] && sees(w, s, from, at)
+    let closed = s.barriers()
+    g.tile(at) != .Wall && !closed.contains(at) && from.dist(at) <= spell.range && s.boards[s.place].explored[g.index(at)] && g.sees_past(closed, from, at)
 }
 
 /// Czy obszar o danym promieniu i środku obejmuje pole: koło w linii wzroku środka.
@@ -254,12 +255,13 @@ pub fn in_blast(g: Grid, shut: Vec<Pos>, spell: Spell, at: Pos, p: Pos) -> bool 
 pub fn cast(w: World, mut p: Play, unit: u64, spell: Spell, at: Pos) {
     let place = p.state.place
     let g = w.grids[p.state.place]
-    let shut = p.state.shut_doors()
+    let shut = p.state.barriers()
     let inside = [i for i in 0..p.state.units.len() if p.state.units[i].up() && in_blast(g, shut, spell, at, p.state.units[i].at) && !spares(p.state, unit, i)]
     let broken: Vec<u64> = []
     let things = p.state.boards[p.state.place].things
     for i in 0..things.len() {
-        if !things[i].gone && things[i].kind is .Crates | .Barrel | .Brazier | .Door && in_blast(g, shut, spell, at, things[i].at) { broken.push(i) }
+        // Nieodkryta rzecz stoi dalej: rozbita zdradziłaby, że nie była murem.
+        if !things[i].gone && things[i].hidden == 0 && things[i].kind is .Crates | .Barrel | .Brazier | .Door && in_blast(g, shut, spell, at, things[i].at) { broken.push(i) }
     }
     let echoes = p.state.units[unit].knows(.Echo)
     let since = p.log.len()

@@ -35,6 +35,16 @@ pub fn Game.view(g: Game, perspective: Perspective) -> View {
     }
 }
 
+/// Jak wygląda pole. Rzecz, która je zajmuje, a której drużyna nie odkryła, to dla niej ściana: podłoga, na którą
+/// nie da się wejść, zdradzałaby sekret. Mistrz gry widzi prawdę. O polach we mgle mówi `Game.fog`.
+pub fn Game.looks(g: Game, at: Pos, perspective: Perspective) -> Tile {
+    if perspective == .Party && secret(g.state, at) { .Wall } else { g.world.grids[g.state.place].tile(at) }
+}
+
+/// Czy na polu stoi rzecz, która je zajmuje, a której drużyna nie odkryła. Takie pole jest ścianą we wszystkim:
+/// w drodze, dla wzroku, w celowaniu, rzucie, obszarze czaru i ostrzeżeniach.
+pub fn secret(s: State, at: Pos) -> bool { s.boards[s.place].things.any { t => t.at == at && t.secret() } }
+
 /// Zapowiedzi istot, których nie ma w widoku. Pola widać i tak, bo cios ma dać się ominąć.
 priv fn hidden_threats(s: State, shown: Vec<bool>) -> Vec<Threat> {
     let out: Vec<Threat> = []
@@ -56,7 +66,7 @@ priv fn unit_view(w: World, s: State, i: u64) -> UnitView {
         id: u.id.clone(), kind: u.kind, name: u.name.clone(), side: u.side, at: u.at
         hp: u.hp, max_hp: u.max_hp(), wounds: u.wounds, ac: stats.ac
         movement: u.movement, speed: stats.speed, action: u.action, reaction: u.reaction
-        slots: u.slots, max_slots: match stats.spell { .Some(spell) => spell.slots, .None => 0 }
+        read: u.read, slots: u.slots, max_slots: match stats.spell { .Some(spell) => spell.slots, .None => 0 }
         stance: u.stance, lit: s.boards[s.place].lit[w.grids[s.place].index(u.at)], torch: u.torch, helped: u.helped, by: u.by
         attacks: [AttackView { key: a.id.key(), name: a.id.name(), ranged: a.ranged, range: a.range, long: a.long, dice: a.dice } for a in stats.attacks]
         threat: live_threat(u)

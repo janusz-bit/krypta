@@ -103,12 +103,16 @@ pub fn Thing.unbarred(t: Thing) -> bool { t.shut() && t.lock == 0 }
 /// Ile chwil rzecz płonie; 0 oznacza, że się nie zapali.
 pub fn PropKind.fuel(k: PropKind) -> u8 { match k { .Web | .Barrel => 1, .Oil => 2, .Crates | .Door => 3, _ => 0 } }
 
-pub fn Thing.flammable(t: Thing) -> bool { !t.gone && t.kind.fuel() > 0 }
+/// Nieodkryta się nie pali: płomień na murze zdradziłby, co w nim jest.
+pub fn Thing.flammable(t: Thing) -> bool { !t.gone && t.hidden == 0 && t.kind.fuel() > 0 }
 
 /// Zajmuje całe pole, więc nikt na nim nie stanie.
 pub fn Thing.solid(t: Thing) -> bool {
     t.covers() || t.shut() || (!t.gone && t.kind is .Chest | .Tomb | .Altar | .Brazier)
 }
+
+/// Nieodkryta rzecz, która zajmuje pole. Dopóki jej nikt nie znajdzie, jest murem dla wszystkich.
+pub fn Thing.secret(t: Thing) -> bool { t.hidden > 0 && t.solid() }
 
 /// Zapamiętany stan jednego miejsca.
 @derive(Eq, Show, bind.Pack)
@@ -198,9 +202,10 @@ pub fn State.standing(s: State, w: World) -> bool {
     false
 }
 
-/// Zamknięte drzwi bieżącego miejsca. Lista powstaje raz na pytanie o wiele pól naraz.
-pub fn State.shut_doors(s: State) -> Vec<Pos> {
-    [t.at for t in s.boards[s.place].things if t.shut()]
+/// Pola bieżącego miejsca, które zasłaniają jak mur: zamknięte drzwi i nieodkryte rzeczy, obu stronom tak samo.
+/// Lista powstaje raz na pytanie o wiele pól naraz.
+pub fn State.barriers(s: State) -> Vec<Pos> {
+    [t.at for t in s.boards[s.place].things if t.shut() || t.secret()]
 }
 
 /// Istota, której trwa tura.

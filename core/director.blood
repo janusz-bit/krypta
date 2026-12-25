@@ -107,7 +107,7 @@ priv fn sized(what: str, text: str, most: u64) fails { Refusal } {
 
 /// Znaki, które psują dziennik albo odwracają kierunek tekstu.
 priv fn unprintable(c: u32) -> bool {
-    c < 0x20 || (c >= 0x7f && c <= 0x9f) || (c >= 0x2028 && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069)
+    c < 0x20 || c == 0x061c || c == 0x200e || c == 0x200f || (c >= 0x7f && c <= 0x9f) || (c >= 0x2028 && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069)
 }
 
 /// Tekst nie wraca w odmowie: mógłby być dowolnie długi.

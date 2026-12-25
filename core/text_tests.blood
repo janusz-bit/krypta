@@ -1,0 +1,472 @@
+/// Opis dla agenta i dziennik: co w nich stoi, czego nie zdradzają i czy podane komendy działają.
+namespace krypta.core
+
+/// Komendy z wierszy czynności.
+priv fn offers_in(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for row in text.lines() {
+        if !row.starts_with("- ") { continue }
+        let i = row.find("{\"type\"") ?? continue
+        out.push(row[i..row.len()].clone())
+    }
+    out
+}
+
+/// Wkleja komendę z opisu do gry, a potem cofa jej skutki.
+priv fn assert_works(mut g: Game, json: str) {
+    let action: Action = std.json.decode(json) catch { e => { assert "$json: ${e.format()}" == ""; return } }
+    let before = g.state.clone()
+    let why = try { let _ = g.apply(.Act(action))?; "" } catch { Refusal { why } => why }
+    assert "$json: $why" == "$json: "
+    g.state = move before
+}
+
+/// Wiersze opisu od podanego do pustego albo do końca, najwyżej `n`.
+priv fn rows_from(text: str, first: str, n: u64) -> Vec<str> {
+    let rows = text.lines()
+    let i = rows.find_index { r => r == first }
+    assert "$first ${i is .Some(_)}" == "$first true"
+    [rows[k].clone() for k in (i ?? 0)..std.num.min((i ?? 0) + n, rows.len())]
+}
+
+priv fn row_with(text: str, part: str) -> str {
+    for row in text.lines() { if row.contains(part) { return row.clone() } }
+    assert "brak wiersza: $part\n$text" == ""
+    ""
+}
+
+priv fn bran_and_ilsa() -> Vec<HeroSpec> { [HeroSpec { id: "bran", kind: .Fighter, name: "Bran" }, HeroSpec { id: "ilsa", kind: .Wizard, name: "Ilsa" }] }
+
+// --- Dziennik ---------------------------------------------------------------------
+
+test "kroki jednej istoty łączą się w jeden wiersz, także gdy drużyna idzie razem" {
+    let (g, _) = fresh(hall(OPEN, at(1, 1), bran_and_ilsa(), []), Setup { seed: 1 })
+    assert summarize(act_now(mut g, .Move { unit: "bran", to: at(4, 5) })) == ["Bran idzie na [4, 5]."]
+    let both = summarize(act_now(mut g, .March { unit: "bran", to: at(8, 5) }))
+    assert both == ["Bran idzie na [8, 5].", "Ilsa idzie na ${someone(g, "ilsa").at.label()}."]
+}
+
+priv fn stepped_to(x: i32) -> Record { Record { event: .Step { unit: "a", from: at(x - 1, 1), to: at(x, 1) }, seen: true, line: "A idzie na [$x, 1]." } }
+
+priv fn mute(x: i32) -> Record { Record { event: .Noise { at: at(x, 1), loud: 1 }, seen: true } }
+
+test "kroki rozdziela dopiero zdarzenie, które ma opis" {
+    let said = Record { event: .TalkEnded, seen: true, line: "Stój!" }
+    let log: Vec<Record> = [stepped_to(2), mute(2), stepped_to(3), said, mute(3), stepped_to(4), stepped_to(5)]
+    assert summarize(log) == ["A idzie na [3, 1].", "Stój!", "A idzie na [5, 1]."]
+    assert summarize([mute(1)]).is_empty()
+}
+
+// --- Mapa i spisy -----------------------------------------------------------------
+
+const CELLAR: str = "############\n#..o..+....#\n#..%..#..*.#\n#.....#....#\n#~~...#....#\n#.....#....#\n#.....#....#\n############"
+
+/// Bran i Ilsa w lewej sali, za drzwiami strażnik, o którym nie wiedzą.
+priv fn cellar() -> Scenario {
+    let sc = hall(CELLAR, at(2, 5), bran_and_ilsa(), [Spawn { id: "straz", kind: .Skeleton, name: "Strażnik", at: at(9, 4), stance: .Asleep }])
+    sc.places[0].props = [PropSpec { id: "kufer", kind: .Chest, at: at(1, 1), lock: 12, name: "Kufer" }, PropSpec { id: "skrytka", kind: .Lever, at: at(5, 6), hidden: 20 }]
+    sc.places[0].zones = [Zone { id: "za-drzwiami", at: at(7, 1), size: at(4, 6) }]
+    sc.goals = [Goal { id: "dalej", text: "Przejdźcie za drzwi.", done: [.PartyIn("za-drzwiami")] }]
+    sc.clocks = [Clock { id: "mur", name: "Mur pęka", size: 3 }]
+    sc.director_budget = 4
+    sc
+}
+
+test "mapa ma współrzędne, znaki rzeczy i pytajniki tam, gdzie drużyna nie była" {
+    let (g, _) = fresh(cellar(), Setup { seed: 1 })
+    let text = g.describe(.Party)
+    assert text.starts_with("Próba: Sala (jasno)\nEksploracja: działa dowolny bohater.\n")
+    assert rows_from(text, "   0         1", 11) == [
+        "   0         1"
+        "   012345678901"
+        " 0 #######?????"
+        " 1 #$$.o..+?????"
+        " 2 #..%..#?????"
+        " 3 #.....#?????"
+        " 4 #~~...#?????"
+        " 5 #.AB..#?????"
+        " 6 #.....#?????"
+        " 7 #######?????"
+        "Pole to [x, y]: kolumna i wiersz. Litery to istoty. # ściana, . podłoga, ~ gruz (koszt 2), ? nieznane, o skrzynie (osłona), + zamknięte drzwi, % oliwa, $$ skrzynia."
+    ]
+    assert row_with(text, "`bran`") == "A Bran (`bran`, Wojownik) [2, 5]: PW 28/28, KP 18, gra człowiek"
+    assert row_with(text, "`ilsa`") == "B Ilsa (`ilsa`, Mag) [3, 5]: PW 20/20, KP 15, komórki 2/2, gra człowiek"
+    assert text.contains("Rzeczy:\nSkrzynie: `skrzynie-3-1`\nDrzwi (zamknięte): `drzwi-6-1`\nOliwa: `oliwa-3-2`\nKufer (na zamek): `kufer` [1, 1]\n")
+    assert text.contains("Cel: Przejdźcie za drzwi.\nZegar Mur pęka: 0 z 3.\nŚwiece: 3, iskry: 1.\n")
+}
+
+test "strefy, budżet, ukryte rzeczy i niewidzianych wrogów widzi tylko mistrz gry" {
+    let (g, _) = fresh(cellar(), Setup { seed: 1 })
+    let party = g.describe(.Party)
+    let master = g.describe(.Director)
+    for secret in ["skrytka", "straz", "za-drzwiami", "Budżet", "znicz-9-2"] {
+        assert "$secret ${party.contains(secret)} ${master.contains(secret)}" == "$secret false true"
+    }
+    assert row_with(master, "`straz`") == "a Strażnik (`straz`, Szkielet) [9, 4]: PW 13/13, KP 14, śpi"
+    assert row_with(master, "`skrytka`") == "Dźwignia (ukryte): `skrytka` [5, 6]"
+    assert row_with(master, "Strefy") == "Strefy: `za-drzwiami` od [7, 1], 4×6."
+    assert row_with(master, "Budżet") == "Budżet zagrożenia: 4."
+    assert !master.contains("?????")
+}
+
+/// Bran i Ilsa obok siebie, mag przed nimi już zapowiedział krąg, a za nim płonie oliwa.
+priv fn omen() -> Game {
+    let sc = hall(OPEN, at(4, 4), bran_and_ilsa(), [Spawn { id: "mag", kind: .SkeletonMage, name: "Skryba", at: at(9, 4), stance: .Alert }, Spawn { id: "kosc", kind: .Skeleton, name: "Strażnik", at: at(5, 3), stance: .Alert }])
+    sc.places[0].props = [PropSpec { id: "plama", kind: .Oil, at: at(10, 6) }]
+    let g = duel(sc, "bran")
+    until(mut g, "mag")
+    let _ = act_now(mut g, .Cast { unit: "mag", at: at(4, 4) })
+    until(mut g, "bran")
+    let p = Play { state: g.state.clone() }
+    ignite(g.world, mut p, at(10, 6))
+    g.state = move p.state
+    g
+}
+
+test "zapowiedź i ogień widać na mapie i słowami" {
+    let g = omen()
+    let text = g.describe(.Party)
+    assert text.contains("Walka, runda 1. Teraz: Bran (`bran`), gra człowiek.") || text.contains("Walka, runda 2. Teraz: Bran (`bran`), gra człowiek.")
+    assert row_with(text, " 5 #") == " 5 #..!!!.....#" && row_with(text, " 3 #") == " 3 #..!!b.....#" && row_with(text, " 4 #") == " 4 #..!AB...a.#" && row_with(text, " 6 #") == " 6 #.........^#"
+    assert text.contains("Zapowiedź spadnie na: [3-5, 3] [3-5, 4] [3-5, 5].\nPłonie: [10, 6].\n")
+    assert row_with(text, "`mag`").contains("zapowiada Zimny krąg") && text.contains("Kolejka: ")
+}
+
+test "istot więcej niż liter: po literach idą cyfry, a potem pary, i żadna nie ginie" {
+    let sc = hall(OPEN, at(1, 1), [hero("bran", .Fighter)], [])
+    let (g, _) = fresh(sc, Setup { seed: 1 })
+    for i in 0..40i32 {
+        let u = Unit.spawn(foe("w$i", .Villager, 1 + i % 10, 2 + i / 10, .Watching), .Bot)
+        u.seen = true
+        g.state.units.push(move u)
+    }
+    know_all(mut g)
+    let text = g.describe(.Party)
+    for i in 0..40 { assert "w$i ${text.contains("(`w$i`, Wieśniak)")}" == "w$i true" }
+    // Skrzynie to `o`, więc żadna istota nie ma tej litery.
+    assert text.contains(" 2 #abcdefghij#\n 3 #klmnpqrstu#\n 4 #vwxyz01234#\n 5 #56789@@@@@#")
+    assert text.contains("@1 w35 (`w35`") && text.contains("@5 w39 (`w39`")
+}
+
+/// Ten sam opis dostaje drużyna, gdy na polu [5, 3] jest nieodkryta rzecz, i gdy jest tam ściana.
+test "nieodkryta rzecz, która zajmuje pole, wygląda jak ściana, a po odkryciu jak ona sama" {
+    let map = "############\n#....#.....#\n#....#.....#\n#..........#\n#....#.....#\n#....#.....#\n#....#.....#\n############"
+    for kind in [PropKind.Door, .Chest, .Tomb, .Altar] {
+        let sc = hall(map, at(3, 3), bran_and_ilsa(), [])
+        sc.places[0].props = [PropSpec { id: "sekret", kind, name: "Sekret", at: at(5, 3), hidden: 25 }]
+        let walled = sc.clone()
+        walled.places[0].props = []
+        walled.places[0].map[3] = "#....#.....#"
+        let (g, _) = fresh(sc, Setup { seed: 1 })
+        let (plain, _) = fresh(walled, Setup { seed: 1 })
+        assert g.describe(.Party) == plain.describe(.Party) && g.fog() == plain.fog()
+        for id in ["bran", "ilsa"] { assert g.legal(id) == plain.legal(id) }
+        assert row_with(g.describe(.Party), " 3 #").starts_with(" 3 #..AB#") && !g.describe(.Party).contains("Sekret")
+        assert g.looks(at(5, 3), .Party) == .Wall && g.looks(at(5, 3), .Director) == .Floor && g.looks(at(4, 3), .Party) == .Floor
+        assert g.describe(.Director).contains("`sekret` [5, 3]")
+        let _ = run(mut g, .Direct([.Reveal("sekret")]))
+        let sign = match kind { .Door => "+", .Chest => "$$", .Tomb => "=", _ => "_" }
+        assert row_with(g.describe(.Party), " 3 #").starts_with(" 3 #..AB$sign") && g.describe(.Party).contains("`sekret` [5, 3]")
+        assert g.looks(at(5, 3), .Party) == .Floor
+    }
+}
+
+// --- Rozmowa ----------------------------------------------------------------------
+
+test "rozmowa pokazuje kwestie, numery, stawki, szanse i powody, a komendy ma tylko dla dostępnych" {
+    let sc = stage([])
+    sc.values = [Value { id: "przysiega", name: "przysięga" }]
+    sc.heroes[0].value = "przysiega"
+    sc.heroes[0].name = "Bran"
+    let lie = Choice {
+        text: "Przysięgamy.", stakes: [Stake { hero: "bran", honoured: false, text: "Kłamstwo." }]
+        check: .Some(CheckSpec { skill: .Voice, dc: 12 }), then: Outcome {}, failed: .Some(Outcome {})
+    }
+    let scene = cue("proba", [])
+    scene.nodes = [Node { id: "n", say: [Line { who: "wojt", text: "Kto idzie?" }], choices: [move lie, Choice { text: "Mamy list.", needs: [.Fact { id: "list" }], locked: "Nie macie listu.", then: Outcome {} }] }]
+    sc.scenes = [move scene]
+    let (g, _) = fresh(sc, Setup { seed: 3 })
+    let _ = step_in(mut g)
+    let text = g.describe(.Party)
+    assert text.contains("Trwa rozmowa") && text.contains("Rozmowa: wojt\nwojt: „Kto idzie?”\n")
+    let odds = row_with(text, "0. Przys")
+    // Kierunku decyzji gracz nie zna, więc nie ma go też tutaj.
+    assert odds == "0. Przysięgamy. [próba, słowo: ilsa 60%, z iskrą 84% (Bran pomaga +2); Bran 55%, z iskrą 79%] [waży dla: Bran (przysięga)]"
+    assert row_with(text, "1. ") == "1. Mamy list. (niedostępna: Nie macie listu.)"
+    let offers = offers_in(text)
+    assert offers == [r#"{"type":"choose","choice":0,"hero":"ilsa"}"#]
+    assert_works(mut g, offers[0])
+}
+
+// --- Czynności --------------------------------------------------------------------
+
+test "w walce każda czynność to jeden wiersz z szansą i gotową komendą" {
+    let sc = hall(OPEN, at(3, 3), bran_and_ilsa(), [Spawn { id: "straz", kind: .Skeleton, name: "Strażnik", at: at(6, 3), stance: .Alert }])
+    let g = duel(sc, "bran")
+    let text = g.describe(.Party)
+    assert row_with(text, "długi miecz") == r#"- Strażnik: długi miecz, 60%, z iskrą 84%, średnio 7 obr, ale najpierw dojdź na [5, 2]. {"type":"move","unit":"bran","to":[5,2]}"#
+    assert row_with(text, "- Strażnik: oszczep") == r#"- Strażnik: oszczep, 60%, z iskrą 84%, średnio 6 obr. {"type":"attack","unit":"bran","attack":"javelin","target":"straz"}"#
+    assert text.lines().count({ r => r.starts_with("- Ruch na: ") }) == 1
+    let offers = offers_in(text)
+    assert offers[1] == r#"{"type":"end_turn","unit":"bran"}"# && offers[2].contains("[5,2]") && offers[3].contains("javelin")
+    for json in offers { assert_works(mut g, json) }
+    // Cudza tura nie ma czynności, a wróg, którym gra agent, ma je tylko dla mistrza gry.
+    let _ = act_now(mut g, .EndTurn("bran"))
+    until(mut g, "straz")
+    assert offers_in(g.describe(.Party)).is_empty() && g.describe(.Party).contains("To nie jest tura drużyny.")
+    let foes = offers_in(g.describe(.Director))
+    assert !foes.is_empty()
+    for json in foes { assert_works(mut g, json) }
+}
+
+test "czar w opisie omija swoich, a czego nie zrobi jeden, a zrobi drugi, nie jest niedostępne" {
+    let g = duel(hall(OPEN, at(2, 3), [hero("ilsa", .Wizard), hero("bran", .Fighter)], [foe("kosc", .Skeleton, 9, 3, .Alert)]), "ilsa")
+    g.state.units[1].at = at(8, 3)
+    assert row_with(g.describe(.Party), "- Roztrzaskanie").contains("(obejmie: kosc)")
+    let (calm, _) = fresh(hall(CELLAR, at(2, 5), bran_and_ilsa(), []), Setup { seed: 1 })
+    let text = calm.describe(.Party)
+    // Bran nie ma pochodni, ale Ilsa podpali skrzynie i bez niej.
+    assert text.contains("- Podpal: Skrzynie") && !row_with("$text\nNiedostępne", "Niedostępne").contains("Skrzynie")
+}
+
+test "mistrz gry widzi fakty" {
+    let sc = cellar()
+    sc.scenes = [Scene { id: "s", on: .Start, effects: [.Set { fact: "klucz", value: 2 }, .Set { fact: "zero", value: 0 }] }]
+    let (g, _) = fresh(sc, Setup { seed: 1 })
+    assert row_with(g.describe(.Director), "Fakty") == "Fakty: klucz=2." && !g.describe(.Party).contains("klucz=")
+}
+
+test "Zimny krąg w opisie obejmuje tych, na których naprawdę spadnie" {
+    let sc = hall(OPEN, at(4, 4), [hero("bran", .Fighter), hero("ilsa", .Wizard), hero("mira", .Rogue)], [foe("mag", .SkeletonMage, 9, 4, .Alert)])
+    let g = duel(sc, "bran")
+    g.state.units[2].at = at(7, 3)
+    until(mut g, "mag")
+    let row = row_with(g.describe(.Director), "- Zimny krąg")
+    assert row.contains("(obejmie: bran, ilsa)")
+    let action: Action = std.json.decode(offers_in(row)[0])?
+    let log = act_now(mut g, action)
+    let marked: Vec<Pos> = []
+    for r in log { if r.event is .Threatened { tiles, .. } { marked = tiles.clone() } }
+    assert [u.id.clone() for u in g.state.units if marked.contains(u.at)] == ["bran", "ilsa"]
+}
+
+test "poza walką czynność pokazuje się raz, z bohaterem, któremu pójdzie najlepiej, a agent widzi swoich" {
+    let sc = hall(OPEN, at(3, 3), [hero("bran", .Fighter), hero("mira", .Rogue)], [])
+    sc.places[0].props = [PropSpec { id: "kufer", kind: .Chest, at: at(5, 3), lock: 15, name: "Kufer" }]
+    let (g, _) = fresh(sc, Setup { seed: 1 })
+    let text = g.describe(.Party)
+    assert text.lines().count({ r => r.starts_with("- Otwórz zamek: Kufer") }) == 1
+    assert row_with(text, "- Otwórz zamek: Kufer").contains("\"unit\":\"mira\"") && row_with(text, "- Wyważ: Kufer").contains("\"unit\":\"bran\"")
+    let _ = run(mut g, .Control { who: "bran", by: .Agent })
+    let mine = g.describe(.Party)
+    assert mine.contains("Czynności dla `act`: bran.") && !offers_in(mine).any({ json => json.contains("mira") })
+}
+
+/// Bran, Ilsa i Mira z podanymi talentami naprzeciw kapitana; tura należy do `first`.
+priv fn trained(first: str, talents: Vec<Talent>) -> Game {
+    let party = bran_and_ilsa()
+    party.push(HeroSpec { id: "mira", kind: .Rogue, name: "Mira" })
+    let sc = hall(OPEN, at(4, 3), move party, [Spawn { id: "wit", kind: .SkeletonCaptain, name: "Kapitan", at: at(6, 4), stance: .Alert }])
+    let g = duel(sc, first)
+    teach(mut g, first, talents)
+    g
+}
+
+test "czynności z talentów stoją w opisie z rachunkiem, polami i komendą" {
+    let bran = trained("bran", [.Command])
+    bran.state.level = 2
+    let text = bran.describe(.Party)
+    assert row_with(text, "A Bran").contains("talenty: Rozkaz, gra")
+    let order = row_with(text, "- Rozkaz: Ilsa")
+    assert order.contains("%") && order.contains("Cel: Kapitan.") && order.ends_with(r#"{"type":"trick","unit":"bran","talent":"command","target":"ilsa"}"#)
+    assert_works(mut bran, offers_in(order)[0])
+    let ilsa = trained("ilsa", [.BoneReader])
+    let reading = row_with(ilsa.describe(.Party), "- Czytanie kości: Kapitan")
+    assert reading.contains("z iskrą") && reading.ends_with(r#"{"type":"trick","unit":"ilsa","talent":"bone_reader","target":"wit"}"#)
+    assert_works(mut ilsa, offers_in(reading)[0])
+    let mira = trained("mira", [.Tripwire])
+    let wire = row_with(mira.describe(.Party), "- Linka")
+    assert wire == "- Linka na [2, 3]; inne pola: [2-4, 2] [2, 3] [2-4, 4]. {\"type\":\"trick\",\"unit\":\"mira\",\"talent\":\"tripwire\",\"at\":[2,3]}"
+    assert_works(mut mira, offers_in(wire)[0])
+}
+
+test "linkę widzi drużyna i mistrz gry, a wróg, którym gra agent, nie" {
+    let g = trained("mira", [.Tripwire])
+    let _ = run(mut g, .Control { who: "enemies", by: .Player })
+    let _ = act_now(mut g, .Trick { unit: "mira", talent: .Tripwire, at: .Some(at(3, 4)) })
+    let party = g.describe(.Party)
+    assert row_with(party, " 4 #").starts_with(" 4 #../") && party.contains("/ linka") && party.contains("Linka: [3, 4]. Pierwszy wróg")
+    assert g.describe(.Director).contains("Linka: [3, 4].")
+    let _ = run(mut g, .Control { who: "enemies", by: .Agent })
+    assert !g.describe(.Director).contains("inka") && row_with(g.describe(.Director), " 4 #").starts_with(" 4 #...") && g.describe(.Party).contains("Linka: [3, 4].")
+}
+
+test "rozpoznany wróg ma w opisie zamiar, a cios z cienia swoją szansę na krytyk" {
+    let g = trained("bran", [])
+    assert !row_with(g.describe(.Party), "`wit`").contains("zamiar") && !g.describe(.Party).contains("krytyk")
+    g.state.units[3].read = true
+    // Premia działa bez względu na to, kto gra wrogami, a zamiar zna tylko bot.
+    let row = row_with(g.describe(.Party), "`wit`")
+    assert row.contains("rozpoznany (+2)") && !row.contains("zamiar")
+    let _ = run(mut g, .Control { who: "enemies", by: .Bot })
+    assert row_with(g.describe(.Party), "`wit`").contains("rozpoznany (+2), zamiar: ")
+    let sleepy = hall(OPEN, at(4, 3), [HeroSpec { id: "mira", kind: .Rogue, name: "Mira" }], [foe("kosc", .Skeleton, 6, 3, .Asleep)])
+    let (h, _) = fresh(sleepy, Setup { seed: 1 })
+    h.state.units[0].talents = [.Ambush]
+    let blow = row_with(h.describe(.Party), "- kosc: sztylet")
+    assert blow.contains("80%, z iskrą 96%, krytyk 80% (z iskrą 96%)")
+}
+
+test "w kaplicy każdy bohater ma wiersz na talent, a po nauce druga możliwość zostaje" {
+    let sc = hall(OPEN, at(4, 3), bran_and_ilsa(), [])
+    sc.places[0].safe = true
+    let (g, _) = fresh(sc, Setup { seed: 1 })
+    assert !g.describe(.Party).contains("- Talent")
+    g.state.level = 1
+    let text = g.describe(.Party)
+    assert row_with(text, "- Talent Bran: Zasłona") == r#"- Talent Bran: Zasłona. Reakcją przyjmujesz na siebie cios wymierzony w towarzysza, który stoi obok. {"type":"learn","hero":"bran","talent":"guard"}"#
+    assert text.lines().count({ r => r.starts_with("- Talent ") }) == 4
+    for json in offers_in(text) { assert_works(mut g, json) }
+    let _ = act_now(mut g, .Learn { hero: "bran", talent: .Guard })
+    let after = g.describe(.Party)
+    assert !after.contains("- Talent Bran: Zasłona") && after.contains("- Talent Bran: Szarża") && after.contains("Niedostępne (Już wybrany): Bran: Zasłona.")
+}
+
+test "wiersze talentów stoją w dzienniku w kolejności, a kroki przed nimi" {
+    let bran = trained("bran", [.Command])
+    let rows = summarize(act_now(mut bran, .Trick { unit: "bran", talent: .Command, target: "ilsa" }))
+    assert rows[0] == "Bran rozkazuje: Ilsa." && rows[1].starts_with("Ilsa → Kapitan (")
+    // Kapitan przechodzi dwa pola i staje na lince, zanim dojdzie tam, dokąd szedł.
+    let mira = trained("mira", [.Tripwire])
+    mira.state.units[3].at = at(8, 5)
+    mira.state.units[2].at = at(5, 5)
+    assert summarize(act_now(mut mira, .Trick { unit: "mira", talent: .Tripwire, at: .Some(at(6, 5)) })) == ["Mira rozciąga linkę."]
+    until(mut mira, "wit")
+    let walk = summarize(act_now(mut mira, .Move { unit: "wit", to: at(6, 6) }))
+    assert walk == ["Kapitan idzie na [6, 6]."]
+    let g = trained("mira", [.Tripwire])
+    g.state.units[3].at = at(9, 1)
+    g.state.units[2].at = at(6, 1)
+    let _ = act_now(mut g, .Trick { unit: "mira", talent: .Tripwire, at: .Some(at(7, 1)) })
+    until(mut g, "wit")
+    assert summarize(act_now(mut g, .Move { unit: "wit", to: at(7, 1) })) == ["Kapitan idzie na [7, 1].", "Kapitan wpada na linkę."]
+}
+
+/// Obie perspektywy na losowych rozgrywkach: komendy działają, a tekst się mieści.
+priv fn assert_all_work(mut g: Game) {
+    for eyes in [Perspective.Party, .Director] {
+        let text = g.describe(eyes)
+        assert text.len() <= 20_000
+        for json in offers_in(text) { assert_works(mut g, json) }
+        let v = g.view(.Party)
+        // Wrogami gra tu agent, więc mistrz gry nie dostaje czynności bohaterów, a drużyna czynności wrogów.
+        let foes = v.mode == .Battle && !v.units.any({ u => u.id == v.current && u.side == .Party })
+        assert v.mode is .Over | .Talk || offers_in(text).is_empty() == (foes == (eyes == .Party))
+        assert v.mode != .Talk || !offers_in(text).is_empty()
+    }
+}
+
+test "każda komenda z opisu się udaje, także w losowych opowieściach" (seed: u64) {
+    for sc in [wild_tale(seed.to_u32()), crypt(Rng.new(seed.to_u32()), seed % 2 == 0)] {
+        let dice = Rng.new(seed.to_u32())
+        let (g, _) = fresh(sc, Setup { seed: seed.to_u32() })
+        let _ = run(mut g, .Control { who: "enemies", by: .Agent })
+        for _ in 0..25 {
+            assert_all_work(mut g)
+            if g.view(.Party).mode == .Over { break }
+            let v = g.view(.Director)
+            let next = if v.mode == .Battle && !v.units.any({ u => u.id == v.current && u.side == .Party }) { foe_action(g.world, g.state, g.state.current() ?? 0) } else { wild_step(g, mut dice) }
+            let _ = act_now(mut g, next)
+        }
+    }
+}
+
+/// Największe miejsce, jakie przepuszcza kontrola: 32 na 32, pełno rzeczy, wrogów, celów i długich nazw.
+priv fn packed(sixty: str) -> Scenario {
+    let row = std.text.repeat(".", 32)
+    let sc = hall(std.text.join([row.clone() for _ in 0..32], "\n"), at(16, 16), [hero("bran", .Fighter), hero("ilsa", .Wizard), hero("mira", .Rogue), hero("tarn", .Fighter)], [])
+    for i in 0..16i32 { sc.places[0].units.push(Spawn { id: "w$i-$sixty"[0..60].clone(), kind: .SkeletonArcher, name: sixty.clone(), at: at(8 + i, 12), stance: .Alert }) }
+    for i in 0..60i32 { sc.places[0].props.push(PropSpec { id: "r$i-$sixty"[0..60].clone(), kind: if i % 2 == 0 { .Chest } else { .Barrel }, name: "$i $sixty"[0..60].clone(), at: at(i % 30, 20 + i / 30), lock: 12 }) }
+    for i in 0..30 { sc.goals.push(Goal { id: "g$i", text: "$sixty$sixty", done: [.Fact { id: "x" }] }) }
+    sc
+}
+
+test "opis mieści się w 20 000 bajtów i ma czynności nawet w scenariuszu, którego nikt nie sprawdził" {
+    let huge = std.text.repeat("🔥", 6000)
+    for field in 0..5 {
+        let sc = packed("dlugie-imie-ktore-nie-chce-sie-skonczyc-i-ciagnie-sie-dalej-xx")
+        match field {
+            0 => sc.title = huge.clone()
+            1 => sc.places[0].name = huge.clone()
+            2 => sc.places[0].units[0].name = huge.clone()
+            3 => sc.goals[0].text = huge.clone()
+            _ => sc.scenes = [Scene { id: "s", on: .Start, nodes: [Node { id: "n", say: [Line { who: huge.clone(), text: "Hej." }], choices: [Choice { text: huge.clone(), then: Outcome {} }] }] }]
+        }
+        let (g, _) = fresh(sc, Setup { seed: 1 })
+        know_all(mut g)
+        for eyes in [Perspective.Party, .Director] {
+            let text = g.describe(eyes)
+            assert "$field ${text.len() <= 20_000}" == "$field true"
+        }
+        assert "$field ${g.view(.Party).current.is_empty() || !g.describe(.Party).contains("- ") || !offers_in(g.describe(.Party)).is_empty()}" == "$field true"
+        if field == 4 { assert offers_in(g.describe(.Party)) == [r#"{"type":"choose","choice":0}"#] }
+    }
+}
+
+test "typowa walka mieści się w 6000 znaków, a największa w 20 000 i mówi, co pominięto" {
+    let (small, _) = fresh(crypt(Rng.new(5), true), Setup { seed: 5 })
+    assert small.view(.Party).mode == .Battle && someone(small, "ilsa").id == small.view(.Party).current
+    assert small.describe(.Party).len() < 6000 && small.describe(.Director).len() < 6000
+    let big = duel(packed("dlugie-imie-ktore-nie-chce-sie-skonczyc-i-ciagnie-sie-dalej-xx"), "bran")
+    know_all(mut big)
+    let _ = run(mut big, .Control { who: "enemies", by: .Player })
+    for eyes in [Perspective.Party, .Director] {
+        let text = big.describe(eyes)
+        assert text.len() > 12_000 && text.len() <= 20_000 && text.contains("(Pominięte wiersze: ")
+        // Czynności stoją na końcu, a i tak nie wypadają.
+        assert offers_in(text).len() > 10 && text.contains("\"end_turn\"")
+    }
+}
+
+test "z Kształtem czaru Roztrzaskanie zostaje w opisie, choć przy wrogu stoją towarzysze" {
+    for shaped in [false, true] {
+        let g = duel(hall(OPEN, at(6, 1), [hero("ilsa", .Wizard), hero("bran", .Fighter), hero("mira", .Rogue)], [foe("kosc", .Skeleton, 10, 1, .Alert)]), "ilsa")
+        g.state.units[1].at = at(9, 1)
+        g.state.units[2].at = at(10, 2)
+        if shaped { teach(mut g, "ilsa", [.Sculpt]) }
+        let text = g.describe(.Party)
+        assert "$shaped ${text.contains("- Roztrzaskanie")}" == "$shaped $shaped"
+        if shaped {
+            let row = row_with(text, "- Roztrzaskanie")
+            assert row.contains("(obejmie: kosc)")
+            assert_works(mut g, offers_in(row)[0])
+        }
+    }
+}
+
+test "przy równych szansach opis wybiera tego, kto nie musi podchodzić" {
+    let sc = hall(OPEN, at(2, 3), bran_and_ilsa(), [])
+    sc.places[0].props = [PropSpec { id: "z1", kind: .Brazier, at: at(9, 3) }]
+    let (g, _) = fresh(sc, Setup { seed: 1 })
+    let _ = act_now(mut g, .Torch { unit: "bran", lit: true })
+    assert row_with(g.describe(.Party), "- Zapal").contains("najpierw dojdź")
+    teach(mut g, "ilsa", [.Snuffer])
+    let row = row_with(g.describe(.Party), "- Zapal")
+    assert !row.contains("najpierw dojdź") && offers_in(row) == [r#"{"type":"use","unit":"ilsa","thing":"z1","verb":"light"}"#]
+    assert_works(mut g, offers_in(row)[0])
+}
+
+test "część opisu nigdy nie przekracza swojego miejsca, także na styku z wierszem o pominiętych" {
+    let rows = ["wiersz numer $i" for i in 0..12]
+    let whole = "Tytuł:\n${std.text.join(rows, "\n")}\n"
+    let shown: i32 = 0
+    for room in 0..260u64 {
+        let page = Page { most: room }
+        add_part(mut page, "Tytuł:", rows, 1000)
+        assert "$room ${page.text.len() <= room}" == "$room true"
+        // Albo wszystko, albo wiadomo, ile zabrakło, albo nie ma nawet nagłówka.
+        assert "$room ${page.text.is_empty() || page.text == whole || page.text.contains("(Pominięte wiersze: ")}" == "$room true"
+        if page.text.contains("wiersz numer 0") { shown += 1 }
+    }
+    assert shown > 100
+}

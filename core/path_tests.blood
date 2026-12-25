@@ -81,3 +81,11 @@ test "droga liczy okazyjne ataki także przy tłumie większym niż 64" {
     let end = g.legal("bran").moves.find { m => m.to == at(5, 1) }
     assert end is .Some(m) && m.provokes == 3
 }
+
+test "rogu, którego drużyna nie zna, droga nie ścina, więc lista pól nie zdradza muru we mgle" {
+    let (g, _) = fresh(hall(OPEN, at(3, 3), [hero("bran", .Fighter)], []), Setup { seed: 1 })
+    know_all(mut g)
+    assert cost(g, "bran", at(4, 4)) == 1
+    g.state.boards[0].explored[g.world.grids[0].index(at(4, 3))] = false
+    assert cost(g, "bran", at(4, 4)) == 2
+}

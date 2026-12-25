@@ -10,12 +10,31 @@ const STEP_COST: i32 = 5
 /// Strzelec: za każde pole od najbliższego przeciwnika, do sześciu.
 const DISTANCE_BONUS: i32 = 60
 const FLANK_BONUS: i32 = 200
-/// Na poziomie „Próba”: ile razy więcej znaczy osaczenie i ile daje każdy procent ran celu.
+/// Na poziomie „Próba”: ile razy więcej znaczy osaczenie.
 const TRIAL_FLANK: i32 = 4
-const TRIAL_FOCUS: i32 = 30
+/// Ile daje każdy procent ran celu temu, kto skupia ciosy.
+const FOCUS: i32 = 30
 
 @derive(Copy)
 priv struct Plan { score: i32, from: Pos, attack: AttackId, target: u64 }
+
+/// Jak strona wybiera ciosy: ile jest warte osaczenie, ile procent ran celu i czy popełnia błędy.
+@derive(Copy)
+priv struct Style {
+    flank: i32 = FLANK_BONUS
+    focus: i32 = 0
+    sloppy: bool = false
+    /// Najdroższe pole, z którego jeszcze warto uderzyć.
+    within: i32 = ANY_DISTANCE
+}
+
+priv fn foe_style(challenge: Challenge) -> Style {
+    match challenge {
+        .Story => Style { sloppy: true }
+        .Journey => Style {}
+        .Trial => Style { flank: FLANK_BONUS * TRIAL_FLANK, focus: FOCUS }
+    }
+}
 
 /// Następna czynność wroga, którego trwa tura.
 pub fn foe_action(w: World, s: State, unit: u64) -> Action {
@@ -25,7 +44,7 @@ pub fn foe_action(w: World, s: State, unit: u64) -> Action {
     let prey = targets(w, s, unit)
     if me.action {
         if best_circle(w, s, unit, prey) is .Some(at) { return .Cast { unit: me.id.clone(), at } }
-        if best_attack(w, s, unit, ways, prey) is .Some(plan) {
+        if best_attack(w, s, unit, ways, prey, [], foe_style(s.challenge)) is .Some(plan) {
             if plan.from != me.at { return .Move { unit: me.id.clone(), to: plan.from } }
             return .Attack { unit: me.id.clone(), attack: plan.attack.key(), target: s.units[plan.target].id.clone() }
         }
@@ -43,7 +62,7 @@ pub fn foe_action(w: World, s: State, unit: u64) -> Action {
         if ways.stops(i) { return .Move { unit: me.id.clone(), to: g.pos(i) } }
     }
     // Droga jest, tylko na następne pole brakuje ruchu, np. przed gruzem.
-    if me.action && !way.is_empty() && far.cost[way[way.len() - 1]] > me.movement { return .Dash(me.id.clone()) }
+    if me.action && !me.rooted && !way.is_empty() && far.cost[way[way.len() - 1]] > me.movement { return .Dash(me.id.clone()) }
     .EndTurn(me.id.clone())
 }
 
@@ -70,22 +89,23 @@ priv fn best_circle(w: World, s: State, unit: u64, prey: Vec<u64>) -> Option<Pos
     best
 }
 
-/// Najlepszy cios z pól, do których istota dojdzie w tej turze. Na poziomie „Opowieść” drugi najlepszy.
-priv fn best_attack(w: World, s: State, unit: u64, ways: Reach, prey: Vec<u64>) -> Option<Plan> {
+/// Najlepszy cios z pól, do których istota dojdzie w tej turze; niedbały wybiera drugi najlepszy. Pole
+/// z listy `marked`, na które zaraz spadnie cios, jest tak złe, jak płonące.
+priv fn best_attack(w: World, s: State, unit: u64, ways: Reach, prey: Vec<u64>, marked: Vec<Pos>, style: Style) -> Option<Plan> {
     let g = w.grids[s.place]
     let me = s.units[unit]
     let stats = me.kind.stats()
-    let shut = s.shut_doors()
+    let shut = s.barriers()
     let aware = known(w, s, me.side)
     let burning = s.boards[s.place].fire[g.index(me.at)] > 0
     // Najlepsze miejsce dla każdej pary: atak i cel.
     let plans: Vec<Plan> = []
     for i in 0..g.len() {
-        if !ways.stops(i) { continue }
+        if !ways.stops(i) || ways.cost[i] > style.within { continue }
         let from = g.pos(i)
         let nearest: i32 = 6
         for t in prey { nearest = std.num.min(nearest, s.units[t].at.dist(from)) }
-        let cost = ways.cost[i] * STEP_COST + ways.provokes[i] * PROVOKE_COST + if burning && from == me.at { FIRE_COST } else { 0 }
+        let cost = ways.cost[i] * STEP_COST + ways.provokes[i] * PROVOKE_COST + if (burning && from == me.at) || marked.contains(from) { FIRE_COST } else { 0 }
         for attack in stats.attacks {
             for t in prey {
                 let target = s.units[t]
@@ -96,9 +116,8 @@ priv fn best_attack(w: World, s: State, unit: u64, ways: Reach, prey: Vec<u64>) 
                 let worth = if damage >= target.hp { target.hp + KILL_WORTH } else { damage }
                 let score = odds * 5 * worth * 10 - cost
                 if stats.distant { score += nearest * DISTANCE_BONUS }
-                let trial = s.challenge == .Trial
-                if all.has(.Flanked) { score += if trial { FLANK_BONUS * TRIAL_FLANK } else { FLANK_BONUS } }
-                if trial { score += (100 - 100 * target.hp / target.max_hp()) * TRIAL_FOCUS }
+                if all.has(.Flanked) { score += style.flank }
+                score += (100 - 100 * target.hp / target.max_hp()) * style.focus
                 let plan = Plan { score, from, attack: attack.id, target: t }
                 let same = plans.find_index { p => p.attack == plan.attack && p.target == plan.target }
                 match same {
@@ -110,14 +129,14 @@ priv fn best_attack(w: World, s: State, unit: u64, ways: Reach, prey: Vec<u64>) 
     }
     if plans.is_empty() { return .None }
     plans.sort_by { a, b => b.score.cmp(a.score) }
-    .Some(if s.challenge == .Story && plans.len() > 1 { plans[1] } else { plans[0] })
+    .Some(if style.sloppy && plans.len() > 1 { plans[1] } else { plans[0] })
 }
 
 /// Czy istota ma już kogo bić stąd, gdzie stoi: strzelec w zasięgu, reszta obok siebie.
 priv fn engaged(w: World, s: State, unit: u64, prey: Vec<u64>) -> bool {
     let me = s.units[unit]
     let stats = me.kind.stats()
-    let shut = s.shut_doors()
+    let shut = s.barriers()
     prey.any { t => if stats.distant { in_range(w.grids[s.place], shut, me.at, stats.attacks[0], s.units[t].at) } else { s.units[t].at.dist(me.at) == 1 } }
 }
 
@@ -142,8 +161,804 @@ priv fn goal_path(g: Grid, ways: Reach, goals: Vec<Pos>) -> Vec<u64> {
     if best is .Some(i) { ways.path(i) } else { [] }
 }
 
-/// Czynność drużyny w symulacji. Gniazdo: bot, który zwiedza, rozmawia i odpoczywa, dojdzie z symulacją scenariuszy.
-pub fn party_command(_w: World, s: State) -> Command {
-    let unit = match s.current() { .Some(i) => s.units[i].id.clone(), .None => "" }
-    .Act(.EndTurn(move unit))
+// --- Drużyna --------------------------------------------------------------------
+
+/// Z tylu procent szans warto od razu próbować zamka; z mniejszych dopiero wtedy, gdy nie ma nic innego.
+const FAIR_CHANCE: i32 = 35
+/// Tyle razy bot idzie przez poznane, ale nieodwiedzone pola, zanim opuści miejsce.
+const STROLLS: i32 = 2
+
+/// Ile razy bot coś zrobił i przy jakiej wiedzy drużyny nic to nie dało.
+@derive(Copy)
+priv struct Past { times: i32 = 0, dead: u64 = 0 }
+
+/// Co drużyna wie, streszczone do porównań. `news` to postęp razem z poznanymi polami: bez ran, zapasów
+/// i miejsca. `all` mówi o wszystkim oprócz pól, bo sama mgła nie sprawi, że dźwignia zadziała. `poses` mówi, kto gdzie
+/// stoi i ile ma ruchu.
+@derive(Copy, Eq)
+priv struct Lore { all: u64 = 0, news: u64 = 0, poses: u64 = 0 }
+
+/// Czynność, do której bohater właśnie podchodzi.
+priv struct Errand { action: Action, unit: u64, from: Pos, key: u64, rank: i32, cost: i32, row: Option<bool> = .None }
+
+/// Pamięć bota drużyny: czego próbował, którędy szedł i dokąd idzie. Losuje własnym generatorem, więc nie
+/// psuje kolejności rzutów gry.
+pub struct Mind {
+    priv dice: Rng
+    /// Zaczepia śpiących i czuwających, zamiast ich omijać. Zależy od gry, żeby symulacja poznała obie drogi.
+    priv bold: bool
+    priv past: Map<u64, Past> = Map.new()
+    priv last: u64 = 0
+    priv lore: Lore = Lore {}
+    /// Ostatnia czynność niczego nie zmieniła.
+    priv idle: bool = false
+    priv plan: Option<Errand> = .None
+    /// Pola, przez które szła drużyna, osobno dla każdego miejsca.
+    priv walked: Vec<Vec<bool>>
+    priv strolls: Vec<i32>
+    /// Pola, na których prowadzący się zatrzymał, osobno dla każdego miejsca.
+    priv halts: Vec<Vec<Pos>>
+    /// Po spacerze towarzysze staną z prowadzącym w wierszu (`true`) albo w kolumnie.
+    priv row: Option<bool> = .None
+    /// Gdzie szukać w walce kogoś, kto strzela z ciemności.
+    priv hunt: Option<Pos> = .None
+    /// Wiersze i kolumny, w których drużyna już tak stała od ostatniej nowiny.
+    priv rows: Set<u64> = Set.new()
+    /// Miejsca odwiedzone od ostatniej nowiny.
+    priv toured: Vec<bool>
 }
+
+pub fn Mind.new(w: World, seed: u32) -> Mind {
+    let dice = Rng.new(seed ^ 0x5bd1_e995)
+    let bold = dice.die(4) > 1
+    Mind {
+        dice, bold, walked: [Vec.filled(g.len(), false) for g in w.grids], strolls: [0 for _ in w.grids], halts: [[] for _ in w.grids], toured: [false for _ in w.grids]
+    }
+}
+
+priv fn Mind.pick(mut m: Mind, n: u64) -> u64 { (m.dice.die(n.to_i32()) - 1).to_u64() }
+
+priv fn Mind.tried(m: Mind, key: u64) -> Past { m.past.lookup(key) ?? Past {} }
+
+/// Czy czynność przy tej samej wiedzy już raz nic nie dała.
+priv fn Mind.futile(m: Mind, key: u64) -> bool { m.tried(key).dead == m.lore.all }
+
+@overflow(wrap)
+priv fn blend(h: u64, n: u64) -> u64 {
+    let x = (h ^ n) * 0x9e37_79b9_7f4a_7c15
+    x ^ (x >> 29)
+}
+
+priv fn blend_text(h: u64, text: str) -> u64 {
+    let out = blend(h, text.len())
+    for i in 0..text.len() { out = blend(out, text.byte(i).to_u64()) }
+    out
+}
+
+priv fn blend_flag(h: u64, on: bool) -> u64 { blend(h, if on { 1 } else { 2 }) }
+
+/// Streszcza to, co drużyna wie. Niczego niewidzianego tu nie ma, inaczej bot by to wyczuł.
+priv fn lore_of(w: World, s: State) -> Lore {
+    let news = blend(s.level.to_u64(), s.memories.len())
+    let fog: u64 = 0
+    for q in s.quests { news = blend_flag(news, q.done) }
+    for c in s.clocks { news = blend(news, c.to_u64()) }
+    for i in 0..s.boards.len() {
+        if !s.boards[i].visited { continue }
+        let board = s.boards[i]
+        news = blend(news, i)
+        fog = blend(fog, board.explored.count { known => known })
+        for t in board.things {
+            if t.gone || t.hidden > 0 || !board.explored[w.grids[i].index(t.at)] { continue }
+            news = blend(news, w.grids[i].index(t.at) * 8 + (if t.open { 4 } else { 0 }) + (if t.lit { 2 } else { 0 }) + if t.lock > 0 { 1 } else { 0 })
+        }
+    }
+    let poses: u64 = 1
+    let all: u64 = blend(s.place, s.candles.to_u64() * 8 + s.sparks.to_u64())
+    for i in 0..s.units.len() {
+        let u = s.units[i]
+        if u.side == .Party { news = blend_flag(news, u.along()) }
+        if !(u.side == .Party || u.seen) { continue }
+        all = blend(all, u.hp.to_u64() * 64 + u.wounds.to_u64() * 8 + u.slots.to_u64())
+        all = blend_text(all, "${u.stance}")
+        all = blend_flag(all, u.torch)
+        // Imię, a nie numer: ten zależy też od istot, których drużyna nie widzi.
+        poses = blend_text(poses, u.id)
+        if u.present { poses = blend(poses, w.grids[s.place].index(u.at)) }
+        poses = blend_flag(blend(poses, u.movement.to_u64()), u.action)
+    }
+    if s.talk is .Some(t) { all = blend(blend(all, t.scene * 1000 + t.node + 1), t.said.len()) }
+    all = blend(all, match s.battle { .Some(b) => b.round.to_u64() + 1, .None => 0 })
+    Lore { all: blend(all, news), news: blend(news, fog), poses }
+}
+
+/// Zapamiętuje, co dała poprzednia czynność.
+priv fn Mind.reflect(mut m: Mind, w: World, s: State) {
+    let now = lore_of(w, s)
+    m.idle = m.last != 0 && now == m.lore
+    if m.idle {
+        let past = m.tried(m.last)
+        past.dead = now.all
+        m.past.insert(m.last, past)
+    }
+    if now.news != m.lore.news {
+        m.toured = [false for _ in m.toured]
+        m.rows = Set.new()
+    }
+    m.toured[s.place] = true
+    for i in 0..w.scenario.heroes.len() {
+        if s.units[i].present { m.walked[s.place][w.grids[s.place].index(s.units[i].at)] = true }
+    }
+    m.lore = now
+}
+
+/// Zapisuje, że bot właśnie to robi.
+priv fn Mind.note(mut m: Mind, key: u64) {
+    let past = m.tried(key)
+    past.times += 1
+    m.past.insert(key, past)
+    m.last = key
+}
+
+/// Zapamiętuje drogę prowadzącego na pole `to`.
+priv fn Mind.tread(mut m: Mind, place: u64, ways: Reach, to: u64) {
+    if ways.stops(to) { for i in ways.path(to) { m.walked[place][i] = true } }
+}
+
+/// Czynność drużyny w symulacji. Bot wie tylko to, co pokazuje perspektywa drużyny: widziane istoty, poznane
+/// pola i rzeczy oraz czynności z `Legal`.
+pub fn party_command(w: World, s: State, mut mind: Mind) -> Command {
+    mind.reflect(w, s)
+    if s.talk is .Some(t) { return .Act(reply(w, s, t, mut mind)) }
+    if s.current() is .Some(unit) {
+        mind.plan = .None
+        // Czynność, która nic nie dała, kończy turę, więc walka nie stanie w miejscu.
+        let action = if mind.idle { Action.EndTurn(s.units[unit].id.clone()) } else { battle_turn(w, s, unit, mut mind) }
+        mind.note(blend(s.place, 7))
+        return .Act(move action)
+    }
+    .Act(roam(w, s, mut mind))
+}
+
+/// Losuje odpowiedź. Próby kuszą bardziej, a to, co już było, mniej, więc rozmowa kiedyś się kończy.
+priv fn reply(w: World, s: State, talk: Talk, mut mind: Mind) -> Action {
+    let open = [c.clone() for c in answers(w, s) if c.locked.is_empty()]
+    let keys = [blend(blend(talk.scene * 1000 + talk.node, 3), c.index.to_u64()) for c in open]
+    let weights: Vec<i32> = []
+    for i in 0..open.len() {
+        let base: i32 = if open[i].previews.is_empty() { 12 } else { 24 }
+        weights.push(if mind.futile(keys[i]) { 0 } else { std.num.max(base / (1 + mind.tried(keys[i]).times), 1) })
+    }
+    let k = draw(mut mind, weights)
+    mind.note(keys[k])
+    let c = open[k]
+    if c.previews.is_empty() { return .Choose { choice: c.index } }
+    let sheet = c.previews[if mind.dice.die(3) == 1 { mind.pick(c.previews.len()) } else { 0 }]
+    .Choose { choice: c.index, hero: sheet.who.clone(), spark: s.sparks > 0 && sheet.chance < 80 && (s.sparks > 2 || mind.dice.die(2) == 1) }
+}
+
+/// Numer wylosowany z podanymi wagami. Gdy wszystkie są zerowe, każdy ma równe szanse.
+priv fn draw(mut mind: Mind, weights: Vec<i32>) -> u64 {
+    let sum: i32 = 0
+    for n in weights { sum += n }
+    if sum == 0 { return mind.pick(weights.len()) }
+    let roll = mind.dice.die(sum)
+    for i in 0..weights.len() {
+        roll -= weights[i]
+        if roll <= 0 { return i }
+    }
+    0
+}
+
+// --- Drużyna w walce --------------------------------------------------------------
+
+/// Pola wszystkich zapowiedzi. Widać je zawsze, choćby sprawca stał w ciemności.
+priv fn omens(s: State) -> Vec<Pos> {
+    let out: Vec<Pos> = []
+    for u in s.units {
+        if !u.fighting() { continue }
+        if u.threat is .Some(t) { for at in t.tiles { out.push(at) } }
+    }
+    out
+}
+
+priv fn battle_turn(w: World, s: State, unit: u64, mut mind: Mind) -> Action {
+    let me = s.units[unit]
+    let g = w.grids[s.place]
+    let board = s.boards[s.place]
+    let ways = reach(w, s, unit, me.movement)
+    let prey = targets(w, s, unit)
+    let marked = omens(s)
+    let home = g.index(me.at)
+    if !board.lit[home] && !me.torch { return .Torch { unit: me.id.clone(), lit: true } }
+    if losing(w, s, prey) && escape(w, s, unit, ways) is .Some(step) { return step }
+    if me.action {
+        if aid(w, s, unit, ways) is .Some(step) { return step }
+        if best_burst(w, s, unit, prey) is .Some(at) { return .Cast { unit: me.id.clone(), at } }
+        let plan = best_attack(w, s, unit, ways, prey, marked, Style { focus: FOCUS })
+        if knack(w, s, unit, prey, plan, mut mind) is .Some(step) { return step }
+        if plan is .Some(plan) {
+            if plan.from != me.at { return .Move { unit: me.id.clone(), to: plan.from } }
+            let odds = attack_odds(w, s, Aim { unit, from: me.at, target: plan.target, attack: attack_of(me, plan.attack) }).chance(false)
+            return .Attack { unit: me.id.clone(), attack: plan.attack.key(), target: s.units[plan.target].id.clone(), spark: s.sparks > 1 && odds < 80 }
+        }
+    }
+    if board.fire[home] > 0 || marked.contains(me.at) {
+        let safe = goal_path(g, ways, [g.pos(i) for i in 0..g.len() if ways.stops(i) && !marked.contains(g.pos(i)) && g.pos(i) != me.at])
+        if !safe.is_empty() { return .Move { unit: me.id.clone(), to: g.pos(safe[safe.len() - 1]) } }
+    }
+    if !me.action && me.knows(.Vanish) && slip_away(w, s, unit, ways, prey, marked) is .Some(to) { return .Move { unit: me.id.clone(), to } }
+    if engaged(w, s, unit, prey) { return .EndTurn(me.id.clone()) }
+    let far = reach(w, s, unit, ANY_DISTANCE)
+    let way = goal_path(g, far, if prey.is_empty() { search(w, s, unit, far, mut mind) } else { goals(s, unit, prey) })
+    for k in 0..way.len() {
+        let i = way[way.len() - 1 - k]
+        if ways.stops(i) && !marked.contains(g.pos(i)) { return .Move { unit: me.id.clone(), to: g.pos(i) } }
+    }
+    if me.action && !me.rooted && !way.is_empty() && far.cost[way[way.len() - 1]] > me.movement { return .Dash(me.id.clone()) }
+    // Do wroga nie ma drogi: może za drzwiami.
+    if way.is_empty() {
+        for d in verbs(w, s, unit) {
+            if !d.reason.is_empty() || !(d.action is .Use { verb, .. } && verb == .Open) { continue }
+            return if d.from == me.at { d.action.clone() } else { .Move { unit: me.id.clone(), to: d.from } }
+        }
+    }
+    .EndTurn(me.id.clone())
+}
+
+/// Od tylu PW wróg wytrzyma parę tur, więc rozpoznanie się zwróci.
+const TOUGH: i32 = 16
+/// Poniżej tylu procent szans strzał jest gorszy od linki na drodze wroga.
+const POOR_CHANCE: i32 = 50
+const READING_KEY: u64 = 43
+
+/// Czynność z talentu, jeśli jest teraz lepsza od ciosu `plan`.
+priv fn knack(w: World, s: State, unit: u64, prey: Vec<u64>, plan: Option<Plan>, mut mind: Mind) -> Option<Action> {
+    let me = s.units[unit]
+    if me.knows(.Snuffer) && flicker(w, s, unit, prey) is .Some(step) { return .Some(step) }
+    if me.knows(.BoneReader) && s.units.count({ u => u.side == .Party && u.up() }) > 1 {
+        let best: Option<u64> = .None
+        for t in prey {
+            let foe = s.units[t]
+            // Jedna porażka to jeszcze nie powód, żeby rezygnować, ale dwie tury na to samo wystarczą.
+            if foe.hp < TOUGH || (best is .Some(old) && foe.hp <= s.units[old].hp) || !unreadable(w, s, unit, t).is_empty() || mind.tried(blend_text(READING_KEY, foe.id)).times >= 2 { continue }
+            best = .Some(t)
+        }
+        if best is .Some(t) {
+            mind.note(blend_text(READING_KEY, s.units[t].id))
+            return .Some(.Trick { unit: me.id.clone(), talent: .BoneReader, target: s.units[t].id.clone(), spark: s.sparks > 1 && reading_odds(w, s, unit, t).chance(false) < 80 })
+        }
+    }
+    if me.knows(.Command) {
+        let best: Option<u64> = .None
+        let top = match plan { .Some(own) => own.score, .None => 0 }
+        for i in 0..w.scenario.heroes.len() {
+            if i == unit || !s.units[i].up() || !unable(w, s, i).is_empty() { continue }
+            let .Some(blow) = best_blow(w, s, i) else { continue }
+            let worth = blow_worth(w, s, i, blow.0, blow.1)
+            if worth > top { top = worth; best = .Some(i) }
+        }
+        if best is .Some(i) { return .Some(.Trick { unit: me.id.clone(), talent: .Command, target: s.units[i].id.clone() }) }
+    }
+    if me.knows(.Tripwire) && s.boards[s.place].wires.is_empty() {
+        let poor = match plan {
+            .Some(own) => attack_of(me, own.attack).ranged && attack_odds(w, s, Aim { unit, from: own.from, target: own.target, attack: attack_of(me, own.attack) }).chance(false) < POOR_CHANCE
+            .None => true
+        }
+        if (poor || prey.any({ t => brute_coming(s, t) })) && tripping_spot(w, s, unit, prey) is .Some(at) { return .Some(.Trick { unit: me.id.clone(), talent: .Tripwire, at: .Some(at) }) }
+    }
+    .None
+}
+
+/// Ile wart jest cios z pola, na którym istota stoi, w tych samych punktach co w `best_attack`.
+priv fn blow_worth(w: World, s: State, unit: u64, target: u64, attack: Attack) -> i32 {
+    let aim = Aim { unit, from: s.units[unit].at, target, attack }
+    let foe = s.units[target]
+    let damage = expected_damage(s.units[unit], foe, attack, edges(w, s, s.barriers(), known(w, s, .Party), aim))
+    let worth = if damage >= foe.hp { foe.hp + KILL_WORTH } else { damage }
+    attack_odds(w, s, aim).chance(false) * worth * 10 + (100 - 100 * foe.hp / foe.max_hp()) * FOCUS
+}
+
+/// Czy silny wróg, który umie tylko bić wręcz, dopiero do kogoś idzie: linka zabierze mu wtedy całą turę.
+priv fn brute_coming(s: State, foe: u64) -> bool {
+    let u = s.units[foe]
+    u.hp >= TOUGH && !u.kind.stats().attacks.any({ a => a.ranged }) && !s.units.any({ h => h.side == .Party && h.up() && h.at.dist(u.at) <= 1 })
+}
+
+/// Sąsiednie pole, przez które podejdzie najbliższy wróg walczący wręcz. Ku niemu prowadzi ta sama droga.
+priv fn tripping_spot(w: World, s: State, unit: u64, prey: Vec<u64>) -> Option<Pos> {
+    let me = s.units[unit]
+    let near: Option<u64> = .None
+    for t in prey {
+        if s.units[t].kind.stats().distant || (near is .Some(old) && s.units[old].at.dist(me.at) <= s.units[t].at.dist(me.at)) { continue }
+        near = .Some(t)
+    }
+    let .Some(foe) = near else { return .None }
+    let g = w.grids[s.place]
+    let way = goal_path(g, reach(w, s, unit, ANY_DISTANCE), [s.units[foe].at.step(by) for by in AROUND])
+    // Wróg obok już nie musi podchodzić.
+    if way.is_empty() || s.units[foe].at.dist(me.at) <= 1 { return .None }
+    let at = g.pos(way[0])
+    if snares(w, s, unit).contains(at) { .Some(at) } else { .None }
+}
+
+/// Zimny płomień z miejsca: gasi ogień pod kimś z drużyny, podpala rzecz pod wrogiem i zapala znicz, przy którym
+/// stoi wróg ukryty w ciemności.
+priv fn flicker(w: World, s: State, unit: u64, prey: Vec<u64>) -> Option<Action> {
+    let me = s.units[unit]
+    let board = s.boards[s.place]
+    let g = w.grids[s.place]
+    for d in verbs(w, s, unit) {
+        let .Use { thing, verb, .. } = d.action else { continue }
+        if !d.reason.is_empty() || d.from != me.at || !(verb is .Light | .Snuff) { continue }
+        let t = board.things[board.things.find_index({ x => x.id == thing }) ?? continue]
+        let ours: i32 = 99
+        for u in s.units { if u.side == .Party && u.present { ours = std.num.min(ours, u.at.dist(t.at)) } }
+        let useful = if verb == .Snuff { board.fire[g.index(t.at)] > 0 && ours == 0 }
+            else if t.kind == .Brazier { prey.any { i => !board.lit[g.index(s.units[i].at)] && s.units[i].at.dist(t.at) <= BRAZIER_LIGHT && sees(w, s, t.at, s.units[i].at) } }
+            else { ours > 1 && prey.any({ i => s.units[i].at.dist(t.at) <= if t.kind == .Barrel { 1 } else { 0 } }) }
+        if useful { return .Some(d.action.clone()) }
+    }
+    .None
+}
+
+/// Znikam: pole najdalej od wrogów, na które dojdzie się bez okazyjnych ataków.
+priv fn slip_away(w: World, s: State, unit: u64, ways: Reach, prey: Vec<u64>, marked: Vec<Pos>) -> Option<Pos> {
+    if prey.is_empty() { return .None }
+    let g = w.grids[s.place]
+    let away = s.units[unit].at
+    let top = nearest(s, prey, away)
+    let from = away
+    for i in 0..g.len() {
+        if !ways.stops(i) || ways.provokes[i] > 0 || marked.contains(g.pos(i)) || nearest(s, prey, g.pos(i)) <= top { continue }
+        away = g.pos(i)
+        top = nearest(s, prey, away)
+    }
+    if away == from { .None } else { .Some(away) }
+}
+
+priv fn nearest(s: State, prey: Vec<u64>, at: Pos) -> i32 {
+    let best = std.i32.MAX
+    for t in prey { best = std.num.min(best, s.units[t].at.dist(at)) }
+    best
+}
+
+/// Dokąd iść, gdy nie widać żadnego wroga: w stronę mgły, a gdy jej nie ma, przez kolejne odległe pola, bo ktoś
+/// gdzieś tam strzela.
+priv fn search(w: World, s: State, unit: u64, far: Reach, mut mind: Mind) -> Vec<Pos> {
+    let fog = frontier(w, s, far)
+    if !fog.is_empty() { return fog }
+    let g = w.grids[s.place]
+    if mind.hunt is .Some(at) && g.contains(at) && at != s.units[unit].at && far.stops(g.index(at)) { return [at] }
+    let spots = [i for i in 0..g.len() if far.stops(i) && far.cost[i] > 0]
+    if spots.is_empty() { return [] }
+    let at = mind.roomiest(g, s.place, spots)
+    mind.halts[s.place].push(at)
+    mind.hunt = .Some(at)
+    [at]
+}
+
+/// Z kilku wylosowanych pól najdalsze od poprzednich postojów: tak szybko trafia się w każdy kąt.
+priv fn Mind.roomiest(mut m: Mind, g: Grid, place: u64, pool: Vec<u64>) -> Pos {
+    let best = g.pos(pool[m.pick(pool.len())])
+    let room = clearance(m, place, best)
+    for _ in 0..8u64 {
+        let other = g.pos(pool[m.pick(pool.len())])
+        let wider = clearance(m, place, other)
+        if wider > room { best = other; room = wider }
+    }
+    best
+}
+
+priv fn attack_of(u: Unit, id: AttackId) -> Attack {
+    let attacks = u.kind.stats().attacks
+    if attacks[1].id == id { attacks[1] } else { attacks[0] }
+}
+
+/// Czy walka idzie źle: ktoś już wyszedł albo przytomni mają mało PW, a wrogowie więcej od nich.
+priv fn losing(w: World, s: State, prey: Vec<u64>) -> bool {
+    let ours: i32 = 0
+    let full: i32 = 0
+    for i in 0..w.scenario.heroes.len() {
+        let u = s.units[i]
+        if u.out { return true }
+        if !u.present { continue }
+        ours += u.hp
+        full += u.kind.stats().hp
+    }
+    let theirs: i32 = 0
+    for t in prey { theirs += s.units[t].hp }
+    ours * 3 < full && theirs > ours
+}
+
+/// Krok w stronę najbliższych znanych schodów, a obok nich wyjście.
+priv fn escape(w: World, s: State, unit: u64, ways: Reach) -> Option<Action> {
+    let g = w.grids[s.place]
+    let me = s.units[unit]
+    let spots: Vec<Pos> = []
+    for t in s.boards[s.place].things {
+        if t.kind != .Stairs || !familiar(w, s, t) || landing(w, t) is .None { continue }
+        if me.at.dist(t.at) <= 1 {
+            if obstacle(w, s, unit, me.at, t, .Go).is_empty() { return .Some(.Use { unit: me.id.clone(), thing: t.id.clone(), verb: .Go }) }
+            continue
+        }
+        for by in AROUND { spots.push(t.at.step(by)) }
+        spots.push(t.at)
+    }
+    if spots.is_empty() { return .None }
+    let way = goal_path(g, reach(w, s, unit, ANY_DISTANCE), spots)
+    for k in 0..way.len() {
+        let i = way[way.len() - 1 - k]
+        if ways.stops(i) { return .Some(.Move { unit: me.id.clone(), to: g.pos(i) }) }
+    }
+    if me.action && !me.rooted && !way.is_empty() { .Some(.Dash(me.id.clone())) } else { .None }
+}
+
+/// Kto ma tyle ran, zaraz padnie znowu, więc wstanie dopiero po walce.
+const MANY_WOUNDS: i32 = 4
+
+/// Podnosi leżącego albo do niego podchodzi, o ile nikt nie uderzy po drodze.
+priv fn aid(w: World, s: State, unit: u64, ways: Reach) -> Option<Action> {
+    let me = s.units[unit]
+    for i in 0..w.scenario.heroes.len() {
+        if i == unit || !s.units[i].fallen() || s.units[i].wounds >= MANY_WOUNDS { continue }
+        let at = s.units[i].at
+        if me.at.dist(at) == 1 { return .Some(.Help { unit: me.id.clone(), target: s.units[i].id.clone() }) }
+        if beside(w.grids[s.place], ways, at) is .Some(from) && ways.provokes[w.grids[s.place].index(from)] == 0 { return .Some(.Move { unit: me.id.clone(), to: from }) }
+    }
+    .None
+}
+
+/// Środek Roztrzaskania, które zrani co najmniej dwóch wrogów i nikogo z drużyny.
+priv fn best_burst(w: World, s: State, unit: u64, prey: Vec<u64>) -> Option<Pos> {
+    let me = s.units[unit]
+    let best: Option<Pos> = .None
+    let .Some(spell) = me.kind.stats().spell else { return best }
+    if me.slots <= 0 || prey.len() < 2 { return best }
+    let g = w.grids[s.place]
+    let shut = s.barriers()
+    let most: u64 = 1
+    for t in prey {
+        let near = s.units[t].at
+        for y in -spell.radius..spell.radius + 1 {
+            for x in -spell.radius..spell.radius + 1 {
+                let at = near.step(Pos { x, y })
+                if !g.contains(at) || at.dist(me.at) > spell.range || prey.count({ i => s.units[i].at.dist_sq(at) <= spell.radius * spell.radius }) <= most { continue }
+                let hits = prey.count { i => in_blast(g, shut, spell, at, s.units[i].at) }
+                if hits <= most || !can_aim(w, s, unit, spell, at) { continue }
+                let friendly = false
+                for i in 0..s.units.len() { friendly = friendly || (s.units[i].side == .Party && s.units[i].present && !spares(s, unit, i) && in_blast(g, shut, spell, at, s.units[i].at)) }
+                if friendly { continue }
+                most = hits
+                best = .Some(at)
+            }
+        }
+    }
+    best
+}
+
+// --- Drużyna w drodze -------------------------------------------------------------
+
+/// Pola, z których widać kawałek mgły: poznane, dostępne i obok nieznanego.
+priv fn frontier(w: World, s: State, ways: Reach) -> Vec<Pos> {
+    let g = w.grids[s.place]
+    let explored = s.boards[s.place].explored
+    let out: Vec<Pos> = []
+    for i in 0..g.len() {
+        if !ways.stops(i) { continue }
+        let at = g.pos(i)
+        for by in AROUND {
+            let p = at.step(by)
+            if g.contains(p) && !explored[g.index(p)] { out.push(at); break }
+        }
+    }
+    out
+}
+
+/// Czy drużyna ma mniej niż połowę PW, licząc bez ran.
+priv fn weary(w: World, s: State) -> bool {
+    let left: i32 = 0
+    let full: i32 = 0
+    for i in 0..w.scenario.heroes.len() {
+        if !s.units[i].along() { continue }
+        left += s.units[i].hp
+        full += s.units[i].kind.stats().hp
+    }
+    left * 2 < full
+}
+
+/// Pierwsze schody na znanej drodze z bieżącego miejsca do najbliższego z miejsc `goal`.
+priv fn way_out(w: World, s: State, goal: Vec<bool>) -> Option<str> {
+    let first: Vec<Option<str>> = [.None for _ in goal]
+    let queue: Vec<u64> = [s.place]
+    let next: u64 = 0
+    while next < queue.len() {
+        let i = queue[next]
+        next += 1
+        for t in s.boards[i].things {
+            if !signposted(w, s, i, t) || !(landing(w, t) is .Some(_)) { continue }
+            let to = landing(w, t) ?? 0
+            if to == s.place || queue.contains(to) { continue }
+            first[to] = if i == s.place { .Some(t.id.clone()) } else { first[i].clone() }
+            if goal[to] { return first[to].clone() }
+            queue.push(to)
+        }
+    }
+    .None
+}
+
+priv fn roam(w: World, s: State, mut mind: Mind) -> Action {
+    let party = [i for i in 0..w.scenario.heroes.len() if s.units[i].up()]
+    let lead = party[0]
+    mind.hunt = .None
+    let place = w.scenario.places[s.place]
+    if move std.mem.take(mut mind.plan) is .Some(e) && s.units[e.unit].up() && s.units[e.unit].at == e.from && still_offered(w, s, e) {
+        mind.note(e.key)
+        return e.action
+    }
+    if place.dark && !party.any({ i => s.units[i].torch }) { return simple(mut mind, TORCH_KEY, .Torch { unit: s.units[lead].id.clone(), lit: true }) }
+    if place.safe && lesson(s, party, mut mind) is .Some(action) { return action }
+    let home: Option<str> = .None
+    if weary(w, s) {
+        if restless(s, place.safe).is_empty() && !mind.futile(REST_KEY) { return simple(mut mind, REST_KEY, .Rest(place.safe)) }
+        if !place.safe { home = way_out(w, s, [s.boards[i].visited && w.scenario.places[i].safe for i in 0..w.grids.len()]) }
+    }
+    if line_up(w, s, party, mut mind) is .Some(action) { return action }
+    let ways = reach(w, s, lead, ANY_DISTANCE)
+    let jobs = errands_of(w, s, party, ways, home, mut mind)
+    let best: Option<u64> = .None
+    for i in 0..jobs.len() {
+        if jobs[i].rank >= IDLE { continue }
+        if best is .Some(k) && (jobs[k].rank, jobs[k].cost) <= (jobs[i].rank, jobs[i].cost) { continue }
+        best = .Some(i)
+    }
+    let k = match best {
+        .Some(i) => i
+        .None => {
+            if jobs.is_empty() { return stand_by(s, party, mut mind) }
+            draw(mut mind, [IDLE + 10 - j.rank for j in jobs])
+        }
+    }
+    let job = jobs.swap_remove(k) ?? return stand_by(s, party, mut mind)
+    if job.unit == lead { mind.tread(s.place, ways, w.grids[s.place].index(job.from)) }
+    if job.key == STROLL_KEY {
+        mind.strolls[s.place] += 1
+        mind.halts[s.place].push(job.from)
+        mind.row = job.row
+        if job.row is .Some(across) { let _ = mind.rows.insert(row_key(s.place, job.from, across)) }
+    }
+    if s.units[job.unit].at == job.from || job.action is .March { .. } | .Move { .. } {
+        mind.note(job.key)
+        return job.action
+    }
+    let key = move_key(s.place, w.grids[s.place].index(job.from))
+    let go = stride(s, party, job.unit, job.from)
+    mind.plan = .Some(move job)
+    simple(mut mind, key, move go)
+}
+
+const REST_KEY: u64 = 13
+const STROLL_KEY: u64 = 14
+const TORCH_KEY: u64 = 11
+/// Waga zasadzki u bota, który woli omijać śpiących.
+const SHY: i32 = 4
+/// Od tej wagi czynności są na „nie ma nic lepszego” i wybiera się je losowo.
+const IDLE: i32 = 6
+
+priv fn move_key(place: u64, to: u64) -> u64 { blend(blend(place, 5), to) }
+
+priv fn simple(mut mind: Mind, key: u64, move action: Action) -> Action {
+    mind.note(key)
+    action
+}
+
+/// Razem, gdy jest z kim.
+priv fn stride(s: State, party: Vec<u64>, unit: u64, to: Pos) -> Action {
+    let id = s.units[unit].id.clone()
+    if party.len() > 1 { .March { unit: move id, to } } else { .Move { unit: move id, to } }
+}
+
+/// Nie ma nic do zrobienia: zostaje pochodnia, żeby symulacja zobaczyła zastój, a nie odmowę.
+priv fn stand_by(s: State, party: Vec<u64>, mut mind: Mind) -> Action {
+    let u = s.units[party[mind.pick(party.len())]]
+    simple(mut mind, 17, .Torch { unit: u.id.clone(), lit: !u.torch })
+}
+
+/// Czy czynność, po którą bohater przyszedł, nadal jest w ofercie.
+priv fn still_offered(w: World, s: State, e: Errand) -> bool {
+    if e.action is .Attack { attack, target, .. } {
+        // Cel mógł w tym czasie odejść.
+        let .Some(t) = s.find(target) else { return false }
+        let foe = s.units[t]
+        let reached = s.units[e.unit].kind.stats().attacks.any { a => a.id.key() == attack && in_range(w.grids[s.place], s.barriers(), e.from, a, foe.at) }
+        return foe.seen && foe.up() && hostile(foe, s.units[e.unit]) && reached
+    }
+    if e.action is .Use { thing, verb, spark, .. } {
+        // Podpowiedź nie zna iskry, którą bot chce dołożyć.
+        let same = verbs(w, s, e.unit).any { d => d.reason.is_empty() && d.from == e.from && d.action is .Use { thing: other, verb: way, .. } && other == thing && way == verb }
+        return same && (!spark || s.sparks > 0)
+    }
+    topics(w, s, e.unit).any { d => d.action == e.action && d.reason.is_empty() && d.from == e.from }
+}
+
+/// Talent dla pierwszego, kto ma wolny próg.
+priv fn lesson(s: State, party: Vec<u64>, mut mind: Mind) -> Option<Action> {
+    for i in party {
+        let u = s.units[i]
+        for tier in 1..s.level + 1 {
+            let .Some(pair) = u.kind.talents(tier) else { continue }
+            let key = blend(blend(19, i), tier.to_u64())
+            if u.knows(pair[0]) || u.knows(pair[1]) || mind.futile(key) { continue }
+            return .Some(simple(mut mind, key, .Learn { hero: u.id.clone(), talent: pair[mind.pick(2)] }))
+        }
+    }
+    .None
+}
+
+/// Wszystko, co drużyna może teraz sensownie zrobić, z wagą: im mniejsza, tym pilniejsze.
+priv fn errands_of(w: World, s: State, party: Vec<u64>, ways: Reach, home: Option<str>, mut mind: Mind) -> Vec<Errand> {
+    let g = w.grids[s.place]
+    let here = s.place
+    let lead = party[0]
+    let out: Vec<Errand> = []
+    for d in topics(w, s, lead) {
+        let key = blend_text(blend(here, 23), d.label)
+        if d.action is .Talk { to, .. } { key = blend_text(key, to) }
+        let times = mind.tried(key).times
+        if !d.reason.is_empty() || mind.futile(key) { continue }
+        out.push(Errand { action: d.action.clone(), unit: lead, from: d.from, key, rank: if times == 0 { 1 } else { IDLE }, cost: ways.cost[g.index(d.from)] })
+    }
+    // Zamki próbuje każdy, znicze z daleka ten, kto ma Zimny płomień, a resztę robi prowadzący.
+    let locks = s.boards[here].things.any { t => t.lock > 0 && !t.open && familiar(w, s, t) }
+    for h in party {
+        let flame = s.units[h].knows(.Snuffer)
+        if h != lead && !locks && !flame { continue }
+        for d in verbs(w, s, h) {
+            let .Use { thing, verb, .. } = d.action else { continue }
+            if !d.reason.is_empty() || verb == .Close || (h != lead && !(d.preview is .Some(p) && p.skill is .Some(_)) && !(flame && verb is .Light | .Snuff && d.from == s.units[h].at)) { continue }
+            let key = blend_text(blend_text(blend(here, 29), thing), "$verb")
+            let cost = if h == lead { ways.cost[g.index(d.from)] } else { s.units[h].at.dist(d.from) }
+            let rank = if verb == .Go { stairs_rank(w, s, thing, home, mind) } else { verb_rank(d, verb, mind.tried(key).times) }
+            let rolls = d.preview is .Some(p) && p.skill is .Some(_)
+            // Zimny płomień nic nie kosztuje, a za zniczem może kryć się scena, więc raz próbuje go od razu.
+            if flame && s.boards[here].things.any({ t => t.id == thing && t.kind == .Brazier }) && d.from == s.units[h].at && mind.tried(key).times == 0 { rank = 3 }
+            // Rzut może wyjść inaczej, więc zamka wolno próbować znowu; pewna czynność nie da nic nowego.
+            if rolls { key = blend(key, h) } else if mind.futile(key) { continue }
+            let action = d.action.clone()
+            if rolls && s.sparks > 0 && action is .Use { unit, .. } { action = .Use { unit: unit.clone(), thing: thing.clone(), verb, spark: true } }
+            out.push(Errand { action: move action, unit: h, from: d.from, key, rank, cost })
+        }
+    }
+    for at in frontier(w, s, ways) {
+        let key = move_key(here, g.index(at))
+        if mind.futile(key) || ways.cost[g.index(at)] == 0 { continue }
+        out.push(Errand { action: stride(s, party, lead, at), unit: lead, from: at, key, rank: 2, cost: ways.cost[g.index(at)] })
+    }
+    if stroll(w, s, party, ways, mut mind) is .Some(e) { out.push(move e) }
+    // Pochodnia w jasnym miejscu przydaje się dopiero wtedy, gdy drogę otworzy ogień.
+    let dull = party.all { i => !s.units[i].torch && s.units[i].kind != .Wizard }
+    if dull && s.boards[here].things.any({ t => t.flammable() && t.solid() && familiar(w, s, t) }) && !mind.futile(TORCH_KEY) {
+        out.push(Errand { action: .Torch { unit: s.units[lead].id.clone(), lit: true }, unit: lead, from: s.units[lead].at, key: TORCH_KEY, rank: IDLE + 1, cost: 0 })
+    }
+    if w.scenario.places[here].safe && restless(s, true).is_empty() && !mind.futile(REST_KEY) {
+        out.push(Errand { action: .Rest(true), unit: lead, from: s.units[lead].at, key: REST_KEY, rank: IDLE + 8, cost: 0 })
+    }
+    // Szukanie miejsca do zasadzki jest najdroższe, więc nieśmiały bot robi to dopiero wtedy, gdy nie ma nic pilniejszego.
+    if mind.bold || !out.any({ e => e.rank < SHY }) { if ambush(w, s, party, mind.bold) is .Some(e) { out.push(move e) } }
+    out
+}
+
+/// Jak pilne są schody: do kaplicy, gdy drużyna jest ranna, potem do nieznanego miejsca, na końcu obchód.
+priv fn stairs_rank(w: World, s: State, thing: str, home: Option<str>, mind: Mind) -> i32 {
+    if home is .Some(id) { return if id == thing { 0 } else { IDLE + 3 } }
+    let to = 0u64
+    for t in s.boards[s.place].things { if t.id == thing { to = landing(w, t) ?? s.place } }
+    if !s.boards[to].visited { 4 } else if !mind.toured[to] { IDLE - 1 } else { IDLE + 2 }
+}
+
+priv fn verb_rank(d: Deed, verb: Verb, times: i32) -> i32 {
+    match verb {
+        .Unlock | .Bash => {
+            let chance = match d.preview { .Some(p) => p.chance + p.cost_chance, .None => 100 }
+            if chance >= FAIR_CHANCE && times < 4 { if verb == .Unlock { 1 } else { 3 } } else { IDLE }
+        }
+        .Push if d.preview is .None => IDLE + 3
+        .Light | .Snuff => if times == 0 { IDLE } else { IDLE + 3 }
+        _ => if times == 0 { 1 } else { IDLE }
+    }
+}
+
+/// Tylu najbliższych wrogów bierze pod uwagę zasadzka i o tyle droższe pola niż najtańsze, z którego sięga.
+const AMBUSHED: u64 = 4
+const SLACK: i32 = 3
+
+/// Zasadzka na widzianego wroga, który jeszcze nie walczy. Liczą się pola, z których cios w ogóle sięga, i to te
+/// blisko drużyny: cała poznana mapa razy wszyscy wrogowie to setki tysięcy rachunków na krok.
+priv fn ambush(w: World, s: State, party: Vec<u64>, bold: bool) -> Option<Errand> {
+    let best: Option<Errand> = .None
+    let top: i32 = 0
+    for u in party {
+        let prey = targets(w, s, u)
+        if prey.is_empty() || !s.units[u].action { return .None }
+        let here = s.units[u].at
+        prey.sort_by { a, b => s.units[a].at.dist(here).cmp(s.units[b].at.dist(here)) }
+        prey.truncate(AMBUSHED)
+        let ways = reach(w, s, u, ANY_DISTANCE)
+        let near = first_reach(w, s, u, ways, prey)
+        if near == UNREACHED { continue }
+        let .Some(plan) = best_attack(w, s, u, ways, prey, [], Style { focus: FOCUS, within: near + SLACK }) else { continue }
+        if best is .Some(_) && plan.score <= top { continue }
+        top = plan.score
+        let me = s.units[u]
+        best = .Some(Errand {
+            action: .Attack { unit: me.id.clone(), attack: plan.attack.key(), target: s.units[plan.target].id.clone() }
+            unit: u, from: plan.from, key: blend_text(31, s.units[plan.target].id), rank: if bold { 1 } else { SHY }, cost: 0
+        })
+    }
+    best
+}
+
+/// Koszt najtańszego pola, z którego jakikolwiek cios sięga kogoś z listy.
+priv fn first_reach(w: World, s: State, unit: u64, ways: Reach, prey: Vec<u64>) -> i32 {
+    let g = w.grids[s.place]
+    let shut = s.barriers()
+    let attacks = s.units[unit].kind.stats().attacks
+    let best = UNREACHED
+    for i in 0..g.len() {
+        if !ways.stops(i) || ways.cost[i] >= best { continue }
+        let from = g.pos(i)
+        if prey.any({ t => attacks.any { a => in_range(g, shut, from, a, s.units[t].at) } }) { best = ways.cost[i] }
+    }
+    best
+}
+
+/// Ustawia towarzyszy w jednym rzędzie z prowadzącym. Cel „wszyscy w strefie” często spełnia się dopiero
+/// tak, bo po marszu reszta stoi za nim, czyli jeszcze przed progiem.
+priv fn line_up(w: World, s: State, party: Vec<u64>, mut mind: Mind) -> Option<Action> {
+    let .Some(across) = mind.row else { return .None }
+    let g = w.grids[s.place]
+    let head = s.units[party[0]].at
+    for k in 1..party.len() {
+        let me = s.units[party[k]]
+        if on_row(head, me.at, across) { continue }
+        let own = reach(w, s, party[k], ANY_DISTANCE)
+        let way = goal_path(g, own, [g.pos(i) for i in 0..g.len() if own.stops(i) && on_row(head, g.pos(i), across)])
+        if way.is_empty() { continue }
+        let to = g.pos(way[way.len() - 1])
+        let key = move_key(s.place, g.index(to))
+        if !mind.futile(key) { return .Some(simple(mut mind, key, .Move { unit: me.id.clone(), to })) }
+    }
+    mind.row = .None
+    .None
+}
+
+/// Czy pole leży w tym samym wierszu (`across`) albo kolumnie co `head`, najdalej o dwa pola.
+priv fn on_row(head: Pos, at: Pos, across: bool) -> bool { at.dist(head) <= 2 && if across { at.y == head.y } else { at.x == head.x } }
+
+/// Spacer po polach, na których nikt jeszcze nie był: tak znajduje się strefy, o których nic nie mówi.
+priv fn stroll(w: World, s: State, party: Vec<u64>, ways: Reach, mut mind: Mind) -> Option<Errand> {
+    let g = w.grids[s.place]
+    let here = s.place
+    let spots = [i for i in 0..g.len() if ways.cost[i] > 0 && ways.stops(i)]
+    if spots.is_empty() { return .None }
+    let fresh = [i for i in spots if !mind.walked[here][i]]
+    // Gdy wszystko już zdeptane, drużyna staje rzędem kolejno w każdym wierszu i kolumnie.
+    let row: Option<bool> = if party.len() > 1 && (fresh.is_empty() || mind.dice.die(3) == 1) { .Some(mind.dice.die(2) == 1) } else { .None }
+    let early = mind.strolls[here] < STROLLS && fresh.len() * 2 > spots.len()
+    let pool = if fresh.is_empty() { move spots } else { move fresh }
+    if row is .Some(across) {
+        let open = [i for i in pool if !mind.rows.contains(row_key(here, g.pos(i), across))]
+        if !open.is_empty() { pool = move open }
+    }
+    let at = mind.roomiest(g, here, pool)
+    .Some(Errand { action: stride(s, party, party[0], at), unit: party[0], from: at, key: STROLL_KEY, rank: if early { 4 } else { IDLE }, cost: -1, row })
+}
+
+/// Odległość pola od najbliższego postoju.
+priv fn clearance(mind: Mind, place: u64, at: Pos) -> i32 {
+    let near = std.i32.MAX
+    for halt in mind.halts[place] { near = std.num.min(near, halt.dist(at)) }
+    near
+}
+
+priv fn row_key(place: u64, at: Pos, across: bool) -> u64 { blend(blend(place, 41), if across { at.y.to_u64() } else { 100 + at.x.to_u64() }) }

@@ -3,6 +3,7 @@ Package {
     name: "krypta.tools"
     entry: "krypta.tools.assets.main"
     deps: [
+        Dep { name: "krypta.core", source: .Path { path: "../core" } }
         Dep { name: "krypta.models", source: .Path { path: "../models" } }
         Dep { name: "image", source: .Blood }
     ]

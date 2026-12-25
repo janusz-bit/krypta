@@ -1,14 +1,487 @@
-/// Opis dla agentów i dziennik.
+/// Opis stołu dla agentów i dziennik.
 ///
-/// Gniazdo: sygnatury są ostateczne. Mapa tekstowa (P5) i łączenie kroków w jeden wiersz (P6) dojdą
-/// razem z symulacją scenariuszy.
+/// Agent gra tylko tym tekstem, więc stoi w nim wszystko, co potrzebne do następnej czynności, i nic, czego
+/// drużyna nie wie: źródłem jest `Game.view`, `Game.fog` i `Game.legal`, a świata nie pyta się wprost.
 namespace krypta.core
 
-/// Stan stołu słowami, z danej perspektywy.
-pub fn Game.describe(g: Game, perspective: Perspective) -> str {
-    let v = g.view(perspective)
-    "${v.title}: ${v.place_name}"
+/// Górna granica opisu w bajtach, więc tym bardziej w znakach. Każda część ma też własną: długa lista rzeczy
+/// nie może wypchnąć czynności.
+const MAX_TEXT: u64 = 20_000
+
+/// Najdłuższy wiersz o pominiętych.
+const OMITTED: u64 = 45
+
+/// Tekst składany z części, z których każda wie, ile może zająć. Całość nigdy nie przekracza `most` bajtów.
+priv struct Page { text: str = "", most: u64 = MAX_TEXT }
+
+/// Dopisuje część. Wiersze, które się nie mieszczą, pomija i mówi, ile ich było. Nagłówek też się liczy, a gdy
+/// brakuje miejsca nawet na niego, przepada cała część.
+priv fn add_part(mut p: Page, title: str, rows: Vec<str>, most: u64) {
+    if rows.is_empty() { return }
+    let room = std.num.min(most, p.most - std.num.min(p.text.len(), p.most))
+    let head: str = if title.is_empty() { "" } else { "$title\n" }
+    if head.len() + OMITTED > room { return }
+    let used = head.len() + OMITTED
+    let left: u64 = 0
+    p.text.push(head)
+    for row in rows {
+        if used + row.len() + 1 > room { left += 1; continue }
+        used += row.len() + 1
+        p.text.push("$row\n")
+    }
+    if left > 0 { p.text.push("(Pominięte wiersze: $left.)\n") }
 }
 
-/// Dziennik: opisy zdarzeń, które go mają.
-pub fn summarize(records: Vec<Record>) -> Vec<str> { [r.line.clone() for r in records if !r.line.is_empty()] }
+/// Stan stołu słowami, z danej perspektywy: miejsce i tura, mapa, istoty, rzeczy, cele, rozmowa, czynności.
+pub fn Game.describe(g: Game, perspective: Perspective) -> str {
+    let v = g.view(perspective)
+    let marks = marks_of(v.units)
+    // Czynności powstają pierwsze i mają odłożone miejsce, choć stoją na końcu: agent bez nich nie zagra.
+    let deeds = Page { most: 7500 }
+    if v.ending is .None { g.options(v, perspective, mut deeds) }
+    let page = Page { most: MAX_TEXT - deeds.text.len() }
+    add_part(mut page, "", headline(v), 700)
+    // Kto gra wrogami, nie wie o lince, tak jak oni.
+    let wires: Vec<Pos> = if perspective == .Director && v.enemies == .Agent { [] } else { v.wires.clone() }
+    add_part(mut page, "", g.chart(v, marks, wires, perspective), 2300)
+    add_part(mut page, "Istoty:", unit_rows(v, marks), 5200)
+    add_part(mut page, "Rzeczy:", g.thing_rows(v), 2600)
+    add_part(mut page, "", ledger(v), 1800)
+    if perspective == .Director { add_part(mut page, "Tylko mistrz gry:", g.backstage(), 1600) }
+    if v.talk is .Some(t) { add_part(mut page, "Rozmowa: ${called(v, t.with)}", talk_rows(v, t), 2800) }
+    if v.ending is .Some(e) { add_part(mut page, "Koniec: ${e.title}", [l.text.clone() for l in e.lines], 1500) }
+    page.text.push(deeds.text)
+    page.text
+}
+
+priv fn headline(v: View) -> Vec<str> {
+    let light = if v.dark { "ciemno" } else { "jasno" }
+    let out: Vec<str> = ["${v.title}: ${v.place_name} ($light${if v.safe { ", bezpiecznie" } else { "" }})"]
+    out.push(match v.mode {
+        .Explore => "Eksploracja: działa dowolny bohater."
+        .Talk => "Trwa rozmowa: ktoś z drużyny musi odpowiedzieć."
+        .Over => "Opowieść się skończyła."
+        .Battle => "Walka, runda ${v.round}. Teraz: ${whose_turn(v)}"
+    })
+    out
+}
+
+priv fn whose_turn(v: View) -> str {
+    if v.current.is_empty() { return "ktoś, kogo nie widać." }
+    for u in v.units { if u.id == v.current { return "${u.name} (`${u.id}`), gra ${player(u.by)}." } }
+    "nikt."
+}
+
+priv fn player(by: Controller) -> str { match by { .Player => "człowiek", .Agent => "agent", .Bot => "bot" } }
+
+// --- Mapa -----------------------------------------------------------------------
+
+/// Znak istoty na mapie i w spisie. Na mapie mieści się jeden, więc nadmiarowe mają tam `@`, a w spisie parę.
+priv struct Mark { glyph: str, key: str }
+
+/// Drużyna dostaje wielkie litery, reszta małe, a po ostatniej literze cyfry. `o` to na mapie skrzynie.
+priv fn marks_of(units: Vec<UnitView>) -> Vec<Mark> {
+    let upper = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    let lower = "abcdefghijklmnpqrstuvwxyz0123456789"
+    let heroes: u64 = 0
+    let others: u64 = 0
+    let extra: u64 = 0
+    let out: Vec<Mark> = []
+    for u in units {
+        let hero = u.side == .Party
+        let n = if hero { heroes } else { others }
+        if hero { heroes += 1 } else { others += 1 }
+        let row = if hero { upper } else { lower }
+        if n < row.len() {
+            let sign: str = row[n..n + 1].clone()
+            out.push(Mark { glyph: sign.clone(), key: move sign })
+        } else {
+            extra += 1
+            out.push(Mark { glyph: "@", key: "@$extra" })
+        }
+    }
+    out
+}
+
+/// Znak rzeczy na mapie i jego opis w legendzie. Litery są tylko dla istot, oprócz `o` ze scenariusza.
+priv fn glyph(t: ThingView) -> (str, str) {
+    match t.kind {
+        .Crates => ("o", "skrzynie (osłona)"), .Barrel => ("&", "beczka (osłona, wybucha)"), .Oil => ("%", "oliwa"), .Web => ("\"", "pajęczyna")
+        .Door => if t.open { ("'", "otwarte drzwi") } else { ("+", "zamknięte drzwi") }
+        .Brazier => if t.lit { ("*", "palący się znicz") } else { ("-", "zgaszony znicz") }
+        .Chest => ("$$", "skrzynia"), .Tomb => ("=", "grobowiec"), .Lever => ("|", "dźwignia"), .Altar => ("_", "ołtarz")
+        .Inscription => (":", "inskrypcja"), .Stairs => (">", "schody")
+    }
+}
+
+/// Mapa ze współrzędnymi na brzegach i legendą użytych znaków. Istota zasłania ogień, ogień zapowiedź, a ta rzecz.
+priv fn Game.chart(g: Game, v: View, marks: Vec<Mark>, wires: Vec<Pos>, perspective: Perspective) -> Vec<str> {
+    let grid = g.world.grids[g.state.place]
+    let fog = g.fog()
+    let cells: Vec<str> = []
+    let legend: Vec<str> = []
+    for i in 0..grid.len() {
+        let hidden = perspective == .Party && fog[i] == .Unknown
+        cells.push(if hidden { "?" } else { match g.looks(grid.pos(i), perspective) { .Wall => "#", .Floor => ".", .Rubble => "~" } })
+    }
+    for sign in [("#", "ściana"), (".", "podłoga"), ("~", "gruz (koszt 2)"), ("?", "nieznane")] { if cells.contains(sign.0) { legend.push("${sign.0} ${sign.1}") } }
+    for t in v.things {
+        let (sign, what) = glyph(t)
+        cells[grid.index(t.at)] = sign.clone()
+        let row = "$sign $what"
+        if !legend.contains(row) { legend.push(move row) }
+    }
+    if !wires.is_empty() { legend.push("/ linka") }
+    for at in wires { cells[grid.index(at)] = "/" }
+    let marked = threatened(v)
+    if !marked.is_empty() { legend.push("! zapowiedziany cios") }
+    for at in marked { if grid.contains(at) { cells[grid.index(at)] = "!" } }
+    if !v.fires.is_empty() { legend.push("^ ogień") }
+    for at in v.fires { cells[grid.index(at)] = "^" }
+    for i in 0..v.units.len() { cells[grid.index(v.units[i].at)] = marks[i].glyph.clone() }
+    let out: Vec<str> = []
+    if grid.w > 10 { out.push("   ${std.text.join([if x % 10 == 0 { "${x / 10}" } else { " " } for x in 0..grid.w], "").trim_end()}") }
+    out.push("   ${std.text.join(["${x % 10}" for x in 0..grid.w], "")}")
+    for y in 0..grid.h {
+        let row = [cells[grid.index(Pos { x, y })].clone() for x in 0..grid.w]
+        out.push("${if y < 10 { " " } else { "" }}$y ${std.text.join(row, "")}")
+    }
+    out.push("Pole to [x, y]: kolumna i wiersz. Litery to istoty. ${std.text.join(legend, ", ")}.")
+    if !marked.is_empty() { out.push("Zapowiedź spadnie na: ${spans(marked)}.") }
+    if !v.fires.is_empty() { out.push("Płonie: ${spans(v.fires)}.") }
+    if !wires.is_empty() { out.push("Linka: ${spans(wires)}. Pierwszy wróg, który tam wejdzie, kończy ruch.") }
+    out
+}
+
+/// Pola wszystkich zapowiedzi, także niewidzianych sprawców.
+priv fn threatened(v: View) -> Vec<Pos> {
+    let out: Vec<Pos> = []
+    for u in v.units { if u.threat is .Some(t) { for at in t.tiles { if !out.contains(at) { out.push(at) } } } }
+    for t in v.threats { for at in t.tiles { if !out.contains(at) { out.push(at) } } }
+    out
+}
+
+/// Pola krótko: sąsiednie w wierszu łączą się w `[1-5, 3]`.
+priv fn spans(from: Vec<Pos>) -> str {
+    let tiles = from.clone()
+    tiles.sort_by { a, b => if a.y == b.y { a.x.cmp(b.x) } else { a.y.cmp(b.y) } }
+    let parts: Vec<str> = []
+    let i: u64 = 0
+    while i < tiles.len() {
+        let first = tiles[i]
+        let last = first.x
+        while i + 1 < tiles.len() && tiles[i + 1].y == first.y && tiles[i + 1].x <= last + 1 {
+            i += 1
+            last = tiles[i].x
+        }
+        parts.push(if last == first.x { first.label() } else { "[${first.x}-$last, ${first.y}]" })
+        i += 1
+    }
+    std.text.join(parts, " ")
+}
+
+// --- Spisy ----------------------------------------------------------------------
+
+priv fn unit_rows(v: View, marks: Vec<Mark>) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..v.units.len() {
+        let u = v.units[i]
+        let hero = u.side == .Party
+        let kind = u.kind.name()
+        let notes: Vec<str> = ["PW ${u.hp}/${u.max_hp}", "KP ${u.ac}"]
+        if hero && u.hp <= 0 { notes.push("LEŻY") }
+        if u.wounds > 0 { notes.push("rany ${u.wounds}") }
+        if u.max_slots > 0 { notes.push("komórki ${u.slots}/${u.max_slots}") }
+        if !hero { notes.push(if u.side == .Others { "postronny" } else { posture(u.stance) }) }
+        if v.mode == .Battle && u.id == v.current { notes.push("ruch ${u.movement}, ${if u.action { "ma akcję" } else { "bez akcji" }}") }
+        if v.mode == .Battle && !u.reaction { notes.push("bez reakcji") }
+        if u.helped { notes.push("ma pomoc (+4)") }
+        if v.dark { notes.push(if u.lit { "w świetle" } else { "w ciemności" }) }
+        if u.torch { notes.push("z pochodnią") }
+        if u.threat is .Some(t) { notes.push("zapowiada ${t.name}") }
+        if u.read { notes.push("rozpoznany (+2)${if u.intent.is_empty() { "" } else { ", zamiar: ${u.intent}" }}") }
+        if hero {
+            let known = [t.text().name.clone() for c in u.talents if c.taken is .Some(t)]
+            if !known.is_empty() { notes.push("talenty: ${std.text.join(known, ", ")}") }
+            if !u.value.is_empty() { notes.push("broni: ${u.value}") }
+            if !u.memories.is_empty() { notes.push("pamięta: ${std.text.join([m.text.clone() for m in u.memories], " ")}") }
+            notes.push("gra ${player(u.by)}")
+        }
+        out.push("${marks[i].key} ${u.name} (`${u.id}`${if kind == u.name { "" } else { ", $kind" }}) ${u.at.label()}: ${std.text.join(notes, ", ")}")
+    }
+    if !v.waiting.is_empty() { out.push("Za progiem czeka: ${std.text.join(v.waiting, ", ")}.") }
+    if v.mode == .Battle { out.push("Kolejka: ${std.text.join(v.order, ", ")}.") }
+    out.push("Wrogami gra ${player(v.enemies)}.")
+    out
+}
+
+priv fn posture(s: Stance) -> str {
+    match s { .Asleep => "śpi", .Watching => "czuwa", .Wary => "nasłuchuje", .Alert => "walczy", .Yielded => "poddał się" }
+}
+
+/// Rzeczy z identyfikatorami, te same nazwy i stany w jednym wierszu.
+priv fn Game.thing_rows(g: Game, v: View) -> Vec<str> {
+    let heads: Vec<str> = []
+    let lists: Vec<Vec<str>> = []
+    for t in v.things {
+        let state: Vec<str> = []
+        match t.kind {
+            .Door | .Chest | .Tomb => state.push(if t.open { "otwarte" } else if t.locked { "na zamek" } else { "zamknięte" })
+            .Brazier => state.push(if t.lit { "pali się" } else { "zgaszony" })
+            _ => {}
+        }
+        if t.burning { state.push("płonie") }
+        // Widok drużyny ukrytych rzeczy nie ma, więc ta uwaga trafia tylko do mistrza gry.
+        if g.state.boards[g.state.place].things.any({ x => x.id == t.id && x.hidden > 0 }) { state.push("ukryte") }
+        let head = "${t.name}${if state.is_empty() { "" } else { " (${std.text.join(state, ", ")})" }}"
+        // Identyfikator rzeczy z mapy, np. `drzwi-3-4`, sam mówi, gdzie ona stoi.
+        let item = if t.id.ends_with("-${t.at.x}-${t.at.y}") { "`${t.id}`" } else { "`${t.id}` ${t.at.label()}" }
+        match heads.find_index({ h => h == head }) {
+            .Some(i) => lists[i].push(move item)
+            .None => { heads.push(move head); lists.push([move item]) }
+        }
+    }
+    ["${heads[i]}: ${std.text.join(lists[i], ", ")}" for i in 0..heads.len()]
+}
+
+/// Cele, zegary, zapasy i miejsca.
+priv fn ledger(v: View) -> Vec<str> {
+    let out: Vec<str> = []
+    for goal in v.goals { out.push("Cel${if goal.done { " (spełniony)" } else { "" }}: ${goal.text}") }
+    for c in v.clocks { out.push("Zegar ${c.name}: ${c.value} z ${c.size}.") }
+    out.push("Świece: ${v.candles}, iskry: ${v.sparks}.")
+    if v.stops.len() > 1 {
+        out.push("Miejsca: ${std.text.join(["${p.name}${if p.here { " (tu jesteście)" } else if p.known.is_empty() { " (nieznane)" } else { " (${p.known})" }}${if p.one_way { " bez powrotu" } else { "" }}" for p in v.stops], ", ")}.")
+    }
+    out
+}
+
+/// To, czego drużyna nie wie, a mistrz gry potrzebuje do `direct`.
+priv fn Game.backstage(g: Game) -> Vec<str> {
+    let s = g.state
+    let sc = g.world.scenario
+    let out: Vec<str> = ["Budżet zagrożenia: ${s.budget}."]
+    let zones = ["`${z.id}` od ${z.at.label()}, ${z.size.x}×${z.size.y}" for z in sc.places[s.place].zones]
+    if !zones.is_empty() { out.push("Strefy: ${std.text.join(zones, "; ")}.") }
+    if !s.quests.is_empty() { out.push("Identyfikatory celów: ${std.text.join(["`${q.goal.id}`" for q in s.quests], ", ")}.") }
+    let facts = ["${f.id}=${f.value}" for f in s.facts if f.value != 0]
+    if !facts.is_empty() { out.push("Fakty: ${std.text.join(facts, ", ")}.") }
+    let scenes = ["`${sc.scenes[i].id}`" for i in 0..sc.scenes.len() if fits(g.world, s, i)]
+    if !scenes.is_empty() { out.push("Sceny, które mogą ruszyć przez `play`: ${std.text.join(scenes, ", ")}.") }
+    out
+}
+
+priv fn talk_rows(v: View, t: TalkView) -> Vec<str> {
+    let out = ["${line.name}: „${line.text}”" for line in t.said]
+    for c in t.choices {
+        let row = "${c.index}. ${c.text}"
+        if !c.locked.is_empty() { row.push(" (niedostępna: ${c.locked})") }
+        if !c.previews.is_empty() {
+            let odds = ["${called(v, p.who)} ${odds_words(p)}" for p in c.previews]
+            let skill = match c.previews[0].skill { .Some(s) => s.name(), .None => "" }
+            row.push(" [próba, $skill: ${std.text.join(odds, "; ")}]")
+        }
+        if !c.stakes.is_empty() { row.push(" [waży dla: ${std.text.join(["${called(v, k.hero)}${if k.value.is_empty() { "" } else { " (${k.value})" }}" for k in c.stakes], ", ")}]") }
+        out.push(move row)
+    }
+    out
+}
+
+priv fn called(v: View, id: str) -> str {
+    for u in v.units { if u.id == id { return u.name.clone() } }
+    id.clone()
+}
+
+/// Zwykły krytyk to sama naturalna 20, więc o nim opis milczy.
+const NATURAL_CRIT: i32 = 5
+
+/// Szansa słowami, np. „55%, z kosztem jeszcze 25%, z iskrą 80% (ciemno -4)”.
+priv fn odds_words(p: Preview) -> str {
+    let out = "${p.chance}%"
+    if p.cost_chance > 0 { out.push(", z kosztem jeszcze ${p.cost_chance}%") }
+    if p.spark_chance != p.chance { out.push(", z iskrą ${p.spark_chance}%") }
+    if p.crit > NATURAL_CRIT { out.push(", krytyk ${p.crit}%${if p.spark_crit != p.crit { " (z iskrą ${p.spark_crit}%)" } else { "" }}") }
+    if !p.modifiers.is_empty() { out.push(" (${std.text.join([if m.by == 0 { m.text.clone() } else if m.by > 0 { "${m.text} +${m.by}" } else { "${m.text} ${m.by}" } for m in p.modifiers], ", ")})") }
+    out
+}
+
+// --- Czynności --------------------------------------------------------------------
+
+/// Czynność jako JSON do `act`. Pola z wartością domyślną tylko wydłużałyby tekst.
+priv fn action_json(action: Action) -> str { std.json.encode(action).replace(",\"spark\":false", "").replace(",\"hero\":\"\"", "").replace(",\"target\":\"\"", "").replace(",\"at\":null", "") }
+
+/// Jeden wiersz czynności, a do wyboru najlepszego bohatera to, jak dobrze mu pójdzie.
+priv struct Offer { key: str, row: str, score: i32 }
+
+/// Kto teraz działa i co może. Każdy wiersz kończy się komendą, która uda się od razu.
+priv fn Game.options(g: Game, v: View, perspective: Perspective, mut page: Page) {
+    if v.talk is .Some(t) {
+        let rows: Vec<str> = []
+        for c in t.choices {
+            if !c.locked.is_empty() { continue }
+            rows.push("- odpowiedź ${c.index}: ${action_json(.Choose { choice: c.index, hero: if c.previews.is_empty() { "" } else { c.previews[0].who.clone() } })}")
+        }
+        add_part(mut page, "Czynności dla `act` (`hero` to odpowiadający; `\"spark\":true` wydaje iskrę na próbę):", rows, 2500)
+        return
+    }
+    let actors = actors_of(v, perspective)
+    if actors.is_empty() {
+        add_part(mut page, "", ["${if perspective == .Party { "To nie jest tura drużyny." } else { "Teraz nie działa nikt, kim grasz." }} Poczekaj przez `wait_for_change`."], 200)
+        return
+    }
+    let offers: Vec<Offer> = []
+    let blocked: Vec<(str, str)> = []
+    for id in actors { g.offer(v, id, mut offers, mut blocked) }
+    // Czego nie zrobi jeden, a zrobi drugi, to nie jest niedostępne.
+    blocked.retain { b => !offers.any { o => o.row.starts_with("- ${b.1}") } }
+    // Koniec tury zaraz po ruchu, żeby długa lista celów nigdy go nie ucięła.
+    if offers.find_index({ o => o.row.contains("\"end_turn\"") }) is .Some(i) && i > 1 {
+        for k in 0..i - 1 { offers.swap(i - k, i - k - 1) }
+    }
+    let who = std.text.join(["${called(v, id)}" for id in actors], ", ")
+    let title = "Czynności dla `act`: $who. `\"spark\":true` wydaje iskrę na rzut."
+    if actors.len() > 1 { title.push(" Wiersz podaje najlepszego bohatera; `unit` można zmienić.") }
+    add_part(mut page, title, [o.row.clone() for o in offers], 6000)
+    add_part(mut page, "", reasons(blocked), 700)
+}
+
+/// Bohater albo istota, której trwa tura. Poza walką działa każdy przytomny, a gdy przy stole siedzi agent,
+/// jego bohaterowie. Kto gra wrogami, nie dostaje czynności cudzych bohaterów: z listy pól wyczytałby linkę.
+priv fn actors_of(v: View, perspective: Perspective) -> Vec<str> {
+    let foes_only = perspective == .Director && v.enemies == .Agent
+    if v.mode == .Battle { return [u.id.clone() for u in v.units if u.id == v.current && if u.side == .Party { !foes_only || u.by == .Agent } else { perspective == .Director }] }
+    let up = [u.clone() for u in v.units if u.side == .Party && u.hp > 0]
+    let mine = [u.id.clone() for u in up if u.by == .Agent]
+    if mine.is_empty() && !foes_only { [u.id.clone() for u in up] } else { mine }
+}
+
+/// Dopisuje czynności istoty. Tę samą czynność różnych bohaterów reprezentuje ten, komu pójdzie najlepiej.
+priv fn Game.offer(g: Game, v: View, id: str, mut offers: Vec<Offer>, mut blocked: Vec<(str, str)>) {
+    let legal = g.legal(id)
+    let me = v.units[v.units.find_index({ u => u.id == id }) ?? 0]
+    let together = v.mode == .Explore && v.units.count({ u => u.side == .Party && u.hp > 0 }) > 1
+    if !legal.moves.is_empty() {
+        // Przykładowe pole: takie, na które dojdzie się bez okazyjnych ataków, jeśli jest.
+        let to = legal.moves[legal.moves.find_index({ m => m.provokes == 0 }) ?? 0].to
+        let step: Action = if together { .March { unit: id.clone(), to } } else { .Move { unit: id.clone(), to } }
+        let row = "- Ruch${if together { " (`march`: razem, `move`: jeden bohater, ciszej)" } else { "" }} na: ${spans([m.to for m in legal.moves])}."
+        let risky = [m.to for m in legal.moves if m.provokes > 0]
+        if !risky.is_empty() { row.push(" Okazyjny atak po drodze na: ${spans(risky)}.") }
+        put(mut offers, "ruch $id", "$row ${action_json(step)}", 0)
+    }
+    for d in legal.deeds {
+        let lesson = d.action is .Learn { .. }
+        if !d.reason.is_empty() {
+            let entry = (d.reason.clone(), if lesson { "${me.name}: ${d.label}" } else { d.label.clone() })
+            if !blocked.contains(entry) { blocked.push(move entry) }
+            continue
+        }
+        // Marsz stoi już w wierszu ruchu, a czar i kamyk mają w `Legal` tylko pole zastępcze.
+        if d.action is .March { .. } { continue }
+        let action = d.action.clone()
+        let words = d.label.clone()
+        let warnings: Vec<str> = []
+        let key = action_json(d.action).replace("\"unit\":\"$id\"", "")
+        let score: i32 = 0
+        match d.action {
+            .Learn { talent, .. } => words = "Talent ${me.name}: ${d.label}. ${talent.text().rule.strip_suffix(".") ?? ""}"
+            .Trick { at: .Some(spot), .. } => words.push(" na ${spot.label()}; inne pola: ${spans(g.snares(id))}")
+            .Cast { .. } => {
+                let .Some(at) = best_aim(g, v, me, legal.aims) else { continue }
+                action = .Cast { unit: id.clone(), at }
+                words.push(" na ${at.label()} (${caught_words(g, v, me, at)}); inne pola: ${spans(legal.aims)}")
+            }
+            .Throw { .. } => {
+                let spots = [at for at in g.throws(id) if at != me.at]
+                if spots.is_empty() { continue }
+                action = .Throw { unit: id.clone(), at: spots[spots.len() - 1] }
+                words.push(": hałas 5 na wybranym polu, do 8 pól w linii wzroku")
+                key = "kamyk"
+            }
+            _ => {}
+        }
+        if d.preview is .Some(p) {
+            if p.damage > 0 || p.skill is .Some(_) || p.chance < 100 { words.push(", ${odds_words(p)}") }
+            if p.damage > 0 { words.push(", średnio ${p.damage} obr") }
+            warnings = p.warnings.clone()
+            score = p.chance + p.cost_chance
+        }
+        // Przy równych szansach lepszy jest ten, kto nie musi podchodzić.
+        score = 2 * score + (if d.from == me.at { 1 } else { 0 })
+        if !d.price.is_empty() { words.push(": ${d.price.strip_suffix(".") ?? d.price.clone()}") }
+        if d.from != me.at {
+            words.push(", ale najpierw dojdź na ${d.from.label()}")
+            action = if together { .March { unit: id.clone(), to: d.from } } else { .Move { unit: id.clone(), to: d.from } }
+        }
+        warnings.push(action_json(action))
+        put(mut offers, move key, "- $words. ${std.text.join(warnings, " ")}", score)
+    }
+}
+
+priv fn put(mut offers: Vec<Offer>, move key: str, move row: str, score: i32) {
+    let .Some(i) = offers.find_index({ o => o.key == key }) else {
+        offers.push(Offer { key: move key, row: move row, score })
+        return
+    }
+    if score > offers[i].score { offers[i] = Offer { key: move key, row: move row, score } }
+}
+
+/// Pole czaru, które obejmie najwięcej przeciwników i najmniej swoich. Bez przeciwnika w zasięgu nie ma po co rzucać.
+priv fn best_aim(g: Game, v: View, me: UnitView, aims: Vec<Pos>) -> Option<Pos> {
+    // Zimny krąg to kwadrat 3×3, a Roztrzaskanie koło, z którego Kształt czaru wyjmuje towarzyszy.
+    let circle = me.kind == .SkeletonMage
+    let best: Option<Pos> = .None
+    let top: i32 = 0
+    for at in aims {
+        if !circle && !v.units.any({ u => u.side != me.side && u.hp > 0 && u.at.dist_sq(at) <= SHATTER.radius * SHATTER.radius }) { continue }
+        let area: Vec<Pos> = if circle { [] } else { g.blast(me.id, at) }
+        let score: i32 = 0
+        for u in v.units {
+            if !(if circle { u.at.dist(at) <= 1 } else { area.contains(u.at) }) || u.side == .Others || u.hp <= 0 { continue }
+            score += if u.side == me.side { -3 } else if u.stance == .Yielded { 0 } else { 2 }
+        }
+        if score <= top { continue }
+        top = score
+        best = .Some(at)
+    }
+    if best is .None && circle && !aims.is_empty() { .Some(aims[0]) } else { best }
+}
+
+priv fn caught_words(g: Game, v: View, me: UnitView, at: Pos) -> str {
+    let circle = me.kind == .SkeletonMage
+    let area = g.blast(me.id, at)
+    let names = [u.name.clone() for u in v.units if u.hp > 0 && if circle { u.at.dist(at) <= 1 } else { area.contains(u.at) }]
+    if names.is_empty() { "nikogo nie obejmie" } else { "obejmie: ${std.text.join(names, ", ")}" }
+}
+
+/// Czego teraz nie można, zebrane według powodu.
+priv fn reasons(blocked: Vec<(str, str)>) -> Vec<str> {
+    let whys: Vec<str> = []
+    for b in blocked { if !whys.contains(b.0) { whys.push(b.0.clone()) } }
+    ["Niedostępne (${why.strip_suffix(".") ?? why.clone()}): ${std.text.join([b.1.clone() for b in blocked if b.0 == why], ", ")}." for why in whys]
+}
+
+// --- Dziennik ---------------------------------------------------------------------
+
+/// Dziennik: opisy zdarzeń, które go mają. Z kroków jednej istoty, których nic nie przerwało, zostaje ostatni,
+/// także gdy drużyna idzie razem i kroki się przeplatają.
+pub fn summarize(records: Vec<Record>) -> Vec<str> {
+    let out: Vec<str> = []
+    let walkers: Vec<str> = []
+    let steps: Vec<str> = []
+    for r in records {
+        if r.line.is_empty() { continue }
+        if r.event is .Step { unit, .. } {
+            match walkers.find_index({ w => w == unit }) {
+                .Some(i) => steps[i] = r.line.clone()
+                .None => { walkers.push(unit.clone()); steps.push(r.line.clone()) }
+            }
+            continue
+        }
+        out.append_move(std.mem.take(mut steps))
+        walkers.clear()
+        out.push(r.line.clone())
+    }
+    out.append_move(move steps)
+    out
+}
