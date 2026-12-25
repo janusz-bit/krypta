@@ -2633,10 +2633,15 @@
       "nodes": [
         {
           "id": "n",
+          "say": [{"who": "bran", "text": "Odźwierny przy bramie prosi pana na rozmowę."}, {"who": "sobek", "text": "Umarły? Mnie? A co ja mu powiem? Że grunt siada?"}],
+          "next": "n2"
+        },
+        {
+          "id": "n2",
           "say": [
-            {"who": "bran", "text": "Odźwierny przy bramie prosi pana na rozmowę."},
-            {"who": "sobek", "text": "Umarły? Mnie? A co ja mu powiem? Że grunt siada?"},
-            {"who": "sobek", "text": "Raz już tam byłem, po was. Jeden przytrzymał mi drzwi. Od tamtej pory nie śpię.", "if": [{"type": "fact", "id": "przytrzymali"}]}
+            {"who": "sobek", "text": "Raz już tam byłem, po was. Jeden przytrzymał mi drzwi. Od tamtej pory nie śpię.", "if": [{"type": "fact", "id": "przytrzymali"}]},
+            {"who": "bran", "text": "Na warcie nie umiem kłamać. Nawet zmarłym."},
+            {"who": "ilsa", "text": "Ja to mogę zapisać. Ale nie chcę mówić za kogoś, kto żyje."}
           ],
           "choices": [
             {
@@ -2805,12 +2810,24 @@
               "text": "Weźcie niedopałek. Zanieście go kapitanowi.",
               "if": [{"type": "fact", "id": "niedopalek", "at_least": 2, "at_most": 2}],
               "locked": "Nie macie przy sobie niedopałka.",
-              "then": {"say": [{"who": "odzwierny", "text": "Światło. Prosimy trzymać prosto, my mamy słabe palce."}], "next": "kto"}
+              "then": {
+                "say": [
+                  {"who": "odzwierny", "text": "Światło. Prosimy trzymać prosto, my mamy słabe palce."},
+                  {"who": "odzwierny", "text": "Światło pali się dla kogoś żywego. Tak stoi w rozkazie. Kto zostaje na warcie?"}
+                ],
+                "next": "kto"
+              }
             },
             {
               "text": "Miro, oddaj im niedopałek.",
               "if": [{"type": "with", "hero": "mira"}, {"type": "fact", "id": "niedopalek", "at_least": 1, "at_most": 1}],
-              "then": {"say": [{"who": "mira", "text": "Nosiłam to tyle nocy, a oddaję w pięć sekund. Tylko nie w przeciągu."}], "next": "kto"}
+              "then": {
+                "say": [
+                  {"who": "mira", "text": "Nosiłam to tyle nocy, a oddaję w pięć sekund. Tylko nie w przeciągu."},
+                  {"who": "odzwierny", "text": "Światło pali się dla kogoś żywego. Tak stoi w rozkazie. Kto zostaje na warcie?"}
+                ],
+                "next": "kto"
+              }
             },
             {"text": "Jeszcze nie.", "then": {"say": [{"who": "odzwierny", "text": "Będziemy."}]}}
           ]
@@ -2818,9 +2835,9 @@
         {
           "id": "kto",
           "say": [
-            {"who": "odzwierny", "text": "Światło pali się dla kogoś żywego. Tak stoi w rozkazie. Kto zostaje na warcie?"},
             {"who": "bran", "text": "Kto bierze wartę, ten jej nie odkłada."},
-            {"who": "ilsa", "text": "Ktoś musi też pamiętać, po co się pali."}
+            {"who": "ilsa", "text": "Przy świecy da się pisać. Tylko nikt tego nie przeczyta."},
+            {"who": "mira", "text": "Nie umiem siedzieć w miejscu. Ćwiczyłam trzy noce i dalej nie umiem.", "if": [{"type": "with", "hero": "mira"}]}
           ],
           "choices": [
             {
@@ -3227,14 +3244,20 @@
         {
           "id": "slowo",
           "say": [
-            {"who": "wit", "text": "Jedno zdanie. Potem zadmę w róg.", "unless": [{"type": "fact", "id": "zadal"}]},
-            {"who": "wit", "text": "Jedno zdanie.", "if": [{"type": "fact", "id": "zadal"}]},
+            {"who": "wit", "text": "Jedno zdanie. Potem zadmę w róg.", "unless": [{"type": "fact", "id": "zadal"}, {"type": "fact", "id": "wezwanie", "at_least": 2}]},
             {
               "who": "wit",
-              "text": "Wójta wezwano. Wójt się nie stawił. Wójtowie się nie stawiają.",
+              "text": "Wójta wezwano. Wójt się nie stawił. Wójtowie się nie stawiają. Mówcie wy, jedno zdanie.",
               "if": [{"type": "fact", "id": "wezwanie", "at_least": 2}],
-              "unless": [{"type": "fact", "id": "wit-raz", "at_least": 2}, {"type": "down", "unit": "sobek"}]
+              "unless": [{"type": "fact", "id": "zadal"}, {"type": "down", "unit": "sobek"}]
             },
+            {
+              "who": "wit",
+              "text": "Jedno zdanie. Potem zadmę w róg.",
+              "if": [{"type": "fact", "id": "wezwanie", "at_least": 2}, {"type": "down", "unit": "sobek"}],
+              "unless": [{"type": "fact", "id": "zadal"}]
+            },
+            {"who": "wit", "text": "Jedno zdanie.", "if": [{"type": "fact", "id": "zadal"}]},
             {
               "who": "bran",
               "text": "Mnie powiedzieli, że za rozkaz odpowiada ten, kto go wydał. Pan go wydał.",
@@ -3251,6 +3274,12 @@
               "who": "bran",
               "text": "Mnie raz pomogło, że ktoś posiedział obok i nic nie mówił. Ale jedno zdanie się znajdzie.",
               "if": [{"type": "with", "hero": "bran"}, {"type": "fact", "id": "brama-brana", "at_least": 3, "at_most": 3}],
+              "unless": [{"type": "fact", "id": "wit-raz", "at_least": 2}]
+            },
+            {
+              "who": "ilsa",
+              "text": "Jedno mi wystarczy. Noszę je w notesie, od kiedy wiem.",
+              "if": [{"type": "with", "hero": "ilsa"}, {"type": "fact", "id": "tropy", "at_least": 1}],
               "unless": [{"type": "fact", "id": "wit-raz", "at_least": 2}]
             }
           ],
@@ -3563,12 +3592,6 @@
               }
             },
             {
-              "text": "Wójcie, pora. Proszę zejść.",
-              "if": [{"type": "fact", "id": "wezwanie", "at_least": 1, "at_most": 1}],
-              "unless": [{"type": "down", "unit": "sobek"}, {"type": "fact", "id": "wojt-przy-murze"}],
-              "then": {"do": [{"type": "set", "fact": "wojt-przy-murze"}], "next": "wojt"}
-            },
-            {
               "text": "Zejdź z drogi, kapitanie.",
               "stakes": [{"hero": "bran", "honoured": false, "text": "Podnieśliście broń na wartownika, który nie zszedł z posterunku."}],
               "then": {"say": [{"who": "wit", "text": "Nie."}], "do": [{"type": "rouse", "unit": "wit"}]}
@@ -3587,6 +3610,14 @@
             },
             {"who": "ilsa", "text": "Godzina palenia. Może dwie.", "if": [{"type": "with", "hero": "ilsa"}], "unless": [{"type": "fact", "id": "nadpalony"}]},
             {"who": "bran", "text": "Opuścił topór. On na to czekał.", "if": [{"type": "with", "hero": "bran"}]}
+          ],
+          "next": "decyzja"
+        },
+        {
+          "id": "decyzja",
+          "say": [
+            {"who": "bran", "text": "Na takie światło przysięga się raz. Ja bym nie umiał go zdmuchnąć.", "if": [{"type": "with", "hero": "bran"}]},
+            {"who": "mira", "text": "Raz je zgasiłam za pieniądze. Za darmo ręka mi się trzęsie.", "if": [{"type": "with", "hero": "mira"}]}
           ],
           "choices": [
             {"text": "Warta trwa. Weźmie ją ktoś żywy.", "unless": [{"type": "fact", "id": "przysiega", "at_least": 2, "at_most": 2}], "then": {"next": "kto"}},
@@ -3816,6 +3847,12 @@
           "say": [
             {"who": "wit", "text": "Znam imiona wszystkich swoich. Zza muru nie znam żadnego."},
             {"who": "ilsa", "text": "Pańskich ośmiu też zapiszę. Obiecałam Branowi.", "if": [{"type": "with", "hero": "ilsa"}, {"type": "fact", "id": "imiona-warty"}]},
+            {
+              "who": "bran",
+              "text": "Ja swoich zza bramy zapytałem. Pamiętam wszystkich.",
+              "if": [{"type": "with", "hero": "bran"}],
+              "unless": [{"type": "fact", "id": "imiona-warty"}]
+            },
             {"who": "Zza muru", "text": "Puk. Pukpukpukpukpuk.", "if": [{"type": "fact", "id": "odpukali"}]},
             {"who": "Zza muru", "text": "Puk. Puk. Puk.", "unless": [{"type": "fact", "id": "odpukali"}]}
           ],

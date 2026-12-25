@@ -31,8 +31,15 @@ priv fn descends(mut g: krypta.core.Game) -> Vec<str> needs { std.test.Asserts }
 priv fn epilogue_says(g: krypta.core.Game, part: str) -> bool { epilogue(g).contains(part) }
 
 /// Światło na stół: niedopałek wyjmuje ten, kto go ma.
-priv fn lights_up(mut g: krypta.core.Game) needs { std.test.Asserts } {
-    let _ = answer(mut g, if fact(g, "niedopalek") == 1 { "Mira wyjmuje niedopałek" } else { "Mamy światło." })
+priv fn lights_up(mut g: krypta.core.Game) -> Vec<str> needs { std.test.Asserts } {
+    answer(mut g, if fact(g, "niedopalek") == 1 { "Mira wyjmuje niedopałek" } else { "Mamy światło." })
+}
+
+/// Rozmowa o podanym temacie, aż do pytania albo do końca.
+priv fn chats(mut g: krypta.core.Game, topic: str) -> Vec<str> needs { std.test.Asserts } {
+    let lines = does(mut g, "bran", "Porozmawiaj: $topic")
+    lines.append_move(listen(mut g))
+    lines
 }
 
 /// Walka z kapitanem, który ma już tylko jeden punkt życia, aż do pytania o róg. Czary i ciosy rozdaje bot.
@@ -52,8 +59,8 @@ priv fn fells_captain(mut g: krypta.core.Game) needs { std.test.Asserts } {
 /// Dochodzi do zakończenia czynnościami gracza, od pytania Wita.
 priv fn concludes(mut g: krypta.core.Game, ending: str) needs { std.test.Asserts } {
     match ending {
-        "nowa-warta" => { lights_up(mut g); let _ = answer(mut g, "Warta trwa."); let _ = answer(mut g, "Zostaje Bran.") }
-        "zgaszone" => { lights_up(mut g); let _ = answer(mut g, "Patrz, kapitanie.") }
+        "nowa-warta" => { let _ = lights_up(mut g); let _ = answer(mut g, "Warta trwa."); let _ = answer(mut g, "Zostaje Bran.") }
+        "zgaszone" => { let _ = lights_up(mut g); let _ = answer(mut g, "Patrz, kapitanie.") }
         "imiona" => {
             let _ = attempts(mut g, "Za murem byli żywi.", .Success)
             let _ = answer(mut g, if fact(g, "imiona") == 0 { "Zapytajcie zza muru" } else { "Ilsa czyta imiona" })
@@ -204,7 +211,7 @@ test "kto przysiągł kłamiąc, słyszy to od Wita i ma trudniejszą próbę, t
         let g = upstairs([("przysiega", 2), ("tropy", 1), ("trop-list", 1), ("niedopalek", 2), ("wyznanie", 3)])
         assert heard(descends(mut g), "więc wiem, ile waży")
         assert odds(g, "Za murem byli żywi.").any { m => m.text == "skłamaliście pod przysięgą" && m.by == -4 }
-        lights_up(mut g)
+        let _ = lights_up(mut g)
         let start = g.state.clone()
         assert heard(attempts(mut g, "Warta trwa.", .Failure), "Drugi raz nie przyjmuję.") && !(g.state.battle is .None)
         g.state = move start
@@ -313,7 +320,7 @@ test "wezwany wójt schodzi pod mur, sam przynosi niedopałek i może przejąć 
         let start = g.state.clone()
         let topics: Vec<str> = ["Porozmawiaj: o liście jego pradziada", "Porozmawiaj: o tym, kogo tu brakuje"]
         for topic in topics { let _ = does(mut g, "bran", topic); let _ = listen(mut g) }
-        assert heard(does(mut g, "bran", "Porozmawiaj: o tym, kto pyta o niego na dole"), "Jeden przytrzymał mi drzwi.")
+        assert heard(chats(mut g, "o tym, kto pyta o niego na dole"), "Jeden przytrzymał mi drzwi.")
         let sheet = odds(g, "To samo, co nam")
         for text in ["raz już tam był", "czytał list pradziada"] { assert sheet.any { m => m.text == text && m.by == 2 } }
         let asked = g.state.clone()
@@ -321,7 +328,7 @@ test "wezwany wójt schodzi pod mur, sam przynosi niedopałek i może przejąć 
         let _ = descends(mut g)
         assert heard(answer(mut g, "Wójcie, pora."), "Leżał w szufladzie") && fact(g, "niedopalek") == 2
         assert odds(g, "Za murem byli żywi.").any { m => m.text == "wójt stoi obok" }
-        lights_up(mut g)
+        let _ = lights_up(mut g)
         let _ = answer(mut g, "Warta trwa.")
         assert heard(answer(mut g, "Zostaje wójt."), "Tym razem bez listów.") && g.state.ending == "nowa-warta" && epilogue_says(g, "Wójt przysłał z dołu klucz")
         // Kto nie przyszedł, o tym Wit mówi wprost.
@@ -352,11 +359,18 @@ test "nadpalony niedopałek jest krótszy, a ci, których uspokoił, nie przycho
         let g = upstairs([("niedopalek", 2), ("wyznanie", 3), ("nadpalony", 1)])
         let _ = descends(mut g)
         let start = g.state.clone()
-        lights_up(mut g)
-        assert heard(on_screen(g), "Raz już się palił") && heard(answer(mut g, "Zasłońcie je."), "Światła się nie zasłania.")
+        assert heard(lights_up(mut g), "Raz już się palił") && heard(answer(mut g, "Zasłońcie je."), "Światła się nie zasłania.")
         g.state = move start
         let _ = answer(mut g, "Zejdź z drogi, kapitanie.")
         assert up(g, "strzelec-pod-murem") && up(g, "klucznik-pod-murem") && !up(g, "lucznik-pod-murem") && !up(g, "wartownik-pod-murem")
+        // Także ten z kruchty wraca nadłamany, jeśli go wcześniej położyli.
+        let again = below(1)
+        told(mut again, [("nadpalony", 1)])
+        let _ = visit(mut again, "kruchta", "z-gory")
+        conjure(mut again, .Hurt { unit: "strzelec", amount: 100 })
+        let _ = descends(mut again)
+        assert heard(answer(mut again, "Zejdź z drogi, kapitanie."), "A tego z kruchty już raz położyliśmy.")
+        assert again.view(.Director).units.any { u => u.id == "strzelec-pod-murem" && u.hp <= 8 }
     }
 }
 
@@ -557,7 +571,7 @@ test "przy otwartym murze Wit nie słucha, a wygrana kończy się tak samo jak p
 test "progi drugiej połowy są takie, jak je wyceniono" {
     provide { std.sys.Host } {
         let g = upstairs([("tropy", 1), ("trop-list", 1), ("niedopalek", 3), ("wyznanie", 1), ("wojt-wezwany", 1), ("wojt-wie", 1)])
-        for topic in ["Porozmawiaj: o liście jego pradziada", "Porozmawiaj: o tym, kogo tu brakuje", "Porozmawiaj: o tym, kto pyta o niego na dole"] { let _ = listen(mut g); let _ = does(mut g, "bran", topic) }
+        for topic in ["Porozmawiaj: o liście jego pradziada", "Porozmawiaj: o tym, kogo tu brakuje", "Porozmawiaj: o tym, kto pyta o niego na dole"] { let _ = does(mut g, "bran", topic); let _ = listen(mut g) }
         assert bar(g, "To samo, co nam") == 13
         let _ = answer(mut g, "Niech pan siedzi.")
         let _ = does(mut g, "bran", "Porozmawiaj: o niedopałku w szufladzie")
@@ -573,7 +587,7 @@ test "progi drugiej połowy są takie, jak je wyceniono" {
         told(mut g, [("niedopalek", 2), ("przysiega", 2)])
         let _ = descends(mut g)
         assert bar(g, "Za murem byli żywi.") == 15
-        lights_up(mut g)
+        let _ = lights_up(mut g)
         assert bar(g, "Warta trwa.") == 12
     }
 }

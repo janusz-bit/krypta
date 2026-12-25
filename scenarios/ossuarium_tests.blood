@@ -102,6 +102,19 @@ test "siłą też się da, a śpiącego można dobić, tylko że Bran to zapami�
     }
 }
 
+test "dobicie każdego ze śpiących liczy się tak samo, a na skraju gruzu Bran ostrzega" {
+    provide { std.sys.Host } {
+        let g = bones([])
+        assert heard(walks(mut g, "mira", at(6, 3)), "Jeden krok po tym gruzie")
+        let start = g.state.clone()
+        for id in SLEEPERS {
+            g.state = start.clone()
+            conjure(mut g, .Hurt { unit: id.clone(), amount: 100 })
+            assert "$id ${fact(g, "dobity")} ${remembers(g, "bran", false, "Dobiliście śpiącego")}" == "$id 1 true"
+        }
+    }
+}
+
 test "Maciej mówi, co widział, a zostawiony czeka i cieszy się z powrotu" {
     provide { std.sys.Host } {
         let g = meets()

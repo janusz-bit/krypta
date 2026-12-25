@@ -301,7 +301,7 @@ test "schowana kronika zmiękcza wójta, a pokazana nakłania go do zejścia" {
     provide { std.sys.Host } {
         for shown in [2i32, 3] {
             let g = upstairs([("kronika", shown), ("niedopalek", 3), ("wyznanie", 1), ("wojt-wezwany", 1)])
-            for topic in ["Porozmawiaj: o tym, kogo tu brakuje", "Porozmawiaj: o tym, co zostało z kroniki", "Porozmawiaj: o tym, kto pyta o niego na dole"] { let _ = listen(mut g); let _ = does(mut g, "bran", topic) }
+            for topic in ["Porozmawiaj: o tym, kogo tu brakuje", "Porozmawiaj: o tym, co zostało z kroniki", "Porozmawiaj: o tym, kto pyta o niego na dole"] { let _ = does(mut g, "bran", topic); let _ = listen(mut g) }
             assert odds(g, "To samo, co nam").any({ m => m.text == "wieś już wie" }) == (shown == 2)
             let _ = answer(mut g, "Niech pan siedzi.")
             let _ = does(mut g, "bran", "Porozmawiaj: o niedopałku w szufladzie")
