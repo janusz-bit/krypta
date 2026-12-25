@@ -107,7 +107,7 @@ test "katalog podaje liczby każdej istoty i każdej rzeczy, i talenty" {
             let traits = kind.traits()
             for verb in traits.verbs { if !line.contains(json_tag(verb)) { wrong.push("${v.tag}: ${json_tag(verb)}") } }
             if line.contains("płonie") != (traits.fuel > 0) { wrong.push("${v.tag}: ogień") }
-            if line.contains("zajmuje pole") != traits.solid { wrong.push("${v.tag}: pole") }
+            if line.contains("zajmuje pole") != traits.solid || line.contains("nie zajmuje pola") == traits.solid { wrong.push("${v.tag}: pole") }
             if line.contains("daje osłonę") != traits.covers { wrong.push("${v.tag}: osłona") }
             if line.contains("zasłania") != traits.blocks_sight { wrong.push("${v.tag}: wzrok") }
             if line.contains("świeci") != traits.lights { wrong.push("${v.tag}: światło") }

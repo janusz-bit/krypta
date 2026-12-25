@@ -32,8 +32,8 @@ const FORMAT_HEAD: str = """
     w całym scenariuszu (rzecz nie bierze ich nazw), wejścia, strefy i rzeczy w miejscu, węzły w scenie,
     a miejsca, sceny, cele, zegary, zakończenia i wartości każde na swojej liście. Teksty bez końców wiersza.
     Rzeczy ze znaków mapy nazywają się `skrzynie-x-y`, `oliwa-x-y`, `drzwi-x-y` i `znicz-x-y` (x, y to ich pole).
-    Wejścia, rzeczy i istoty stoją na mapie, nie na ścianie; istoty i rzeczy każda na swoim polu, a wejście nie
-    pod rzeczą, która zajmuje pole. Strefa mieści się na mapie i nie jest samą ścianą.
+    Wejścia, rzeczy i istoty stoją na mapie, nie na ścianie. Na jednym polu nie ma dwóch istot ani dwóch rzeczy,
+    a istota i wejście nie stoją na rzeczy, która zajmuje pole. Strefa mieści się na mapie i nie jest samą ścianą.
     Pola w `spawn`, `ignite` i `noise` leżą na mapie miejsca, w którym rusza scena.
     """
 
@@ -183,12 +183,12 @@ priv fn thing(k: krypta.core.PropKind) -> str {
     let does: Vec<str> = []
     // Tylko drzwi przestają zajmować pole po otwarciu, i tylko one zasłaniają.
     if t.blocks_sight { does.push("gdy zamknięte, zajmuje pole i zasłania wzrok (otwarte nie)") }
-    else if t.solid { does.push("zajmuje pole") }
+    else { does.push(if t.solid { "zajmuje pole" } else { "nie zajmuje pola" }) }
     if t.covers { does.push("daje osłonę przed strzałem") }
     if t.lights { does.push("świeci, gdy się pali") }
     if t.fuel > 0 { does.push("płonie (${t.fuel} chw.)") }
     let verbs = if t.verbs.is_empty() { "brak" } else { std.text.join([tag(v) for v in t.verbs], ", ") }
-    "- ${tag(k)}: ${k.name()}; ${if does.is_empty() { "nie zajmuje pola" } else { std.text.join(does, ", ") }}; czasowniki: $verbs"
+    "- ${tag(k)}: ${k.name()}; ${std.text.join(does, ", ")}; czasowniki: $verbs"
 }
 
 /// Kto i na którym progu wybiera talent.
@@ -208,7 +208,7 @@ priv fn catalog_text() -> str {
     out.push("Liczby po nazwach cech to premie do k20. Wrogiem ze `spawn` mistrza gry może być tylko istota z zagrożeniem.\n")
     out.push("\n## Rzeczy (`kind` w `props`)\n")
     for k in parsed<krypta.core.PropKind>(book, "PropKind") { out.push("${thing(k)}\n") }
-    out.push("`lock` > 0 dodaje do drzwi i skrzyni `unlock` i `bash`, a do grobowca próbę przy `push`. Czego nie ma na liście, tego nie da się zrobić.\n")
+    out.push("`lock` > 0 w drzwiach i skrzyni zastępuje `open` czasownikami `unlock` i `bash`, a w grobowcu dodaje próbę do `push`. Czego nie ma na liście, tego nie da się zrobić.\n")
     out.push("\n## Talenty (wybór po `milestone` w bezpiecznym miejscu)\n")
     for t in parsed<krypta.core.Talent>(book, "Talent") { out.push("- ${tag(t)}: ${t.text().name} (${owner(book, t)}): ${t.text().rule}\n") }
     out
