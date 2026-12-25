@@ -1,0 +1,20 @@
+/// Symulacja: boty rozgrywają cały scenariusz i mówią autorowi, co się w nim wydarza.
+///
+/// Gniazdo: sygnatury są ostateczne. Boty drużyny i treść raportu (P4) dojdą razem z kontrolą scenariuszy.
+namespace krypta.core
+
+/// Tyle gier rozstrzyga o scenariuszu.
+pub const GAMES: u32 = 200
+
+/// Wyniki dotychczasowych gier. Dokłada się je po jednej, więc serwer liczy raport między żądaniami.
+pub struct Report {
+    pub games: u32 = 0
+    /// Gry, które utknęły, do odtworzenia.
+    pub stuck: Vec<Setup> = []
+}
+
+/// Rozgrywa jedną grę do końca i dopisuje jej wynik. To samo ziarno daje tę samą grę.
+pub fn Report.play(mut r: Report, _w: World, _setup: Setup) { r.games += 1 }
+
+/// Raport słowami dla autora scenariusza.
+pub fn Report.text(r: Report) -> str { "Rozegrane gry: ${r.games}, utknęło: ${r.stuck.len()}." }

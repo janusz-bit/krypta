@@ -63,7 +63,7 @@ Na tej maszynie `blood` działa też bez `nix-shell` i sam przełącza się na p
 
 ## Język i styl
 
-- Po polsku: komentarze, dokumenty, commity, PR-y, teksty gry. Po angielsku: identyfikatory, klucze JSON i nazwy plików.
+- Po polsku, ze wszystkimi polskimi znakami: komentarze, nazwy testów, dokumenty, commity, PR-y, teksty gry. Po angielsku: identyfikatory, klucze JSON i nazwy plików.
 - Nazwy w Blood według `blood guide naming`: ścieżka jest pierwszym słowem, bez powtórzeń.
 - Komentarz mówi, dlaczego, a nie co. Bez kodu na zapas i bez warstw zgodności: starą drogę usuń.
 - Teksty dla gracza są krótkie. Etykiety, komunikaty i powody z `docs/interfejs.md` przepisuj dosłownie.
