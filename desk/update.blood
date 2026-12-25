@@ -79,7 +79,11 @@ priv fn update(mut d: Desk, mut p: Play, s: Scene, v: krypta.core.View, closed: 
         return
     }
     revalidate(d, mut p, s, v, turned, own)
-    if !own { return }
+    if !own {
+        // Pełny stan zamknął prośbę, ale nie wiadomo, czy ruch doszedł: nic nie rusza samo.
+        if closed.is_some() { unplan(mut p) }
+        return
+    }
     let .Some(.Command { command: .Act { action }, .. }) = closed else { return }
     // Własna czynność już się stała, więc jej karta bez wyniku znika.
     if p.aim is .Pointed { trial, .. } && trial.action() == action { p.aim = .Idle }

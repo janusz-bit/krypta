@@ -353,3 +353,15 @@ test "wyjście do początku zostawia zapis, a misje mają drogę powrotną" {
     keyboard(mut b, .Escape)
     assert b.desk.screen == .Start { saved: true }
 }
+
+test "pełny stan zamiast odpowiedzi kończy też „podejdź i zrób”" {
+    let b = browse(porch(), 5)
+    b.auto = false
+    tap(mut b, at(6, 5))
+    tap(mut b, at(6, 5))
+    assert play_of(b).plan.is_some()
+    take(mut b)
+    b.post = []
+    feed(mut b, .Table { version: b.version, full: true })
+    assert b.desk.sent.is_none() && play_of(b).plan.is_none() && play_of(b).aim == .Idle
+}
