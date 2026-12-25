@@ -1,0 +1,167 @@
+/// Binarny format pliku `.kmod`: nagłówek, siatki, szkielet i klipy animacji.
+namespace krypta.models
+
+pub const MAGIC: str = "KMOD"
+pub const VERSION: u8 = 1
+pub const MAX_BONES: u64 = 128
+
+@derive(Copy, Show, bind.Pack)
+pub struct Bounds {
+    pub min: Vec3
+    pub max: Vec3
+}
+
+pub fn Bounds.empty() -> Bounds {
+    Bounds {
+        min: Vec3 { x: 1.0e30, y: 1.0e30, z: 1.0e30 }
+        max: Vec3 { x: -1.0e30, y: -1.0e30, z: -1.0e30 }
+    }
+}
+
+pub fn Bounds.include(mut b: Bounds, p: Vec3) {
+    if p.x < b.min.x { b.min.x = p.x }
+    if p.y < b.min.y { b.min.y = p.y }
+    if p.z < b.min.z { b.min.z = p.z }
+    if p.x > b.max.x { b.max.x = p.x }
+    if p.y > b.max.y { b.max.y = p.y }
+    if p.z > b.max.z { b.max.z = p.z }
+}
+
+@derive(Copy, Show, bind.Pack)
+pub struct Pose {
+    pub translation: Vec3
+    pub rotation: Quat
+    pub scale: Vec3
+}
+
+pub fn Pose.identity() -> Pose {
+    Pose { translation: Vec3.zero(), rotation: Quat.identity(), scale: Vec3.one() }
+}
+
+pub fn Pose.to_mat4(p: Pose) -> Mat4 {
+    Mat4.from_trs(p.translation, p.rotation, p.scale)
+}
+
+/// Kość szkieletu. Kolejność jest topologiczna: `parent < indeks` (lub `-1` dla korzenia).
+@derive(Show, bind.Pack)
+pub struct Bone {
+    pub name: str
+    pub parent: i16
+    pub inverse_bind: Mat4
+    pub rest: Pose
+}
+
+@derive(Copy, Show, bind.Pack)
+pub struct Vec3Key {
+    pub time: f32
+    pub value: Vec3
+}
+
+@derive(Copy, Show, bind.Pack)
+pub struct QuatKey {
+    pub time: f32
+    pub value: Quat
+}
+
+/// Ścieżka jednej kości. Pusta lista oznacza brak zmian względem pozy spoczynkowej.
+@derive(Show, bind.Pack)
+pub struct Track {
+    pub bone: u16
+    pub translations: Vec<Vec3Key>
+    pub rotations: Vec<QuatKey>
+    pub scales: Vec<Vec3Key>
+}
+
+@derive(Show, bind.Pack)
+pub struct Clip {
+    pub name: str
+    pub duration: f32
+    pub tracks: Vec<Track>
+}
+
+/// Siatka gotowa do wysłania na kartę graficzną bez przeliczania buforów.
+@derive(Show, bind.Pack)
+pub struct Mesh {
+    pub name: str
+    pub skinned: bool
+    pub vertex_count: u32
+    pub index_count: u32
+    pub bounds: Bounds
+    pub vertices: Vec<u8>
+    pub indices: Vec<u8>
+}
+
+/// Plik `.kmod`: jedna lub więcej siatek, opcjonalny szkielet i klipy oraz nazwa tekstury PNG obok pliku.
+@derive(Show, bind.Pack)
+pub struct Model {
+    pub texture: str
+    pub meshes: Vec<Mesh>
+    pub bones: Vec<Bone>
+    pub clips: Vec<Clip>
+}
+
+pub fn Model.find_mesh(m: Model, name: str) -> Option<u64> {
+    for i in 0u64..m.meshes.len() {
+        if m.meshes[i].name == name { return .Some(i) }
+    }
+    .None
+}
+
+pub fn Model.find_clip(m: Model, name: str) -> Option<u64> {
+    for i in 0u64..m.clips.len() {
+        if m.clips[i].name == name { return .Some(i) }
+    }
+    .None
+}
+
+pub fn encode(m: Model) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for c in 0u64..MAGIC.len() {
+        out.push(MAGIC.byte(c))
+    }
+    out.push(VERSION)
+    m.pack(mut out.items)
+    out
+}
+
+pub fn decode(bytes: [u8]) -> Model fails { std.Malformed, bind.TooLarge } {
+    let r: bind.Reader = bind.reader(bytes)?
+    bind.expect_header(bytes, mut r, std.bytes.of_str(MAGIC), VERSION)?
+    let m: Model = bind.Pack.unpack(bytes, mut r)?
+    bind.finished(bytes, r)?
+    validate_model(m)?
+    m
+}
+
+priv fn validate_model(m: Model) fails { std.Malformed } {
+    if m.bones.len() > MAX_BONES {
+        fail std.Malformed { at: 0 }
+    }
+    for bi in 0u64..m.bones.len() {
+        let p: i16 = m.bones[bi].parent
+        if p < -1 || (p >= 0 && p.to_u64() >= bi) {
+            fail std.Malformed { at: 0 }
+        }
+    }
+    for mi in 0u64..m.meshes.len() {
+        let mesh: view Mesh = m.meshes[mi]
+        let stride: u64 = vertex_stride(mesh.skinned)
+        if mesh.vertices.len() != mesh.vertex_count.to_u64() * stride {
+            fail std.Malformed { at: 0 }
+        }
+        if mesh.indices.len() != mesh.index_count.to_u64() * INDEX_STRIDE {
+            fail std.Malformed { at: 0 }
+        }
+        if mesh.skinned && m.bones.is_empty() && mesh.vertex_count > 0 {
+            fail std.Malformed { at: 0 }
+        }
+    }
+    for ci in 0u64..m.clips.len() {
+        let clip: view Clip = m.clips[ci]
+        for ti in 0u64..clip.tracks.len() {
+            if clip.tracks[ti].bone.to_u64() >= m.bones.len() {
+                fail std.Malformed { at: 0 }
+            }
+        }
+    }
+}

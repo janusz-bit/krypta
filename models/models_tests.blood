@@ -1,0 +1,218 @@
+/// Testy pakietu `krypta.models`: format binarny, układ wierzchołków, próbkowanie i brak alokacji.
+namespace krypta.models
+
+priv fn approx(a: f32, b: f32, eps: f32) -> bool {
+    std.f32.abs(a - b) <= eps
+}
+
+priv fn sample_rigged_model() -> Model {
+    // Dwie kości: korzeń w (0, 0, 0) i dziecko w (0, 2, 0).
+    let root_rest: Pose = Pose.identity()
+    let child_rest: Pose = Pose {
+        translation: Vec3 { x: 0.0, y: 2.0, z: 0.0 }
+        rotation: Quat.identity()
+        scale: Vec3.one()
+    }
+    let root_world: Mat4 = Pose.to_mat4(root_rest)
+    let child_world: Mat4 = Mat4.mul(root_world, Pose.to_mat4(child_rest))
+    let bones: Vec<Bone> = [
+        Bone { name: "root", parent: -1, inverse_bind: Mat4.inverse_affine(root_world), rest: root_rest },
+        Bone { name: "upper", parent: 0, inverse_bind: Mat4.inverse_affine(child_world), rest: child_rest },
+    ]
+    let verts: Vec<u8> = []
+    let b: Bounds = Bounds.empty()
+    let p0: Vec3 = Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+    let p1: Vec3 = Vec3 { x: 1.0, y: 2.0, z: 0.0 }
+    let p2: Vec3 = Vec3 { x: 0.0, y: 3.0, z: 0.0 }
+    Bounds.include(mut b, p0)
+    Bounds.include(mut b, p1)
+    Bounds.include(mut b, p2)
+    push_skinned_vertex(mut verts, p0, Vec3 { x: 0.0, y: 0.0, z: 1.0 }, 0.0, 0.0, false, [0, 0, 0, 0], [255, 0, 0, 0])
+    push_skinned_vertex(mut verts, p1, Vec3 { x: 0.0, y: 1.0, z: 0.0 }, 0.5, 0.5, false, [0, 1, 0, 0], [128, 127, 0, 0])
+    push_skinned_vertex(mut verts, p2, Vec3 { x: 1.0, y: 0.0, z: 0.0 }, 1.0, 1.0, true, [1, 0, 0, 0], [255, 0, 0, 0])
+    let idx: Vec<u8> = []
+    push_index_u16(mut idx, 0)
+    push_index_u16(mut idx, 1)
+    push_index_u16(mut idx, 2)
+    let mesh: Mesh = Mesh {
+        name: "body"
+        skinned: true
+        vertex_count: 3
+        index_count: 3
+        bounds: b
+        vertices: verts
+        indices: idx
+    }
+    // Klip `lift`: przesuwa korzeń o +2 po Y w ciągu 1 s.
+    let lift: Clip = Clip {
+        name: "lift"
+        duration: 1.0
+        tracks: [
+            Track {
+                bone: 0
+                translations: [
+                    Vec3Key { time: 0.0, value: Vec3 { x: 0.0, y: 0.0, z: 0.0 } },
+                    Vec3Key { time: 1.0, value: Vec3 { x: 0.0, y: 2.0, z: 0.0 } },
+                ]
+                rotations: []
+                scales: []
+            },
+        ]
+    }
+    // Klip `turn`: obraca kość dziecka o 90 stopni wokół Z w chwili t = 1 s.
+    let q90: Quat = Quat.from_axis_angle(Vec3 { x: 0.0, y: 0.0, z: 1.0 }, 1.5707964)
+    let turn: Clip = Clip {
+        name: "turn"
+        duration: 1.0
+        tracks: [
+            Track {
+                bone: 1
+                translations: []
+                rotations: [
+                    QuatKey { time: 0.0, value: Quat.identity() },
+                    QuatKey { time: 1.0, value: q90 },
+                ]
+                scales: []
+            },
+        ]
+    }
+    Model {
+        texture: "hero.png"
+        meshes: [mesh]
+        bones
+        clips: [lift, turn]
+    }
+}
+
+test "format zapisuje i odczytuje model bez utraty danych" {
+    let m: Model = sample_rigged_model()
+    let bytes: Vec<u8> = encode(m)
+    let back: Model = decode(bytes)?
+    assert back.texture == "hero.png"
+    assert back.meshes.len() == 1
+    assert back.bones.len() == 2
+    assert back.clips.len() == 2
+    assert back.meshes[0].vertex_count == 3
+    assert back.meshes[0].index_count == 3
+    assert back.meshes[0].vertices.len() == 3 * SKINNED_STRIDE
+    assert back.meshes[0].indices.len() == 3 * INDEX_STRIDE
+    let p1: Vec3 = read_vertex_pos(back.meshes[0].vertices, SKINNED_STRIDE, 1)
+    assert approx(p1.x, 1.0, 1.0e-5) && approx(p1.y, 2.0, 1.0e-5) && approx(p1.z, 0.0, 1.0e-5)
+    let n2: Vec3 = read_vertex_normal(back.meshes[0].vertices, SKINNED_STRIDE, 2)
+    assert approx(n2.x, 1.0, 0.02) && approx(n2.y, 0.0, 0.02)
+    assert read_vertex_emissive(back.meshes[0].vertices, SKINNED_STRIDE, 2)
+    assert !read_vertex_emissive(back.meshes[0].vertices, SKINNED_STRIDE, 0)
+    let uv1: (f32, f32) = read_vertex_uv(back.meshes[0].vertices, SKINNED_STRIDE, 1)
+    assert approx(uv1.0, 0.5, 0.001) && approx(uv1.1, 0.5, 0.001)
+    let w1: [u8; 4] = read_vertex_weights(back.meshes[0].vertices, 1)
+    assert w1[0].to_u32() + w1[1].to_u32() + w1[2].to_u32() + w1[3].to_u32() == 255
+    assert read_index_u16(back.meshes[0].indices, 2) == 2
+    assert encode(back).eq(bytes)
+}
+
+test "format odrzuca uciety, cudzy i zepsuty plik" {
+    let bytes: Vec<u8> = encode(sample_rigged_model())
+    // Ucięty plik.
+    let truncated_bad: bool = try {
+        let _ = decode(bytes.view_of()[0..bytes.len() - 1])?
+        false
+    } catch {
+        std.Malformed { .. } => true
+        bind.TooLarge { .. } => true
+    }
+    assert truncated_bad
+    // Zły nagłówek (cudzy plik).
+    let alien: Vec<u8> = b"GLTF\x01\x00\x00\x00"
+    let alien_bad: bool = try {
+        let _ = decode(alien)?
+        false
+    } catch {
+        std.Malformed { .. } => true
+        bind.TooLarge { .. } => true
+    }
+    assert alien_bad
+    // Zła wersja.
+    let wrong_ver: Vec<u8> = bytes.clone()
+    wrong_ver[4] = VERSION + 1
+    let ver_bad: bool = try {
+        let _ = decode(wrong_ver)?
+        false
+    } catch {
+        std.Malformed { .. } => true
+        bind.TooLarge { .. } => true
+    }
+    assert ver_bad
+    // Dodatkowy bajt na końcu.
+    let extra: Vec<u8> = bytes.clone()
+    extra.push(0)
+    let extra_bad: bool = try {
+        let _ = decode(extra)?
+        false
+    } catch {
+        std.Malformed { .. } => true
+        bind.TooLarge { .. } => true
+    }
+    assert extra_bad
+}
+
+test "kwantyzacja wag zawsze sumuje sie do 255" {
+    let w1: [u8; 4] = quantize_weights([0.333, 0.333, 0.333, 0.0])
+    assert w1[0].to_u32() + w1[1].to_u32() + w1[2].to_u32() + w1[3].to_u32() == 255
+    let w2: [u8; 4] = quantize_weights([0.25, 0.25, 0.25, 0.25])
+    assert w2[0].to_u32() + w2[1].to_u32() + w2[2].to_u32() + w2[3].to_u32() == 255
+    let w3: [u8; 4] = quantize_weights([0.0, 0.0, 0.0, 0.0])
+    assert w3[0] == 255 && w3[1] == 0
+}
+
+test "probkowanie klipu i mieszanie dwoch poz daje dokladne macierze" {
+    let m: Model = sample_rigged_model()
+    let buf: RigBuffer = RigBuffer.for_model(m)
+    // W chwili t = 0 paleta to macierze jednostkowe.
+    sample_clip(m, Sample { clip: 0, time: 0.0, mode: .Once }, mut buf)
+    assert approx(buf.palette[0], 1.0, 1.0e-5) && approx(buf.palette[13], 0.0, 1.0e-5)
+    assert approx(buf.palette[16], 1.0, 1.0e-5) && approx(buf.palette[29], 0.0, 1.0e-5)
+    // W chwili t = 0.5 korzeń unosi się o +1.0 po Y, dziecko idzie za nim.
+    sample_clip(m, Sample { clip: 0, time: 0.5, mode: .Once }, mut buf)
+    assert approx(buf.palette[13], 1.0, 1.0e-5)
+    assert approx(buf.palette[29], 1.0, 1.0e-5)
+    // Pętla w t = 1.25 daje t = 0.25 -> Y = +0.5.
+    sample_clip(m, Sample { clip: 0, time: 1.25, mode: .Loop }, mut buf)
+    assert approx(buf.palette[13], 0.5, 1.0e-5)
+    // Klip `turn` w t = 1.0 obraca punkt (0, 3, 0) wokół pivota dziecka (0, 2, 0) o 90° wokół Z -> (-1, 2, 0).
+    sample_clip(m, Sample { clip: 1, time: 1.0, mode: .Once }, mut buf)
+    let skin1: Mat4 = Mat4 {
+        c0: buf.palette[16], c1: buf.palette[17], c2: buf.palette[18], c3: buf.palette[19]
+        c4: buf.palette[20], c5: buf.palette[21], c6: buf.palette[22], c7: buf.palette[23]
+        c8: buf.palette[24], c9: buf.palette[25], c10: buf.palette[26], c11: buf.palette[27]
+        c12: buf.palette[28], c13: buf.palette[29], c14: buf.palette[30], c15: buf.palette[31]
+    }
+    let moved: Vec3 = Mat4.transform_point(skin1, Vec3 { x: 0.0, y: 3.0, z: 0.0 })
+    assert approx(moved.x, -1.0, 1.0e-4) && approx(moved.y, 2.0, 1.0e-4) && approx(moved.z, 0.0, 1.0e-4)
+    // Mieszanie 50% `lift`(t=1.0, dy=2) i `turn`(t=0.0, dy=0) daje dy = 1.0.
+    sample_blend(m, Sample { clip: 0, time: 1.0, mode: .Once }, Sample { clip: 1, time: 0.0, mode: .Once }, 0.5, mut buf)
+    assert approx(buf.palette[13], 1.0, 1.0e-5)
+    assert approx(buf.palette[29], 1.0, 1.0e-5)
+}
+
+@budget(max_heap_allocs: 0)
+priv fn run_hot_sample_loop(m: Model, mut buf: RigBuffer) {
+    for step in 0u64..10 {
+        let t: f32 = step.to_f32() * 0.1
+        sample_clip(m, Sample { clip: 0, time: t, mode: .Loop }, mut buf)
+        sample_blend(m, Sample { clip: 0, time: t, mode: .Loop }, Sample { clip: 1, time: t, mode: .Once }, 0.35, mut buf)
+    }
+}
+
+test "probkowanie po rozgrzewce nie alokuje na stercie" {
+    let m: Model = sample_rigged_model()
+    let buf: RigBuffer = RigBuffer.for_model(m)
+    run_hot_sample_loop(m, mut buf)
+    assert buf.palette.len() == 32
+}
+
+test "opis ukladu wierzcholkow zgadza sie ze stride" {
+    let s: Vec<VertexAttr> = vertex_layout(false)
+    let k: Vec<VertexAttr> = vertex_layout(true)
+    assert s.len() == 3 && vertex_stride(false) == STATIC_STRIDE
+    assert k.len() == 5 && vertex_stride(true) == SKINNED_STRIDE
+}

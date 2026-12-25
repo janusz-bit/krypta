@@ -1,0 +1,229 @@
+/// Jeden opis układu wierzchołków dla narzędzi i sceny WebGL2.
+///
+/// Układ statyczny (`STATIC_STRIDE = 20` bajtów, wyrównany do 4 B):
+/// - offset  0: `position` 3 × f32 LE (12 B)
+/// - offset 12: `normal`   4 × i8 znormalizowane (4 B: nx, ny, nz w [-127..127], w = 0 lub 127 dla świecenia)
+/// - offset 16: `uv`       2 × u16 LE znormalizowane (4 B: [0..65535])
+///
+/// Układ ze szkieletem (`SKINNED_STRIDE = 28` bajtów, wyrównany do 4 B):
+/// - offset  0..20: jak wyżej
+/// - offset 20: `joints`   4 × u8 (4 B: indeksy kości)
+/// - offset 24: `weights`  4 × u8 znormalizowane (4 B: suma = 255)
+namespace krypta.models
+
+pub const STATIC_STRIDE: u64 = 20
+pub const SKINNED_STRIDE: u64 = 28
+pub const INDEX_STRIDE: u64 = 2
+
+pub const OFFSET_POSITION: u64 = 0
+pub const OFFSET_NORMAL: u64 = 12
+pub const OFFSET_UV: u64 = 16
+pub const OFFSET_JOINTS: u64 = 20
+pub const OFFSET_WEIGHTS: u64 = 24
+
+@derive(Copy, Eq, Show)
+pub enum AttrKind { Position, Normal, Uv, Joints, Weights }
+
+@derive(Copy, Eq, Show)
+pub enum ComponentType { Float32, Int8, Uint16, Uint8 }
+
+/// Opis jednego atrybutu wierzchołka dla konfiguracji VAO w WebGL2.
+@derive(Copy, Eq, Show)
+pub struct VertexAttr {
+    pub kind: AttrKind
+    pub location: u8
+    pub components: u8
+    pub ty: ComponentType
+    pub normalized: bool
+    pub offset: u64
+}
+
+pub fn vertex_stride(skinned: bool) -> u64 {
+    if skinned { SKINNED_STRIDE } else { STATIC_STRIDE }
+}
+
+pub fn vertex_layout(skinned: bool) -> Vec<VertexAttr> {
+    let attrs: Vec<VertexAttr> = [
+        VertexAttr { kind: .Position, location: 0, components: 3, ty: .Float32, normalized: false, offset: OFFSET_POSITION },
+        VertexAttr { kind: .Normal, location: 1, components: 4, ty: .Int8, normalized: true, offset: OFFSET_NORMAL },
+        VertexAttr { kind: .Uv, location: 2, components: 2, ty: .Uint16, normalized: true, offset: OFFSET_UV },
+    ]
+    if skinned {
+        attrs.push(VertexAttr { kind: .Joints, location: 3, components: 4, ty: .Uint8, normalized: false, offset: OFFSET_JOINTS })
+        attrs.push(VertexAttr { kind: .Weights, location: 4, components: 4, ty: .Uint8, normalized: true, offset: OFFSET_WEIGHTS })
+    }
+    attrs
+}
+
+priv fn push_f32_le(mut out: Vec<u8>, v: f32) {
+    let bits: u32 = std.f32.to_bits(v)
+    out.push((bits & 0xFF).to_u8())
+    out.push(((bits >> 8) & 0xFF).to_u8())
+    out.push(((bits >> 16) & 0xFF).to_u8())
+    out.push(((bits >> 24) & 0xFF).to_u8())
+}
+
+priv fn read_f32_le(bytes: [u8], at: u64) -> f32 {
+    let b0: u32 = bytes[at].to_u32()
+    let b1: u32 = bytes[at + 1].to_u32()
+    let b2: u32 = bytes[at + 2].to_u32()
+    let b3: u32 = bytes[at + 3].to_u32()
+    std.f32.from_bits(b0 | (b1 << 8) | (b2 << 16) | (b3 << 24))
+}
+
+priv fn push_u16_le(mut out: Vec<u8>, v: u16) {
+    out.push((v & 0xFF).to_u8())
+    out.push(((v >> 8) & 0xFF).to_u8())
+}
+
+priv fn read_u16_le(bytes: [u8], at: u64) -> u16 {
+    bytes[at].to_u16() | (bytes[at + 1].to_u16() << 8)
+}
+
+pub fn quantize_i8_snorm(v: f32) -> u8 {
+    let c: f32 = if v < -1.0 { -1.0 } else if v > 1.0 { 1.0 } else { v }
+    let r: i32 = std.f32.round(c * 127.0).to_i32()
+    let clamped: i32 = if r < -127 { -127 } else if r > 127 { 127 } else { r }
+    clamped.to_i8().to_u8()
+}
+
+pub fn dequantize_i8_snorm(b: u8) -> f32 {
+    let s: i8 = b.to_i8()
+    let v: f32 = s.to_i32().to_f32() / 127.0
+    if v < -1.0 { -1.0 } else { v }
+}
+
+pub fn quantize_u16_unorm(v: f32) -> u16 {
+    let c: f32 = if v < 0.0 { 0.0 } else if v > 1.0 { 1.0 } else { v }
+    let r: u32 = std.f32.round(c * 65535.0).to_u32()
+    if r > 65535 { 65535 } else { r.to_u16() }
+}
+
+pub fn dequantize_u16_unorm(v: u16) -> f32 {
+    v.to_u32().to_f32() / 65535.0
+}
+
+/// Dopisuje wierzchołek statyczny (20 B) do bufora GPU.
+pub fn push_static_vertex(mut out: Vec<u8>, pos: Vec3, normal: Vec3, u: f32, v: f32, emissive: bool) {
+    let n: Vec3 = Vec3.normalize(normal)
+    push_f32_le(mut out, pos.x)
+    push_f32_le(mut out, pos.y)
+    push_f32_le(mut out, pos.z)
+    out.push(quantize_i8_snorm(n.x))
+    out.push(quantize_i8_snorm(n.y))
+    out.push(quantize_i8_snorm(n.z))
+    out.push(if emissive { 127 } else { 0 })
+    push_u16_le(mut out, quantize_u16_unorm(u))
+    push_u16_le(mut out, quantize_u16_unorm(v))
+}
+
+/// Dopisuje wierzchołek ze szkieletem (28 B) do bufora GPU.
+pub fn push_skinned_vertex(
+    mut out: Vec<u8>,
+    pos: Vec3,
+    normal: Vec3,
+    u: f32,
+    v: f32,
+    emissive: bool,
+    joints: [u8; 4],
+    weights: [u8; 4],
+) {
+    push_static_vertex(mut out, pos, normal, u, v, emissive)
+    out.push(joints[0])
+    out.push(joints[1])
+    out.push(joints[2])
+    out.push(joints[3])
+    out.push(weights[0])
+    out.push(weights[1])
+    out.push(weights[2])
+    out.push(weights[3])
+}
+
+/// Normalizuje cztery wagi zmiennoprzecinkowe tak, aby suma bajtów wynosiła dokładnie 255.
+pub fn quantize_weights(w: [f32; 4]) -> [u8; 4] {
+    let w0: f32 = if w[0] > 0.0 { w[0] } else { 0.0 }
+    let w1: f32 = if w[1] > 0.0 { w[1] } else { 0.0 }
+    let w2: f32 = if w[2] > 0.0 { w[2] } else { 0.0 }
+    let w3: f32 = if w[3] > 0.0 { w[3] } else { 0.0 }
+    let sum: f32 = w0 + w1 + w2 + w3
+    if sum <= 1.0e-7 {
+        return [255, 0, 0, 0]
+    }
+    let scale: f32 = 255.0 / sum
+    let f: [f32; 4] = [w0 * scale, w1 * scale, w2 * scale, w3 * scale]
+    let q: [i32; 4] = [
+        std.f32.floor(f[0]).to_i32(),
+        std.f32.floor(f[1]).to_i32(),
+        std.f32.floor(f[2]).to_i32(),
+        std.f32.floor(f[3]).to_i32(),
+    ]
+    let rem: i32 = 255 - (q[0] + q[1] + q[2] + q[3])
+    let frac: [f32; 4] = [
+        f[0] - q[0].to_f32(),
+        f[1] - q[1].to_f32(),
+        f[2] - q[2].to_f32(),
+        f[3] - q[3].to_f32(),
+    ]
+    // Rozdajemy resztę po największych częściach ułamkowych (metoda największych reszt).
+    let used: [bool; 4] = [false, false, false, false]
+    let left: i32 = rem
+    while left > 0 {
+        let best: u64 = 0
+        let best_frac: f32 = -1.0
+        for i in 0u64..4 {
+            if !used[i] && frac[i] > best_frac {
+                best_frac = frac[i]
+                best = i
+            }
+        }
+        q[best] += 1
+        used[best] = true
+        left -= 1
+    }
+    [q[0].to_u8(), q[1].to_u8(), q[2].to_u8(), q[3].to_u8()]
+}
+
+pub fn push_index_u16(mut out: Vec<u8>, idx: u16) {
+    push_u16_le(mut out, idx)
+}
+
+pub fn read_index_u16(indices: [u8], i: u64) -> u16 {
+    read_u16_le(indices, i * INDEX_STRIDE)
+}
+
+pub fn read_vertex_pos(vertices: [u8], stride: u64, i: u64) -> Vec3 {
+    let at: u64 = i * stride + OFFSET_POSITION
+    Vec3 {
+        x: read_f32_le(vertices, at)
+        y: read_f32_le(vertices, at + 4)
+        z: read_f32_le(vertices, at + 8)
+    }
+}
+
+pub fn read_vertex_normal(vertices: [u8], stride: u64, i: u64) -> Vec3 {
+    let at: u64 = i * stride + OFFSET_NORMAL
+    Vec3 {
+        x: dequantize_i8_snorm(vertices[at])
+        y: dequantize_i8_snorm(vertices[at + 1])
+        z: dequantize_i8_snorm(vertices[at + 2])
+    }
+}
+
+pub fn read_vertex_emissive(vertices: [u8], stride: u64, i: u64) -> bool {
+    vertices[i * stride + OFFSET_NORMAL + 3] != 0
+}
+
+pub fn read_vertex_uv(vertices: [u8], stride: u64, i: u64) -> (f32, f32) {
+    let at: u64 = i * stride + OFFSET_UV
+    (dequantize_u16_unorm(read_u16_le(vertices, at)), dequantize_u16_unorm(read_u16_le(vertices, at + 2)))
+}
+
+pub fn read_vertex_joints(vertices: [u8], i: u64) -> [u8; 4] {
+    let at: u64 = i * SKINNED_STRIDE + OFFSET_JOINTS
+    [vertices[at], vertices[at + 1], vertices[at + 2], vertices[at + 3]]
+}
+
+pub fn read_vertex_weights(vertices: [u8], i: u64) -> [u8; 4] {
+    let at: u64 = i * SKINNED_STRIDE + OFFSET_WEIGHTS
+    [vertices[at], vertices[at + 1], vertices[at + 2], vertices[at + 3]]
+}
