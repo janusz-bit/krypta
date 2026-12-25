@@ -22,9 +22,12 @@ Każdy katalog to osobny pakiet Blood z własnym `package.blood` i osobny zakres
 |---|---|---|---|---|
 | `core/` | `krypta.core` | zasady, stan, opowieść, boty, kontrola scenariuszy, opis dla agentów | – | brak |
 | `models/` | `krypta.models` | binarny format figurek i planszy (`bind.Pack`) | – | brak |
-| `stage/` | `krypta.stage` | scena 3D: plansza, światło, figurki, efekty, kamera; nie zna zasad | `models`, `math` | brak |
+| `stage/` | `krypta.stage` | scena 3D: plansza, światło, figurki, efekty, kamera; nie zna zasad | `models` | brak |
+| `stage/web/` | `krypta.stage.web` | usługa `Gpu` na WebGL2 z `web/host.js` | `stage` | `ffi` |
+| `stage/preview/` | `krypta.stage.preview` | strona próbna sceny i wzór eksportów `app_*`, których oczekuje `host.js` | `stage`, `stage/web` | `ffi` |
 | `desk/` | `krypta.desk` | co gracz wybrał i co z tego wynika; wejście → komenda, wskazówki, ustawienia | `core` | brak |
 | `hud/` | `krypta.hud` | `View` + stan `desk` → HTML; bez skutków ubocznych | `core`, `desk` | brak |
+| `hud/preview/` | `krypta.hud.preview` | zapisuje wszystkie ekrany jako strony do obejrzenia | `hud` | pliki |
 | `sound/` | `krypta.sound` | synteza efektów i tła | `audio` | jak `audio` |
 | `client/` | `krypta.client` | moduł WASM: łączy powyższe, odtwarza zdarzenia, łączy się z serwerem albo gra lokalnie | wszystkie | brak, `ffi` |
 | `server/` | `krypta.server` | wspólny stół na `127.0.0.1`: strona, wypychanie zmian, MCP | `core`, `http`, `mcp` | sieć, pliki, zegar |
@@ -65,9 +68,9 @@ Trzy pułapki, o których silnik nie przypomni:
 
 ## Scena, stół i pasek
 
-- `stage` nie zna `core`. Dostaje pola, wysokości, jasność 0-255, figurki (`id`, model, animacja, położenie, obrót, barwa podstawki) i obszary do podświetlenia. Oddaje pole pod kursorem i położenie punktu na ekranie. Grafikę woła przez usługę `Gpu`; testy podstawiają warstwę, która zapisuje wywołania.
-- `desk` jest maszyną stanów bez grafiki i sieci. Test wygląda tak: widok, dozwolone czynności, ciąg zdarzeń wejścia, oczekiwana komenda i stan karty próby.
-- `hud` zwraca HTML dla kilku stałych obszarów. Elementy mają stałe `id`, a przyciski `data-do` z gotową decyzją dla `desk`.
+- `stage` nie zna `core`. Dostaje pola, wysokości, jasność 0-255, figurki (`id`, model, animacja, położenie, obrót, barwa podstawki, pochodnia) i obszary do podświetlenia. Oddaje pole pod kursorem i położenie punktu na ekranie; punktu za kamerą nie ma. Grafikę woła przez usługę `Gpu`; testy podstawiają warstwę, która zapisuje wywołania. `open` czyści figurki, obszary i mgłę, więc po nim trzeba podać wszystko od nowa.
+- `desk` jest maszyną stanów bez grafiki i sieci. Test wygląda tak: widok, dozwolone czynności, ciąg zdarzeń wejścia, oczekiwana komenda i stan karty próby. Typy stanu (`desk/state.blood`) nie pozwalają zapisać karty bez rzutu ani arkusza stołu poza grą.
+- `hud.regions(Frame)` zwraca HTML 15 stałych obszarów zawsze w tej samej kolejności, a `hud.marks(Frame)` znaczniki elementu `<html>`, po których styl rozpoznaje ekran, tryb i ustawienia. Elementy mają stałe `id`, a przyciski `data-do` z gotową `krypta.desk.Decision`. Obszar `turn` jest tylko dla czytnika: ogłasza zmianę tury.
 - `client` odtwarza zdarzenia po kolei. Dopóki trwa odtwarzanie, `hud` pokazuje stan sprzed zdarzenia, a po nim wyrównuje się ze stanem rdzenia.
 
 ## Serwer i agent
@@ -91,7 +94,7 @@ Typy wiadomości: `core/protocol.blood`. Wzorce do przeniesienia, sprawdzone na 
 |---|---|
 | `client.wasm` po gzip | do 700 KB |
 | modele i tekstury na pierwszą scenę | do 2,5 MB |
-| klatka na zintegrowanej karcie, 1440×900 | do 8 ms |
+| klatka na zintegrowanej karcie, 1440×900 | do 8 ms; całkiem odkryta mapa 32×32 z 20 figurkami do 10 ms |
 | 200 symulowanych gier kampanii, `--release` | do 60 s na jednym rdzeniu |
 
 ## Testy
