@@ -1,0 +1,199 @@
+/// Narzędzia agenta. Każde działa w całości pod blokadą stołu, więc odpowiedź opisuje dokładnie
+/// skutki jego komendy. Długie zadania (czekanie na zmianę, próbne gry) są rozbite na kroki.
+namespace krypta.server
+
+const MIN_WAIT_S: u64 = 1
+const MAX_WAIT_S: u64 = 50
+const DEFAULT_WAIT_S: u64 = 30
+
+@derive(std.Json, Copy)
+@std.Json(rename_all: "snake_case")
+pub enum Eyes { Party, Director }
+
+@derive(std.Json, Copy)
+@std.Json(deny_unknown_fields)
+struct StateArgs { perspective: Eyes = .Party }
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+struct ActArgs { action: krypta.core.Action, perspective: Option<Eyes> = .None }
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+struct DirectArgs { effects: Vec<krypta.core.Effect> }
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+struct ControlArgs { who: str, by: krypta.core.Controller }
+
+@derive(std.Json, Copy)
+@std.Json(deny_unknown_fields)
+struct WaitArgs { since: Option<u64> = .None, timeout_seconds: u64 = 30, perspective: Eyes = .Party }
+
+@derive(std.Json, Copy)
+@std.Json(deny_unknown_fields)
+struct NoArgs {}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+struct CheckArgs { mission: krypta.core.Scenario }
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+struct SaveArgs { mission: krypta.core.Scenario, overwrite: bool = false }
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+struct StartArgs { id: str, seed: Option<u32> = .None, challenge: krypta.core.Challenge = .Journey }
+
+/// Zadanie, które czeka na swoją chwilę albo liczy się po kawałku.
+pub enum Job {
+    Wait { since: u64, deadline_ns: u64, perspective: Eyes }
+    /// Próbne gry po jednej. `overwrite` jest u zadania, które po nich zapisuje scenariusz.
+    Check { world: krypta.core.World, report: krypta.core.Report, next: u32, overwrite: Option<bool> }
+}
+
+pub enum Step { Answer(mcp.Tool.Result), Later(Job) }
+
+priv fn perspective(eyes: Eyes) -> krypta.core.Perspective {
+    match eyes { .Party => .Party, .Director => .Director }
+}
+
+priv fn answer(move text: str) -> Step { .Answer(mcp.Tool.Result.text(move text)) }
+
+priv fn refuse(why: str) -> Step { .Answer(mcp.Tool.Result.error(why.clone())) }
+
+/// Stan stołu z numerem wersji, a przed nim dziennik podanych zdarzeń. Drużyna dostaje tylko te,
+/// które widziała.
+priv fn scene(t: Table, eyes: Eyes, records: Vec<krypta.core.Record>) -> str {
+    let .Some(g) = t.game else { return "Wersja ${t.version}. $NO_GAME" }
+    let shown = [r.clone() for r in records if r.seen || eyes is .Director]
+    let out: str = ""
+    for line in krypta.core.summarize(shown) { out.push("$line\n") }
+    out.push("Wersja ${t.version}.\n")
+    out.push(g.describe(perspective(eyes)))
+    out
+}
+
+/// Kto patrzy po komendzie bez wskazanej perspektywy: agent widzi wszystko, gdy sam gra wrogiem,
+/// którego jest tura.
+priv fn actor_eyes(t: Table) -> Eyes {
+    let .Some(g) = t.game else { return .Party }
+    let view = g.view(.Director)
+    let mine = view.units.any({ u => u.id == view.current && u.side == .Foes && u.by == .Agent })
+    if mine { .Director } else { .Party }
+}
+
+priv fn command(mut t: Table, root: str, command: krypta.core.Command, eyes: Eyes) -> Step needs { Disk, http.SseHub, std.sys.Stdio } {
+    try {
+        let records = play(mut t, root, command)?
+        answer(scene(t, eyes, records))
+    } catch {
+        krypta.core.Refusal { why } => refuse(why)
+    }
+}
+
+/// Wykonuje jedno wywołanie narzędzia.
+pub fn run_tool(mut t: Table, root: str, call: mcp.Tool.Call) -> Step needs { Disk, http.SseHub, std.sys.Stdio, std.sys.Clock } {
+    try {
+        match call.name {
+            "get_state" => {
+                let args = call.decode<StateArgs>()?
+                answer(scene(t, args.perspective, []))
+            }
+            "act" => {
+                let ActArgs { action, perspective: asked } = call.decode<ActArgs>()?
+                let eyes = asked ?? actor_eyes(t)
+                command(mut t, root, .Act(move action), eyes)
+            }
+            "direct" => {
+                let DirectArgs { effects } = call.decode<DirectArgs>()?
+                command(mut t, root, .Direct(move effects), .Director)
+            }
+            "control" => {
+                let args = call.decode<ControlArgs>()?
+                let eyes: Eyes = if args.who == "enemies" && args.by == .Agent { .Director } else { .Party }
+                command(mut t, root, .Control { who: args.who.clone(), by: args.by }, eyes)
+            }
+            "wait_for_change" => {
+                let args = call.decode<WaitArgs>()?
+                let seconds = std.num.clamp(args.timeout_seconds, MIN_WAIT_S, MAX_WAIT_S)
+                .Later(.Wait { since: args.since ?? t.version, deadline_ns: std.sys.Clock.now() + seconds * 1_000_000_000, perspective: args.perspective })
+            }
+            "list_missions" => {
+                let _ = call.decode<NoArgs>()?
+                let lines = ["`${s.id}`: ${s.title}. ${s.intro}" for s in catalogue(root)]
+                answer(if lines.is_empty() { "Nie ma jeszcze scenariuszy. Napisz pierwszy: `mission_guide`." } else { std.text.join(lines, "\n") })
+            }
+            "mission_guide" => {
+                let _ = call.decode<NoArgs>()?
+                answer(mission_text())
+            }
+            "check_mission" => {
+                let CheckArgs { mission } = call.decode<CheckArgs>()?
+                trial_games(move mission, .None)
+            }
+            "save_mission" => {
+                let SaveArgs { mission, overwrite } = call.decode<SaveArgs>()?
+                trial_games(move mission, .Some(overwrite))
+            }
+            "start_mission" => {
+                let args = call.decode<StartArgs>()?
+                let seed = args.seed ?? (std.sys.Clock.now() % 4_294_967_291).to_u32()
+                try {
+                    let mission = load(root, args.id)?
+                    let intro = mission.intro.clone()
+                    let records = start(mut t, root, move mission, krypta.core.Setup { seed, challenge: args.challenge })?
+                    answer("$intro\n\n${scene(t, .Party, records)}")
+                } catch {
+                    krypta.core.Refusal { why } => refuse(why)
+                }
+            }
+            other => refuse("Nie ma narzędzia `$other`."),
+        }
+    } catch {
+        std.json.Bad { at, field, expected, found } => refuse("Złe argumenty: ${std.json.Bad { at, field, expected, found }.format()}")
+    }
+}
+
+/// Kontrola bez grania dzieje się od razu, a próbne gry dopiero, gdy jest czysta.
+priv fn trial_games(move mission: krypta.core.Scenario, overwrite: Option<bool>) -> Step {
+    let notes = problems(mission)
+    if !notes.is_empty() {
+        let list = "Scenariusz ma uwagi. Popraw je i sprawdź ponownie:\n- ${std.text.join(notes, "\n- ")}"
+        // Dla zapisu to odmowa; dla samej kontroli zwykły wynik.
+        return if overwrite is .Some(_) { refuse(list) } else { answer(move list) }
+    }
+    .Later(.Check { world: krypta.core.World.new(move mission), report: krypta.core.Report {}, next: 0, overwrite })
+}
+
+/// Posuwa zadanie o jeden krok. `Later` oznacza, że jeszcze trwa.
+pub fn advance(move job: Job, mut t: Table, root: str) -> Step needs { Disk, http.SseHub, std.sys.Stdio, std.sys.Clock } {
+    match move job {
+        .Wait { since, deadline_ns, perspective: eyes } => {
+            if t.version == since && std.sys.Clock.now() < deadline_ns { return .Later(.Wait { since, deadline_ns, perspective: eyes }) }
+            answer(changes(t, since, eyes))
+        }
+        .Check { world, report, next, overwrite } => {
+            if next < krypta.core.GAMES { report.play(world, krypta.core.Setup { seed: next }) }
+            if next + 1 < krypta.core.GAMES { return .Later(.Check { world: move world, report: move report, next: next + 1, overwrite }) }
+            let summary = report.text()
+            match overwrite {
+                .None => answer("Bez uwag. $summary")
+                .Some(replace) => try {
+                    answer("${shelve(root, t.version, world.scenario, replace)?}\n$summary")
+                } catch {
+                    krypta.core.Refusal { why } => refuse(why)
+                }
+            }
+        }
+    }
+}
+
+priv fn changes(t: Table, since: u64, eyes: Eyes) -> str {
+    if since == t.version { return "Bez zmian (wersja ${t.version})." }
+    if since > t.version { return "Stół wystartował od nowa i ma wersję niższą niż $since.\n${scene(t, eyes, [])}" }
+    let records = [p.record.clone() for p in t.past if p.version > since]
+    let text = scene(t, eyes, records)
+    if since < t.complete_since { "(Starszych zdarzeń stół już nie pamięta.)\n$text" } else { text }
+}

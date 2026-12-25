@@ -1,0 +1,109 @@
+/// Półka ze scenariuszami: pliki `scenarios/<id>.json`. Na półkę trafia tylko to, co przeszło kontrolę.
+namespace krypta.server
+
+/// Identyfikator jest nazwą pliku, więc nie może wyjść poza katalog.
+pub fn valid_id(id: str) -> bool {
+    if id.is_empty() || id.len() > 60 { return false }
+    for i in 0..id.len() {
+        let c = id.byte(i)
+        if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-') { return false }
+    }
+    true
+}
+
+/// Wszystkie uwagi do scenariusza, razem z odmową rdzenia przy próbie zaczęcia gry.
+pub fn problems(scenario: krypta.core.Scenario) -> Vec<str> {
+    let notes = krypta.core.review(scenario)
+    if !valid_id(scenario.id) { notes.push("`id` scenariusza to od 1 do 60 znaków a-z, 0-9 i myślników.") }
+    if notes.is_empty() { off_map(scenario, mut notes) }
+    if notes.is_empty() {
+        try {
+            let _ = krypta.core.Game.new(scenario.clone(), krypta.core.Setup { seed: 0 })?
+        } catch {
+            krypta.core.Refusal { why } => notes.push(why.clone())
+        }
+    }
+    notes
+}
+
+/// Rdzeń nie przeżyje pola spoza mapy, a jego kontrola jeszcze tego nie sprawdza. Do czasu, aż zacznie,
+/// pilnuje tego serwer, bo inaczej jeden scenariusz kładłby stół wszystkim.
+priv fn off_map(scenario: krypta.core.Scenario, mut notes: Vec<str>) {
+    for place in scenario.places {
+        let height = place.map.len().to_i64()
+        let width = if place.map.is_empty() { 0 } else { place.map[0].len().to_i64() }
+        let spots: Vec<(str, krypta.core.Pos)> = []
+        for e in place.entries { spots.push((e.id.clone(), e.at)) }
+        for p in place.props { spots.push((p.id.clone(), p.at)) }
+        for u in place.units { spots.push((u.id.clone(), u.at)) }
+        for (id, at) in spots {
+            let x = at.x.to_i64()
+            let y = at.y.to_i64()
+            if x < 0 || y < 0 || x >= width || y >= height {
+                notes.push("Miejsce `${place.id}`: `$id` stoi na polu [${at.x}, ${at.y}], poza mapą.")
+            }
+        }
+    }
+}
+
+priv fn scenario_path(root: str, id: str) -> str { "$root/scenarios/$id.json" }
+
+/// Scenariusz z półki, gotowy do gry.
+pub fn load(root: str, id: str) -> krypta.core.Scenario needs { Disk } fails { krypta.core.Refusal } {
+    let missing = "Nie ma scenariusza `$id`. Dostępne pokaże `list_missions`."
+    if !valid_id(id) { fail krypta.core.Refusal { why: missing } }
+    let read = try {
+        Disk.read(scenario_path(root, id))?
+    } catch {
+        DiskError { why } => fail krypta.core.Refusal { why: why.clone() }
+    }
+    let .Some(text) = read else { fail krypta.core.Refusal { why: missing } }
+    let scenario: krypta.core.Scenario = try {
+        std.json.decode(text)?
+    } catch {
+        e => fail krypta.core.Refusal { why: "Scenariusz `$id` ma błąd: ${e.format_in(text)}" }
+    }
+    if scenario.id != id { fail krypta.core.Refusal { why: "Plik `$id.json` ma w środku `id` równe `${scenario.id}`." } }
+    let notes = problems(scenario)
+    if !notes.is_empty() { fail krypta.core.Refusal { why: std.text.join(notes, "\n") } }
+    scenario
+}
+
+/// Menu: wszystkie pliki `.json`, które dają się zagrać, według tytułu. Uszkodzony plik nie ukrywa
+/// pozostałych, tylko trafia do dziennika.
+pub fn catalogue(root: str) -> Vec<krypta.core.ScenarioInfo> needs { Disk, std.sys.Stdio } {
+    let found: Vec<krypta.core.ScenarioInfo> = []
+    for name in Disk.names("$root/scenarios") {
+        if !name.ends_with(".json") { continue }
+        let id: str = name[0..name.len() - 5].clone()
+        try {
+            found.push(load(root, id)?.info())
+        } catch {
+            krypta.core.Refusal { why } => std.sys.Stdio.eprintln("Pomijam $name: $why")
+        }
+    }
+    found.sort_by({ a, b => a.title.cmp(b.title) })
+    found
+}
+
+/// Wiadomość `library` dla kart.
+pub fn library_frame(root: str) -> str needs { Disk, std.sys.Stdio } {
+    std.json.encode(krypta.core.ToBrowser.Library { scenarios: catalogue(root) })
+}
+
+/// Zapisuje scenariusz bez uwag i od razu odświeża menu we wszystkich kartach.
+pub fn shelve(root: str, version: u64, scenario: krypta.core.Scenario, overwrite: bool) -> str needs { Disk, http.SseHub, std.sys.Stdio } fails { krypta.core.Refusal } {
+    let notes = problems(scenario)
+    if !notes.is_empty() { fail krypta.core.Refusal { why: std.text.join(notes, "\n") } }
+    let path = scenario_path(root, scenario.id)
+    if !overwrite && Disk.names("$root/scenarios").contains("${scenario.id}.json") {
+        fail krypta.core.Refusal { why: "Scenariusz `${scenario.id}` już istnieje. Zmień `id` albo ustaw `overwrite`." }
+    }
+    try {
+        save_atomic(path, std.json.format_pretty(std.json.encode(scenario)) ?? std.json.encode(scenario))?
+    } catch {
+        DiskError { why } => fail krypta.core.Refusal { why: "Nie udało się zapisać scenariusza: $why" }
+    }
+    publish(version, library_frame(root))
+    "Zapisano scenariusz `${scenario.id}`. Uruchom go przez `start_mission`."
+}
