@@ -35,6 +35,8 @@ priv fn chapel_reverb() -> audio.HouseholderFdnReverb {
 }
 
 /// Przepuszcza sygnał mono przez podany pogłos (stereo sumowane do mono) z krótkim ogonem.
+/// Zarówno wejście przy końcu `dry`, jak i ogon na wyjściu mają gładkie wyciszenie,
+/// żeby ucięcie bufora w pół fali nie zostawiało słyszalnego tyknięcia.
 priv fn apply_reverb_mono(dry: [f32], wet: f32, mut rev: audio.HouseholderFdnReverb, tail_s: f32) -> Vec<f32> {
     let dry_n = dry.len()
     let tail_n = if wet > 0.0 { frames_of(tail_s) } else { 0 }
@@ -42,12 +44,38 @@ priv fn apply_reverb_mono(dry: [f32], wet: f32, mut rev: audio.HouseholderFdnRev
     let out: Vec<f32> = Vec.filled(total, 0.0)
     let w = audio.clamp_f32(wet, 0.0, 1.0)
     let d_gain = 1.0 - 0.35 * w
+    let in_fade = std.num.min(dry_n / 3, frames_of(0.010))
     for i in 0..total {
-        let x = if i < dry_n { dry[i] } else { 0.0 }
+        let x: f32 = if i < dry_n {
+            let g: f32 = if in_fade > 0 && i >= dry_n - in_fade {
+                let u = (dry_n - 1 - i).to_f32() / in_fade.to_f32()
+                u * u * (3.0 - 2.0 * u)
+            } else {
+                1.0
+            }
+            dry[i] * g
+        } else {
+            0.0
+        }
         let (rl, rr) = rev.step(x, x, false)
         out[i] = x * d_gain + 0.5 * (rl + rr) * w
     }
+    fade_range_end(mut out, 0, total, 10.0)
     out
+}
+
+/// Gładko wycisza końcowe `fade_ms` (najwyżej 1/3 długości) fragmentu `[offset, end)`.
+priv fn fade_range_end(mut dst: Vec<f32>, offset: u64, end: u64, fade_ms: f32) {
+    if end <= offset || end > dst.len() { return }
+    let span = end - offset
+    let fn_n = std.num.min(span / 3, (audio.clamp_f32(fade_ms, 1.0, 200.0) * 0.001 * SR_F).to_u64())
+    if fn_n < 2 { return }
+    for k in 0..fn_n {
+        let idx = end - 1 - k
+        let u = k.to_f32() / fn_n.to_f32()
+        dst[idx] = dst[idx] * (u * u * (3.0 - 2.0 * u))
+    }
+    dst[end - 1] = 0.0
 }
 
 /// Składa rezonator modalny (mono) w zadanym buforze od przesunięcia `offset`.
@@ -67,13 +95,30 @@ priv fn add_modal(
     let m = audio.ModalVoice.new()
     m.trigger(mat, base_hz, vel, 0.0, tight, bright, seed)
     let end = std.num.min(dst.len(), offset + len)
+    let span = end - offset
+    let fade_n = std.num.min(span / 3, frames_of(0.009))
+    // Dzwon dostaje krótkie miękkie otwarcie, żeby impuls bijaka nie dawał sztucznego tyknięcia >5 kHz.
+    let att_n: u64 = if mat == .Bell { std.num.min(span / 4, 64u64) } else { 0u64 }
     for i in offset..end {
+        let k = i - offset
         let (l, r) = m.step(false)
-        dst[i] = dst[i] + 0.5 * (l + r) * gain
+        let ga: f32 = if att_n > 0 && k < att_n {
+            let u = k.to_f32() / att_n.to_f32()
+            u * u * (3.0 - 2.0 * u)
+        } else {
+            1.0
+        }
+        let gf: f32 = if fade_n > 0 && k >= span - fade_n {
+            let u = (span - 1 - k).to_f32() / fade_n.to_f32()
+            u * u * (3.0 - 2.0 * u)
+        } else {
+            1.0
+        }
+        dst[i] = dst[i] + 0.5 * (l + r) * gain * ga * gf
     }
 }
 
-/// Składa filtr szumu z płynnym przemiatanym filtrem SVF i obwiednią wykładniczą.
+/// Składa filtr szumu z płynnym przemiatanym filtrem SVF, obwiednią wykładniczą i wyciszeniem końca.
 priv fn add_noise_env(
     mut dst: Vec<f32>,
     offset: u64,
@@ -90,11 +135,13 @@ priv fn add_noise_env(
     if offset >= dst.len() || len == 0 { return }
     let rng = seed
     let end = std.num.min(dst.len(), offset + len)
-    let span = (end - offset).to_f32()
+    let span_u = end - offset
+    let span = span_u.to_f32()
     let att_n = audio.clamp_f32(att_s * SR_F, 8.0, span * 0.95)
     let dec_tau = audio.clamp_f32(dec_s * SR_F, 16.0, span * 4.0)
+    let fade_n = std.num.min(span_u / 3, frames_of(0.008))
     let svf = audio.CytomicSvf.new(fc_start, q)
-    for k in 0..(end - offset) {
+    for k in 0..span_u {
         let kf = k.to_f32()
         if (k & 31) == 0 {
             let u = kf / span
@@ -106,8 +153,14 @@ priv fn add_noise_env(
         } else {
             audio.fast_exp(-(kf - att_n) / dec_tau)
         }
+        let gf: f32 = if fade_n > 0 && k >= span_u - fade_n {
+            let u = (span_u - 1 - k).to_f32() / fade_n.to_f32()
+            u * u * (3.0 - 2.0 * u)
+        } else {
+            1.0
+        }
         let n = audio.rng_bipolar(mut rng)
-        dst[offset + k] = dst[offset + k] + svf.step(mode, n) * env * gain
+        dst[offset + k] = dst[offset + k] + svf.step(mode, n) * env * gf * gain
     }
 }
 
@@ -124,18 +177,51 @@ priv fn add_thump(
 ) {
     if offset >= dst.len() || len == 0 { return }
     let end = std.num.min(dst.len(), offset + len)
+    let span = end - offset
     let ph: f32 = 0.0
     let p_tau = audio.clamp_f32(pitch_tau_s * SR_F, 24.0, 24000.0)
     let a_tau = audio.clamp_f32(amp_tau_s * SR_F, 48.0, 96000.0)
-    for k in 0..(end - offset) {
+    let att_n = std.num.min(span / 5, 96u64)
+    let fade_n = std.num.min(span / 3, frames_of(0.009))
+    for k in 0..span {
         let kf = k.to_f32()
         let f = f_end + (f_start - f_end) * audio.fast_exp(-kf / p_tau)
         ph = audio.wrap01(ph + f / SR_F)
-        let att = if k < 36 { k.to_f32() / 36.0 } else { 1.0 }
-        let env = att * audio.fast_exp(-kf / a_tau)
+        let att: f32 = if att_n > 0 && k < att_n {
+            let u = k.to_f32() / att_n.to_f32()
+            u * u * (3.0 - 2.0 * u)
+        } else {
+            1.0
+        }
+        let gf: f32 = if fade_n > 0 && k >= span - fade_n {
+            let u = (span - 1 - k).to_f32() / fade_n.to_f32()
+            u * u * (3.0 - 2.0 * u)
+        } else {
+            1.0
+        }
+        let env = att * gf * audio.fast_exp(-kf / a_tau)
         let body = audio.fast_sin01(ph)
         let warm = audio.tanh7(body * 1.45)
         dst[offset + k] = dst[offset + k] + warm * env * gain
+    }
+}
+
+/// Składa głos chóru (`VocalVoice`) w buforze mono z gładkim wyciszeniem końca.
+priv fn add_vocal_mono(mut dst: Vec<f32>, offset: u64, len: u64, mut v: audio.VocalVoice, gain: f32) {
+    if offset >= dst.len() || len == 0 { return }
+    let end = std.num.min(dst.len(), offset + len)
+    let span = end - offset
+    let fade_n = std.num.min(span / 3, frames_of(0.012))
+    for i in offset..end {
+        let k = i - offset
+        let (l, r) = v.step()
+        let gf: f32 = if fade_n > 0 && k >= span - fade_n {
+            let u = (span - 1 - k).to_f32() / fade_n.to_f32()
+            u * u * (3.0 - 2.0 * u)
+        } else {
+            1.0
+        }
+        dst[i] = dst[i] + 0.5 * (l + r) * gain * gf
     }
 }
 

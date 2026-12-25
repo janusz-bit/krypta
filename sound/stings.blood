@@ -29,12 +29,7 @@ priv fn synth_remembered(seed: u64) -> Vec<f32> {
 
     let choir = audio.VocalVoice.new_part(.Bass)
     choir.trigger(73.42, frames_of(0.88), 0.62, 0.0, .O, .U, 0.85, 110.0, 260.0, 0.18, 0.26, 8.0, 4.2, 5.0, 0.0, 0.0, 0.45, rng + 13u64)
-    let c_off = frames_of(0.06)
-    let c_end = std.num.min(len, c_off + frames_of(0.95))
-    for i in c_off..c_end {
-        let (l, r) = choir.step()
-        dry[i] = dry[i] + 0.5 * (l + r) * 0.68
-    }
+    add_vocal_mono(mut dry, frames_of(0.06), frames_of(0.95), mut choir, 0.68)
 
     let rev = crypt_reverb()
     apply_reverb_mono(dry.view_of(), 0.46, mut rev, 0.52)
@@ -58,13 +53,8 @@ priv fn synth_battle_start(seed: u64) -> Vec<f32> {
     let v2 = audio.VocalVoice.new_part(.Tenor)
     v1.trigger(73.42, frames_of(0.62), 0.78, 0.0, .O, .A, 0.6, 85.0, 210.0, 0.20, 0.32, 6.0, 4.5, 7.0, 0.0, 0.0, 0.35, rng + 11u64)
     v2.trigger(110.0, frames_of(0.58), 0.62, 0.0, .O, .U, 0.5, 105.0, 220.0, 0.22, 0.28, 7.0, 4.8, 7.0, 0.0, 0.0, 0.35, rng + 17u64)
-    let h_off = frames_of(0.16)
-    let h_end = std.num.min(len, h_off + frames_of(0.72))
-    for i in h_off..h_end {
-        let (l1, r1) = v1.step()
-        let (l2, r2) = v2.step()
-        dry[i] = dry[i] + (0.5 * (l1 + r1) * 0.62 + 0.5 * (l2 + r2) * 0.42)
-    }
+    add_vocal_mono(mut dry, frames_of(0.16), frames_of(0.72), mut v1, 0.62)
+    add_vocal_mono(mut dry, frames_of(0.16), frames_of(0.72), mut v2, 0.42)
 
     let rev = crypt_reverb()
     apply_reverb_mono(dry.view_of(), 0.36, mut rev, 0.34)
@@ -84,12 +74,8 @@ priv fn synth_victory(seed: u64) -> Vec<f32> {
     let v2 = audio.VocalVoice.new_part(.Tenor)
     v1.trigger(146.83, frames_of(1.15), 0.58, 0.0, .U, .O, 0.75, 190.0, 380.0, 0.14, 0.34, 10.0, 4.6, 6.0, 0.0, 0.0, 0.42, rng + 11u64)
     v2.trigger(220.0, frames_of(1.05), 0.52, 0.0, .O, .A, 0.65, 220.0, 400.0, 0.16, 0.36, 12.0, 5.0, 6.0, 0.0, 0.0, 0.42, rng + 17u64)
-    let c_off = frames_of(0.12)
-    for i in c_off..len {
-        let (l1, r1) = v1.step()
-        let (l2, r2) = v2.step()
-        dry[i] = dry[i] + 0.5 * (l1 + r1) * 0.55 + 0.5 * (l2 + r2) * 0.45
-    }
+    add_vocal_mono(mut dry, frames_of(0.12), len - frames_of(0.12), mut v1, 0.55)
+    add_vocal_mono(mut dry, frames_of(0.12), len - frames_of(0.12), mut v2, 0.45)
 
     let rev = chapel_reverb()
     apply_reverb_mono(dry.view_of(), 0.42, mut rev, 0.45)
@@ -107,10 +93,7 @@ priv fn synth_defeat(seed: u64) -> Vec<f32> {
 
     let v1 = audio.VocalVoice.new_part(.Bass)
     v1.trigger(73.42, frames_of(1.35), 0.64, 0.0, .O, .U, 0.9, 160.0, 480.0, 0.22, 0.20, 7.0, 3.8, 5.0, -2.0, 950.0, 0.52, rng + 11u64)
-    for i in 0..len {
-        let (l, r) = v1.step()
-        dry[i] = dry[i] + 0.5 * (l + r) * 0.62
-    }
+    add_vocal_mono(mut dry, 0, len, mut v1, 0.62)
 
     let rev = crypt_reverb()
     apply_reverb_mono(dry.view_of(), 0.50, mut rev, 0.55)

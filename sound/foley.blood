@@ -104,6 +104,7 @@ priv fn synth_lock_grind(seed: u64) -> Vec<f32> {
         let grit = svf1.step(.BandPass, n) * 0.72 + svf2.step(.BandPass, n) * 0.42
         dry[i] = audio.tanh7(grit * 1.6) * stutter * env * 0.55
     }
+    fade_range_end(mut dry, 0, len, 10.0)
     // Dwa tępe odbicia zakleszczonego rygla.
     add_modal(mut dry, frames_of(0.14), frames_of(0.11), .Metal, 340.0, 0.72, 0.86, 0.25, 0.68, rng + 21u64)
     add_modal(mut dry, frames_of(0.36), frames_of(0.12), .Metal, 295.0, 0.78, 0.86, 0.22, 0.75, rng + 27u64)
@@ -163,6 +164,7 @@ priv fn synth_door(seed: u64) -> Vec<f32> {
         let s = f_lo.step(.BandPass, n) * 0.62 + f_hi.step(.BandPass, n) * 0.32
         dry[i] = dry[i] + audio.tanh7(s * 1.3) * stick * env * 0.42
     }
+    fade_range_end(mut dry, 0, creak_n, 10.0)
     // Głuchy opór i domknięcie drewnianego skrzydła.
     let thud = frames_of(0.50)
     add_thump(mut dry, thud, frames_of(0.18), 96.0, 42.0, 0.022, 0.055, 0.78)
@@ -192,6 +194,7 @@ priv fn synth_tomb_stone(seed: u64) -> Vec<f32> {
         let scrape = bp1.step(.BandPass, n) * 0.62 + bp2.step(.BandPass, n) * 0.30
         dry[i] = audio.tanh7(rumble * 0.9 + scrape * grind * 0.95) * env * 0.72
     }
+    fade_range_end(mut dry, 0, slide_n, 10.0)
     // Drobne odpryski piasku w czasie przesuwu.
     for g in 0..8 {
         let off = frames_of(0.08 + g.to_f32() * 0.085 + audio.rng_u01(mut rng) * 0.035)
