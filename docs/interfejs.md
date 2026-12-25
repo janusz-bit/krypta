@@ -46,7 +46,7 @@ Czynności: `Razem` / `Osobno`, `Pochodnia`, `Rzuć kamyk`, `Postój` (z ceną: 
 
 **Walka.** W pierwszej sekundzie: czyja tura, co jeszcze może zrobić, kto następny.
 Na górze pasek inicjatywy z wnękami 44 px. Wnęka drużyny ma łuk i pełny pasek PW, wnęka wroga płaski, wyszczerbiony szczyt i pasek w ukośne kreski. Wnęka działającego bohatera rośnie do 72 px i pokazuje `PW 18/28`, `KP 18` i świecę ruchu. Czynności: ataki, czar z komórkami (`2/3`), `Sprint`, `Odepchnij`, `Pomóż` albo `Podnieś`, `Kamyk`, czynność z talentu; główny przycisk `Zakończ turę`.
-Spacja nie kończy tury. Gdy bohaterowi skończył się ruch, a ma jeszcze cios pod ręką, wskazówka mówi `Bran ma jeszcze atak.` Kto wyszedł schodami z walki, stoi przy innych we wnęce z podpisem `za progiem`. Leżący bohater: wnęka przechylona o 8° i słowo `leży`. Zapowiedziany cios ma na posadzce kreskowane pola i podpis, np. `Zimny krąg`.
+Spacja nie kończy tury. Gdy bohaterowi skończył się ruch, a ma jeszcze cios pod ręką, wskazówka mówi `Bran ma jeszcze atak.` Kto wyszedł schodami z walki, stoi przy innych we wnęce z podpisem `za progiem`. Leżący bohater: wnęka przechylona o 8° i słowo `leży`. W cudzej turze zamiast czynności stoi `Teraz tura: Strażnik.` Zapowiedziany cios ma na posadzce kreskowane pola i podpis, np. `Zimny krąg`.
 
 **Rozmowa.** W pierwszej sekundzie: kto mówi, czego chce, co mogę odpowiedzieć.
 Scena ciemnieje do 60%, kamera zwraca się na rozmówcę. Od 860 px kolumna 480 px z prawej, na telefonie arkusz na dolnych 60%; zawsze pod nazwą miejsca i narzędziami, także przy dużym tekście. Kolejno: wnęka 72 px i imię, kwestia (1,375rem), wtrącenia drużyny (wnęka 48 px i zdanie), do czterech numerowanych odpowiedzi po co najmniej 56 px. Odpowiedź z próbą ma po prawej `Ilsa · 55%`. Niedostępna jest widoczna z powodem. Odnośnik `Wcześniej` otwiera dziennik.
@@ -57,7 +57,7 @@ Rzecz wskazana w scenie ma kartę także w kaplicy (wtedy `Zejdź niżej` nie je
 
 **Mapa zejścia.** Pionowy przekrój krypty: kaplica na górze, niżej wnęki miejsc połączone schodami. Przy każdym słowami to, co wiadomo: `ciemno · śpi: 2, czuwa: 1`, a gdy drużyna nikogo tam nie zna, sama jasność; miejsce, w którym nie była, ma napis `nieznane`. Miejsce bez powrotu mówi o tym nad przyciskiem. Dane daje `View.stops`.
 
-**Początek.** Napis `Krypta` w lewym dolnym rogu, pod nim `Kontynuuj` (główny; widać go, gdy jest gra, do której da się wrócić, a skończona się nie liczy), `Nowa gra` (główna bez `Kontynuuj`), `Misje`, `Ustawienia`, `Źródła`. Bez hasła. Bez połączenia `Kontynuuj`, `Nowa gra`, misje i `Zagraj inaczej` są niedostępne z powodem `Utracono połączenie. Łączę ponownie…`.
+**Początek.** Napis `Krypta` w lewym dolnym rogu, pod nim `Kontynuuj` (główny; widać go, gdy jest gra, do której da się wrócić, a skończona się nie liczy), `Nowa gra` (główna bez `Kontynuuj`), `Misje`, `Ustawienia`, `Źródła`. Bez hasła. Za menu widać miejsce trwającej gry, a gdy jej nie ma, pustą kaplicę. Bez połączenia `Kontynuuj`, `Nowa gra`, misje i `Zagraj inaczej` są niedostępne z powodem `Utracono połączenie. Łączę ponownie…`.
 
 **Koniec.** Tytuł i 3-5 zdań z faktów, każde przy wnęce osoby, której dotyczy. `Zagraj inaczej`, `Źródła` i `Wyjdź do początku`. Bez punktów. Arkusze stołu zamykają się same, a gdy nowa gra ruszy gdzie indziej (druga karta, po zerwaniu), stół pokazuje ją od razu.
 
@@ -75,7 +75,7 @@ Jeden wzór dla ciosu, zamka i perswazji.
 
 **Napisy czynności** mają dwukropek i nazwę bez odmiany: `Otwórz: Krata`, `Otwórz zamek: Krata`, `Wyważ: Krata`, `Podpal: Oliwa`, `Przejdź: Schody`, `Odepchnij: Szkielet`. Czynność bez próby (szansa 100) nie ma kości ani przełącznika iskry, tylko stawkę.
 
-Od 860 px karta ma 340 px szerokości i stoi z prawej nad paskiem, nigdy na celu. Na telefonie to arkusz w miejscu paska, a kamera odsuwa cel nad niego: cios ma do 280 px, próba z wyborem osoby i ostrzeżeniami do 460 px. W rozmowie karta stoi obok niej od 1024 px, a niżej ją zastępuje i pokazuje wtedy całą wybraną odpowiedź.
+Od 860 px karta ma 340 px szerokości i stoi z prawej nad paskiem, nigdy na celu: gdy ten jest pod nią, karta staje z lewej. Na telefonie to arkusz w miejscu paska, a kamera odsuwa cel nad niego: cios ma do 280 px, próba z wyborem osoby i ostrzeżeniami do 460 px. W rozmowie karta stoi obok niej od 1024 px, a niżej ją zastępuje i pokazuje wtedy całą wybraną odpowiedź.
 Bez iskier przełącznika nie ma.
 
 Czynność bez próby ma na karcie przycisk nazwany czasownikiem, np. `Zgaś`, `Podpal`, `Przejdź`.
@@ -100,6 +100,8 @@ Czynność bez próby ma na karcie przycisk nazwany czasownikiem, np. `Zgaś`, `
 | ogień | gdy ktoś trzyma albo celuje ogniem, palne rzeczy (`flammable`) mają obrys i `zapali się`; płonące pola (`fires`) są kreskowane |
 
 Nie ma osobnych liczników. Te same słowa są w karcie próby.
+
+**Nad figurkami** stoją imię, PW i stan słowem. Napisy nie nachodzą na siebie ani na interfejs; gdy brakuje miejsca, ustępują najpierw rzeczy, potem postronni, a na końcu cel i działający. Zapowiedź niewidzianego sprawcy ma podpis nad środkiem swoich pól. Liczby na chwilę: `7`, krytyczne `12!`, `pudło`, `+5` przy leczeniu, `+4` przy pomocy, a przy talencie jego nazwa. Przy cudzej próbie słowo wyniku. Przy mniejszym ruchu liczby nie unoszą się, tylko gasną.
 
 ## 6. Spór wartości
 
@@ -147,7 +149,7 @@ Klik albo dotyk: patrz karta próby. Poza walką dotknięcie posadzki od razu pr
 - Strona, wynik, stan wroga i światło mają zawsze kształt albo słowo oprócz barwy.
 - `Dostępność`: rozmiar tekstu, mniej ruchu, wysoki kontrast, `Dymki czekają na kliknięcie`, tempo animacji 1× lub 2×, głośność.
 - `Wyzwanie` stoi osobno: `Opowieść` (wrogowie popełniają błędy, dwie iskry więcej), `Wyprawa`, `Próba` (wrogowie współpracują, nocleg leczy jedną ranę).
-- `Stół`: każdy bohater i wrogowie mają przełącznik `Ty` / `Agent`, a wrogowie także `Bot`. Sekcja jest tylko przy stole w trwającej grze.
+- `Stół`: każdy bohater i wrogowie mają przełącznik `Ty` / `Agent`, a wrogowie także `Bot`. Sekcja jest tylko przy stole w trwającej grze z serwerem.
 
 ## 10. Pozostałe napisy
 
@@ -156,7 +158,8 @@ Klik albo dotyk: patrz karta próby. Poza walką dotknięcie posadzki od razu pr
 - **Mapa zejścia:** `Zejdź`, `tu jesteście`, `Stąd nie ma powrotu.`
 - **Arkusze:** `Wróć`, `Zamknij`, `Wyjdź do początku`, `zrobione` przy spełnionym celu, `Bran pamięta`.
 - **Ustawienia:** `Rozmiar tekstu`, `Tempo animacji`, `Głośność`, `Wrogowie`.
-- **Wczytywanie:** `Spróbuj ponownie` po błędzie.
+- **Wczytywanie:** `Wczytuję grę…`, `Siadam do stołu…`, a po błędzie `Spróbuj ponownie` i jedno zdanie: `Ta przeglądarka nie obsługuje WebGL2, a bez niego nie da się narysować krypty.`, `Nie udało się wczytać gry. Sprawdź połączenie i spróbuj ponownie.` albo `Gra się zatrzymała. Po ponownym wczytaniu wrócisz do ostatniego ruchu.`
+- **Bez serwera:** `Nie udało się wczytać misji.`
 
 ## 11. Kontrola przed oddaniem
 

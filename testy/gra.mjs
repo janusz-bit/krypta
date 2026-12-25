@@ -75,13 +75,16 @@ async function begin(p) {
   await idle(p);
 }
 
-/// Ustawienia przy stole: animacje dwa razy szybciej, jak zrobiłby niecierpliwy gracz.
+/// Ustawienia przy stole, jak zrobiłby niecierpliwy gracz: animacje dwa razy szybciej i mniej ruchu.
 async function hurry(p) {
   await p.press('tool-menu');
   await p.press('menu-settings');
   await p.press('set-pace-2');
   await p.wait('tempo 2×', "document.getElementById('set-pace-2')?.getAttribute('aria-pressed') === 'true'");
+  await p.press('set-calm');
+  await p.wait('mniej ruchu', "document.documentElement.hasAttribute('data-calm')");
   await p.press('sheet-close');
+  await p.wait('menu', "document.documentElement.dataset.sheet === 'menu'");
   await p.press('sheet-close');
   await p.wait('zamknięty arkusz', "!document.documentElement.dataset.sheet");
   await idle(p);
@@ -271,6 +274,8 @@ step('bez serwera, w podkatalogu: cała misja klawiaturą z odświeżeniem w po�
   const url = `http://127.0.0.1:${site.address().port}${BASE}`;
   const p = await browser.page(SMALL);
   await fix(p, 11);
+  // To samo, co przełącznik „Mniej ruchu”, mówi grze system.
+  await p.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
   await open(p, url);
   await typeThrough(p, async () => {
     const saved = () => p.run("JSON.parse(localStorage.getItem('krypta.gra')).checksum");

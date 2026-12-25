@@ -22,14 +22,6 @@ Pełny stary kod: commit `cd3939d`. Lista powstała z audytu 2026-12-25. Skreśl
 
 **Gra w przeglądarce**
 
-- P15. Bez serwera (GitHub Pages) gra sama przechodzi w tryb lokalny z wbudowanymi scenariuszami. Działa w podkatalogu.
-- P16. Po zerwaniu połączenia próba co 1,5 s i komunikat; gdy stan się nie zmienił, gra trwa bez przerwy.
-- P17. Ekran wczytywania w HTML z prawdziwym postępem i zrozumiałym błędem.
-- P18. Kamera: obrót, przesuwanie, przybliżanie, szczypanie, granice, odjazd na wąskim ekranie, płynne przejście do tego, kto działa.
-- P19. Podświetlenia jako obszary z jednym obrysem: ruch, zasięg, wrogowie do zaatakowania, obszar czaru, towarzysz w obszarze, droga.
-- P20. Animacje jedna po drugiej, nadwyżka czasu przechodzi na następny krok; przy zaległości ponad 80 zdarzeń są pomijane.
-- P21. Figurki z animacjami `idle`, `run`, `melee`, `shoot`, `cast`, `hit`, `death`, `spawn`, podstawki w barwie strony, płynny obrót, pociski, fala czaru, liczby obrażeń, pasek PW nad głową.
-- P22. Mgła: nieznane pola niewidoczne, zapamiętane ciemne, przejścia płynne. Pochodnie migoczą, światło idzie za drużyną, są cienie. Obraz najwyżej 2 piksele na punkt.
 - P23. Autorzy i licencje w grze i w repozytorium: MIT, KayKit CC0, Lorc CC BY 3.0, Alegreya OFL, zdanie o SRD 5.2.1 dosłownie po angielsku.
 - P24. Każdy push do `main` uruchamia testy, buduje grę i publikuje ją na GitHub Pages.
 
@@ -40,13 +32,7 @@ Pełny stary kod: commit `cd3939d`. Lista powstała z audytu 2026-12-25. Skreśl
 12. Odpowiedź dla agenta powstawała już po zwolnieniu stołu, więc mogła opisywać cudzy ruch.
 13. `wait_for_change` z numerem sprzed restartu serwera wisiał cały limit czasu.
 14. Lista misji brała też pliki bez `.json`.
-15. Komenda zgubiona przy zerwaniu połączenia blokowała grę do odświeżenia strony.
-16. Błąd przy samym otwieraniu połączenia zostawiał gracza na ekranie wczytywania.
-17. Pominięcie zaległych animacji zostawiało dymek na ekranie na zawsze.
-18. Plansza za ekranem powitalnym pokazywała stan po pierwszych turach wrogów, a potem się cofała.
 19. Portret rozmówcy dobierało imię, a nie identyfikator.
-20. Paski i liczby istot za kamerą zastygały na ekranie.
 21. Dziennik ucinał starsze wpisy bez możliwości ich przeczytania.
 22. Pierwsze dotknięcie „uzbrajało” pole na zawsze: po ruchu agenta następne wykonywało czynność bez podglądu.
 23. Brak przybliżania strony, klawiatury na ekranach menu, obsługi czytnika i jakiegokolwiek powodu przy nieaktywnym przycisku.
-24. Skrypt budowy działał tylko z GNU `stat`.
