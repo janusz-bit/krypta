@@ -304,3 +304,12 @@ test "zapis przejścia trzyma się formatu z dokumentu, a nieznane pole jest bł
         assert try { let _: Walkthrough = std.json.decode(bad)?; false } catch { std.json.Bad { .. } => true }
     }
 }
+
+test "przykład z dokumentu to poprawne przejście" {
+    provide { std.sys.Host } {
+        let doc = std.sys.Fs.read_text("docs/testy.md")?
+        let from = doc.find("```json\n")? + 8
+        let t: Walkthrough = std.json.decode(doc[from..doc.find_from("```", from)?])?
+        assert t.steps.len() == 2 && t.setup.start.len() == 2 && t.steps[1].expect.len() == 1 && t.steps[1].log.len() == 1
+    }
+}
