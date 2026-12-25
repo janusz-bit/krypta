@@ -196,6 +196,7 @@
       "entries": [{"id": "ze-schodow", "at": [2, 2]}],
       "props": [
         {"id": "schody-kosci", "kind": "stairs", "name": "Schody do sali stróżów", "at": [1, 1], "to": "sala-strozow", "entry": "z-ossuarium"},
+        {"id": "sznur", "kind": "lever", "name": "Sznur dzwonka", "at": [6, 12]},
         {"id": "rysunki", "kind": "inscription", "name": "Szpara w murze", "at": [24, 2], "hidden": 12},
         {"id": "wylom", "kind": "stairs", "name": "Wyłom za szparą", "at": [24, 5], "to": "mur", "entry": "z-tylu", "hidden": 16}
       ],
@@ -2177,7 +2178,10 @@
       "id": "glos-macieja",
       "on": {"type": "zone", "zone": "dolny-korytarz"},
       "unless": [{"type": "down", "unit": "grabarz"}],
-      "do": [{"type": "say", "who": "Głos z głębi", "text": "Tu jestem! Tylko cicho, bardzo proszę. Organista ma lekki sen, zawsze miał."}]
+      "do": [
+        {"type": "say", "who": "Głos z głębi", "text": "Tu jestem! Tylko cicho, bardzo proszę. Organista ma lekki sen, zawsze miał."},
+        {"type": "say", "who": "ilsa", "text": "We wnęce wisi sznur od dzwonka. Idzie sklepieniem w drugą stronę, na sam koniec."}
+      ]
     },
     {
       "id": "wneki",
@@ -2185,6 +2189,15 @@
       "if": [{"type": "no_foes"}],
       "unless": [{"type": "down", "unit": "bednarz"}, {"type": "down", "unit": "zielarka"}],
       "do": [{"type": "say", "who": "bran", "text": "Kamyk w tamten koniec i pójdą za nim. Wszyscy naraz."}]
+    },
+    {"id": "sznur", "on": {"type": "use", "prop": "sznur"}, "again": true, "do": [{"type": "noise", "at": [17, 3], "loud": 12}, {"type": "play", "scene": "dzwonek"}]},
+    {
+      "id": "dzwonek",
+      "on": {"type": "use", "prop": "sznur"},
+      "do": [
+        {"type": "say", "who": "ilsa", "text": "Zadzwoniło na drugim końcu. Wstają i idą, jak za życia, na mszę."},
+        {"type": "say", "who": "bran", "text": "Przepuśćmy organistę, a potem my. Dołem, razem, póki nie wrócą."}
+      ]
     },
     {
       "id": "dobity",

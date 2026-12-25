@@ -1,0 +1,164 @@
+/// Skryptorium: skryba, trzy znicze, sześciu z grobów i kronika.
+namespace krypta.scenarios
+
+/// Przed pulpitem, z drużyną, która zna mapę. Skryba dyktuje i nikogo nie widzi.
+priv fn scriptorium(facts: Vec<(str, i32)>) -> krypta.core.Game needs { std.sys.Fs, std.test.Asserts } {
+    let g = below(1)
+    told(mut g, facts)
+    conjure(mut g, .Travel { place: "skryptorium" })
+    learn_map(mut g)
+    g
+}
+
+/// Drużyna wchodzi w zasięg pulpitu i słyszy dyktando.
+priv fn hears_out(mut g: krypta.core.Game) -> Vec<str> needs { std.test.Asserts } {
+    let lines = walks(mut g, "ilsa", at(9, 6))
+    lines.append_move(listen(mut g))
+    lines
+}
+
+/// Oddaje tury, aż minie podana runda, i zwraca, kto wstał. Nikt przy tym nie ginie.
+priv fn risen_by(mut g: krypta.core.Game, round: i32) -> Vec<str> needs { std.test.Asserts } {
+    let out: Vec<str> = []
+    for _ in 0..200 {
+        for u in mut g.state.units { if u.side == .Party || u.id == "skryba" { u.hp = 200 } }
+        if g.state.battle is .None || g.view(.Party).round > round { break }
+        for r in act(mut g, .EndTurn { unit: g.view(.Party).current }) { if r.event is .Risen(id) { out.push(id.clone()) } }
+    }
+    out
+}
+
+/// Zaczyna walkę, przepychając Ilsę przed pulpit.
+priv fn wakes_scribe(mut g: krypta.core.Game) -> Vec<krypta.core.Record> needs { std.test.Asserts } {
+    let _ = hears_out(mut g)
+    let choice = numbered(g, "Dość tego dyktowania.")
+    act(mut g, .Choose { choice })
+}
+
+test "z każdego grobu wstaje dwóch, co drugą rundę, i więcej już nie ma kto" {
+    provide { std.sys.Host } {
+        let g = scriptorium([])
+        let risen: Vec<str> = []
+        for r in wakes_scribe(mut g) { if r.event is .Risen(id) { risen.push(id.clone()) } }
+        risen.append_move(risen_by(mut g, 9))
+        risen.sort()
+        assert risen == ["bak-1", "bak-2", "kos-1", "kos-2", "mlyn-1", "mlyn-2"]
+        let names = [u.name.clone() for u in g.view(.Director).units if u.side == .Foes]
+        for name in ["Stary Kos", "Młody Kos", "Starszy Bąk", "Młodszy Bąk", "Młynarz", "Parobek"] { assert names.contains(name) }
+    }
+}
+
+test "zgaszony ręką, Zimnym płomieniem albo rozbity znicz już nikogo nie woła, a pozostałe dalej" {
+    provide { std.sys.Host } {
+        for way in ["ręką", "Zimnym płomieniem", "Roztrzaskaniem"] {
+            let g = scriptorium([])
+            // Bez pochodni skryba zgubiłby ich w ciemności, którą sami zrobili.
+            for hero in ["bran", "ilsa", "mira"] { let _ = act(mut g, .Torch { unit: hero.clone(), lit: true }) }
+            match way {
+                "ręką" => { sneaks(mut g, "bran", [at(6, 7)]); let _ = does(mut g, "bran", "Zgaś: Znicz młynarza") }
+                "Zimnym płomieniem" => { sneaks(mut g, "ilsa", [at(7, 9)]); let _ = does(mut g, "ilsa", "Zgaś: Znicz młynarza") }
+                _ => {
+                    sneaks(mut g, "ilsa", [at(7, 9)])
+                    // Huk Roztrzaskania budzi skrybę, więc walka zaczyna się sama.
+                    let _ = act(mut g, .Cast { unit: "ilsa", at: at(7, 7) })
+                }
+            }
+            if way != "Roztrzaskaniem" { let _ = wakes_scribe(mut g) }
+            for _ in 0..12 { if g.state.battle is .None && !talking(g) { let _ = act(mut g, .Throw { unit: "ilsa", at: at(7, 9) }) } }
+            if talking(g) { let _ = listen(mut g); let _ = answer(mut g, "Dość tego dyktowania.") }
+            let _ = risen_by(mut g, 9)
+            let all = [u.id.clone() for u in g.view(.Director).units if u.side == .Foes]
+            assert "$way ${all.contains("mlyn-1")} ${all.contains("mlyn-2")} ${all.contains("kos-2")} ${all.contains("bak-2")}" == "$way false false true true"
+        }
+    }
+}
+
+test "śmierć skryby kończy walkę: wezwani siadają, a na pulpicie zostaje zdanie bez daty" {
+    provide { std.sys.Host } {
+        let g = scriptorium([])
+        let _ = wakes_scribe(mut g)
+        let _ = risen_by(mut g, 2)
+        g.state.units[g.state.find("skryba") ?? 0].hp = 1
+        let log = wins(mut g)
+        assert heard(said(log), "Dnia nie ma.") && !g.state.units.any { u => u.side == .Foes && u.up() && u.stance == .Alert }
+        assert remembers(g, "ilsa", false, "Jej pradziad zginął drugi raz")
+        assert heard(does(mut g, "bran", "Przeszukaj: Pulpit z kroniką"), "dnia czternastego") && fact(g, "kronika") == 1
+    }
+}
+
+test "Ilsa kończy dyktando: skryba dyktuje własną śmierć i oddaje kronikę bez walki" {
+    provide { std.sys.Host } {
+        let g = scriptorium([("trop-list", 1), ("trop-zeznanie", 1), ("tropy", 2), ("pradziad", 1)])
+        assert heard(hears_out(mut g), "To mój pradziad.")
+        let sheet = odds(g, "Siądź i pisz.")
+        assert sheet.any({ m => m.text == "macie list wójta" && m.by == 4 }) && sheet.any({ m => m.text == "wiecie od Odźwiernego o pukaniu" && m.by == 2 })
+        assert bar(g, "Siądź i pisz.") == 14 && bar(g, "Zabierzcie kronikę") == 13
+        let before = g.state.clone()
+        let lines = attempts(mut g, "Siądź i pisz.", .Success)
+        assert heard(lines, "Zmarł kronikarz.") && heard(lines, "Hanka Kos, lat sześć, pół bochenka.")
+        assert g.state.battle is .None && !talking(g) && fact(g, "skryptorium") == 2 && fact(g, "kronika") == 1 && fact(g, "tropy") == 3 && fact(g, "imiona") == 1
+        assert remembers(g, "ilsa", true, "poprawić zdanie pradziada")
+        g.state = move before
+        assert heard(attempts(mut g, "Siądź i pisz.", .Failure), "Pisarz do wymiany.") && !(g.state.battle is .None) && fact(g, "kronika") == 0
+    }
+}
+
+test "kronikę da się wyjąć spod ręki, a nieudana kradzież budzi skrybę" {
+    provide { std.sys.Host } {
+        let g = scriptorium([])
+        let _ = hears_out(mut g)
+        let before = g.state.clone()
+        assert heard(attempts(mut g, "Zabierzcie kronikę", .Success), "Do pustego pulpitu.")
+        assert g.state.battle is .None && up(g, "skryba") && stance(g, "skryba") == .Asleep && fact(g, "kronika") == 1
+        assert remembers(g, "ilsa", false, "z pustym pulpitem")
+        g.state = move before
+        assert heard(attempts(mut g, "Zabierzcie kronikę", .Failure), "Kradzież, dnia dzisiejszego.") && !(g.state.battle is .None)
+    }
+}
+
+test "można się wycofać do zniczy, a kto potem sięgnie po kronikę przy skrybie, ten go budzi" {
+    provide { std.sys.Host } {
+        let g = scriptorium([])
+        let _ = hears_out(mut g)
+        assert heard(answer(mut g, "Najpierw światło."), "Dopóki się palą") && !talking(g) && g.state.battle is .None
+        // Pod samym nosem słychać każdy krok, więc idzie ta, która stąpa cicho.
+        sneaks(mut g, "mira", [at(9, 4), at(9, 2)])
+        assert g.state.battle is .None
+        let lines = does(mut g, "mira", "Przeszukaj: Pulpit z kroniką")
+        lines.append_move(listen(mut g))
+        assert heard(lines, "Wydano chleba") && fact(g, "kronika") == 1 && !(g.state.battle is .None)
+    }
+}
+
+test "groby mówią, kto w nich leży: sześciu ze wsi, którzy przyszli po swoich" {
+    provide { std.sys.Host } {
+        let g = scriptorium([])
+        clears_way(mut g)
+        for pair in [("Grób Kosów", "z kilofami"), ("Grób Bąków", "drabinę i koc"), ("Grób młynarza", "Zofię, żonę młynarza")] {
+            assert heard(does(mut g, "ilsa", "Przeczytaj: ${pair.0}"), pair.1)
+            if talking(g) { let _ = listen(mut g) }
+        }
+        assert heard(does(mut g, "bran", "Otwórz: Skrzynka kopisty"), "Pisarze co chwilę") && g.state.candles == 1
+    }
+}
+
+test "drugi kamień milowy pada przy pierwszej rozwiązanej sprawie, obojętnie której, i tylko raz" {
+    provide { std.sys.Host } {
+        for first in ["kronika", "maciej"] {
+            let g = scriptorium([])
+            clears_way(mut g)
+            assert g.state.level == 1
+            for deed in [first.clone(), if first == "kronika" { "maciej" } else { "kronika" }] {
+                if deed == "kronika" {
+                    let _ = visit(mut g, "skryptorium", "")
+                    let _ = does(mut g, "bran", "Przeszukaj: Pulpit z kroniką")
+                    let _ = listen(mut g)
+                } else {
+                    let _ = visit(mut g, "ossuarium", "")
+                    conjure(mut g, .Hurt { unit: "grabarz", amount: 100 })
+                }
+                assert "$first $deed ${g.state.level}" == "$first $deed 2"
+            }
+        }
+    }
+}
