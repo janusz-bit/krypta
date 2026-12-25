@@ -139,9 +139,9 @@ priv fn on_sheet(d: Desk, s: Scene, sheet: Sheet, a: Decision) -> bool {
             .Hold { on } => on != d.settings.hold
             .Volume { level } => level >= 0 && level <= MAX_VOLUME
         }
-        // „Stół” jest w ustawieniach tylko przy stole w trwającej grze.
+        // „Stół” jest w ustawieniach tylko przy stole w trwającej grze z serwerem.
         .Seat { who, by } => {
-            if !(d.screen is .Table { .. }) { return false }
+            if d.alone || !(d.screen is .Table { .. }) { return false }
             let .Some(v) = s.view else { return false }
             v.mode != .Over && (who == "enemies" || (by != .Bot && party(v, who)))
         }

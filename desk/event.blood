@@ -16,19 +16,21 @@ pub struct Scene {
 }
 
 /// Scena z gry, którą gracz ma na ekranie. Liczy `Legal` każdego bohatera, więc klient robi ją po zmianie
-/// stanu, prowadzącego albo tury, a nie przy każdym zdarzeniu.
+/// stanu, a po samej zmianie prowadzącego woła `Desk.regrip`.
 pub fn Desk.scene(d: Desk, g: krypta.core.Game) -> Scene {
     let v = g.view(.Party)
     let legal = [g.legal(u.id) for u in v.units if u.side == .Party && u.by == .Player && (v.mode != .Battle || u.id == v.current)]
-    let hand = d.hand(v)
     let grid = g.world.grids[g.state.place]
-    let throws: Vec<krypta.core.Pos> = []
-    let snares: Vec<krypta.core.Pos> = []
-    if !hand.is_empty() {
-        throws = g.throws(hand)
-        snares = g.snares(hand)
-    }
-    Scene { view: .Some(move v), legal: move legal, throws: move throws, snares: move snares, size: krypta.core.Pos { x: grid.w, y: grid.h } }
+    let s = Scene { view: .Some(move v), legal: move legal, size: krypta.core.Pos { x: grid.w, y: grid.h } }
+    d.regrip(g, mut s)
+    s
+}
+
+/// Pola rzutu i linki dla ręki, którą gracz teraz gra: tylko one zależą od prowadzącego.
+pub fn Desk.regrip(d: Desk, g: krypta.core.Game, mut s: Scene) {
+    let hand = if s.view is .Some(v) { d.hand(v) } else { "" }
+    s.throws = if hand.is_empty() { [] } else { g.throws(hand) }
+    s.snares = if hand.is_empty() { [] } else { g.snares(hand) }
 }
 
 /// Klawisz, który coś znaczy dla stołu. Kamerę (`WASD`, `Q`, `E`) obsługuje scena.

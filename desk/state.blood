@@ -302,6 +302,8 @@ pub struct Desk {
     pub tip: Tip = .Quiet
     pub settings: Settings = Settings {}
     pub link: Link = .Up
+    /// Gra bez serwera: nikt poza tym graczem nie gra, więc arkusz nie ma sekcji „Stół”.
+    pub alone: bool = false
     pub pointer: Pointer = .Mouse
     /// Wskazówki, których gracz już nie potrzebuje; zostają między grami.
     pub learned: Vec<Hint> = []
