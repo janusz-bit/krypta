@@ -136,14 +136,14 @@ Liczą się tylko istoty, które zna strona atakującego: niewidziany kapitan ni
 
 **Odwrót.** W walce bohater obok schodów może wyjść; nie prowokuje to ataków. Leżący towarzysze obok niego wychodzą razem z nim. Ostatni przytomny na mapie nie wyjdzie, dopóki ktoś inny na niej leży: „Bran leży. Nikogo nie zostawicie.” Kto wyszedł, czeka za progiem i nie ma go na mapie. Gdy wyjdą wszyscy, idą razem tam, dokąd prowadzą schody ostatniego; miejsce zapamiętuje swój stan, a wrogowie wracają na posterunki. Gdy walka skończy się wcześniej, czekający wracają na pola obok schodów. Gdy na mapie nie stoi już nikt, jest klęska całej drużyny, także tych zza progu.
 
-**Klęska.** Gdy nie ma przytomnego bohatera (inne istoty się nie liczą), uruchamiają się sceny `party_down`. Jeśli żadna nie przeniosła drużyny ani nie skończyła opowieści, drużyna od razu budzi się przy wejściu do ostatniego bezpiecznego miejsca, także gdy właśnie w nim padła: każdy ma 1 PW i nową ranę, przepada jedna świeca, a wrogowie opuszczonego miejsca wracają na posterunki. Rozmowa rozpoczęta przez scenę toczy się już tam. Bez bezpiecznego miejsca opowieść kończy się zakończeniem `defeat`.
+**Klęska.** Gdy nie ma przytomnego bohatera (inne istoty się nie liczą), uruchamiają się sceny `party_down`. Jeśli żadna nie przeniosła drużyny ani nie skończyła opowieści, drużyna od razu budzi się przy wejściu do ostatniego bezpiecznego miejsca, także gdy właśnie w nim padła: każdy ma 1 PW i nową ranę, przepada jedna świeca, a wrogowie opuszczonego miejsca wracają na posterunki. Skutki sceny dzieją się od razu, a jej rozmowa zaczyna się dopiero po przebudzeniu i widzi już nowe miejsce. Bez bezpiecznego miejsca opowieść kończy się zakończeniem `defeat`, a rozmowy nie ma. Tak samo kończy się, gdy sceny powalają drużynę po każdym przebudzeniu.
 
 ## 7. Zapasy i odpoczynek
 
 - **Krótki postój** (poza walką i poza bezpiecznym miejscem): spala świecę, leczy połowę maksimum PW w górę i oddaje Ilsie komórkę.
 - **Nocleg** (tylko w bezpiecznym miejscu): pełne PW, komórki i świece do stanu początkowego, rany znikają. Świec znalezionych ponad ten stan nie zabiera. Potem sceny `rested`; to one przesuwają zegar.
 - Powody odmowy: `Ktoś was szuka.` (w miejscu ktoś nasłuchuje; dotyczy też noclegu) i `Brak świec.`
-- **Cena jest znana przed odpoczynkiem:** `spala świecę` albo `Rany znikną. Mur pęka: 2 z 3.` Wymienia zegary, które przesuną sceny `rested` pasujące w tej chwili, bo liczy ją noc przespana na kopii stanu. Zmian z odpowiedzi w rozmowie po noclegu nie zapowiada.
+- **Cena jest znana przed odpoczynkiem:** `spala świecę` albo `Rany znikną. Mur pęka: 2 z 3.` Liczy ją cała noc przespana na kopii stanu: wymienia zegary, które przesuną sceny `rested` pasujące w tej chwili i to, co z nich wyniknie, czyli cele, następne sceny i klęska. Zmian z odpowiedzi w rozmowie po noclegu nie zapowiada.
 - Na poziomie „Próba” nocleg leczy jedną ranę, a cena mówi `Zniknie jedna rana.` Na poziomie „Opowieść” drużyna zaczyna z dwiema iskrami więcej.
 
 ## 8. Rozwój
@@ -165,7 +165,7 @@ Schemat danych: `core/content.blood`.
 - **Kto odpowiada:** bohater z `who`, wskazany w komendzie albo ten z najlepszą szansą. Iskra bez próby to odmowa `Tu nie ma rzutu.`
 - **`stakes`** zapisują wspomnienia od razu po wyborze, bez względu na wynik próby. Dziennik mówi tylko `Bran to zapamięta.` To samo zdanie nie zapisuje się u bohatera drugi raz.
 - **Kolejność skutków odpowiedzi:** wspomnienia, próba, kwestie, `do`, przejście do `next`. Rachunek próby powstaje przed wspomnieniami: decyzja, która zraża Brana, odbierze jego pomoc dopiero w następnej próbie, bo inaczej podpowiedź by kłamała.
-- **`play`** uruchamia scenę na tych samych warunkach co moment (`if`, `unless`, raz bez `again`). Naraz rozgrywa się najwyżej 8 scen uruchomionych jedna z drugiej: głębiej `play` nic nie robi, a momenty czekają w kolejce.
+- **`play`** uruchamia scenę na tych samych warunkach co moment (`if`, `unless`, raz bez `again`). Naraz rozgrywa się najwyżej 8 scen uruchomionych jedna z drugiej: głębiej `play` nic nie robi, a momenty czekają w kolejce. Sceny, które bez końca budzą się nawzajem, po 500 krokach kolejki milkną do końca czynności, żeby ktoś doszedł do głosu.
 - **Kolejność po czynności.** Gra robi po jednej rzeczy i za każdym razem zaczyna od początku listy:
   1. opowieść się skończyła: nic więcej się nie dzieje, a czekające momenty przepadają;
   2. trwa rozmowa: sprawdzają się tylko cele, a ich momenty idą na koniec kolejki;
@@ -173,7 +173,7 @@ Schemat danych: `core/content.blood`.
   4. ktoś czeka w kolejce: odgrywa się jeden, najstarszy moment;
   5. cele;
   6. początek albo koniec walki, dołączający, następna tura.
-- **Odłożony moment pamięta miejsce,** w którym nadszedł. `enter`, `zone`, `talk`, `use`, `battle_started`, `battle_won` i `round` przepadają, gdy drużyna jest już gdzie indziej. `start`, `down`, `rested`, `goal_done`, `clock` i `party_down` odgrywają się zawsze.
+- **Odłożony moment pamięta miejsce,** w którym nadszedł. `enter`, `zone`, `talk`, `use`, `battle_started`, `battle_won` i `round` przepadają, gdy drużyna jest już gdzie indziej. `start`, `down`, `rested`, `goal_done`, `clock` i `party_down` odgrywają się zawsze. Tak samo jest, gdy drużynę przeniesie jedna ze scen tego samego momentu: momenty miejsca nie szukają już następnych scen, a pozostałe szukają dalej.
 - **Rzeczy i podróż w skutkach.** `light`, `open` i `reveal` dotyczą bieżącego miejsca. `open` zdejmuje zamek na dobre, a drzwi, w których ktoś stoi, nie zamknie. `travel` kończy walkę bez zwycięstwa: leżący wstają z raną, wrogowie z opuszczonego miejsca wracają na posterunki, a poza tym zostaje ono takie, jakie było.
 - **Pozostałe skutki.**
   - `tick` zatrzymuje zegar na `size` i na zerze; moment `clock` pada raz, w chwili zapełnienia.
@@ -190,10 +190,12 @@ Schemat danych: `core/content.blood`.
 `direct` wykonuje od 1 do 10 skutków po kolei; błąd w jednym cofa wszystkie. Każdy sprawdza się w stanie, który zostawiły poprzednie.
 
 - Wolno: `say`, `spawn`, `stand_down`, `rouse`, `add_goal`, `finish_goal`, `drop_goal`, `set`, `add`, `tick`, `supply`, `light`, `open`, `reveal`, `noise`, `play`.
-- Granice: kwestia do 400 znaków, cel do 120 i 10 warunków, imię i nazwa istoty do 60, identyfikator 1-60 znaków a-z, 0-9 i `-`, wartość i zmiana faktu od -999 do 999, świece i iskry od -1 do 2, siła hałasu od 1 do 12.
+- Granice: kwestia do 400 znaków, cel do 120 i 10 warunków, imię i nazwa istoty do 60, identyfikator 1-60 znaków a-z, 0-9 i `-`, wartość i zmiana faktu oraz zegara od -999 do 999, świece i iskry od -1 do 2, siła hałasu od 1 do 12.
+- Teksty nie mają znaków sterujących, końców wiersza ani znaków, które odwracają kierunek pisma.
+- Warunki w `add_goal` muszą się móc zdarzyć: `at_least` nie większe od `at_most`, runda i `times` od 1 do 50, świece od 0 do 20. Sprzecznych par warunków gra nie szuka: taki cel zdejmuje `drop_goal`. Cel z pustym `done` jest dozwolony i czeka na `finish_goal`.
 - Nieznana rzecz, strefa, scena, istota, zegar albo cel to odmowa, która wymienia, co można podać. To samo dotyczy warunków w `add_goal`. Cel, który już jest, i scena, która teraz nie ruszy, też są odmową: mistrz gry ma wiedzieć, że nic się nie stało.
 - Nie wolno: `finish`, `travel`, `hurt`, `ignite`, `remove`, `remember`, `milestone`, `join`, `leave`. Mistrz gry nie rozstrzyga za gracza.
-- `spawn` kosztuje `threat` z katalogu, wymaga wolnego pola poza wzrokiem drużyny, z którego da się do niej dojść (drzwi bez zamka nie przeszkadzają), i identyfikatora, którego nie używa żadna istota w żadnym miejscu ani scenariusz. Odmowa podaje najbliższe dobre pole. Wrogiem może być tylko istota, która ma `threat`; postronny nic nie kosztuje.
+- `spawn` kosztuje `threat` z katalogu, wymaga wolnego pola poza wzrokiem drużyny, z którego da się do niej dojść (drzwi bez zamka nie przeszkadzają), i identyfikatora, którego nie używa żadna istota ani rzecz w żadnym miejscu, żaden cel ani scenariusz. Odmowa podaje najbliższe dobre pole. Wrogiem może być tylko istota, która ma `threat`; postronny, także szkielet, nic nie kosztuje.
 - Ostatniego niespełnionego celu nie można usunąć.
 
 ## 11. Boty

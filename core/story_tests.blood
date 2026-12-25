@@ -691,7 +691,7 @@ test "po podróży moment miejsca przestaje szukać scen, a moment opowieści sz
     // Po końcu opowieści nie szuka już żaden.
     let last = Scene { id: "koniec", on: .GoalDone("a"), effects: [.Finish("imiona")] }
     let (k, _) = fresh(stage([cue("proba", [.AddGoal(Goal { id: "a", text: "A" }), .FinishGoal("a")]), move last, says("po", .GoalDone("a"))]), Setup { seed: 3 })
-    assert said(step_in(mut k)).is_empty() && k.view(.Party).mode == .Over
+    assert said(step_in(mut k)).is_empty() && k.view(.Party).mode == .Over && k.state.played == [true, true, false]
 }
 
 test "przy równej szansie pierwszy jest ten, kto stoi wcześniej w drużynie" {
