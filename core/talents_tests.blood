@@ -163,6 +163,10 @@ test "Szarża wpycha w ogień i na linkę, a zablokowany cel traci reakcję" {
         assert !plain.any({ r => r.event is .Burned { .. } }) && someone(g, "wrog").hp < someone(h, "wrog").hp
         let .Some((k, trip, _)) = charged(seed, true, at(5, 3), false, true) else { assert false; continue }
         assert lines(trip).contains("wrog wpada na linkę.") && k.view(.Party).wires.is_empty()
+        if someone(k, "wrog").hp > 0 {
+            until(mut k, "wrog")
+            assert someone(k, "wrog").movement == 0 && refusal(mut k, .Dash("wrog")) == "wrog nie może się teraz ruszyć."
+        }
         let .Some((_, none, _)) = charged(seed, false, at(5, 3), false, true) else { assert false; continue }
         assert !none.any({ r => r.event is .Tripped { .. } })
         // Ściana za celem: kapitan zostaje, ale traci reakcję.
@@ -215,6 +219,35 @@ test "Nie przejdą zatrzymuje przed linką, a bez talentu wróg w nią wchodzi" 
         seen += 1
         assert g.view(.Party).wires == [at(7, 3)] && !log.any({ r => r.event is .Tripped { .. } })
         assert h.view(.Party).wires.is_empty() && someone(h, "wrog").at == at(7, 3) && lines(plain).contains("wrog wpada na linkę.")
+    }
+    assert seen > 0
+}
+
+// --- Linka po odepchnięciu ---------------------------------------------------------
+
+test "odepchnięty na linkę w swojej następnej turze nie rusza się, także po sprincie, a reakcję ma" {
+    let seen: u64 = 0
+    for seed in 0..40u32 {
+        let g = fight(hall(OPEN, at(5, 3), [hero("bran", .Fighter)], [foe("wrog", .SkeletonCaptain, 6, 3, .Alert)]), "bran", seed) ?? continue
+        g.state.boards[0].wires = [at(7, 3)]
+        let log = act_now(mut g, .Shove { unit: "bran", target: "wrog" })
+        if !log.any({ r => r.event is .Tripped { .. } }) { continue }
+        seen += 1
+        assert someone(g, "wrog").at == at(7, 3) && someone(g, "wrog").reaction && g.view(.Party).wires.is_empty()
+        // Bot rozpoznanego też to wie.
+        g.state.units[1].read = true
+        g.state.units[0].at = at(1, 1)
+        let _ = run(mut g, .Control { who: "enemies", by: .Bot })
+        assert someone(g, "wrog").intent == "czeka"
+        let _ = run(mut g, .Control { who: "enemies", by: .Agent })
+        g.state.units[0].at = at(5, 3)
+        until(mut g, "wrog")
+        let wrog = someone(g, "wrog")
+        assert wrog.movement == 0 && wrog.action && wrog.reaction && g.legal("wrog").moves.is_empty()
+        assert refusal(mut g, .Dash("wrog")) == "wrog nie może się teraz ruszyć."
+        let _ = act_now(mut g, .EndTurn("wrog"))
+        until(mut g, "wrog")
+        assert someone(g, "wrog").movement == 6
     }
     assert seen > 0
 }

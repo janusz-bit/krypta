@@ -345,7 +345,8 @@ priv fn push(w: World, mut p: Play, target: u64, room: Option<Pos>) {
     if room is .Some(to) {
         let from = p.state.units[target].at
         p.state.units[target].at = to
-        let _ = trip(mut p, target)
+        // Zepchnięty nie idzie we własnej turze, więc linka zabiera mu ruch z następnej.
+        if trip(mut p, target) { p.state.units[target].stalled = true }
         let place = p.state.place
         burn(w, mut p, target)
         if p.left(place) { return }
