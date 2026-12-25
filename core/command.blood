@@ -3,7 +3,7 @@
 namespace krypta.core
 
 /// Kto gra istotą albo stroną.
-@derive(std.Json, Copy, Eq, Show, bind.Pack)
+@derive(std.Json, Copy, Eq, Show, bind.Pack, Described)
 @std.Json(rename_all: "snake_case")
 pub enum Controller {
     /// Człowiek w przeglądarce.
@@ -15,7 +15,7 @@ pub enum Controller {
 }
 
 /// Poziom wyzwania. Nie zmienia czytelności ani dostępności.
-@derive(std.Json, Copy, Eq, Show, bind.Pack)
+@derive(std.Json, Copy, Eq, Show, bind.Pack, Described)
 @std.Json(rename_all: "snake_case")
 pub enum Challenge {
     /// Opowieść: wrogowie popełniają błędy, a drużyna zaczyna z dwiema iskrami więcej.
@@ -26,62 +26,195 @@ pub enum Challenge {
     Trial
 }
 
-/// Od czego zaczyna się rozgrywka. To samo ziarno daje te same rzuty.
-@derive(std.Json, Copy, Eq, Show, bind.Pack)
+/// Od czego zaczyna się rozgrywka.
+@derive(std.Json, Copy, Eq, Show, bind.Pack, Described)
 @std.Json(deny_unknown_fields)
-pub struct Setup { pub seed: u32, pub challenge: Challenge = .Journey }
-
-/// Co można zrobić z rzeczą.
-@derive(std.Json, Copy, Eq, Show)
-@std.Json(rename_all: "snake_case")
-pub enum Verb { Open, Close, Unlock, Bash, Light, Snuff, Push, Search, Read, Pull, Go }
-
-/// Czynność istoty. W walce działa ta, której trwa tura; poza walką dowolny bohater.
-/// `spark` wydaje iskrę: dwa rzuty, liczy się lepszy.
-@derive(std.Json, Eq, Show)
-@std.Json(tag: "type", rename_all: "snake_case", deny_unknown_fields)
-pub enum Action {
-    /// Idzie najkrótszą drogą. Przerywa ją zauważenie wroga.
-    Move { unit: str, to: Pos }
-    /// Poza walką: bohater prowadzi, reszta drużyny idzie za nim.
-    March { unit: str, to: Pos }
-    /// Zużywa akcję. Poza walką to zasadzka, od której zaczyna się walka.
-    Attack { unit: str, attack: str, target: str, spark: bool = false }
-    /// Roztrzaskanie wycentrowane na polu. Zużywa akcję i komórkę, rani też towarzyszy.
-    Cast { unit: str, at: Pos }
-    /// Zużywa akcję, dodaje ruch równy szybkości.
-    Dash { unit: str }
-    /// Odpycha sąsiada o pole: krzepa przeciw krzepie. Zużywa akcję.
-    Shove { unit: str, target: str, spark: bool = false }
-    /// Stawia na nogi powalonego sąsiada albo daje sąsiadowi +4 do następnego rzutu. Zużywa akcję.
-    Help { unit: str, target: str }
-    /// Używa rzeczy na swoim lub sąsiednim polu. W walce zużywa akcję, oprócz drzwi bez zamka i schodów.
-    Use { unit: str, thing: str, verb: Verb, spark: bool = false }
-    /// Rzuca kamyk: hałas w podanym polu, do 8 pól. W walce zużywa akcję.
-    Throw { unit: str, at: Pos }
-    /// Zapala albo gasi własną pochodnię.
-    Torch { unit: str, lit: bool }
-    /// Czynność z talentu, która wymaga celu: `command`, `bone_reader` albo `tripwire`.
-    Trick { unit: str, talent: Talent, target: str = "", at: Option<Pos> = .None, spark: bool = false }
-    /// Zaczyna rozmowę z istotą obok albo, w bezpiecznym miejscu, z towarzyszem.
-    Talk { unit: str, to: str }
-    /// Odpowiedź w trwającej rozmowie: numer od 0 na liście i bohater, który ją daje.
-    Choose { choice: i32, hero: str = "", spark: bool = false }
-    /// Krótki postój przy świecy albo, w bezpiecznym miejscu, nocleg.
-    Rest { long: bool }
-    /// Wybór albo zmiana talentu w bezpiecznym miejscu.
-    Learn { hero: str, talent: Talent }
-    EndTurn { unit: str }
+pub struct Setup {
+    /// To samo ziarno daje te same rzuty.
+    pub seed: u32
+    /// Poziom wyzwania.
+    @Described(default: "journey") pub challenge: Challenge = .Journey
 }
 
-@derive(std.Json, Eq, Show)
+/// Co można zrobić z rzeczą.
+@derive(std.Json, Copy, Eq, Show, Described)
+@std.Json(rename_all: "snake_case")
+pub enum Verb {
+    /// Otwórz.
+    Open
+    /// Zamknij.
+    Close
+    /// Otwórz zamek: próba zwinności.
+    Unlock
+    /// Wyważ: próba krzepy.
+    Bash
+    /// Zapal albo podpal.
+    Light
+    /// Zgaś.
+    Snuff
+    /// Przepchnij albo odsuń.
+    Push
+    /// Przeszukaj.
+    Search
+    /// Przeczytaj.
+    Read
+    /// Pociągnij.
+    Pull
+    /// Przejdź schodami.
+    Go
+}
+
+/// Czynność istoty. W walce działa ta, której trwa tura; poza walką dowolny bohater.
+@derive(std.Json, Eq, Show, Described)
+@std.Json(tag: "type", rename_all: "snake_case", deny_unknown_fields)
+pub enum Action {
+    /// Idzie najkrótszą drogą; przerywa ją zauważenie wroga.
+    Move {
+        /// Kto działa.
+        unit: str
+        /// Dokąd [x, y].
+        to: Pos
+    }
+    /// Poza walką: bohater prowadzi, drużyna idzie za nim.
+    March {
+        /// Kto działa.
+        unit: str
+        /// Dokąd [x, y].
+        to: Pos
+    }
+    /// Zużywa akcję; poza walką to zasadzka, od której zaczyna się walka.
+    Attack {
+        /// Kto działa.
+        unit: str
+        /// Nazwa ataku, np. longsword.
+        attack: str
+        /// Cel.
+        target: str
+        /// Wydaj iskrę: dwa rzuty, liczy się lepszy.
+        spark: bool = false
+    }
+    /// Roztrzaskanie na polu; zużywa akcję i komórkę, rani też swoich.
+    Cast {
+        /// Kto działa.
+        unit: str
+        /// Pole [x, y].
+        at: Pos
+    }
+    /// Sprint: akcja daje ruch równy szybkości.
+    Dash {
+        /// Kto działa.
+        unit: str
+    }
+    /// Odpycha sąsiada o pole; zużywa akcję.
+    Shove {
+        /// Kto działa.
+        unit: str
+        /// Cel.
+        target: str
+        /// Wydaj iskrę: dwa rzuty, liczy się lepszy.
+        spark: bool = false
+    }
+    /// Stawia leżącego sąsiada albo daje sąsiadowi +4; zużywa akcję.
+    Help {
+        /// Kto działa.
+        unit: str
+        /// Cel.
+        target: str
+    }
+    /// Używa rzeczy na swoim lub sąsiednim polu.
+    Use {
+        /// Kto działa.
+        unit: str
+        /// Identyfikator rzeczy.
+        thing: str
+        /// Co zrobić z rzeczą.
+        verb: Verb
+        /// Wydaj iskrę: dwa rzuty, liczy się lepszy.
+        spark: bool = false
+    }
+    /// Rzuca kamyk, który hałasuje; w walce zużywa akcję.
+    Throw {
+        /// Kto działa.
+        unit: str
+        /// Pole [x, y].
+        at: Pos
+    }
+    /// Własna pochodnia.
+    Torch {
+        /// Kto działa.
+        unit: str
+        /// Zapalić albo zgasić.
+        lit: bool
+    }
+    /// Czynność z talentu z celem: `command`, `bone_reader` albo `tripwire`.
+    Trick {
+        /// Kto działa.
+        unit: str
+        /// Talent.
+        talent: Talent
+        /// Cel.
+        target: str = ""
+        /// Pole [x, y].
+        at: Option<Pos> = .None
+        /// Wydaj iskrę: dwa rzuty, liczy się lepszy.
+        spark: bool = false
+    }
+    /// Zaczyna rozmowę z istotą obok albo w obozie z towarzyszem.
+    Talk {
+        /// Kto działa.
+        unit: str
+        /// Z kim rozmawiać.
+        to: str
+    }
+    /// Odpowiedź w trwającej rozmowie.
+    Choose {
+        /// Numer odpowiedzi od 0.
+        choice: i32
+        /// Bohater.
+        hero: str = ""
+        /// Wydaj iskrę: dwa rzuty, liczy się lepszy.
+        spark: bool = false
+    }
+    /// Postój przy świecy albo w obozie nocleg.
+    Rest {
+        /// Nocleg zamiast postoju.
+        long: bool
+    }
+    /// Wybór talentu w bezpiecznym miejscu.
+    Learn {
+        /// Bohater.
+        hero: str
+        /// Talent.
+        talent: Talent
+    }
+    /// Koniec tury.
+    EndTurn {
+        /// Kto działa.
+        unit: str
+    }
+}
+
+/// Komenda, czyli jedyny sposób zmiany stanu z zewnątrz.
+@derive(std.Json, Eq, Show, Described)
 @std.Json(tag: "type", rename_all: "snake_case", deny_unknown_fields)
 pub enum Command {
-    Act { action: Action }
-    /// Ingerencja mistrza gry. Błąd w jednym skutku cofa wszystkie.
-    Direct { effects: Vec<Effect> }
-    /// `who` to `enemies` albo identyfikator bohatera.
-    Control { who: str, by: Controller }
+    /// Czynność istoty.
+    Act {
+        /// Czynność.
+        action: Action
+    }
+    /// Ingerencja mistrza gry; błąd w jednym skutku cofa wszystkie.
+    Direct {
+        /// Skutki po kolei.
+        effects: Vec<Effect>
+    }
+    /// Zmiana grającego.
+    Control {
+        /// `enemies` albo identyfikator bohatera.
+        who: str
+        /// Kto teraz gra.
+        by: Controller
+    }
 }
 
 @derive(Eq, Show)

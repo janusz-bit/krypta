@@ -1,0 +1,304 @@
+/// Opis języka scenariuszy wyprowadzony z typów: nazwy, komentarze `///`, domyślne wartości i atrybuty pól.
+/// Z tej księgi powstaje przewodnik agenta, więc dopisany wariant albo pole trafia tam bez niczyjej pomocy.
+///
+/// Typ, który da się napisać w scenariuszu, komendzie albo `Setup`, ma `@derive(Described)`. Komentarz nad
+/// typem, wariantem i polem czyta autor scenariusza, więc mówi o grze, a nie o kodzie. Klucz inny niż nazwa
+/// pola powtarza się w `rename`, bo atrybutów `@std.Json` wyprowadzenie nie widzi; test porównuje oba.
+namespace krypta.core
+
+/// Lista, na którą wskazuje identyfikator.
+@derive(Copy, Eq, Show)
+pub enum Refers { Nothing, Unit, Hero, Foe, Prop, Zone, Place, Entry, Scene, Node, Goal, Clock, Ending, Value, Fact }
+
+/// Atrybuty pól: `@Described(refers: .Hero, most: 60)`.
+pub struct DescribedAttrs {
+    /// Klucz w JSON-ie, gdy jest inny niż nazwa pola.
+    pub rename: str = ""
+    pub refers: Refers = .Nothing
+    /// Granice liczby, te same co w `review`.
+    pub min: i64 = 0
+    pub max: i64 = 0
+    /// Najwięcej znaków tekstu albo elementów listy.
+    pub most: u64 = 0
+    /// Domyślna wartość wyliczenia jako napis; inne domyślne wyprowadzenie widzi samo.
+    pub default: str = ""
+}
+
+/// Rodzaj wartości w JSON-ie.
+@derive(Eq, Show)
+pub enum Form {
+    Text
+    Number
+    Flag
+    /// Pole mapy `[x, y]`.
+    Tile
+    Named { name: str }
+}
+
+@derive(Eq, Show)
+pub struct FieldDoc {
+    /// Klucz w JSON-ie.
+    pub key: str
+    pub doc: str
+    pub form: Form
+    pub many: bool
+    pub required: bool
+    /// Wartość pominiętego pola jako JSON; pusta u wymaganego.
+    pub default: str
+    pub refers: Refers = .Nothing
+    pub min: Option<i64> = .None
+    pub max: Option<i64> = .None
+    pub most: Option<u64> = .None
+}
+
+@derive(Eq, Show)
+pub struct VariantDoc {
+    /// Wartość w JSON-ie, np. `party_in`.
+    pub tag: str
+    pub doc: str
+    pub fields: Vec<FieldDoc>
+}
+
+/// Rekord ma pola, wyliczenie warianty.
+@derive(Eq, Show)
+pub struct TypeDoc {
+    pub name: str
+    pub doc: str
+    pub fields: Vec<FieldDoc>
+    pub variants: Vec<VariantDoc>
+}
+
+/// Wyliczenie z polami to obiekt z kluczem `type`, a bez pól sam napis.
+pub fn TypeDoc.tagged(t: TypeDoc) -> bool { t.variants.any { v => !v.fields.is_empty() } }
+
+@derive(Eq, Show)
+pub struct Book { pub types: Vec<TypeDoc> = [] }
+
+/// Wszystko, co przychodzi z zewnątrz: scenariusz, komenda i początek rozgrywki.
+pub fn Book.game() -> Book {
+    let book = Book {}
+    let _ = Described.describe<Scenario>(mut book)
+    let _ = Described.describe<Command>(mut book)
+    let _ = Described.describe<Setup>(mut book)
+    book
+}
+
+pub fn Book.find(b: Book, name: str) -> Option<TypeDoc> {
+    for t in b.types { if t.name == name { return .Some(t.clone()) } }
+    .None
+}
+
+/// Typ i wszystko, co może w nim stać, od najpłytszych.
+pub fn Book.reachable(b: Book, root: str) -> Vec<str> {
+    let out: Vec<str> = [root.clone()]
+    let next: u64 = 0
+    while next < out.len() {
+        if b.find(out[next]) is .Some(t) {
+            for f in t.fields { nested(f, mut out) }
+            for v in t.variants { for f in v.fields { nested(f, mut out) } }
+        }
+        next += 1
+    }
+    out
+}
+
+priv fn nested(f: FieldDoc, mut out: Vec<str>) { if f.form is .Named(name) && !out.contains(name) { out.push(name.clone()) } }
+
+// --- Wyprowadzenie ------------------------------------------------------------------
+
+@deriver(
+    derive_described,
+    attrs: DescribedAttrs,
+    uses: [
+        krypta.core.Book.holds, krypta.core.Book.open, krypta.core.Book.variant, krypta.core.Book.field, krypta.core.Book.list
+        krypta.core.Book.refers, krypta.core.Book.min, krypta.core.Book.max, krypta.core.Book.most
+        krypta.core.Form.named, krypta.core.Refers
+    ],
+)
+pub trait Described {
+    /// Dopisuje typ do księgi, jeśli go tam nie ma, i mówi, jak wygląda jego wartość.
+    fn describe(mut book: Book) -> Form;
+}
+
+impl Described for str { fn describe(mut _book: Book) -> Form { .Text } }
+impl Described for i32 { fn describe(mut _book: Book) -> Form { .Number } }
+impl Described for u32 { fn describe(mut _book: Book) -> Form { .Number } }
+impl Described for bool { fn describe(mut _book: Book) -> Form { .Flag } }
+/// `Pos` ma własny zapis JSON, parę `[x, y]`, więc nie ma pól do opisania.
+impl Described for Pos { fn describe(mut _book: Book) -> Form { .Tile } }
+
+pub fn Book.holds(b: Book, name: str) -> bool { b.types.any { t => t.name == name } }
+
+pub fn Book.open(mut b: Book, name: str, doc: str) { b.types.push(TypeDoc { name: name.clone(), doc: doc.clone(), fields: [], variants: [] }) }
+
+priv fn place_of(b: Book, name: str) -> u64 {
+    for i in 0..b.types.len() { if b.types[i].name == name { return i } }
+    0
+}
+
+pub fn Book.variant(mut b: Book, owner: str, tag: str, doc: str) {
+    let i = place_of(b, owner)
+    b.types[i].variants.push(VariantDoc { tag: tag.clone(), doc: doc.clone(), fields: [] })
+}
+
+/// Dopisuje pole do ostatniego wariantu, a w rekordzie do samego typu.
+pub fn Book.field(mut b: Book, owner: str, key: str, doc: str, form: Form, required: bool, default: str) {
+    let i = place_of(b, owner)
+    let field = FieldDoc { key: key.clone(), doc: doc.clone(), form: form.clone(), many: false, required, default: default.clone() }
+    if b.types[i].variants.is_empty() {
+        b.types[i].fields.push(move field)
+    } else {
+        let last = b.types[i].variants.len() - 1
+        b.types[i].variants[last].fields.push(move field)
+    }
+}
+
+/// Ostatnio dopisane pole typu; atrybuty idą zaraz po nim.
+priv fn latest(b: Book, owner: str) -> (u64, Option<u64>, u64) {
+    let i = place_of(b, owner)
+    if b.types[i].variants.is_empty() { return (i, .None, b.types[i].fields.len() - 1) }
+    let v = b.types[i].variants.len() - 1
+    (i, .Some(v), b.types[i].variants[v].fields.len() - 1)
+}
+
+/// Co atrybuty i `Vec` dodają do pola; puste nic nie zmienia.
+@derive(Copy)
+priv struct Extra { many: bool = false, refers: Refers = .Nothing, min: Option<i64> = .None, max: Option<i64> = .None, most: Option<u64> = .None }
+
+priv fn amend(mut b: Book, owner: str, extra: Extra) {
+    let (i, variant, k) = latest(b, owner)
+    let old = match variant { .Some(v) => b.types[i].variants[v].fields[k].clone(), .None => b.types[i].fields[k].clone() }
+    let new = FieldDoc {
+        many: old.many || extra.many
+        refers: if extra.refers == .Nothing { old.refers } else { extra.refers }
+        min: if extra.min is .Some(_) { extra.min } else { old.min }
+        max: if extra.max is .Some(_) { extra.max } else { old.max }
+        most: if extra.most is .Some(_) { extra.most } else { old.most }
+        ..move old
+    }
+    match variant {
+        .Some(v) => b.types[i].variants[v].fields[k] = move new
+        .None => b.types[i].fields[k] = move new
+    }
+}
+
+pub fn Book.list(mut b: Book, owner: str) { amend(mut b, owner, Extra { many: true }) }
+pub fn Book.refers(mut b: Book, owner: str, refers: Refers) { amend(mut b, owner, Extra { refers }) }
+pub fn Book.min(mut b: Book, owner: str, min: i64) { amend(mut b, owner, Extra { min: .Some(min) }) }
+pub fn Book.max(mut b: Book, owner: str, max: i64) { amend(mut b, owner, Extra { max: .Some(max) }) }
+pub fn Book.most(mut b: Book, owner: str, most: u64) { amend(mut b, owner, Extra { most: .Some(most) }) }
+
+pub fn Form.named(name: str) -> Form { .Named(name.clone()) }
+
+/// `NoFoes` → `no_foes`, tak jak `rename_all: "snake_case"`.
+priv fn tag_of(name: str) -> str {
+    let out = ""
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        if c >= 'A' && c <= 'Z' {
+            if i > 0 { out.push("_") }
+            out.push(std.text.from_scalar(c.to_u32() + 32))
+        } else {
+            out.push(std.text.from_scalar(c.to_u32()))
+        }
+    }
+    out
+}
+
+priv fn used(s: std.meta.Schema, path: str) -> std.meta.Def fails { std.meta.Refused } { std.meta.declared_use(s, path)? }
+
+priv fn call(mut b: std.meta.Builder, s: std.meta.Schema, path: str, book: std.meta.Expr, args: Vec<std.meta.Expr>) -> std.meta.Expr fails { std.meta.Refused } {
+    let all: Vec<std.meta.CallArg> = [std.meta.inout_arg(book)]
+    for a in args { all.push(std.meta.read_arg(a)) }
+    std.meta.fn_call(mut b, used(s, path)?, all)
+}
+
+/// Domyślna wartość pola jako JSON.
+priv fn written_default(f: std.meta.Field, many: bool, optional: bool) -> str fails { std.meta.Refused } {
+    if optional { return "null" }
+    if f.default is .Required { return "" }
+    if many { return "[]" }
+    if f.default is .Literal { value } {
+        match value {
+            .Bool { value } => return "$value"
+            .Str { value } => return "\"$value\""
+            .Int { high, low } => return if high == 0 { "$low" } else { "-${std.u64.MAX - low + 1}" }
+            _ => {}
+        }
+    }
+    let given = std.meta.attr_str(f.attrs, "default", "")?
+    if given.is_empty() { fail std.meta.Refused { field: f.name.clone(), reason: "dopisz @Described(default: ...): tej domyślnej wartości wyprowadzenie nie widzi" } }
+    "\"$given\""
+}
+
+/// Kroki, które dopisują jedno pole i jego atrybuty.
+priv fn note(mut b: std.meta.Builder, s: std.meta.Schema, book: std.meta.Expr, owner: str, f: std.meta.Field, mut steps: Vec<std.meta.Expr>) fails { std.meta.Refused } {
+    let ty = f.ty
+    let many = false
+    let optional = false
+    if std.meta.instance_item(s, ty, "std.Vec") is .Some(inner) { ty = inner; many = true }
+    if std.meta.instance_item(s, ty, "std.Option") is .Some(inner) { ty = inner; optional = true }
+    let renamed = std.meta.attr_str(f.attrs, "rename", "")?
+    let key = if renamed.is_empty() { f.name.clone() } else { move renamed }
+    let form = std.meta.trait_call_typed(mut b, s.trait_def, "describe", [ty], [std.meta.inout_arg(book)])
+    let required = f.default is .Required && !optional
+    steps.push(call(mut b, s, "krypta.core.Book.field", book, [
+        std.meta.str_lit(mut b, owner)
+        std.meta.str_lit(mut b, key)
+        std.meta.str_lit(mut b, f.doc)
+        form
+        std.meta.bool_lit(mut b, required)
+        std.meta.str_lit(mut b, if required { "" } else { written_default(f, many, optional)? })
+    ])?)
+    if many { steps.push(call(mut b, s, "krypta.core.Book.list", book, [std.meta.str_lit(mut b, owner)])?) }
+    if std.meta.attr_variant(f.attrs, "refers")? is .Some(list) {
+        let value = std.meta.enum_unit(mut b, used(s, "krypta.core.Refers")?, list)
+        steps.push(call(mut b, s, "krypta.core.Book.refers", book, [std.meta.str_lit(mut b, owner), value])?)
+    }
+    if std.meta.has_attr(f.attrs, "min")? {
+        let value = std.meta.push_expr(mut b, std.meta.ExprNode.LitI64 { value: std.meta.attr_int(f.attrs, "min", 0)? })
+        steps.push(call(mut b, s, "krypta.core.Book.min", book, [std.meta.str_lit(mut b, owner), value])?)
+    }
+    if std.meta.has_attr(f.attrs, "max")? {
+        let value = std.meta.push_expr(mut b, std.meta.ExprNode.LitI64 { value: std.meta.attr_int(f.attrs, "max", 0)? })
+        steps.push(call(mut b, s, "krypta.core.Book.max", book, [std.meta.str_lit(mut b, owner), value])?)
+    }
+    if std.meta.has_attr(f.attrs, "most")? {
+        let value = std.meta.u64_lit(mut b, std.meta.attr_int(f.attrs, "most", 0)?.to_u64())
+        steps.push(call(mut b, s, "krypta.core.Book.most", book, [std.meta.str_lit(mut b, owner), value])?)
+    }
+}
+
+priv fn plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.Refused } {
+    let info = std.meta.def_info(s, s.target)
+    let b = std.meta.builder(s)
+    let book = std.meta.param(mut b, 0)
+    let steps: Vec<std.meta.Expr> = []
+    steps.push(call(mut b, s, "krypta.core.Book.open", book, [std.meta.str_lit(mut b, info.name), std.meta.str_lit(mut b, info.doc)])?)
+    match info.shape {
+        .Struct { fields, .. } => { for f in fields { note(mut b, s, book, info.name, f, mut steps)? } }
+        .Enum { variants, .. } => {
+            for v in variants {
+                if v.positional { fail std.meta.Refused { field: v.name.clone(), reason: "Described zna tylko warianty z nazwanymi polami" } }
+                steps.push(call(mut b, s, "krypta.core.Book.variant", book, [
+                    std.meta.str_lit(mut b, info.name)
+                    std.meta.str_lit(mut b, tag_of(v.name))
+                    std.meta.str_lit(mut b, v.doc)
+                ])?)
+                for f in v.fields { note(mut b, s, book, info.name, f, mut steps)? }
+            }
+        }
+        _ => fail std.meta.Refused { field: "", reason: "Described działa na rekordach i wyliczeniach" }
+    }
+    let name = std.meta.str_lit(mut b, info.name)
+    let held = std.meta.fn_call(mut b, used(s, "krypta.core.Book.holds")?, [std.meta.read_arg(book), std.meta.read_arg(name)])
+    let fill = std.meta.block_stmts(mut b, steps)
+    let guard = std.meta.if_expr(mut b, held, std.meta.unit(mut b), fill)
+    let form = std.meta.fn_call(mut b, used(s, "krypta.core.Form.named")?, [std.meta.read_arg(std.meta.str_lit(mut b, info.name))])
+    std.meta.emit_one(b, "describe", .Default, std.meta.block_tail(mut b, [guard], form))
+}
+
+@budget(max_steps: 4000000)
+pub fn derive_described(s: std.meta.Schema) -> std.meta.DerivePlan {
+    try { plan(s)? } catch { std.meta.Refused { field, reason } => std.meta.DerivePlan.Refuse { field, reason } }
+}

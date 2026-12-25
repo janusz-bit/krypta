@@ -2,9 +2,35 @@
 /// w bezpiecznym miejscu wybór można zmienić za darmo.
 namespace krypta.core
 
-@derive(std.Json, Copy, Eq, Show, bind.Pack)
+/// Talent; co robi, mówi temat `catalog`.
+@derive(std.Json, Copy, Eq, Show, bind.Pack, Described)
 @std.Json(rename_all: "snake_case")
-pub enum Talent { Guard, Charge, Hold, Command, Sculpt, Snuffer, Echo, BoneReader, Ambush, LightFeet, Vanish, Tripwire }
+pub enum Talent {
+    /// Zasłona.
+    Guard
+    /// Szarża.
+    Charge
+    /// Nie przejdą.
+    Hold
+    /// Rozkaz.
+    Command
+    /// Kształt czaru.
+    Sculpt
+    /// Zimny płomień.
+    Snuffer
+    /// Echo.
+    Echo
+    /// Czytanie kości.
+    BoneReader
+    /// Z cienia.
+    Ambush
+    /// Lekkie stopy.
+    LightFeet
+    /// Znikam.
+    Vanish
+    /// Linka.
+    Tripwire
+}
 
 @derive(Eq, Show)
 pub struct TalentText { pub name: str, pub rule: str }

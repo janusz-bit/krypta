@@ -1,0 +1,684 @@
+/// Opis języka scenariuszy nie może się rozjechać z typami, zapisem JSON ani kontrolą. Testy chodzą po
+/// księdze, więc nowy typ, wariant i pole obejmują same.
+namespace krypta.core
+
+// --- Krojenie JSON-a ----------------------------------------------------------------
+
+/// Elementy najwyższego poziomu obiektu albo tablicy.
+priv fn parts(json: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let depth: i32 = 0
+    let quoted = false
+    let skip = false
+    let from: u64 = 1
+    if json.len() < 2 { return out }
+    for i in 1..json.len() - 1 {
+        let c = json.byte(i)
+        if skip { skip = false; continue }
+        if quoted {
+            if c == '\\' { skip = true } else if c == '"' { quoted = false }
+        } else if c == '"' {
+            quoted = true
+        } else if c == '{' || c == '[' {
+            depth += 1
+        } else if c == '}' || c == ']' {
+            depth -= 1
+        } else if c == ',' && depth == 0 {
+            out.push(json[from..i].clone())
+            from = i + 1
+        }
+    }
+    if json.len() > from + 1 { out.push(json[from..json.len() - 1].clone()) }
+    out
+}
+
+priv fn keys(object: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for p in parts(object) {
+        let end = p.find_from("\"", 1) catch { NotFound => 1u64 }
+        out.push(p[1..end].clone())
+    }
+    out
+}
+
+priv fn member(object: str, key: str) -> str {
+    let head = "\"$key\":"
+    for p in parts(object) { if p.starts_with(head) { return p[head.len()..p.len()].clone() } }
+    ""
+}
+
+priv fn object(members: Vec<str>) -> str { "{${std.text.join(members, ",")}}" }
+
+priv fn array(items: Vec<str>) -> str { "[${std.text.join(items, ",")}]" }
+
+priv fn pair(key: str, value: str) -> str { "\"$key\":$value" }
+
+priv fn quote(text: str) -> str { "\"$text\"" }
+
+// --- Świat, na który wskazują identyfikatory -------------------------------------------
+
+priv fn row(width: u64) -> str {
+    let out = ""
+    for _ in 0..width { out.push(".") }
+    quote(out)
+}
+
+/// Kolejne pola podłogi; pierwsze 16 zajmuje świat.
+priv fn tile(n: u64, width: u64) -> str { "[${(16 + n) % width},${(16 + n) / width}]" }
+
+const START_NODE: str = r#"{"id":"start","say":[{"who":"x","text":"x"}]}"#
+
+/// Po jednym z każdej rzeczy, na którą można się powołać. Żaden identyfikator nie powtarza się między
+/// listami, więc pomylony `refers` od razu widać.
+priv fn base(key: str) -> Vec<str> {
+    match key {
+        "values" => [r#"{"id":"przysiega","name":"x"}"#]
+        "heroes" => [r#"{"id":"bran","kind":"fighter","name":"x"}"#]
+        "places" => {
+            let map = array([row(8) for _ in 0..8])
+            ["{\"id\":\"sala\",\"name\":\"x\",\"map\":$map,\"entries\":[{\"id\":\"a\",\"at\":[0,0]}],\"props\":[{\"id\":\"znicz\",\"kind\":\"brazier\",\"at\":[1,0]},{\"id\":\"drzwi\",\"kind\":\"door\",\"at\":[2,0]},{\"id\":\"tajne\",\"kind\":\"lever\",\"at\":[3,0],\"hidden\":5}],\"units\":[{\"id\":\"kosc\",\"kind\":\"skeleton\",\"at\":[4,0]},{\"id\":\"chlop\",\"kind\":\"villager\",\"at\":[7,0]}],\"zones\":[{\"id\":\"kat\",\"at\":[5,0],\"size\":[2,2]}]}"]
+        }
+        "scenes" => [
+            r#"{"id":"scena","on":{"type":"enter","place":"sala"}}"#
+            r#"{"id":"fakt-scena","on":{"type":"start"},"do":[{"type":"set","fact":"fakt"}]}"#
+            r#"{"id":"final","on":{"type":"use","prop":"znicz"},"do":[{"type":"finish","ending":"koniec"}]}"#
+        ]
+        "goals" => [r#"{"id":"cel","text":"x"}"#]
+        "clocks" => [r#"{"id":"zegar","name":"x","size":4}"#]
+        "endings" => [r#"{"id":"koniec","title":"x","lines":[]}"#]
+        _ => []
+    }
+}
+
+priv fn sample_name(refers: Refers, variant: str) -> str {
+    match refers {
+        .Nothing => ""
+        .Unit | .Foe => "kosc"
+        .Hero => "bran"
+        .Prop => match variant { "light" => "znicz", "open" => "drzwi", "reveal" => "tajne", _ => "znicz" }
+        .Zone => "kat"
+        .Place => "sala"
+        .Entry => "a"
+        .Scene => "scena"
+        .Node => "start"
+        .Goal => "cel"
+        .Clock => "zegar"
+        .Ending => "koniec"
+        .Value => "przysiega"
+        .Fact => "fakt"
+    }
+}
+
+/// Nazwa, która istnieje, ale na innej liście. Wieśniak jest istotą, a nie wrogiem.
+priv fn stranger(refers: Refers) -> str {
+    match refers {
+        .Foe => "chlop"
+        .Hero => "kosc"
+        .Unit => "zegar"
+        _ => "bran"
+    }
+}
+
+// --- Budowanie wartości z księgi --------------------------------------------------------
+
+/// Jedno miejsce, w którym typ może wystąpić: pole `key` typu `owner` (w wariancie `variant`).
+@derive(Eq)
+priv struct Slot { owner: str, variant: str, key: str, target: str }
+
+/// Pola, które dostaje budowany obiekt poza wymaganymi: wszystkie albo wskazane z gotową wartością.
+priv struct Want { all: bool = false, set: Vec<str> = [], drop: str = "" }
+
+priv fn variant_of(t: TypeDoc, tag: str) -> VariantDoc {
+    for v in t.variants { if v.tag == tag { return v.clone() } }
+    VariantDoc { tag: "", doc: "", fields: [] }
+}
+
+priv fn fields_of(t: TypeDoc, tag: str) -> Vec<FieldDoc> { if t.variants.is_empty() { t.fields.clone() } else { variant_of(t, tag).fields } }
+
+priv fn tags(t: TypeDoc) -> Vec<str> { if t.variants.is_empty() { [""] } else { [v.tag.clone() for v in t.variants] } }
+
+priv fn type_of(book: Book, name: str) -> TypeDoc {
+    if book.find(name) is .Some(t) { return t.clone() }
+    TypeDoc { name: "", doc: "", fields: [], variants: [] }
+}
+
+/// Jedna wartość pola bez opakowania w listę.
+priv fn one(book: Book, owner: str, variant: str, f: FieldDoc, n: u64) -> str {
+    match f.form {
+        .Text => {
+            if f.refers != .Nothing { quote(sample_name(f.refers, variant)) }
+            else if f.key == "id" { if owner == "Scenario" { quote("proba") } else { quote("x$n") } }
+            else { quote("x") }
+        }
+        .Number => "${f.min ?? 1}"
+        .Flag => "true"
+        .Tile => if f.key == "size" { "[1,1]" } else { tile(n % 40, 8) }
+        .Named(name) => {
+            let t = type_of(book, name)
+            // Te wybory spełniają reguły spoza typów: strona `party` jest zakazana, `hidden` i `to` mają
+            // sens na schodach, a wrogiem ze `spawn` jest szkielet.
+            if name == "Side" { return quote("foes") }
+            if name == "PropKind" { return quote("stairs") }
+            if name == "Kind" && owner == "Spawn" { return quote("skeleton") }
+            if !t.tagged() && !t.variants.is_empty() { return quote(t.variants[0].tag) }
+            build(book, name, tags(t)[0], Want {}, n)
+        }
+    }
+}
+
+priv fn value(book: Book, owner: str, variant: str, f: FieldDoc, n: u64) -> str {
+    if f.key == "map" { return array([row(8) for _ in 0..8]) }
+    let single = one(book, owner, variant, f, n)
+    if !f.many { return single }
+    // Rozmowa zaczyna się od pierwszego węzła, więc dopisany węzeł stoi za nim.
+    if f.form == .Named("Node") { return array([START_NODE, single]) }
+    array([single])
+}
+
+priv fn build(book: Book, name: str, variant: str, want: Want, n: u64) -> str {
+    let t = type_of(book, name)
+    let members: Vec<str> = []
+    if t.tagged() { members.push(pair("type", quote(variant))) }
+    let given: Vec<str> = [keys("{${m}}")[0].clone() for m in want.set]
+    for f in fields_of(t, variant) {
+        if f.key == want.drop || given.contains(f.key) { continue }
+        // Kontrola wymaga celu schodów i ciągu dalszego po porażce, choć typ dopuszcza ich brak.
+        let needed = f.required || want.all || (name == "PropSpec" && f.key == "to") || (name == "Choice" && f.key == "fail" && want.set.any({ m => m.starts_with("\"check\":{") }))
+        if needed { members.push(pair(f.key, value(book, name, variant, f, n))) }
+    }
+    for m in want.set { members.push(m.clone()) }
+    object(members)
+}
+
+priv fn roots() -> Vec<str> { ["Scenario", "Command", "Setup"] }
+
+priv fn slots(book: Book) -> Vec<Slot> {
+    let out: Vec<Slot> = []
+    for t in book.types {
+        for tag in tags(t) {
+            for f in fields_of(t, tag) {
+                if f.form is .Named(target) { out.push(Slot { owner: t.name.clone(), variant: tag.clone(), key: f.key.clone(), target: target.clone() }) }
+            }
+        }
+    }
+    out
+}
+
+/// Najkrótsza droga od korzenia do typu; `false`, gdy korzeń go nie zawiera.
+priv fn book_route(book: Book, root: str, goal: str, mut path: Vec<Slot>) -> bool {
+    let all = slots(book)
+    let seen: Vec<str> = [root.clone()]
+    let came: Vec<Slot> = []
+    let next: u64 = 0
+    while next < seen.len() {
+        let at = seen[next].clone()
+        next += 1
+        for e in all {
+            if e.owner != at || seen.contains(e.target) { continue }
+            seen.push(e.target.clone())
+            came.push(e.clone())
+        }
+    }
+    if !seen.contains(goal) { return false }
+    let at = goal.clone()
+    let back: Vec<Slot> = []
+    while at != root {
+        for e in came { if e.target == at { back.push(e.clone()); break } }
+        at = back[back.len() - 1].owner.clone()
+    }
+    while !back.is_empty() { path.push(back.pop() catch { NotFound => Slot { owner: "", variant: "", key: "", target: "" } }) }
+    true
+}
+
+/// Wstawia `child` na koniec drogi `path`, a po drodze wypełnia to, co wymagane.
+priv fn wrap(book: Book, path: Vec<Slot>, at: u64, child: str) -> str {
+    if at == path.len() { return child.clone() }
+    let e = path[at].clone()
+    let inner = wrap(book, path, at + 1, child)
+    let t = type_of(book, e.owner)
+    let held = inner.clone()
+    for f in fields_of(t, e.variant) {
+        if f.key == e.key && f.many { held = if e.target == "Node" { array([START_NODE, inner.clone()]) } else { array([inner.clone()]) } }
+    }
+    build(book, e.owner, e.variant, Want { set: [pair(e.key, held)] }, at)
+}
+
+/// Droga do miejsca, w którym typ występuje, razem z korzeniem, który ją zaczyna.
+priv struct Site { root: str, path: Vec<Slot> }
+
+/// Wszystkie miejsca w polach innych typów, a dla korzenia on sam.
+priv fn sites(book: Book, name: str) -> Vec<Site> {
+    let out: Vec<Site> = []
+    if roots().contains(name) { out.push(Site { root: name.clone(), path: [] }) }
+    for e in slots(book) {
+        if e.target != name { continue }
+        for root in roots() {
+            let path: Vec<Slot> = []
+            if !book_route(book, root, e.owner, mut path) { continue }
+            path.push(e.clone())
+            out.push(Site { root: root.clone(), path: move path })
+            break
+        }
+    }
+    out
+}
+
+/// Cały dokument z `target` w miejscu `site`. W scenariuszu cel stoi po tym, co ma świat.
+priv fn document(book: Book, site: Site, target: str) -> str {
+    if site.path.is_empty() {
+        if site.root != "Scenario" { return target.clone() }
+        return scenario(book, "", "", target)
+    }
+    if site.root != "Scenario" { return wrap(book, site.path, 0, target) }
+    let key = site.path[0].key.clone()
+    let child = wrap(book, site.path, 1, target)
+    scenario(book, key, child, "")
+}
+
+/// Scenariusz ze światem. `child` trafia pod `key`; `whole` zastępuje pola korzenia tymi z niego.
+priv fn scenario(book: Book, key: str, child: str, whole: str) -> str {
+    let members: Vec<str> = []
+    for f in type_of(book, "Scenario").fields {
+        let own = member(whole, f.key)
+        if f.many {
+            let items = base(f.key)
+            if f.key == key { items.push(child.clone()) }
+            if !own.is_empty() { for item in parts(own) { items.push(item.clone()) } }
+            members.push(pair(f.key, array(items)))
+        } else if f.key == key {
+            members.push(pair(f.key, child))
+        } else if !own.is_empty() {
+            members.push(pair(f.key, own))
+        } else if f.required {
+            members.push(pair(f.key, value(book, "Scenario", "", f, 0)))
+        }
+    }
+    object(members)
+}
+
+priv fn again<T: std.Json>(text: str) -> str {
+    try { let decoded: T = std.json.decode(text)?; std.json.encode(decoded) } catch { e => "!${e.format()}" }
+}
+
+/// Dekoduje i koduje z powrotem; błąd zaczyna się od `!`.
+priv fn canonical(root: str, text: str) -> str {
+    match root {
+        "Scenario" => again<Scenario>(text)
+        "Command" => again<Command>(text)
+        "Setup" => again<Setup>(text)
+        _ => "!nieznany korzeń"
+    }
+}
+
+/// Wycina z zakodowanego dokumentu obiekt, który stoi na końcu drogi.
+priv fn found(book: Book, site: Site, text: str) -> str {
+    let at = text.clone()
+    for e in site.path {
+        at = member(at, e.key)
+        for f in fields_of(type_of(book, e.owner), e.variant) {
+            if f.key == e.key && f.many {
+                let items = parts(at)
+                at = if items.is_empty() { "" } else { items[items.len() - 1].clone() }
+            }
+        }
+    }
+    at
+}
+
+/// Typy, które są obiektami JSON; wyliczenia bez pól to napisy.
+priv fn objects(book: Book) -> Vec<TypeDoc> { [t.clone() for t in book.types if t.tagged() || !t.fields.is_empty()] }
+
+// --- Testy --------------------------------------------------------------------------
+
+test "każdy typ, pole i wariant ma opis" {
+    let book = Book.game()
+    let silent: Vec<str> = []
+    for t in book.types {
+        if t.doc.trim().is_empty() { silent.push(t.name.clone()) }
+        for f in t.fields { if f.doc.trim().is_empty() { silent.push("${t.name}.${f.key}") } }
+        for v in t.variants {
+            if v.doc.trim().is_empty() { silent.push("${t.name}.${v.tag}") }
+            for f in v.fields { if f.doc.trim().is_empty() { silent.push("${t.name}.${v.tag}.${f.key}") } }
+        }
+    }
+    assert "$silent" == "[]"
+    assert book.types.len() > 20
+}
+
+test "wartość ze wszystkimi polami ma po zakodowaniu dokładnie klucze z księgi" {
+    let book = Book.game()
+    let wrong: Vec<str> = []
+    for t in objects(book) {
+        for tag in tags(t) {
+            let expected: Vec<str> = if t.tagged() { ["type"] } else { [] }
+            for f in fields_of(t, tag) { expected.push(f.key.clone()) }
+            for site in sites(book, t.name) {
+                let text = canonical(site.root, document(book, site, build(book, t.name, tag, Want { all: true }, 1)))
+                if text.starts_with("!") { wrong.push("${t.name} $tag: $text"); continue }
+                let target = found(book, site, text)
+                // Korzeń ma w listach także świat, więc liczą się tylko klucze.
+                let got = keys(target)
+                if got != expected { wrong.push("${t.name} $tag: $got zamiast $expected") }
+            }
+        }
+    }
+    assert "$wrong" == "[]"
+}
+
+test "same wymagane pola wystarczą, a żadnego nie da się pominąć" {
+    let book = Book.game()
+    let wrong: Vec<str> = []
+    for t in objects(book) {
+        for tag in tags(t) {
+            for site in sites(book, t.name) {
+                let text = canonical(site.root, document(book, site, build(book, t.name, tag, Want {}, 1)))
+                if text.starts_with("!") { wrong.push("${t.name} $tag: $text"); continue }
+                // Korzeń scenariusza dostaje świat, więc jego pól nie da się tu pominąć.
+                if site.path.is_empty() && site.root == "Scenario" { continue }
+                for f in fields_of(t, tag) {
+                    if !f.required { continue }
+                    let less = canonical(site.root, document(book, site, build(book, t.name, tag, Want { drop: f.key.clone() }, 1)))
+                    if !less.starts_with("!") { wrong.push("${t.name} $tag bez ${f.key} przeszło") }
+                }
+            }
+        }
+    }
+    assert "$wrong" == "[]"
+}
+
+test "pominięte pole ma wartość, którą podaje księga" {
+    let book = Book.game()
+    let wrong: Vec<str> = []
+    for t in objects(book) {
+        for tag in tags(t) {
+            let site = sites(book, t.name)[0].clone()
+            for f in fields_of(t, tag) {
+                if f.required { if !f.default.is_empty() { wrong.push("${t.name}.${f.key}: wymagane i domyślne") }; continue }
+                let omitted = canonical(site.root, document(book, site, build(book, t.name, tag, Want {}, 1)))
+                let given = canonical(site.root, document(book, site, build(book, t.name, tag, Want { set: [pair(f.key, f.default)] }, 1)))
+                // Cel schodów stoi w każdej wartości `PropSpec`, więc tu nie ma czego porównać.
+                if t.name == "PropSpec" && f.key == "to" { continue }
+                if given.starts_with("!") || given != omitted { wrong.push("${t.name}.${f.key} = ${f.default}: $given") }
+            }
+        }
+    }
+    assert "$wrong" == "[]"
+}
+
+// --- Zgodność ze źródłem ---------------------------------------------------------------
+
+/// Typ tak, jak stoi w pliku: nazwa i klucze pól albo warianty z kluczami.
+priv struct Written { name: str, members: Vec<str> = [] }
+
+/// Obcina komentarz i atrybuty, a klucz z `rename` zapamiętuje.
+priv fn bare(line: str, mut renamed: str) -> str {
+    let text = line.trim()
+    if text.starts_with("//") { return "" }
+    while text.starts_with("@") {
+        if text.contains("rename: \"") {
+            let from = (text.find("rename: \"") catch { NotFound => 0u64 }) + 9
+            let to = text.find_from("\"", from) catch { NotFound => from }
+            renamed = text[from..to].clone()
+        }
+        let depth: i32 = 0
+        let end: u64 = text.len()
+        for i in 0..text.len() {
+            let c = text.byte(i)
+            if c == '(' { depth += 1 }
+            if c == ')' { depth -= 1; if depth == 0 { end = i + 1; break } }
+        }
+        text = text[end..text.len()].trim().clone()
+    }
+    text
+}
+
+/// Ciało typu jako lista: `pole`, `Wariant` albo `Wariant{pole,pole}`. Atrybuty są już obcięte.
+priv fn declared(body: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for item in parts("{$body}") {
+        let text = item.trim()
+        if text.is_empty() { continue }
+        if text.starts_with("pub ") {
+            let end = text.find(":") catch { NotFound => text.len() }
+            out.push(text[4..end].trim().clone())
+        } else if text.contains("{") {
+            let open = text.find("{") catch { NotFound => 0u64 }
+            let inner: Vec<str> = []
+            for field in parts(text[open..text.len()]) {
+                let f = field.trim()
+                if f.is_empty() { continue }
+                let end = f.find(":") catch { NotFound => f.len() }
+                inner.push(f[0..end].trim().clone())
+            }
+            out.push("${text[0..open].trim()}{${std.text.join(inner, ",")}}")
+        } else {
+            out.push(text)
+        }
+    }
+    out
+}
+
+/// Typy z pliku, które przechodzą przez JSON.
+priv fn written(source: str, mut out: Vec<Written>) {
+    let json = false
+    let inside = false
+    let name = ""
+    let body = ""
+    let depth: i32 = 0
+    for line in source.lines() {
+        let renamed = ""
+        if line.starts_with("@derive(") { json = line.contains("std.Json") }
+        let text = bare(line, mut renamed)
+        if !inside {
+            if !json || !(text.starts_with("pub struct ") || text.starts_with("pub enum ")) { continue }
+            let rest = text[if text.starts_with("pub struct ") { 11u64 } else { 9u64 }..text.len()].clone()
+            let open = rest.find("{") catch { NotFound => rest.len() }
+            name = rest[0..open].trim().clone()
+            body = ""
+            depth = 0
+            inside = true
+            text = rest[open..rest.len()].clone()
+        }
+        if !renamed.is_empty() && text.starts_with("pub ") {
+            let end = text.find(":") catch { NotFound => text.len() }
+            text = "pub $renamed${text[end..text.len()]}"
+        }
+        // Koniec wiersza oddziela pozycje tak samo jak przecinek.
+        for c in text.chars() {
+            if c == '{' { depth += 1; if depth == 1 { continue } }
+            if c == '}' { depth -= 1; if depth == 0 { inside = false; break } }
+            body.push_scalar(c)
+        }
+        if !inside {
+            out.push(Written { name: name.clone(), members: declared(body) })
+            json = false
+        } else if !text.is_empty() && !text.ends_with("{") && !text.ends_with(",") {
+            body.push(",")
+        }
+    }
+}
+
+priv fn snake(name: str) -> str {
+    let out = ""
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        if c >= 'A' && c <= 'Z' {
+            if i > 0 { out.push("_") }
+            out.push(std.text.from_scalar(c.to_u32() + 32))
+        } else {
+            out.push(std.text.from_scalar(c.to_u32()))
+        }
+    }
+    out
+}
+
+priv fn outline(t: TypeDoc) -> Vec<str> {
+    if t.variants.is_empty() { return [f.key.clone() for f in t.fields] }
+    let out: Vec<str> = []
+    for v in t.variants {
+        if v.fields.is_empty() { out.push(v.tag.clone()) } else { out.push("${v.tag}{${std.text.join([f.key.clone() for f in v.fields], ",")}}") }
+    }
+    out
+}
+
+/// Pozycja ze źródła w nazwach JSON: warianty `snake_case`.
+priv fn spelled(member: str) -> str {
+    if member.is_empty() || member.byte(0) < 'A' || member.byte(0) > 'Z' { return member.clone() }
+    let open = member.find("{") catch { NotFound => member.len() }
+    "${snake(member[0..open])}${member[open..member.len()]}"
+}
+
+test "księga ma te same typy, warianty i pola co źródło" {
+    let book = Book.game()
+    let source: Vec<Written> = []
+    provide { std.sys.Host } {
+        for file in ["core/content.blood", "core/command.blood", "core/talents.blood"] { written(std.sys.Fs.read_text(file)?, mut source) }
+    }
+    let wrong: Vec<str> = []
+    let names: Vec<str> = []
+    for w in source {
+        names.push(w.name.clone())
+        let .Some(t) = book.find(w.name) else { wrong.push("${w.name}: nie ma w księdze"); continue }
+        let expected: Vec<str> = [spelled(m) for m in w.members]
+        let got = outline(t)
+        if got != expected { wrong.push("${w.name}: księga ma $got, a źródło $expected") }
+    }
+    for t in book.types { if !names.contains(t.name) { wrong.push("${t.name}: nie ma w źródle") } }
+    assert "$wrong" == "[]"
+}
+
+// --- Granice i nazwy w kontroli ------------------------------------------------------------
+
+/// Pole z ograniczeniem w jednym z miejsc, w których stoi.
+priv struct Case { owner: str, variant: str, field: FieldDoc, site: Site }
+
+priv fn cases(book: Book, pick: str) -> Vec<Case> {
+    let out: Vec<Case> = []
+    for t in objects(book) {
+        for tag in tags(t) {
+            for f in fields_of(t, tag) {
+                let wanted = match pick {
+                    "refers" => f.refers != .Nothing
+                    "numbers" => f.min.is_some() || f.max.is_some()
+                    "texts" => f.most.is_some() && !f.many
+                    _ => f.most.is_some() && f.many
+                }
+                if !wanted { continue }
+                for site in sites(book, t.name) {
+                    if site.root != "Scenario" { continue }
+                    out.push(Case { owner: t.name.clone(), variant: tag.clone(), field: f.clone(), site: Site { root: site.root.clone(), path: site.path.clone() } })
+                }
+            }
+        }
+    }
+    out
+}
+
+priv fn reviewed(text: str) -> Vec<str> {
+    try { let decoded: Scenario = std.json.decode(text)?; review(decoded) } catch { e => ["nie da się zdekodować: ${e.format()}"] }
+}
+
+/// Uwagi do scenariusza, w którym pole ze sprawy ma wartość `held`.
+priv fn with(book: Book, c: Case, held: str) -> Vec<str> {
+    let target = build(book, c.owner, c.variant, Want { set: [pair(c.field.key, held)] }, 1)
+    reviewed(document(book, c.site, target))
+}
+
+priv fn label(c: Case) -> str { "${if c.site.path.is_empty() { c.owner.clone() } else { "${c.site.path[c.site.path.len() - 1].owner}.${c.site.path[c.site.path.len() - 1].key} → ${c.owner}" }} ${c.variant}.${c.field.key}" }
+
+priv fn expect(mut wrong: Vec<str>, what: str, notes: Vec<str>, playable: bool) {
+    if only_notes(notes) == playable { return }
+    wrong.push("$what: ${if playable { "miało przejść" } else { "miało być błędem" }}, uwagi $notes")
+}
+
+priv fn letters(n: u64) -> str {
+    let out = ""
+    for _ in 0..n { out.push("a") }
+    quote(out)
+}
+
+test "nazwa, której nie ma na wskazanej liście, daje uwagę" {
+    let book = Book.game()
+    let wrong: Vec<str> = []
+    for c in cases(book, "refers") {
+        let good = if c.field.many { array([quote(sample_name(c.field.refers, c.variant))]) } else { quote(sample_name(c.field.refers, c.variant)) }
+        let fine = with(book, c, good)
+        expect(mut wrong, label(c), fine, true)
+        if fine.any({ n => n.contains("`${sample_name(c.field.refers, c.variant)}`, a nie ma") || n.contains("nieznan") }) { wrong.push("${label(c)}: dobra nazwa z uwagą $fine") }
+        for name in ["nie-ma", stranger(c.field.refers)] {
+            let bad = with(book, c, quote(name))
+            if !bad.any({ n => n.contains("`$name`") }) { wrong.push("${label(c)}: brak uwagi o `$name`, $bad") }
+        }
+    }
+    assert "$wrong" == "[]"
+}
+
+test "liczba na granicy przechodzi, a o jeden dalej jest błędem" {
+    let book = Book.game()
+    let wrong: Vec<str> = []
+    for c in cases(book, "numbers") {
+        if c.field.min is .Some(low) {
+            expect(mut wrong, "${label(c)} = $low", with(book, c, "$low"), true)
+            expect(mut wrong, "${label(c)} = ${low - 1}", with(book, c, "${low - 1}"), false)
+        }
+        if c.field.max is .Some(high) {
+            expect(mut wrong, "${label(c)} = $high", with(book, c, "$high"), true)
+            expect(mut wrong, "${label(c)} = ${high + 1}", with(book, c, "${high + 1}"), false)
+        }
+    }
+    assert "$wrong" == "[]"
+}
+
+test "tekst o dozwolonej długości przechodzi, a dłuższy o znak jest błędem" {
+    let book = Book.game()
+    let wrong: Vec<str> = []
+    for c in cases(book, "texts") {
+        let most = c.field.most ?? 0
+        expect(mut wrong, "${label(c)}: $most znaków", with(book, c, letters(most)), true)
+        expect(mut wrong, "${label(c)}: ${most + 1} znaków", with(book, c, letters(most + 1)), false)
+    }
+    assert "$wrong" == "[]"
+}
+
+/// `count` elementów listy, każdy z własnym identyfikatorem i polem.
+priv fn many(book: Book, c: Case, count: u64) -> str {
+    if c.field.key == "map" { return array([row(8) for _ in 0..count]) }
+    let .Named(name) = c.field.form else { return "[]" }
+    let items: Vec<str> = []
+    for i in 0..count {
+        let t = type_of(book, name)
+        let n = 100 + i
+        let set: Vec<str> = []
+        for f in t.fields { if f.key == "at" { set.push(pair("at", tile(24 + i, 32))) } }
+        // Nowe miejsce ma wejście w rogu, żeby nic na nim nie stało.
+        items.push(build(book, name, "", Want { set: move set }, n))
+    }
+    array(items)
+}
+
+/// Lista o `total` elementach w miejscu ze sprawy. Lista korzenia zaczyna się od tego, co ma świat, a lista
+/// miejsca potrzebuje mapy, na której zmieści się tyle pól.
+priv fn crowded(book: Book, c: Case, total: u64) -> Vec<str> {
+    if c.site.path.is_empty() {
+        let already = base(c.field.key).len()
+        let target = object([pair(c.field.key, many(book, c, total - already))])
+        return reviewed(document(book, c.site, target))
+    }
+    let set: Vec<str> = [pair(c.field.key, many(book, c, total))]
+    if c.owner == "Place" && c.field.key != "map" {
+        set.push(pair("map", array([row(32) for _ in 0..8])))
+        set.push(pair("entries", r#"[{"id":"a","at":[0,0]}]"#))
+    }
+    reviewed(document(book, c.site, build(book, c.owner, c.variant, Want { set: move set }, 1)))
+}
+
+test "lista o dozwolonej długości przechodzi, a dłuższa o element jest błędem" {
+    let book = Book.game()
+    let wrong: Vec<str> = []
+    for c in cases(book, "lists") {
+        let most = c.field.most ?? 0
+        expect(mut wrong, "${label(c)}: $most elementów", crowded(book, c, most), true)
+        expect(mut wrong, "${label(c)}: ${most + 1} elementów", crowded(book, c, most + 1), false)
+    }
+    assert "$wrong" == "[]"
+}
