@@ -12,11 +12,12 @@ struct Wave { at: krypta.models.Vec3, radius: f32, age: f32 }
 
 const WAVE_SECONDS: f32 = 0.42
 const SPRITE_FLOATS: u64 = 12
-/// Rodzaje plamek: poświata płomienia, iskra unosząca się nad ogniem, pocisk.
+/// Rodzaje plamek: poświata, iskra unosząca się nad ogniem, pocisk, płomień.
 const SPRITE_HALO: f32 = 0.0
 const SPRITE_EMBER: f32 = 1.0
 const SPRITE_BOLT: f32 = 2.0
-const EMBERS_PER_FLAME: u64 = 5
+const SPRITE_FLAME: f32 = 3.0
+const EMBERS_PER_FLAME: u64 = 4
 
 struct Effects {
     flights: Vec<Flight>
@@ -92,16 +93,20 @@ fn push_sprite(mut out: Vec<f32>, at: krypta.models.Vec3, size: f32, color: kryp
     out.push(0.0)
 }
 
-/// Poświaty i iskry dla płomieni ułożonej planszy.
-fn Effects.light_up(mut e: Effects, embers: [Ember]) {
+/// Płomienie, poświaty i iskry ułożonej planszy.
+fn Effects.light_up(mut e: Effects, flames: [Flame]) {
     e.fixed.clear()
-    let glow = vec3(1.0, 0.5, 0.18)
-    for m in embers {
-        push_sprite(mut e.fixed, m.at.add(vec3(0.0, 0.1 * m.size, 0.0)), 0.7 + 0.75 * m.size, glow, 0.34, SPRITE_HALO, m.seed)
+    let glow = vec3(1.0, 0.45, 0.14)
+    for m in flames {
+        push_sprite(mut e.fixed, m.at.add(vec3(0.0, m.size * 0.7, 0.0)), 0.55 + 1.9 * m.size, glow, 0.36, SPRITE_HALO, m.seed)
+        // Świeca nie sypie iskrami.
+        if m.size < 0.2 { continue }
         for i in 0u64..EMBERS_PER_FLAME {
-            push_sprite(mut e.fixed, m.at, 0.4 + 0.6 * m.size, vec3(1.0, 0.62, 0.25), 0.9, SPRITE_EMBER, m.seed + i.to_f32() * 1.37)
+            push_sprite(mut e.fixed, m.at.add(vec3(0.0, m.size, 0.0)), 0.4 + 0.6 * m.size, vec3(1.0, 0.62, 0.25), 0.9, SPRITE_EMBER, m.seed * 6.0 + i.to_f32() * 1.37)
         }
     }
+    // Płomienie na końcu, bo zasłaniają to, co za nimi.
+    for m in flames { push_sprite(mut e.fixed, m.at, m.size, vec3(1.0, 1.0, 1.0), 1.0, SPRITE_FLAME, m.seed) }
 }
 
 /// Składa plamki tej klatki. Przy `calm` nie ma iskier, zostają same poświaty.

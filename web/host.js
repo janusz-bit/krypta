@@ -158,7 +158,7 @@ function graphics(canvas, memory, pictures) {
       gl.depthMask(!!(flags & 4));
       toggle(gl.BLEND, flags & 24);
       if (flags & 8) gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-      if (flags & 16) gl.blendFunc(gl.ONE, gl.ONE);
+      if (flags & 16) gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       toggle(gl.POLYGON_OFFSET_FILL, flags & 32);
       gl.polygonOffset(2, 3);
     },

@@ -41,12 +41,14 @@ pub struct Stage {
 pub fn Stage.new() -> Stage {
     let rigs: Vec<Option<Rig>> = []
     for _ in 0u64..CASTS { rigs.push(.None) }
-    Stage {
+    let s = Stage {
         camera: Camera.new(), board: Board.empty(), things: [], fires: [], torches: [], layout: Layout.new()
         veil: Veil.new(), lamps: Lamps.new(), marks: Marks.new(), effects: Effects.new(), actors: [], acting: ""
         cursor: .None, parts: .None, rigs: move rigs, hands: Hands.new(), card: Card.new()
         time: 0.0, flame_time: 0.0, dim: 1.0, dim_goal: 1.0, width: 1.0, height: 1.0, ratio: 1.0, rough: true, stale: true
     }
+    s.open(Board.empty(), [])
+    s
 }
 
 // --- Pliki i ekran ---
@@ -313,7 +315,7 @@ fn Stage.advance(mut s: Stage, dt: f32) {
     if s.stale {
         arrange(s.board, s.things, s.fires, s.torches, mut s.layout)
         s.lamps.set_sources(s.layout.sources.len())
-        s.effects.light_up(s.layout.embers)
+        s.effects.light_up(s.layout.flames)
         s.veil.set_cover(s.layout.cover, s.board)
         s.stale = false
         s.card.copies = false

@@ -39,6 +39,7 @@ const CULL: u32 = 1
 const DEPTH_TEST: u32 = 2
 const DEPTH_WRITE: u32 = 4
 const BLEND: u32 = 8
+/// Barwa już pomnożona przez krycie; krycie 0 tylko dodaje światło.
 const GLOW: u32 = 16
 /// Odsuwa głębię, żeby cień nie padał na powierzchnię, która go rzuca.
 const LIFT: u32 = 32

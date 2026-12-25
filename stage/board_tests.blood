@@ -1,0 +1,184 @@
+/// Plansza, mgła i światła: co powstaje z pól i rzeczy oraz jak zmienia się w czasie.
+namespace krypta.stage
+
+priv fn board_of(rows: [str], dark: bool) -> Board {
+    let tiles: Vec<Tile> = []
+    for r in rows {
+        for i in 0u64..r.len() { tiles.push(match r.byte(i) { '#' => .Wall, '~' => .Rubble, _ => .Floor }) }
+    }
+    Board { w: rows[0].len().to_i32(), h: rows.len().to_i32(), tiles: move tiles, dark }
+}
+
+priv fn laid(b: Board, things: [Thing], fires: [Cell]) -> Layout {
+    let out = Layout.new()
+    arrange(b, things, fires, place_torches(b, things), mut out)
+    out
+}
+
+/// Obrót pierwszej kopii siatki: cos i sin.
+priv fn turned(l: Layout, part: u64) -> (f32, f32) {
+    let at = l.first[part].to_u64() * PLACED_FLOATS
+    (l.copies[at + 4], l.copies[at + 5])
+}
+
+test "sciana ma rdzen i lica tylko tam, gdzie widac ja z podlogi" {
+    // Jedno pole podłogi w środku 5×5: osiem ścian wokół, cztery lica. Zewnętrzny pierścień jest niewidoczny.
+    let l = laid(board_of(["#####", "#####", "##.##", "#####", "#####"], true), [], [])
+    assert l.count[PART_CORE] == 8
+    assert l.count[PART_WALL] == 4
+}
+
+test "plansza wyglada tak samo przy kazdym ulozeniu" {
+    let b = board_of(["######", "#....#", "#.~..#", "#....#", "######"], false)
+    let things = [Thing { kind: .Crates, at: Cell { x: 1, y: 1 } }]
+    assert laid(b, things, []).copies.eq(laid(b, things, []).copies)
+    let floors: u32 = 0
+    let l = laid(b, things, [])
+    for p in PART_FLOOR..PART_RUBBLE { floors += l.count[p] }
+    assert floors == 11 && l.count[PART_RUBBLE] == 1
+    assert noise(3, 5, 0) == noise(3, 5, 0) && noise(3, 5, 0) != noise(5, 3, 0)
+    assert l.count[PART_CRATES] + l.count[PART_BARREL] + l.count[PART_BOX] == 1
+}
+
+test "kopie jednej siatki leza obok siebie i mieszcza sie w buforze" {
+    let b = board_of(["########", "#..~...#", "#......#", "########"], false)
+    let l = laid(b, [Thing { kind: .Barrel, at: Cell { x: 2, y: 2 } }], [])
+    let sum: u32 = 0
+    for p in 0u64..PARTS {
+        assert l.first[p] == sum
+        sum += l.count[p]
+    }
+    assert l.copies.len() == sum.to_u64() * PLACED_FLOATS
+}
+
+test "drzwi i linka staja w poprzek przejscia, a kufer plecami do sciany" {
+    let b = board_of(["#####", "#.#.#", "#...#", "#.#.#", "#####"], false)
+    let l = laid(b, [
+        Thing { kind: .Door, at: Cell { x: 2, y: 2 } },
+        Thing { kind: .Chest, at: Cell { x: 1, y: 2 } },
+        Thing { kind: .Tomb, at: Cell { x: 1, y: 1 } },
+    ], [])
+    // Ściany drzwi są w głębi i z przodu, więc skrzydło obraca się o ćwierć.
+    assert std.f32.abs(turned(l, PART_DOOR).0) < 0.001
+    assert turned(l, PART_CHEST).1 > 0.999
+    assert turned(l, PART_TOMB).0 > 0.999
+    let side = laid(board_of(["###", "#.#", "...", "#.#"], false), [Thing { kind: .Rope, at: Cell { x: 1, y: 1 } }], [])
+    assert turned(side, PART_ROPE).0 > 0.999
+}
+
+test "zamkniete drzwi zaslaniaja swiatlo, otwarte nie" {
+    let b = board_of(["###", "#.#", "#.#"], false)
+    assert laid(b, [Thing { kind: .Door, at: Cell { x: 1, y: 1 } }], []).cover[4] == 159
+    assert laid(b, [Thing { kind: .Door, at: Cell { x: 1, y: 1 }, open: true }], []).cover[4] == 0
+}
+
+test "pochodnie wisza rzadko, a w ciemnym miejscu wcale" {
+    let rows: Vec<str> = ["##############################", "#............................#", "##############################", "#............................#", "##############################"]
+    let torches = place_torches(board_of(rows, false), [])
+    assert torches.len() >= 2 && torches.len() <= 5
+    for i in 0u64..torches.len() {
+        for j in 0u64..i { assert (torches[i].x - torches[j].x).abs() + (torches[i].y - torches[j].y).abs() > 6 }
+    }
+    assert place_torches(board_of(rows, true), []).is_empty()
+}
+
+test "plonaca rzecz i plonace pole daja jedno swiatlo na pole" {
+    let b = board_of(["####", "#..#", "####"], true)
+    let l = laid(b, [Thing { kind: .Oil, at: Cell { x: 1, y: 1 }, burning: true }], [Cell { x: 1, y: 1 }, Cell { x: 2, y: 1 }, Cell { x: 9, y: 9 }])
+    assert l.sources.len() == 2
+    assert !l.flames.is_empty()
+}
+
+test "mgla na nowej planszy pojawia sie od razu, a potem plynie" {
+    let v = Veil.new()
+    v.reset(3)
+    v.set_fog([0, 1, 2])
+    v.update(0.0)
+    assert v.fog[0] == 0.0 && v.fog[1] == REMEMBERED && v.fog[2] == 1.0
+    v.set_fog([2, 2, 2])
+    v.update(0.05)
+    assert v.fog[0] > 0.1 && v.fog[0] < 0.5
+    // Ten sam czas w innej liczbie klatek daje to samo.
+    let w = Veil.new()
+    w.reset(3)
+    w.set_fog([0, 1, 2])
+    w.update(0.0)
+    w.set_fog([2, 2, 2])
+    for _ in 0..5 { w.update(0.01) }
+    assert std.f32.abs(w.fog[0] - v.fog[0]) < 0.001
+    for _ in 0..200 { v.update(0.016) }
+    assert v.fog[0] == 1.0 && v.bytes[0] == 255
+    // Ustalona mgła nie wysyła już niczego na kartę.
+    v.stale = false
+    v.update(0.016)
+    assert !v.stale
+}
+
+test "nieznane pole ma w teksturze dokladnie zero, a zapamietane 0,32" {
+    let v = Veil.new()
+    v.reset(2)
+    v.set_fog([0, 1])
+    v.set_light([0, 128])
+    v.update(0.0)
+    assert v.bytes[0] == 0 && v.bytes[4] == 82
+    assert v.bytes[1] == 0 && v.bytes[5] == 128
+}
+
+test "sciana swieci jasnoscia najjasniejszego sasiada" {
+    let s = Stage.new()
+    s.open(board_of(["####", "#..#", "####"], true), [])
+    s.set_light([0, 0, 0, 0, 0, 200, 0, 0, 0, 0, 0, 0])
+    assert std.f32.abs(s.veil.light_goal[0] - 200.0 / 255.0) < 0.001
+    assert s.veil.light_goal[3] == 0.0
+    assert s.veil.light_goal[6] == 0.0
+}
+
+priv fn spark(key: i32, x: f32) -> Source { Source { key, at: vec3(x, 2.0, 0.0), color: vec3(1.0, 1.0, 1.0), range: 10.0 } }
+
+priv fn lit_count(l: Lamps) -> u64 {
+    let n: u64 = 0
+    for s in l.slots {
+        if s.key != KEY_NONE { n += 1 }
+    }
+    n
+}
+
+test "karta dostaje najwyzej szesc swiatel, w tym swiatlo druzyny" {
+    let veil = Veil.new()
+    veil.reset(40)
+    veil.set_fog(Vec.filled(40, 2u8))
+    veil.update(0.0)
+    let sources: Vec<Source> = []
+    for i in 0i32..12 { sources.push(spark(i, i.to_f32() * 6.0)) }
+    let l = Lamps.new()
+    l.set_sources(sources.len())
+    l.carry(vec3(0.0, 0.0, 0.0), 1.0)
+    for _ in 0..60 { l.update(sources, veil, vec3(0.0, 0.0, 0.0), .None, 0.0, 0.016) }
+    assert lit_count(l) == 6
+    let lantern = false
+    let far = false
+    for s in l.slots {
+        if s.key == KEY_LANTERN { lantern = true }
+        if s.key > 5 { far = true }
+        assert s.level > 0.9
+    }
+    assert lantern && !far
+    // Kamera na drugim końcu mapy: światła zamieniają się bez skoku.
+    l.update(sources, veil, vec3(66.0, 0.0, 0.0), .None, 0.0, 0.016)
+    for s in l.slots { assert s.level > 0.8 }
+    for _ in 0..200 { l.update(sources, veil, vec3(66.0, 0.0, 0.0), .None, 0.0, 0.016) }
+    let near_end = false
+    for s in l.slots {
+        if s.key == 11 { near_end = true }
+    }
+    assert near_end && lit_count(l) == 6
+}
+
+test "swiatlo z nieznanego pola nie swieci" {
+    let veil = Veil.new()
+    veil.reset(4)
+    let l = Lamps.new()
+    l.set_sources(1)
+    for _ in 0..10 { l.update([spark(2, 0.0)], veil, vec3(0.0, 0.0, 0.0), .None, 0.0, 0.016) }
+    assert lit_count(l) == 0
+}

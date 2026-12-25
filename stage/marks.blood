@@ -108,7 +108,7 @@ fn push_mark(mut out: Vec<f32>, at: krypta.models.Vec3, param: f32, style: f32, 
 fn Marks.rebuild(mut m: Marks, w: i32, h: i32) {
     m.data.clear()
     m.stale = false
-    if m.noise is .Some(n) { push_mark(mut m.data, ground(n.0.x.to_f32(), n.0.y.to_f32()), n.1 * TILE, STYLE_NOISE, 0xa9a392, 1.0) }
+    if m.noise is .Some(n) { push_mark(mut m.data, ground(n.0.x.to_f32(), n.0.y.to_f32()), n.1 * TILE, STYLE_NOISE, 0xeadfc8, 1.0) }
     for i in 0u64..m.torches.len() {
         let t = m.torches[i]
         push_mark(mut m.data, ground(t.0.x.to_f32(), t.0.y.to_f32()), t.1 * TILE, STYLE_TORCH, 0xefb364, 1.0)

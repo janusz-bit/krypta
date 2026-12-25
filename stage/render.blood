@@ -107,7 +107,7 @@ priv fn prepare(mut c: Card, parts: krypta.models.Model) needs { Gpu } {
     Gpu.program(SHADER_ACTOR, join_shader([FRAME_BLOCK, SKIN, ACTOR_VERTEX]), join_shader([FRAME_BLOCK, LIGHT, ACTOR_FRAGMENT]))
     Gpu.program(SHADER_ACTOR_SHADOW, join_shader([FRAME_BLOCK, SKIN, ACTOR_SHADOW_VERTEX]), join_shader([SHADOW_FRAGMENT]))
     Gpu.program(SHADER_INK, join_shader([FRAME_BLOCK, INK_VERTEX]), join_shader([FRAME_BLOCK, INK_FRAGMENT]))
-    Gpu.program(SHADER_SPRITE, join_shader([FRAME_BLOCK, SPRITE_VERTEX]), join_shader([SPRITE_FRAGMENT]))
+    Gpu.program(SHADER_SPRITE, join_shader([FRAME_BLOCK, SPRITE_VERTEX]), join_shader([FRAME_BLOCK, SPRITE_FRAGMENT]))
     Gpu.program(SHADER_SHADE, join_shader([COVER_VERTEX]), join_shader([FRAME_BLOCK, SHADE_FRAGMENT]))
 
     let corners: Vec<f32> = [-1.0, -1.0, 1.0, -1.0, 1.0, 1.0, -1.0, 1.0]
@@ -302,8 +302,8 @@ priv fn fill_frame(mut s: Stage) {
     push4(mut s.card.frame, s.camera.right, s.flame_time)
     push4(mut s.card.frame, s.camera.up, 0.0)
     push4(mut s.card.frame, sun, 1.0 / SHADOW_SIZE.to_f32())
-    push4(mut s.card.frame, linear(0xcfdad6).scale(1.34), 0.0)
-    push4(mut s.card.frame, linear(0x9fb4bc).scale(0.52), 0.0)
+    push4(mut s.card.frame, linear(0xd8dad0).scale(1.38), 0.0)
+    push4(mut s.card.frame, linear(0xaab4b2).scale(0.56), 0.0)
     push4(mut s.card.frame, linear(0x7a7f86).scale(0.34), 0.0)
     push4(mut s.card.frame, vec3(s.board.w.to_f32(), s.board.h.to_f32(), if s.board.dark { 1.0 } else { 0.0 }), s.dim)
     push4(mut s.card.frame, vec3(s.width * s.ratio, s.height * s.ratio, 0.0), 0.0)
