@@ -4,69 +4,11 @@
 // `--gotowe` bierze zbudowane już dist/, a do `--zrzuty` trafia obraz karty, w której coś poszło źle.
 // Potrzebne: Node 22+, Blood, wasm-opt i Chromium albo Chrome. Błąd to kod 1.
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
-import { cpSync, createReadStream, existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
-import http from 'node:http';
-import net from 'node:net';
-import { tmpdir } from 'node:os';
-import { join, normalize } from 'node:path';
+import { join } from 'node:path';
 import { launch, until } from './przegladarka.mjs';
+import { BASE, clear, MISSION, pages, prepare, startServer, stopServer, table, tool } from './stol.mjs';
 
-const repo = new URL('..', import.meta.url).pathname;
 const flag = name => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : null; };
-const work = mkdtempSync(join(tmpdir(), 'krypta-gra-'));
-const root = join(work, 'gra');
-const binary = join(work, 'serwer');
-const MISSION = 'misja-probna';
-
-// --- Serwery ------------------------------------------------------------------------
-
-async function freePort() {
-  const probe = net.createServer();
-  await new Promise(done => probe.listen(0, '127.0.0.1', done));
-  const { port } = probe.address();
-  await new Promise(done => probe.close(done));
-  return port;
-}
-
-let server = null, port = 0;
-async function startServer() {
-  let log = '';
-  server = spawn(binary, [], { env: { ...process.env, KRYPTA_PORT: String(port), KRYPTA_ROOT: root }, stdio: ['ignore', 'ignore', 'pipe'] });
-  server.stderr.on('data', chunk => { log += chunk; });
-  await until('start serwera', () => log.includes('Gra: http://'));
-}
-async function stopServer() {
-  if (!server) return;
-  const gone = new Promise(done => server.once('exit', done));
-  server.kill('SIGKILL');
-  await gone;
-  server = null;
-}
-
-/// Zwykły serwer plików w podkatalogu, jak GitHub Pages.
-const BASE = '/ktos/krypta/';
-async function pages() {
-  const types = { html: 'text/html; charset=utf-8', js: 'text/javascript', css: 'text/css', wasm: 'application/wasm', json: 'application/json', png: 'image/png' };
-  const site = http.createServer((req, res) => {
-    const path = new URL(req.url, 'http://x').pathname;
-    const file = join(root, 'dist', normalize(path.slice(BASE.length) || 'index.html'));
-    if (!path.startsWith(BASE) || !existsSync(file) || !statSync(file).isFile()) { res.writeHead(404); return res.end(); }
-    res.writeHead(200, { 'content-type': types[file.split('.').at(-1)] ?? 'application/octet-stream' });
-    createReadStream(file).pipe(res);
-  });
-  await new Promise(done => site.listen(0, '127.0.0.1', done));
-  return site;
-}
-
-let calls = 0;
-async function tool(name, args = {}) {
-  const answer = await fetch(`http://127.0.0.1:${port}/mcp`, {
-    method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2025-06-18' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: ++calls, method: 'tools/call', params: { name, arguments: args } }),
-  });
-  return (await answer.json()).result.content[0].text;
-}
 
 // --- Gracz ---------------------------------------------------------------------------
 
@@ -311,7 +253,7 @@ step('z serwerem: cała misja klikaniem w planszę i pasek', async browser => {
   const p = await browser.page(SMALL);
   await fix(p, 7);
   const began = Date.now();
-  await open(p, `http://127.0.0.1:${port}/`);
+  await open(p, table());
   console.log(`    ekran początkowy po ${Date.now() - began} ms`);
   assert.equal(await has(p, 'start-continue'), false);
   await begin(p);
@@ -351,7 +293,7 @@ step('agent przy stole, dwie karty, zerwanie i powrót serwera w trakcie tury', 
   await tool('start_mission', { id: MISSION, seed: 5 });
   const a = await browser.page(SMALL), b = await browser.page({ ...SMALL, context: a.context });
   for (const p of [a, b]) {
-    await open(p, `http://127.0.0.1:${port}/`);
+    await open(p, table());
     await p.press('start-continue');
     await p.wait('stół', "!!document.getElementById('act-torch')", 60000);
     await idle(p);
@@ -422,7 +364,7 @@ step('przycisk, który wyrósł pod palcem, nie jest naciskany; dźwięk rusza p
   const p = await browser.page({ ...SMALL, width: 1900 });
   await p.send('Page.addScriptToEvaluateOnNewDocument', { source: `window.played = 0; const start = AudioBufferSourceNode.prototype.start;
     AudioBufferSourceNode.prototype.start = function (...a) { window.played++; return start.apply(this, a); };` });
-  await open(p, `http://127.0.0.1:${port}/`);
+  await open(p, table());
   assert.equal(await p.run('played'), 0);
   await p.press('start-continue');
   await p.wait('stół', "!!document.getElementById('act-torch')", 60000);
@@ -451,12 +393,12 @@ step('przycisk, który wyrósł pod palcem, nie jest naciskany; dźwięk rusza p
 step('błąd startu mówi, co się stało', async browser => {
   const p = await browser.page(SMALL);
   await p.send('Page.addScriptToEvaluateOnNewDocument', { source: 'HTMLCanvasElement.prototype.getContext = () => null;' });
-  await p.open(`http://127.0.0.1:${port}/`);
+  await p.open(table());
   await p.wait('komunikat o WebGL2', "document.getElementById('status').textContent.includes('WebGL2') && !!document.getElementById('loading').dataset.hasOwnProperty('error')");
   await p.close();
   const q = await browser.page(SMALL);
   await q.send('Network.setBlockedURLs', { urls: ['*rogue.kmod*'] });
-  await q.open(`http://127.0.0.1:${port}/`);
+  await q.open(table());
   await q.wait('komunikat o wczytaniu', "document.getElementById('loading').dataset.error === ''", 60000);
   assert.match(await q.text('status'), /Gra się zatrzymała|Nie udało się wczytać/);
   assert.ok(await q.spot('retry'));
@@ -464,15 +406,7 @@ step('błąd startu mówi, co się stało', async browser => {
 });
 
 try {
-  const ready = flag('--gotowe');
-  mkdirSync(join(work, 'scenariusze'), { recursive: true });
-  cpSync(join(repo, 'testy/misja.json'), join(work, `scenariusze/${MISSION}.json`));
-  mkdirSync(join(root, 'scenarios'), { recursive: true });
-  cpSync(join(work, 'scenariusze'), join(root, 'scenarios'), { recursive: true });
-  if (ready) cpSync(ready, join(root, 'dist'), { recursive: true });
-  else execFileSync(join(repo, 'build-gry.sh'), [join(work, 'scenariusze'), join(root, 'dist')], { stdio: 'inherit' });
-  execFileSync('blood', ['build', 'krypta.server.main', '-o', binary], { cwd: repo, stdio: ['ignore', 'ignore', 'inherit'] });
-  port = await freePort();
+  await prepare(flag('--gotowe'));
   await startServer();
   const browser = await launch();
   try {
@@ -492,7 +426,6 @@ try {
   console.error(error);
   process.exitCode = 1;
 } finally {
-  await stopServer();
-  rmSync(work, { recursive: true, force: true });
+  await clear();
 }
 process.exit();
