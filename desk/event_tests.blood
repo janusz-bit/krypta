@@ -1,0 +1,10 @@
+/// Klawisze z przeglądarki. Zachowanie stołu przy zdarzeniach sprawdzają testy w `hud/`, bo patrzą
+/// też na to, co widać w pasku.
+namespace krypta.desk
+
+test "klawisze z kodu przeglądarki, a Spacja i kamera nic nie znaczą dla stołu" {
+    assert Key.from_code("Space").is_none() && Key.from_code("KeyW").is_none() && Key.from_code("Digit0").is_none()
+    assert Key.from_code("KeyI") == .Some(.Spark) && Key.from_code("Numpad9") == .Some(.Digit(9))
+    assert Key.from_code("Digit1") == .Some(.Digit(1)) && Key.from_code("ArrowUp") == .Some(.Up)
+    assert Key.from_code("NumpadEnter") == .Some(.Enter) && Key.from_code("Escape") == .Some(.Escape)
+}

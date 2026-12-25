@@ -1,0 +1,99 @@
+/// Wiersz wskazówki: jedna rzecz naraz, znika, gdy gracz to zrobi, a nauczone zostają między grami.
+namespace krypta.hud
+
+priv fn tip_text(b: Browser) -> str { plain(shown(b, "tip")) }
+
+priv fn saved(orders: Vec<krypta.desk.Order>) -> Vec<krypta.desk.Hint> {
+    let out: Vec<krypta.desk.Hint> = []
+    for o in orders { if o is .Save { prefs } { out = prefs.learned.clone() } }
+    out
+}
+
+test "w kruchcie: najpierw posadzka, potem krata, a po dotyku „Dotknij”" {
+    let b = browse(porch(), 5)
+    assert tip_text(b) == "Kliknij posadzkę, żeby iść."
+    tap(mut b, at(3, 4))
+    let orders = take(mut b)
+    assert saved(orders) == [.Walk]
+    assert tip_text(b) == "Dotknij kratę. Najpierw szansa, potem rzut."
+    hover(mut b, at(6, 5))
+    assert tip_text(b) != "Kliknij kratę. Najpierw szansa, potem rzut." && b.desk.learned.contains(.Gate)
+}
+
+test "po nieudanej próbie: spróbować może ktoś inny, a zmiana chętnego gasi wskazówkę" {
+    for seed in 0..60u32 {
+        let b = browse(porch(), seed)
+        tap(mut b, at(6, 5))
+        tap(mut b, at(6, 5))
+        if play_of(b).failed.is_empty() { continue }
+        assert tip_text(b) == "Dotknij wnękę, żeby spróbował ktoś inny."
+        tap(mut b, unit_pos(b, "ilsa"))
+        assert play_of(b).leader == "ilsa" && b.desk.learned.contains(.Retry)
+        assert !tip_text(b).contains("ktoś inny")
+        return
+    }
+    assert false
+}
+
+test "nauczone wskazówki nie wracają w następnej grze" {
+    let b = visit(porch(), 5)
+    b.desk = krypta.desk.Desk.new(krypta.desk.Prefs { settings: krypta.desk.Settings {}, learned: [.Walk, .Gate] }, false)
+    activate(mut b, "start-new")
+    assert !tip_text(b).contains("posadzkę") && !tip_text(b).contains("kratę")
+    assert tip_text(b) == "Drewno i oliwa zajmą się od ognia."
+}
+
+test "w walce: płomień, potem świeca, a po turze nic o niej" {
+    let b = duel("bran")
+    assert tip_text(b) == "Płomień wskazuje, czyja tura."
+    tap(mut b, at(4, 4))
+    tap(mut b, at(4, 4))
+    assert unit_pos(b, "bran") == at(4, 4) && tip_text(b) == "Świeca to ruch. Każde pole ją skraca."
+    click(mut b, "act-end", .Some(.Touch))
+    assert b.desk.learned.contains(.Candle) && b.desk.learned.contains(.Turn)
+}
+
+test "iskra: podpowiedź stoi przy karcie, dopóki gracz jej nie włączy" {
+    let b = browse(porch(), 5)
+    tap(mut b, at(3, 4))
+    hover(mut b, at(6, 5))
+    assert tip_text(b) == "Iskra: dwa rzuty, liczy się lepszy."
+    click(mut b, "card-spark", .Some(.Mouse))
+    assert b.desk.learned.contains(.Spark) && !tip_text(b).contains("Iskra")
+}
+
+test "kaplica mówi, że nic nie grozi" {
+    let sc = porch()
+    sc.places[0].safe = true
+    let b = browse(sc, 5)
+    assert tip_text(b) == "W kaplicy nic wam nie grozi."
+}
+
+test "rozmowa: sprawa pod odpowiedzią, a po wyborze „Bran to zapamięta.” przez cztery sekundy" {
+    let b = browse(porch(), 5)
+    let spot = unit_pos(b, "wit")
+    tap(mut b, spot)
+    tap(mut b, spot)
+    assert view(b).mode == .Talk && tip_text(b) == "Wnęka pod odpowiedzią: ta osoba ma w tym swoją sprawę."
+    click(mut b, "choice-0", .Some(.Touch))
+    click(mut b, "card-roll", .Some(.Touch))
+    assert tip_text(b) == "Bran to zapamięta." && b.desk.learned.contains(.Stake)
+    feed(mut b, .Tick { ms: 4000 })
+    assert tip_text(b) != "Bran to zapamięta."
+}
+
+test "gdy skończył się ruch, a cios jest pod ręką: „Bran ma jeszcze atak.”" {
+    let b = duel("bran")
+    let i = b.game.state.find("bran") ?? 0
+    b.game.state.units[i].movement = 0
+    let foe = b.game.state.find("straznik-1") ?? 0
+    b.game.state.units[foe].at = at(3, 3)
+    feed(mut b, .Table { version: b.version })
+    assert tip_text(b) == "Bran ma jeszcze atak."
+    // Spacja niczego nie kończy, a tura trwa dalej.
+    assert krypta.desk.Key.from_code("Space").is_none()
+    let turn = view(b).current
+    tap(mut b, at(3, 3))
+    tap(mut b, at(3, 3))
+    assert view(b).current == turn && tip_text(b) != "Bran ma jeszcze atak."
+}

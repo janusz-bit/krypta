@@ -1,76 +1,48 @@
 /// Pasek na dole: drużyna, zapasy i czynności tego, kto teraz gra.
 namespace krypta.hud
 
-/// Miejsce czynności na pasku; pusty klucz znaczy, że czynność ma swój przycisk gdzie indziej.
-priv fn slot_key(a: krypta.core.Action) -> str {
-    match a {
-        .Attack { attack, .. } => "attack-${slug(attack)}"
-        .Cast { .. } => "cast"
-        .Dash { .. } => "dash"
-        .Shove { .. } => "shove"
-        .Help { .. } => "help"
-        .Throw { .. } => "throw"
-        .Torch { .. } => "torch"
-        .Trick { talent, .. } => "trick-${key(talent)}"
-        .Rest { long } => if long { "" } else { "rest" }
-        .EndTurn { .. } => "end"
-        _ => ""
-    }
-}
-
-/// Powód dla całego miejsca na pasku: pusty, gdy choć jeden cel jest dostępny.
-priv fn slot_reason(l: krypta.core.Legal, slot: str) -> str {
-    let first = ""
-    for d in l.deeds {
-        if slot_key(d.action) != slot { continue }
-        if d.reason.is_empty() { return "" }
-        if first.is_empty() { first = d.reason.clone() }
-    }
-    first
-}
-
 priv fn armed(play: krypta.desk.Play, a: krypta.core.Action) -> bool {
-    if play.tool is .Some(tool) { fits(tool, a) } else { false }
+    if play.tool is .Some(tool) { krypta.desk.fits(tool, a) } else { false }
 }
 
-/// Przycisk czynności: napis, ikona, cena i decyzja.
-priv fn act(v: krypta.core.View, u: krypta.core.UnitView, l: krypta.core.Legal, play: krypta.desk.Play, d: krypta.core.Deed, slot: str) -> Button {
-    let id = "act-$slot"
-    let why = slot_reason(l, slot)
+/// Przycisk czynności: napis, ikona, cena i stan. Miejsce, decyzję i powód liczy stół.
+priv fn act(v: krypta.core.View, u: krypta.core.UnitView, l: krypta.core.Legal, play: krypta.desk.Play, d: krypta.core.Deed, item: krypta.desk.Item) -> Button {
+    let id = "act-${slug(item.key)}"
+    let why = item.why.clone()
+    let decision = item.decision.clone()
     let pressed: Option<bool> = .Some(armed(play, d.action))
     match d.action {
         .Attack { unit, attack, .. } => Button {
-            id, label: attack_name(v, unit, attack), decision: .Arm { tool: .Attack { attack: attack.clone() } }, class: "btn act"
-            icon: attack.clone(), why, state: pressed
+            id, label: attack_name(v, unit, attack), decision, class: "btn act", icon: attack.clone(), why, state: pressed
         }
         .Cast { .. } => Button {
-            id, label: "Roztrzaskanie", decision: .Arm { tool: .Cast }, class: "btn act", icon: "shatter"
-            note: "${u.slots}/${u.max_slots}", why, state: pressed
+            id, label: "Roztrzaskanie", decision, class: "btn act", icon: "shatter", note: "${u.slots}/${u.max_slots}", why, state: pressed
         }
-        .Shove { .. } => Button { id, label: "Odepchnij", decision: .Arm { tool: .Shove }, class: "btn act", icon: "shove", why, state: pressed }
+        .Shove { .. } => Button { id, label: "Odepchnij", decision, class: "btn act", icon: "shove", why, state: pressed }
         .Help { .. } => {
             let raise = l.deeds.any { o => if o.action is .Help { target, .. } { help_word(v, target) == "Podnieś" } else { false } }
             Button {
-                id, label: if raise { "Podnieś" } else { "Pomóż" }, decision: .Arm { tool: .Help }, class: "btn act"
-                icon: if raise { "raise" } else { "help" }, why, state: pressed
+                id, label: if raise { "Podnieś" } else { "Pomóż" }, decision, class: "btn act", icon: if raise { "raise" } else { "help" }, why, state: pressed
             }
         }
         .Throw { .. } => Button {
-            id, label: if v.mode == .Battle { "Kamyk" } else { "Rzuć kamyk" }, decision: .Arm { tool: .Throw }, class: "btn act"
-            icon: "pebble", why, state: pressed
+            id, label: if v.mode == .Battle { "Kamyk" } else { "Rzuć kamyk" }, decision, class: "btn act", icon: "pebble", why, state: pressed
         }
-        .Trick { talent, .. } => Button {
-            id, label: talent.text().name, decision: .Arm { tool: .Trick { talent } }, class: "btn act", icon: "trick", why, state: pressed
-        }
-        .Torch { .. } => Button {
-            id, label: "Pochodnia", decision: .Play { action: d.action.clone() }, class: "btn act", icon: "torch", why, state: .Some(u.torch)
-        }
-        .Dash { .. } => Button { id, label: "Sprint", decision: .Play { action: d.action.clone() }, class: "btn act", icon: "dash", why }
-        .Rest { .. } => Button {
-            id, label: "Postój", decision: .Play { action: d.action.clone() }, class: "btn act", icon: "short_rest", note: "spala świecę", why
-        }
-        _ => Button { id, label: "Zakończ turę", decision: .Play { action: d.action.clone() }, class: "btn act", icon: "end_turn", why }
+        .Trick { talent, .. } => Button { id, label: talent.text().name, decision, class: "btn act", icon: "trick", why, state: pressed }
+        .Torch { .. } => Button { id, label: "Pochodnia", decision, class: "btn act", icon: "torch", why, state: .Some(u.torch) }
+        .Dash { .. } => Button { id, label: "Sprint", decision, class: "btn act", icon: "dash", why }
+        .Rest { .. } => Button { id, label: "Postój", decision, class: "btn act", icon: "short_rest", note: d.price.clone(), why }
+        _ => Button { id, label: "Zakończ turę", decision, class: "btn act", icon: "end_turn", why }
     }
+}
+
+priv fn form(mut h: Html, play: krypta.desk.Play, item: krypta.desk.Item) {
+    let .Form { formation } = item.decision else { return }
+    let together = formation == .Together
+    h.button(Button {
+        id: item.key.clone(), label: if together { "Razem" } else { "Osobno" }, decision: item.decision.clone(), class: "btn act"
+        icon: if together { "together" } else { "apart" }, state: .Some(play.formation == formation)
+    })
 }
 
 /// Wnęka bohatera na pasku. Działający w walce rośnie i pokazuje PW, KP i świecę ruchu.
@@ -127,21 +99,41 @@ priv fn waiting(mut h: Html, v: krypta.core.View, who: str, slow: bool) {
     h.raw("</div>")
 }
 
+/// Bohater, który wyszedł schodami z trwającej walki i czeka na resztę.
+priv fn gone(mut h: Html, f: Frame, id: str) {
+    h.open_id("div", "waiting-${slug(id)}", "hero away")
+    h.raw("<span class=\"fig\">")
+    let found = f.heroes.find_index { x => x.id == id }
+    if found is .Some(i) {
+        h.niche(f.heroes[i].kind, .Party, f.heroes[i].name, "")
+    } else {
+        h.open("span", "niche party")
+        h.raw("<span class=\"face\" aria-hidden=\"true\">")
+        h.text(initial(id))
+        h.raw("</span></span>")
+    }
+    h.raw("</span>")
+    h.el("span", "who", if found is .Some(i) { f.heroes[i].name.clone() } else { capital(id) })
+    h.el("span", "tag", "za progiem")
+    h.close("div")
+}
+
 priv fn bar(f: Frame, v: krypta.core.View, play: krypta.desk.Play) -> str {
-    if v.mode == .Talk || v.mode == .Over || camping(v) { return "" }
+    if !krypta.desk.has_bar(v) { return "" }
     let h = Html {}
     h.raw("<div class=\"crew\" role=\"group\" aria-label=\"Drużyna\">")
     for u in v.units { if u.side == .Party { hero(mut h, v, u, play) } }
+    for id in v.waiting { gone(mut h, f, id) }
     h.raw("</div><div class=\"stocks\">")
     stock(mut h, "stock-sparks", "flame", v.sparks, noun(v.sparks, "iskra", "iskry", "iskier"))
     stock(mut h, "stock-candles", "candle", v.candles, noun(v.candles, "świeca", "świece", "świec"))
     h.raw("</div>")
-    let who = awaited(v)
+    let who = krypta.desk.awaited(v)
     if !who.is_empty() {
         waiting(mut h, v, who, play.slow)
         return h.finish()
     }
-    let .Some(li) = hand(f, v, play) else {
+    let .Some(li) = krypta.desk.hand(v, f.legal, play.leader) else {
         if v.mode == .Battle && unit_at(v, v.current) is .Some(i) {
             h.open_id("p", "turn-note", "turn-note")
             h.text("Teraz tura: ${v.units[i].name}.")
@@ -153,31 +145,22 @@ priv fn bar(f: Frame, v: krypta.core.View, play: krypta.desk.Play) -> str {
     let .Some(ui) = unit_at(v, l.unit) else { return h.finish() }
     let u = v.units[ui]
     h.raw("<div class=\"acts\" role=\"group\" aria-label=\"Czynności\">")
+    let items = krypta.desk.bar(v, f.legal, play.leader)
     if v.mode == .Explore {
         h.raw("<span class=\"pair\">")
-        h.button(Button {
-            id: "form-together", label: "Razem", decision: .Form { formation: .Together }, class: "btn act", icon: "together"
-            state: .Some(play.formation == .Together)
-        })
-        h.button(Button {
-            id: "form-apart", label: "Osobno", decision: .Form { formation: .Apart }, class: "btn act", icon: "apart"
-            state: .Some(play.formation == .Apart)
-        })
+        for item in items { if item.decision is .Form { .. } { form(mut h, play, item) } }
         h.raw("</span>")
     }
-    let seen: Vec<str> = []
-    let last: Option<Button> = .None
-    for d in l.deeds {
-        let slot = slot_key(d.action)
-        if slot.is_empty() || seen.contains(slot) { continue }
-        seen.push(slot.clone())
-        let b = act(v, u, l, play, d, slot)
-        if slot == "end" { last = .Some(move b) } else { h.button(b) }
-    }
-    // Karta próby ma własny przycisk główny, a na ekranie może być tylko jeden.
-    if last is .Some(b) {
-        let class = if carded(play).is_some() { "btn act end" } else { "btn main act end" }
-        h.button(Button { id: b.id.clone(), label: b.label.clone(), decision: b.decision.clone(), class, icon: b.icon.clone(), why: b.why.clone() })
+    for item in items {
+        let .Some(d) = item.deed else { continue }
+        let b = act(v, u, l, play, d, item)
+        // Karta próby ma własny przycisk główny, a na ekranie może być tylko jeden.
+        if !item.main {
+            h.button(b)
+        } else {
+            let class = if play.carded().is_some() { "btn act end" } else { "btn main act end" }
+            h.button(Button { id: b.id.clone(), label: b.label.clone(), decision: b.decision.clone(), class, icon: b.icon.clone(), why: b.why.clone() })
+        }
     }
     h.raw("</div>")
     h.finish()

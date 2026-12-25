@@ -1,0 +1,240 @@
+/// Pytania o czynności i pasek. Stół i `hud` pytają o to samo, więc kolejność przycisków,
+/// cyfry z klawiatury i to, na co czeka gra, liczy się w jednym miejscu.
+namespace krypta.desk
+
+/// Czy to ta sama czynność, choć może ktoś inny ją robi i z iskrą. Porównuje pola bez kopiowania:
+/// lista celów pyta o to tysiące razy.
+pub fn alike(a: krypta.core.Action, b: krypta.core.Action) -> bool {
+    match a {
+        .Move { to, .. } => if b is .Move { to: other, .. } { other == to } else { false }
+        .March { to, .. } => if b is .March { to: other, .. } { other == to } else { false }
+        .Attack { attack, target, .. } => if b is .Attack { attack: with, target: at, .. } { at == target && with == attack } else { false }
+        .Cast { at, .. } => if b is .Cast { at: other, .. } { other == at } else { false }
+        .Dash { .. } => b is .Dash { .. }
+        .Shove { target, .. } => if b is .Shove { target: other, .. } { other == target } else { false }
+        .Help { target, .. } => if b is .Help { target: other, .. } { other == target } else { false }
+        .Use { thing, verb, .. } => if b is .Use { thing: other, verb: does, .. } { does == verb && other == thing } else { false }
+        .Throw { at, .. } => if b is .Throw { at: other, .. } { other == at } else { false }
+        .Torch { lit, .. } => if b is .Torch { lit: other, .. } { other == lit } else { false }
+        .Trick { talent, target, at, .. } => if b is .Trick { talent: by, target: on, at: spot, .. } { by == talent && on == target && spot == at } else { false }
+        .Talk { to, .. } => if b is .Talk { to: other, .. } { other == to } else { false }
+        .Choose { choice, .. } => if b is .Choose { choice: other, .. } { other == choice } else { false }
+        .Rest { long } => if b is .Rest { long: other } { other == long } else { false }
+        .Learn { hero, talent } => if b is .Learn { hero: who, talent: which } { which == talent && who == hero } else { false }
+        .EndTurn { .. } => b is .EndTurn { .. }
+    }
+}
+
+/// Kto wykonuje czynność; pusty, gdy to sprawa całej drużyny.
+pub fn actor(a: krypta.core.Action) -> str {
+    match a {
+        .Move { unit, .. } => unit.clone(), .March { unit, .. } => unit.clone(), .Attack { unit, .. } => unit.clone()
+        .Cast { unit, .. } => unit.clone(), .Dash { unit } => unit.clone(), .Shove { unit, .. } => unit.clone()
+        .Help { unit, .. } => unit.clone(), .Use { unit, .. } => unit.clone(), .Throw { unit, .. } => unit.clone()
+        .Torch { unit, .. } => unit.clone(), .Trick { unit, .. } => unit.clone(), .Talk { unit, .. } => unit.clone()
+        .Choose { hero, .. } => hero.clone(), .Rest { .. } => "", .Learn { hero, .. } => hero.clone(), .EndTurn { unit } => unit.clone()
+    }
+}
+
+/// Istota, w którą czynność celuje; pusta, gdy celem jest rzecz, pole albo nic.
+pub fn aimed_unit(a: krypta.core.Action) -> str {
+    match a {
+        .Attack { target, .. } => target.clone(), .Shove { target, .. } => target.clone(), .Help { target, .. } => target.clone()
+        .Trick { target, .. } => target.clone(), .Talk { to, .. } => to.clone()
+        _ => ""
+    }
+}
+
+pub fn sparked(a: krypta.core.Action) -> bool {
+    match a {
+        .Attack { spark, .. } => spark, .Shove { spark, .. } => spark, .Use { spark, .. } => spark, .Choose { spark, .. } => spark
+        .Trick { spark, .. } => spark
+        _ => false
+    }
+}
+
+/// Czy na tę czynność można wydać iskrę. Z talentów rzut ze wsparciem iskry ma tylko czytanie kości.
+pub fn takes_spark(a: krypta.core.Action) -> bool {
+    a is .Attack { .. } | .Shove { .. } | .Use { .. } | .Choose { .. } | .Trick { talent: .BoneReader, .. }
+}
+
+/// Ta sama czynność z iskrą albo bez.
+pub fn with_spark(a: krypta.core.Action, on: bool) -> krypta.core.Action {
+    match a {
+        .Attack { unit, attack, target, .. } => .Attack { unit: unit.clone(), attack: attack.clone(), target: target.clone(), spark: on }
+        .Shove { unit, target, .. } => .Shove { unit: unit.clone(), target: target.clone(), spark: on }
+        .Use { unit, thing, verb, .. } => .Use { unit: unit.clone(), thing: thing.clone(), verb, spark: on }
+        .Choose { choice, hero, .. } => .Choose { choice, hero: hero.clone(), spark: on }
+        .Trick { unit, talent, target, at, .. } => .Trick { unit: unit.clone(), talent, target: target.clone(), at, spark: on }
+        _ => a.clone()
+    }
+}
+
+/// Czy czynność pasuje do narzędzia wybranego na pasku.
+pub fn fits(tool: Tool, a: krypta.core.Action) -> bool {
+    match tool {
+        .Attack { attack } => if a is .Attack { attack: other, .. } { other == attack } else { false }
+        .Cast => a is .Cast { .. }
+        .Shove => a is .Shove { .. }
+        .Help => a is .Help { .. }
+        .Throw => a is .Throw { .. }
+        .Trick { talent } => if a is .Trick { talent: other, .. } { other == talent } else { false }
+    }
+}
+
+/// Na kogo czeka gra: bohater agenta, `enemies` albo nikt (pusty tekst). Wróg, którego drużyna nie widzi,
+/// nie ma w widoku imienia, więc rozstrzyga to, kto gra wrogami.
+pub fn awaited(v: krypta.core.View) -> str {
+    if v.mode != .Battle { return "" }
+    let found = v.units.find_index { u => u.id == v.current }
+    let .Some(i) = found else { return if v.enemies == .Agent { "enemies" } else { "" } }
+    let u = v.units[i]
+    if u.by != .Agent { "" } else if u.side == .Party { u.id.clone() } else { "enemies" }
+}
+
+/// Którą ręką gracz teraz gra: w walce istota, której trwa tura, poza walką prowadzący.
+pub fn hand(v: krypta.core.View, legal: [krypta.core.Legal], leader: str) -> Option<u64> {
+    let who = if v.mode == .Battle { v.current.clone() } else { leader.clone() }
+    for i in 0..legal.len() { if legal[i].unit == who { return .Some(i) } }
+    .None
+}
+
+/// Ranga chętnego do tej samej czynności: dostępny przed niedostępnym, większa szansa przed mniejszą,
+/// a przy remisie prowadzący.
+pub fn rank(d: krypta.core.Deed, leader: str) -> i32 {
+    if !d.reason.is_empty() { return -1 }
+    let lead = if actor(d.action) == leader { 1 } else { 0 }
+    if d.preview is .Some(p) { p.chance * 2 + lead } else { lead }
+}
+
+/// Najlepszy chętny do czynności takiej jak `a`: numer ręki i czynności w `legal`.
+pub fn best(legal: [krypta.core.Legal], a: krypta.core.Action, leader: str) -> Option<(u64, u64)> {
+    let found: Option<(u64, u64)> = .None
+    let top = -2
+    for li in 0..legal.len() {
+        for di in 0..legal[li].deeds.len() {
+            let d = legal[li].deeds[di]
+            if !alike(d.action, a) { continue }
+            let r = rank(d, leader)
+            if r > top {
+                top = r
+                found = .Some((li, di))
+            }
+        }
+    }
+    found
+}
+
+/// Co robi przycisk dla czynności z celem: otwiera kartę próby albo od razu wysyła.
+/// Rzecz i cios zawsze mają kartę, także bez rzutu.
+pub fn decide(d: krypta.core.Deed) -> Decision {
+    if d.preview.is_some() || d.action is .Use { .. } | .Attack { .. } {
+        if Trial.from_action(d.action) is .Some(trial) { return .Point { trial: move trial } }
+    }
+    .Play { action: d.action.clone() }
+}
+
+/// Miejsce czynności na pasku; pusty klucz znaczy, że czynność ma swój przycisk gdzie indziej.
+pub fn slot_key(a: krypta.core.Action) -> str {
+    match a {
+        .Attack { attack, .. } => "attack-$attack"
+        .Cast { .. } => "cast"
+        .Dash { .. } => "dash"
+        .Shove { .. } => "shove"
+        .Help { .. } => "help"
+        .Throw { .. } => "throw"
+        .Torch { .. } => "torch"
+        .Trick { talent, .. } => "trick-${std.json.encode(talent).replace("\"", "")}"
+        .Rest { long } => if long { "" } else { "rest" }
+        .EndTurn { .. } => "end"
+        _ => ""
+    }
+}
+
+/// Przycisk paska: `key` to `form-together`, `form-apart` albo miejsce czynności, `deed` to pierwsza
+/// czynność tego miejsca, a `why` jest puste, gdy choć jeden cel jest dostępny. `main` to „Zakończ turę”.
+@derive(Eq, Show)
+pub struct Item {
+    pub key: str
+    pub deed: Option<krypta.core.Deed> = .None
+    pub decision: Decision
+    pub why: str = ""
+    pub main: bool = false
+}
+
+/// Czy narzędzie pasuje do miejsca na pasku.
+priv fn tool_of(a: krypta.core.Action) -> Option<Tool> {
+    match a {
+        .Attack { attack, .. } => .Some(.Attack { attack: attack.clone() })
+        .Cast { .. } => .Some(.Cast)
+        .Shove { .. } => .Some(.Shove)
+        .Help { .. } => .Some(.Help)
+        .Throw { .. } => .Some(.Throw)
+        .Trick { talent, .. } => .Some(.Trick { talent })
+        _ => .None
+    }
+}
+
+/// Czynności paska w kolejności, w jakiej stoją na ekranie: cyfry 1-9 to kolejne z nich bez głównej.
+/// Puste, gdy pasek nie pokazuje czynności: w rozmowie, w kaplicy, na końcu i w cudzej turze.
+pub fn bar(v: krypta.core.View, legal: [krypta.core.Legal], leader: str) -> Vec<Item> {
+    let out: Vec<Item> = []
+    if v.mode == .Talk || v.mode == .Over || camping(v) || !awaited(v).is_empty() { return out }
+    let .Some(li) = hand(v, legal, leader) else { return out }
+    let l = legal[li]
+    if v.mode == .Explore {
+        out.push(Item { key: "form-together", decision: .Form { formation: .Together } })
+        out.push(Item { key: "form-apart", decision: .Form { formation: .Apart } })
+    }
+    let seen: Vec<str> = []
+    let last: Option<Item> = .None
+    for d in l.deeds {
+        let key = slot_key(d.action)
+        if key.is_empty() || seen.contains(key) { continue }
+        seen.push(key.clone())
+        let decision: Decision = if tool_of(d.action) is .Some(tool) { .Arm { tool: move tool } } else { .Play { action: d.action.clone() } }
+        let item = Item { key: key.clone(), deed: .Some(d.clone()), decision: move decision, why: slot_reason(l, key), main: key == "end" }
+        if item.main { last = .Some(move item) } else { out.push(move item) }
+    }
+    if last is .Some(item) { out.push(item.clone()) }
+    out
+}
+
+/// Powód dla całego miejsca na pasku: pusty, gdy choć jeden cel jest dostępny.
+priv fn slot_reason(l: krypta.core.Legal, key: str) -> str {
+    let first = ""
+    for d in l.deeds {
+        if slot_key(d.action) != key { continue }
+        if d.reason.is_empty() { return "" }
+        if first.is_empty() { first = d.reason.clone() }
+    }
+    first
+}
+
+/// Kaplica i każde inne bezpieczne miejsce poza walką i rozmową.
+pub fn camping(v: krypta.core.View) -> bool { v.safe && v.mode == .Explore }
+
+/// Czy w ręku prowadzącego albo tego, kto teraz gra, jest ogień: pochodnia albo cel z ognistym atakiem.
+priv fn holds_fire(v: krypta.core.View, legal: [krypta.core.Legal], play: Play) -> bool {
+    let .Some(li) = hand(v, legal, play.leader) else { return false }
+    let who = legal[li].unit.clone()
+    let found = v.units.find_index { u => u.id == who }
+    let .Some(i) = found else { return false }
+    let u = v.units[i]
+    if u.torch { return true }
+    let attack = match play.tool {
+        .Some(.Attack { attack }) => attack.clone()
+        _ => match play.aim {
+            .Pointed { trial, .. } => if trial.action() is .Attack { attack, .. } { attack.clone() } else { "" }
+            .Glance { action } => if action is .Attack { attack, .. } { attack.clone() } else { "" }
+            _ => ""
+        }
+    }
+    u.kind.stats().attacks.any { a => a.id.key() == attack && a.damage == .Fire }
+}
+
+/// Palne rzeczy, które zajmą się od ognia trzymanego albo wycelowanego: podpis `zapali się` i obrys w scenie.
+pub fn kindling(v: krypta.core.View, legal: [krypta.core.Legal], play: Play) -> Vec<str> {
+    if !holds_fire(v, legal, play) { return [] }
+    [t.id.clone() for t in v.things if t.flammable && !t.burning]
+}

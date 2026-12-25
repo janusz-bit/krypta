@@ -40,6 +40,16 @@ priv fn sheet(move f: krypta.hud.Frame, sheet: krypta.desk.Sheet) -> krypta.hud.
 
 priv fn play(move aim: krypta.desk.Aim) -> krypta.desk.Play { krypta.desk.Play { leader: "bran", aim: move aim } }
 
+priv fn missions_of(move f: krypta.hud.Frame) -> krypta.hud.Frame {
+    f.desk.screen = .Missions
+    f
+}
+
+priv fn lost(move f: krypta.hud.Frame) -> krypta.hud.Frame {
+    f.desk.link = .Lost
+    f
+}
+
 priv fn shots() -> Vec<Shot> {
     let armed = krypta.hud.sample.with_play(krypta.hud.sample.battle(), krypta.desk.Play { leader: "bran", tool: .Some(.Attack { attack: "longsword" }) })
     let sparked = krypta.hud.sample.with_play(krypta.hud.sample.trial(), play(.Pointed { trial: .Use { unit: "mira", thing: "krata", verb: .Unlock, spark: true } }))
@@ -48,7 +58,9 @@ priv fn shots() -> Vec<Shot> {
         roll: krypta.core.Roll { dice: [14], kept: 14, total: 19, dc: 14, grade: .Success }, line: "Strażnik rozsypuje się."
     }))
     let rolling = krypta.hud.sample.strike()
-    rolling.desk.sent = .Some(.Play { command: .Act { action: .Attack { unit: "bran", attack: "longsword", target: "straznik-1" } } })
+    rolling.desk.sent = .Some(krypta.desk.Sent {
+        request: .Command { id: 1, command: .Act { action: .Attack { unit: "bran", attack: "longsword", target: "straznik-1" } }, trial: .None, subject: "" }
+    })
     let theirs = krypta.hud.sample.waiting("straznik-1", false)
     if theirs.view is .Some(v) {
         let turn = v.clone()
@@ -62,8 +74,6 @@ priv fn shots() -> Vec<Shot> {
     let held = krypta.hud.sample.explore()
     held.said = .Some(krypta.core.Spoken { who: "bran", name: "Bran", text: "Wieko jest odsunięte. Od środka." })
     held.desk.settings = krypta.desk.Settings { hold: true }
-    let lost = krypta.hud.sample.battle()
-    lost.desk.link = .Lost
     let missions = krypta.hud.sample.start(true)
     missions.desk.screen = .Missions
     let contrast = krypta.hud.sample.strike()
@@ -80,6 +90,8 @@ priv fn shots() -> Vec<Shot> {
         shot("walka", "Walka", krypta.hud.sample.battle()),
         shot("walka-cel", "Walka: wybrany atak", move armed),
         shot("walka-czar", "Walka: tura Ilsy z czarem", krypta.hud.sample.casting()),
+        shot("bez-proby", "Karta czynności bez próby", krypta.hud.sample.lighting()),
+        shot("za-progiem", "Bohater za progiem", krypta.hud.sample.retreated()),
         shot("cios", "Karta próby: cios", krypta.hud.sample.strike()),
         shot("cios-kontrast", "Karta ciosu, wysoki kontrast", move contrast),
         shot("rzut", "Rzut w toku", move rolling),
@@ -88,13 +100,20 @@ priv fn shots() -> Vec<Shot> {
         shot("agent", "Czekanie na agenta", krypta.hud.sample.waiting("ilsa", false)),
         shot("agent-przejmij", "Czekanie na agenta po 8 s", krypta.hud.sample.waiting("ilsa", true)),
         shot("wrogowie", "Wrogowie wybierają", krypta.hud.sample.waiting("straznik-1", false)),
-        shot("polaczenie", "Utrata połączenia", move lost),
+        shot("polaczenie", "Utrata połączenia", lost(krypta.hud.sample.battle())),
         shot("rozmowa", "Rozmowa", krypta.hud.sample.talk()),
         shot("rozmowa-proba", "Rozmowa: odpowiedź z próbą", move answer),
         shot("rozmowa-dluga", "Rozmowa: kwestie po 400 znaków", krypta.hud.sample.long_talk()),
         shot("rozmowa-dluga-proba", "Długa rozmowa z próbą", move long_answer),
         shot("rozmowa-towarzysz", "Rozmowa z towarzyszem", krypta.hud.sample.companion()),
+        shot("rozmowa-bez-polaczenia", "Rozmowa bez połączenia", lost(krypta.hud.sample.talk())),
+        shot("rozmowa-dluga-bez-polaczenia", "Długa rozmowa bez połączenia", lost(krypta.hud.sample.long_talk())),
+        shot("poczatek-odmowa", "Początek z odmową i bez połączenia", krypta.hud.sample.refused_cover(krypta.hud.sample.start(true))),
+        shot("misje-odmowa", "Misje z odmową i bez połączenia", krypta.hud.sample.refused_cover(missions_of(krypta.hud.sample.start(true)))),
+        shot("koniec-odmowa", "Koniec z odmową i bez połączenia", krypta.hud.sample.refused_cover(krypta.hud.sample.ending())),
+        shot("arkusz-bez-polaczenia", "Ustawienia bez połączenia", sheet(lost(krypta.hud.sample.battle()), .Settings)),
         shot("kaplica", "Kaplica", krypta.hud.sample.chapel()),
+        shot("kaplica-karta", "Kaplica: karta ołtarza", krypta.hud.sample.altar()),
         shot("talent", "Talenty", krypta.hud.sample.with_panel(krypta.hud.sample.chapel(), .Talent { hero: "bran" })),
         shot("zejscie", "Mapa zejścia", krypta.hud.sample.with_panel(krypta.hud.sample.chapel(), .Descent)),
         shot("menu", "Menu", krypta.hud.sample.with_panel(krypta.hud.sample.explore(), .Menu)),
@@ -113,8 +132,7 @@ priv fn scaled(f: krypta.hud.Frame, scale: krypta.desk.Scale) -> krypta.hud.Fram
     desk.settings.text = scale
     krypta.hud.Frame {
         desk: move desk, view: f.view.clone(), legal: f.legal.clone(), log: f.log.clone(), said: f.said.clone(), library: f.library.clone()
-        stops: f.stops.clone(), heard: f.heard.clone(), spots: f.spots.clone(), thing_spots: f.thing_spots.clone()
-        kindling: f.kindling.clone(), challenge: f.challenge
+        heroes: f.heroes.clone(), heard: f.heard.clone(), spots: f.spots.clone(), thing_spots: f.thing_spots.clone()
     }
 }
 

@@ -1,11 +1,15 @@
 /// Ekrany poza stołem: początek, misje i koniec.
 namespace krypta.hud
 
-priv fn start(saved: bool) -> str {
+/// Bez połączenia gry nie da się zacząć ani wczytać, więc przycisk mówi dlaczego.
+priv fn offline(f: Frame) -> str { if f.desk.link == .Lost { LOST.clone() } else { "" } }
+
+priv fn start(f: Frame) -> str {
+    let saved = f.desk.saved
     let h = Html {}
     h.raw("<div class=\"start\"><h1 id=\"cover-title\">Krypta</h1><nav class=\"start-menu\" aria-label=\"Początek\">")
-    if saved { h.button(Button { id: "start-continue", label: "Kontynuuj", decision: .Continue, class: "btn main" }) }
-    h.button(Button { id: "start-new", label: "Nowa gra", decision: .Begin { scenario: "" }, class: if saved { "btn" } else { "btn main" } })
+    if saved { h.button(Button { id: "start-continue", label: "Kontynuuj", decision: .Continue, class: "btn main", why: offline(f) }) }
+    h.button(Button { id: "start-new", label: "Nowa gra", decision: .Begin { scenario: "" }, class: if saved { "btn" } else { "btn main" }, why: offline(f) })
     h.button(Button { id: "start-missions", label: "Misje", decision: .Missions })
     h.button(Button { id: "start-settings", label: "Ustawienia", decision: .Open { sheet: .Settings } })
     h.button(Button { id: "start-credits", label: "Źródła", decision: .Open { sheet: .Credits } })
@@ -18,7 +22,7 @@ priv fn missions(f: Frame) -> str {
     h.raw("<div class=\"missions\"><h1 id=\"cover-title\">Misje</h1><ul class=\"mission-list\">")
     for s in f.library {
         h.raw("<li>")
-        h.button(Button { id: "mission-${slug(s.id)}", label: s.title.clone(), decision: .Begin { scenario: s.id.clone() }, class: "btn priced", note: s.intro.clone() })
+        h.button(Button { id: "mission-${slug(s.id)}", label: s.title.clone(), decision: .Begin { scenario: s.id.clone() }, class: "btn priced", note: s.intro.clone(), why: offline(f) })
         h.raw("</li>")
     }
     h.raw("</ul>")
@@ -28,7 +32,7 @@ priv fn missions(f: Frame) -> str {
 }
 
 /// Tytuł i zdania epilogu, każde przy wnęce osoby, której dotyczy. Bez punktów.
-priv fn over(v: krypta.core.View) -> str {
+priv fn over(f: Frame, v: krypta.core.View) -> str {
     let .Some(e) = v.ending else { return "" }
     let h = Html {}
     h.raw("<div class=\"ending\">")
@@ -46,16 +50,17 @@ priv fn over(v: krypta.core.View) -> str {
         h.raw("</li>")
     }
     h.raw("</ul><div class=\"ending-acts\">")
-    h.button(Button { id: "end-again", label: "Zagraj inaczej", decision: .Begin { scenario: v.scenario.clone() }, class: "btn main" })
+    h.button(Button { id: "end-again", label: "Zagraj inaczej", decision: .Begin { scenario: v.scenario.clone() }, class: "btn main", why: offline(f) })
     h.button(Button { id: "end-credits", label: "Źródła", decision: .Open { sheet: .Credits } })
+    h.button(Button { id: "end-home", label: "Wyjdź do początku", decision: .Home })
     h.raw("</div></div>")
     h.finish()
 }
 
 priv fn cover(f: Frame) -> str {
     match f.desk.screen {
-        .Start { saved } => start(saved)
+        .Start => start(f)
         .Missions => missions(f)
-        .Table { .. } => if f.view is .Some(v) && v.mode == .Over { over(v) } else { "" }
+        .Table { .. } => if f.view is .Some(v) && v.mode == .Over { over(f, v) } else { "" }
     }
 }

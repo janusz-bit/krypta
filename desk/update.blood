@@ -1,0 +1,224 @@
+/// Odpowiedzi serwera i nowy stan stołu. Nowy stan sprawdza wszystko, co gracz trzyma, bo pod spodem
+/// mógł się ruszyć ktoś inny.
+namespace krypta.desk
+
+priv fn on_table(mut d: Desk, s: Scene, version: u64, full: bool, mut out: Vec<Order>) {
+    d.version = version
+    // Prośbę zamyka stan, który ją pokazuje, a pełny stan zawsze: mówi, co się naprawdę stało.
+    // Nową grę i wczytanie widać dopiero w pełnym stanie: starsza gra bywa w wyższej wersji.
+    let ours_done = if d.sent is .Some(sent) && sent.request is .Command { .. } && sent.done is .Some(at) { version >= at } else { false }
+    let closed: Option<Request> = .None
+    if d.sent is .Some(sent) && (ours_done || full) {
+        closed = .Some(sent.request.clone())
+        d.sent = .None
+    }
+    let asked = closed is .Some(.Start { .. }) | .Some(.Resume)
+    let .Some(v) = s.view else { return }
+    d.saved = v.mode != .Over
+    if asked { return enter_table(mut d, v, mut out) }
+    // Ekran przed grą nie pokazuje stołu, dopóki gracz o to nie poprosi.
+    let .Some(found) = table_of(d) else { return }
+    // Nowa gra pod ekranem końca, o którą już nikt tu nie czeka: po zerwaniu albo z drugiej karty.
+    if full && d.seen.mode == .Some(.Over) && v.mode != .Over { return enter_table(mut d, v, mut out) }
+    let p = found.clone()
+    update(mut d, mut p, s, v, closed, ours_done, mut out)
+    d.screen = .Table { play: move p }
+}
+
+priv fn enter_table(mut d: Desk, v: krypta.core.View, mut out: Vec<Order>) {
+    let leader = first_leader(v)
+    d.screen = .Table { play: Play { leader: leader.clone() } }
+    d.sheet = .None
+    d.note = .None
+    d.openers = Openers {}
+    d.seen = Seen { place: v.place.clone(), current: v.current.clone(), mode: .Some(v.mode), memories: tally(v) }
+    let who = if v.mode == .Battle { v.current.clone() } else if v.talk is .Some(t) { t.with.clone() } else { leader }
+    if pos_of(v, who) is .Some(at) { out.push(.Camera { at }) }
+}
+
+priv fn tally(v: krypta.core.View) -> Vec<Tally> {
+    [Tally { hero: u.id.clone(), count: u.memories.len() } for u in v.units if u.side == .Party]
+}
+
+/// Ruchy kamery, „Bran to zapamięta.” i wskazówka o ogniu wynikają z tego, co się zmieniło.
+priv fn observe(mut d: Desk, p: Play, v: krypta.core.View, mut out: Vec<Order>) {
+    let before = d.seen.clone()
+    let who = if v.place != before.place {
+        p.leader.clone()
+    } else if v.mode == .Talk && !(before.mode is .Some(.Talk)) {
+        if v.talk is .Some(t) { t.with.clone() } else { "" }
+    } else if v.mode == .Battle && v.current != before.current {
+        v.current.clone()
+    } else {
+        ""
+    }
+    if pos_of(v, who) is .Some(at) { out.push(.Camera { at }) }
+    let notes = ""
+    for u in v.units {
+        if u.side != .Party { continue }
+        let grew = before.memories.any { t => t.hero == u.id && u.memories.len() > t.count }
+        if !grew { continue }
+        if !notes.is_empty() { notes.push(" ") }
+        notes.push("${u.name} to zapamięta.")
+    }
+    say(mut d, notes)
+    if !v.fires.is_empty() { learn(mut d, .Fire, mut out) }
+    d.seen = Seen { place: v.place.clone(), current: v.current.clone(), mode: .Some(v.mode), memories: tally(v) }
+}
+
+priv fn update(mut d: Desk, mut p: Play, s: Scene, v: krypta.core.View, closed: Option<Request>, own: bool, mut out: Vec<Order>) {
+    let turned = v.mode == .Battle && v.current != d.seen.current
+    observe(mut d, p, v, mut out)
+    p.waited = 0
+    p.slow = false
+    if !can_lead(v, p.leader) {
+        let next = first_leader(v)
+        if !next.is_empty() { new_leader(mut p, next) }
+    }
+    // Arkusz, który stracił sens, zamyka się sam; fokus rusza się tylko, gdy nic go nie przykrywa.
+    if p.panel is .Some(panel) && outdated(v, panel) {
+        if d.sheet.is_none() { close_panel(d, mut p, mut out) } else { p.panel = .None }
+    }
+    if v.mode == .Over {
+        p = p.idle()
+        return
+    }
+    revalidate(d, mut p, s, v, turned, own)
+    // Ten stan pokazał już wynik: następna zmiana tury go zdejmie.
+    if p.aim is .Resolved { trial, subject, roll, line, opener, fresh: true } {
+        p.aim = .Resolved { trial: trial.clone(), subject: subject.clone(), roll: roll.clone(), line: line.clone(), opener: opener.clone() }
+    }
+    if !own {
+        // Pełny stan zamknął prośbę, ale nie wiadomo, czy ruch doszedł: nic nie rusza samo.
+        if closed.is_some() { unplan(mut p) }
+        return
+    }
+    let .Some(.Command { command: .Act { action }, .. }) = closed else { return }
+    // Własna czynność już się stała, więc jej karta bez wyniku znika.
+    if p.aim is .Pointed { trial, .. } && trial.action() == action { p.aim = .Idle }
+    resume(mut d, mut p, s, v, mut out)
+}
+
+/// Talenty i mapa zejścia są tylko w kaplicy, a na końcu nie ma już żadnego arkusza stołu.
+priv fn outdated(v: krypta.core.View, panel: Panel) -> bool {
+    match panel {
+        .Talent { .. } | .Descent => !camping(v)
+        .Menu | .Journal { .. } => v.mode == .Over
+    }
+}
+
+/// Czy cel planu nadal jest na mapie.
+priv fn target_stays(v: krypta.core.View, a: krypta.core.Action) -> bool {
+    match a {
+        .Use { thing, .. } => v.things.any { t => t.id == thing }
+        .Attack { target, .. } => unit_at(v, target).is_some() || v.things.any({ t => t.id == target })
+        _ => aimed_unit(a).is_empty() || unit_at(v, aimed_unit(a)).is_some()
+    }
+}
+
+/// Wszystko, co przerywa „podejdź i zrób”, zanim bohater dojdzie.
+priv fn broken(v: krypta.core.View, plan: Plan) -> bool {
+    v.mode == .Talk || (v.mode == .Battle) != plan.battle || !ours(v)
+        || v.units.any({ u => u.side == .Foes && !plan.foes.contains(u.id) })
+        || !target_stays(v, plan.action)
+        || (plan.battle && v.current != actor(plan.action))
+}
+
+priv fn revalidate(d: Desk, mut p: Play, s: Scene, v: krypta.core.View, turned: bool, own: bool) {
+    if p.plan is .Some(plan) && broken(v, plan) { unplan(mut p) }
+    if !ours(v) {
+        p = p.idle()
+        return
+    }
+    if turned {
+        p.tool = .None
+        p.cursor = .None
+        // Wynik, którego gracz jeszcze nie widział na tle nowego stanu, np. zasadzki, zostaje.
+        if !(p.aim is .Resolved { fresh: true, .. }) { p.aim = .Idle }
+    }
+    if v.mode == .Talk {
+        p.tool = .None
+        p.cursor = .None
+    }
+    if p.tool is .Some(tool) && !works(v, s, p, tool) { p.tool = .None }
+    let flying: Option<krypta.core.Action> = .None
+    if d.sent is .Some(sent) { flying = sent.action() }
+    match p.aim.clone() {
+        // Droga i obszar mogły się zmienić, a po cudzym ruchu dotknięcie zaczyna się od pokazania.
+        .Glance { .. } => if !own && p.plan.is_none() { p.aim = .Idle }
+        .Pointed { trial, stale, held, opener } => {
+            let a = trial.action()
+            if flying is .Some(sent) && sent == a { return }
+            let next = if sparked(a) && v.sparks <= 0 { with_spark(a, false) } else { a.clone() }
+            let checked = try check(v, s, next)
+            if checked is .Ok(_) && Trial.from_action(next) is .Some(kept) {
+                p.aim = .Pointed { trial: move kept, stale: stale || !own, held, opener: opener.clone() }
+            } else {
+                p.aim = .Idle
+            }
+        }
+        .Resolved { .. } | .Idle => {}
+    }
+}
+
+/// Bohater doszedł: czynność rusza, jeśli nadal jest dozwolona i nie ma gorszej szansy.
+priv fn resume(mut d: Desk, mut p: Play, s: Scene, v: krypta.core.View, mut out: Vec<Order>) {
+    let .Some(plan) = p.plan.clone() else { return }
+    p.plan = .None
+    p.aim = .Idle
+    let who = actor(plan.action)
+    let .Some(at) = pos_of(v, who) else { return }
+    if at != plan.from || d.link == .Lost { return }
+    // Iskra mogła w drodze przepaść: wtedy czynność sprawdza się bez niej i decyduje gracz.
+    let lost = sparked(plan.action) && v.sparks <= 0
+    let next = if lost { with_spark(plan.action, false) } else { plan.action.clone() }
+    let checked = try check(v, s, next)
+    match checked {
+        .Err(denied) => say(mut d, denied.why)
+        .Ok(found) => {
+            let .Some(deed) = found else { return }
+            if deed.from != at { return }
+            if !lost && chance_of(deed, next) >= plan.chance { return send(mut d, mut p, v, next, plan.opener, mut out) }
+            // Gorzej niż przy decyzji: niech gracz zobaczy nową szansę i zdecyduje jeszcze raz.
+            if Trial.from_action(next) is .Some(trial) { p.aim = .Pointed { trial: move trial, opener: plan.opener.clone() } }
+        }
+    }
+}
+
+priv fn on_reply(mut d: Desk, s: Scene, id: u64, reply: krypta.core.Reply, mut out: Vec<Order>) {
+    let .Some(sent) = d.sent.clone() else { return }
+    // Spóźniona odpowiedź na prośbę, którą zamknął już pełny stan, nie dotyczy następnej.
+    let current = match sent.request { .Command { id: mine, .. } | .Start { id: mine } => mine == id, .Resume => false }
+    if !current { return }
+    match reply {
+        .Refused { why } => {
+            d.sent = .None
+            say(mut d, why)
+            if table_of(d) is .Some(found) {
+                let p = found.clone()
+                unplan(mut p)
+                if p.aim is .Pointed { .. } || p.aim is .Glance { .. } { p.aim = .Idle }
+                d.screen = .Table { play: move p }
+            }
+        }
+        .Done { version } => {
+            d.sent = .Some(Sent { request: sent.request.clone(), done: .Some(version) })
+            // Stan bywa szybszy od odpowiedzi.
+            if d.version >= version && sent.request is .Command { .. } { on_table(mut d, s, d.version, false, mut out) }
+        }
+    }
+}
+
+/// Kość stanęła: karta pokazuje wynik próby, którą gracz wysłał.
+priv fn on_rolled(mut d: Desk, action: krypta.core.Action, roll: krypta.core.Roll, line: str) {
+    let .Some(sent) = d.sent.clone() else { return }
+    let .Command { command: .Act { action: mine }, trial: .Some(trial), subject, opener, .. } = sent.request else { return }
+    if mine != action { return }
+    let .Some(found) = table_of(d) else { return }
+    let p = found.clone()
+    if action is .Use { thing, .. } && d.seen.mode != .Some(.Battle) {
+        p.failed = if roll.grade == .Failure { thing.clone() } else { "" }
+    }
+    p.aim = .Resolved { trial: trial.clone(), subject: subject.clone(), roll: roll.clone(), line: line.clone(), opener: opener.clone(), fresh: true }
+    d.screen = .Table { play: move p }
+}

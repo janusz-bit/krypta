@@ -1,0 +1,221 @@
+/// Losowe ciągi zdarzeń na losowych grach, razem 5000, ze spóźnionymi odpowiedziami, przyciskami sprzed
+/// chwili, zerwaniami (także takimi, po których serwer nie ma gry) i przytrzymanymi klawiszami. Każda wysłana
+/// komenda jest dozwolona (serwer z przeglądarki w pamięci tego pilnuje), żadna prośba nie zostaje w drodze
+/// bez końca, fokus zawsze ma dokąd trafić, przyciski na wierzchu działają, a zasłonięte nie, i `Esc`
+/// w kilku krokach dochodzi do menu.
+namespace krypta.hud
+
+priv fn world(pick: i32) -> krypta.core.Scenario {
+    match pick { 1 => porch(), 2 => skirmish(), 3 => corridor(), _ => alcove_hall() }
+}
+
+priv fn roll(mut r: krypta.core.Rng, n: u64) -> u64 { (r.die(n.to_i32()) - 1).to_u64() }
+
+priv fn tile(mut r: krypta.core.Rng, b: Browser) -> krypta.core.Pos {
+    let size = scene(b).size
+    // Trafiać w istoty i rzeczy częściej niż w puste pola.
+    let v = view(b)
+    let spots = [u.at for u in v.units]
+    for t in v.things { spots.push(t.at) }
+    if !spots.is_empty() && roll(mut r, 3) == 0 { return spots[roll(mut r, spots.len())] }
+    at(roll(mut r, std.num.max(size.x, 8).to_u64()).to_i32(), roll(mut r, std.num.max(size.y, 8).to_u64()).to_i32())
+}
+
+priv fn keys(mut r: krypta.core.Rng) -> krypta.desk.Key {
+    match roll(mut r, 10) {
+        0 => .Left, 1 => .Right, 2 => .Up, 3 => .Down, 4 => .Enter, 5 => .Escape, 6 => .Spark
+        _ => .Digit(roll(mut r, 9).to_u32() + 1)
+    }
+}
+
+/// Cudza komenda, czasem odrzucona: to nie jest sprawa stołu.
+priv fn try_others(mut b: Browser, command: krypta.core.Command) {
+    let done = try { let _ = b.game.apply(command)?; true } catch { krypta.core.Refusal { .. } => false }
+    if !done { return }
+    b.version += 1
+    let table = krypta.desk.Event.Table { version: b.version }
+    b.post.push(move table)
+}
+
+/// Agent i druga karta: przejmują bohaterów, ruszają nimi, a mistrz gry dokłada zamieszania.
+priv fn meddle(mut r: krypta.core.Rng, mut b: Browser) {
+    let v = view(b)
+    let hero = ["bran", "ilsa", "mira"][roll(mut r, 3)].clone()
+    match roll(mut r, 6) {
+        0 => try_others(mut b, .Control { who: hero, by: if roll(mut r, 2) == 0 { .Agent } else { .Player } })
+        1 => {
+            let legal = b.game.legal(if v.current.is_empty() { hero.clone() } else { v.current.clone() })
+            let ready = [d.action.clone() for d in legal.deeds if d.reason.is_empty()]
+            if !ready.is_empty() { try_others(mut b, .Act(ready[roll(mut r, ready.len())].clone())) }
+        }
+        2 => try_others(mut b, .Act(.Move { unit: hero, to: tile(mut r, b) }))
+        3 => try_others(mut b, .Direct([.StandDown { unit: "straznik-1" }]))
+        4 => try_others(mut b, .Direct([.Noise { at: tile(mut r, b), loud: 4 }]))
+        _ => if v.mode == .Battle && !v.current.is_empty() { try_others(mut b, .Act(.EndTurn { unit: v.current.clone() })) }
+    }
+}
+
+priv fn press_random(mut r: krypta.core.Rng, mut b: Browser) {
+    let ids = [attribute(x, "id") for x in buttons(page(frame(b)))]
+    if ids.is_empty() { return }
+    // Poza stołem i w arkuszach gra stoi w miejscu, więc najczęściej wraca się do stołu.
+    if roll(mut r, 4) != 0 {
+        for back in ["start-continue", "missions-back", "sheet-close"] {
+            if button(b, back) is .Some(_) { return click(mut b, back, .Some(.Mouse)) }
+        }
+    }
+    let pointer: Option<krypta.desk.Pointer> = match roll(mut r, 3) { 0 => .None, 1 => .Some(.Mouse), _ => .Some(.Touch) }
+    let id = ids[roll(mut r, ids.len())].clone()
+    click(mut b, id, pointer)
+}
+
+/// Przycisk zapamiętany z ekranu, który potem mógł zniknąć.
+@derive(Eq)
+priv struct Seen { id: str, decision: krypta.desk.Decision }
+
+priv fn remember(mut r: krypta.core.Rng, b: Browser) -> Option<Seen> {
+    let ids = [attribute(x, "id") for x in buttons(page(frame(b))) if x.contains(" data-do=")]
+    if ids.is_empty() { return .None }
+    let id = ids[roll(mut r, ids.len())].clone()
+    .Some(Seen { id: id.clone(), decision: decision_of(b, id) })
+}
+
+/// Czy stół przyjąłby teraz przycisk: przyjęty daje dźwięk, odrzucony nic.
+priv fn accepted(b: Browser, id: str, decision: krypta.desk.Decision) -> bool {
+    let probe = b.desk.clone()
+    probe.handle(scene(b), .Button { id: id.clone(), decision: decision.clone(), pointer: .Some(.Mouse) }).contains(.Click)
+}
+
+/// Każdy przycisk na wierzchu działa, a pod arkuszem żaden. „Kontynuuj” bez połączenia jest wyjątkiem.
+priv fn offered_as_drawn(b: Browser) {
+    let top = shown(b, "sheet")
+    for markup in buttons(page(frame(b))) {
+        if !markup.contains(" data-do=") { continue }
+        let id = attribute(markup, "id")
+        if id == "start-continue" && b.desk.link == .Lost { continue }
+        let decision = decision_of(b, id)
+        // „Dziennik” i „Wcześniej” spod dziennika to ta sama decyzja co jego zakładka.
+        if decision is .Show { panel: .Journal { .. } } && b.desk.screen is .Table { play } && play.panel is .Some(.Journal { .. }) { continue }
+        let on_top = top.is_empty() || top.contains(" id=\"$id\"")
+        assert "$id ${accepted(b, id, decision)}" == "$id $on_top"
+    }
+}
+
+/// Po powrocie: cały stół, jeśli serwer ma grę, a potem „wiesz już wszystko”.
+priv fn recover(mut b: Browser, gone: bool) {
+    if gone { b.live = false }
+    if b.live { feed(mut b, .Table { version: b.version, full: true }) }
+    feed(mut b, .Restored)
+    assert b.desk.sent.is_none()
+}
+
+priv fn asked(sent: Option<krypta.desk.Sent>) -> Option<u64> {
+    let .Some(found) = sent else { return .None }
+    match found.request {
+        .Command { id, .. } | .Start { id } => .Some(id)
+        .Resume => .None
+    }
+}
+
+/// Z każdego stanu `Esc` dochodzi do otwartego menu albo na początek.
+priv fn escapes(mut b: Browser) {
+    for _ in 0..8 {
+        if b.desk.sheet.is_none() {
+            if b.desk.screen is .Start { .. } { return }
+            if b.desk.screen is .Table { play } && play.panel is .Some(.Menu) { return }
+        }
+        keyboard(mut b, .Escape)
+    }
+    assert "Esc nie doszedł do menu: ${b.desk.screen}" == ""
+}
+
+priv fn play_random(seed: u32, events: u32) -> u64 {
+    let r = krypta.core.Rng.new(seed)
+    let pick = r.die(4)
+    let b = browse(world(pick), seed)
+    b.auto = false
+    let earlier: Option<Seen> = .None
+    let late: Vec<krypta.desk.Event> = []
+    for step in 0..events {
+        // Serwer zwykle odpowiada szybko, więc poczta zwykle już czeka mniej niż gracz.
+        if !b.post.is_empty() && roll(mut r, 3) == 0 {
+            let next = b.post[0].clone()
+            b.post.drop_front(1)
+            feed(mut b, next)
+        }
+        // Połączenie wraca po kilku zdarzeniach, a serwer czasem już bez gry.
+        if b.desk.link == .Lost && roll(mut r, 5) == 0 { recover(mut b, roll(mut r, 4) == 0) }
+        match roll(mut r, 23) {
+            0 | 1 | 2 => {
+                let p: krypta.desk.Pointer = if roll(mut r, 2) == 0 { .Mouse } else { .Touch }
+                let spot = tile(mut r, b)
+                feed(mut b, .Press { at: .Some(spot), pointer: p })
+                // Drugie dotknięcie w to samo, żeby losowość docierała do komend.
+                if roll(mut r, 2) == 0 { feed(mut b, .Press { at: .Some(spot), pointer: p }) }
+            }
+            3 => hover(mut b, tile(mut r, b))
+            4 | 5 | 6 => feed(mut b, .Key { key: keys(mut r), repeat: roll(mut r, 6) == 0 })
+            7 | 8 | 9 | 10 => press_random(mut r, mut b)
+            11 => feed(mut b, .Tick { ms: roll(mut r, 9000).to_u32() })
+            12 => meddle(mut r, mut b)
+            13 => if b.desk.link == .Up && roll(mut r, 8) == 0 {
+                feed(mut b, .Lost)
+                // Odpowiedzi i zmiany giną razem z połączeniem, a niektóre odpowiedzi jeszcze dojdą.
+                for e in b.post { if e is .Reply { .. } { late.push(e.clone()) } }
+                b.post = []
+            }
+            14 => feed(mut b, .Press { pointer: .Touch })
+            // Spóźniona odpowiedź sprzed zerwania.
+            20 => if !late.is_empty() {
+                let pending = b.desk.sent.clone()
+                let next = late[0].clone()
+                late.drop_front(1)
+                // Póki łącze nie wróciło, odpowiedź może jeszcze dotyczyć tej samej prośby.
+                let other = if next is .Reply { id, .. } { asked(pending) != .Some(id) } else { false }
+                feed(mut b, next)
+                if other { assert b.desk.sent == pending }
+            }
+            // Przycisk sprzed chwili.
+            21 => if earlier is .Some(seen) {
+                feed(mut b, .Button { id: seen.id.clone(), decision: seen.decision.clone(), pointer: .Some(.Touch) })
+                earlier = .None
+            }
+            22 => earlier = remember(mut r, b)
+            _ => {
+                if !b.post.is_empty() {
+                    let next = b.post[0].clone()
+                    b.post.drop_front(1)
+                    feed(mut b, next)
+                }
+            }
+        }
+        // Prośba w drodze ma zawsze coś, co ją zamknie: pocztę albo powrót połączenia.
+        assert b.desk.sent.is_none() || !b.post.is_empty() || b.desk.link == .Lost
+        if step % 7 == 6 { offered_as_drawn(b) }
+        if step % 120 == 119 && b.desk.link == .Up {
+            escapes(mut b)
+            keyboard(mut b, .Escape)
+        }
+    }
+    if b.desk.link == .Lost { recover(mut b, false) }
+    deliver(mut b)
+    assert b.desk.sent.is_none()
+    escapes(mut b)
+    b.applied.len()
+}
+
+test "losowe zdarzenia, ziarno 11 (625)" { assert play_random(11, 625) > 5 }
+
+test "losowe zdarzenia, ziarno 12 (625)" { assert play_random(12, 625) > 5 }
+
+test "losowe zdarzenia, ziarno 13 (625)" { assert play_random(13, 625) > 5 }
+
+test "losowe zdarzenia, ziarno 14 (625)" { assert play_random(14, 625) > 5 }
+
+test "losowe zdarzenia, ziarno 15 (625)" { assert play_random(15, 625) > 5 }
+
+test "losowe zdarzenia, ziarno 16 (625)" { assert play_random(16, 625) > 5 }
+
+test "losowe zdarzenia, ziarno 17 (625)" { assert play_random(17, 625) > 5 }
+
+test "losowe zdarzenia, ziarno 18 (625)" { assert play_random(18, 625) > 5 }

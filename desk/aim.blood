@@ -1,0 +1,438 @@
+/// Celowanie: co jest pod palcem, spojrzenie przed decyzją, zatwierdzenie i „podejdź i zrób”.
+/// Każda wysłana czynność jest najpierw sprawdzona w `Legal`, więc stary ekran nie wyśle niemożliwej.
+namespace krypta.desk
+
+/// Co znaczy wskazanie pola.
+priv enum Pick {
+    Nothing
+    /// Próba: otwiera kartę.
+    Card { trial: Trial }
+    /// Czynność bez rachunku: droga, obszar czaru, lot kamyka, cel pomocy albo rozmowa.
+    Show { action: krypta.core.Action }
+    /// Figurka bohatera poza walką: nowy prowadzący.
+    Lead { hero: str }
+    Say { text: str }
+}
+
+priv fn show_of(d: krypta.core.Deed) -> Pick {
+    if !d.reason.is_empty() { return .Say { text: d.reason.clone() } }
+    match decide(d) {
+        .Point { trial } => .Card { trial: trial.clone() }
+        .Play { action } => .Show { action: action.clone() }
+        _ => .Nothing
+    }
+}
+
+priv fn mine(v: krypta.core.View, s: Scene, p: Play) -> Option<krypta.core.Legal> {
+    let .Some(i) = hand(v, s.legal, p.leader) else { return .None }
+    .Some(s.legal[i].clone())
+}
+
+/// Co stoi na polu `at` i co z tym można zrobić.
+priv fn pick(v: krypta.core.View, s: Scene, p: Play, at: krypta.core.Pos) -> Pick {
+    if p.tool is .Some(tool) { return armed(v, s, p, tool, at) }
+    for u in v.units {
+        if u.at != at { continue }
+        let found = on_unit(v, s, p, u)
+        if !(found is .Nothing) { return found }
+    }
+    for t in v.things {
+        if t.at != at { continue }
+        let found = on_thing(v, s, p, t)
+        if !(found is .Nothing) { return found }
+    }
+    floor(v, s, p, at)
+}
+
+priv fn armed(v: krypta.core.View, s: Scene, p: Play, tool: Tool, at: krypta.core.Pos) -> Pick {
+    let .Some(l) = mine(v, s, p) else { return .Nothing }
+    match tool {
+        .Cast => return if l.aims.contains(at) { .Show { action: .Cast { unit: l.unit.clone(), at } } } else { .Nothing }
+        .Throw => return if s.throws.contains(at) { .Show { action: .Throw { unit: l.unit.clone(), at } } } else { .Nothing }
+        .Trick { talent: .Tripwire } => return if s.snares.contains(at) { .Show { action: .Trick { unit: l.unit.clone(), talent: .Tripwire, at: .Some(at) } } } else { .Nothing }
+        .Attack { .. } | .Shove | .Help | .Trick { .. } => {}
+    }
+    let ids = [u.id.clone() for u in v.units if u.at == at]
+    for t in v.things { if t.at == at { ids.push(t.id.clone()) } }
+    let why = ""
+    for id in ids {
+        for d in l.deeds {
+            if !fits(tool, d.action) || aimed_unit(d.action) != id { continue }
+            if d.reason.is_empty() { return show_of(d) }
+            if why.is_empty() { why = d.reason.clone() }
+        }
+    }
+    if why.is_empty() { .Nothing } else { .Say { text: why } }
+}
+
+priv fn on_unit(v: krypta.core.View, s: Scene, p: Play, u: krypta.core.UnitView) -> Pick {
+    let fight = v.mode == .Battle
+    if u.side == .Party {
+        if !fight { return if can_lead(v, u.id) { .Lead { hero: u.id.clone() } } else { .Nothing } }
+        let .Some(l) = mine(v, s, p) else { return .Nothing }
+        if u.id == l.unit { return .Nothing }
+        // Pomaga się leżącemu albo komuś, kto stoi obok.
+        let beside = if pos_of(v, l.unit) is .Some(at) { at.dist(u.at) == 1 } else { false }
+        if u.hp > 0 && !beside { return .Nothing }
+        for d in l.deeds { if d.action is .Help { target, .. } && target == u.id { return show_of(d) } }
+        return .Nothing
+    }
+    let talk: Option<krypta.core.Deed> = .None
+    if !fight && best(s.legal, .Talk { unit: "", to: u.id.clone() }, p.leader) is .Some(found) {
+        let d = s.legal[found.0].deeds[found.1]
+        if d.reason.is_empty() { return show_of(d) }
+        talk = .Some(d.clone())
+    }
+    if mine(v, s, p) is .Some(l) {
+        let why = ""
+        for d in l.deeds {
+            if !(d.action is .Attack { target, .. } && target == u.id) { continue }
+            if d.reason.is_empty() { return show_of(d) }
+            if why.is_empty() { why = d.reason.clone() }
+        }
+        if !why.is_empty() { return .Say { text: why } }
+    }
+    if talk is .Some(d) { show_of(d) } else { .Nothing }
+}
+
+priv fn can_walk(v: krypta.core.View, s: Scene, p: Play, at: krypta.core.Pos) -> bool {
+    let .Some(l) = mine(v, s, p) else { return false }
+    l.moves.any { m => m.to == at }
+}
+
+/// Rzecz: karta z pierwszym dostępnym czasownikiem u tego, kto zrobi to najlepiej. Po oliwie bez ognia
+/// i przez otwarte drzwi po prostu się idzie.
+priv fn on_thing(v: krypta.core.View, s: Scene, p: Play, t: krypta.core.ThingView) -> Pick {
+    let walk = can_walk(v, s, p, t.at)
+    if walk && t.kind == .Door && t.open { return .Nothing }
+    let why = ""
+    let seen: Vec<krypta.core.Verb> = []
+    for l in s.legal {
+        for d in l.deeds {
+            let .Use { thing, verb, .. } = d.action else { continue }
+            if thing != t.id || seen.contains(verb) { continue }
+            seen.push(verb)
+            let .Some(found) = best(s.legal, d.action, p.leader) else { continue }
+            let chosen = s.legal[found.0].deeds[found.1]
+            if chosen.reason.is_empty() { return show_of(chosen) }
+            if why.is_empty() { why = chosen.reason.clone() }
+        }
+    }
+    if walk || why.is_empty() { .Nothing } else { .Say { text: why } }
+}
+
+priv fn floor(v: krypta.core.View, s: Scene, p: Play, at: krypta.core.Pos) -> Pick {
+    let .Some(l) = mine(v, s, p) else { return .Nothing }
+    if !l.moves.any({ m => m.to == at }) { return .Nothing }
+    .Show { action: stride(v, l, p, at) }
+}
+
+/// Ruch na pole: poza walką i razem idą wszyscy.
+priv fn stride(v: krypta.core.View, l: krypta.core.Legal, p: Play, to: krypta.core.Pos) -> krypta.core.Action {
+    let march = v.mode == .Explore && p.formation == .Together && l.deeds.any({ d => d.action is .March { .. } && d.reason.is_empty() })
+    if march { .March { unit: l.unit.clone(), to } } else { .Move { unit: l.unit.clone(), to } }
+}
+
+/// Na co wskazuje czynność: istota, rzecz albo pole. Dwa dotknięcia w to samo się zgadzają, choćby
+/// zmienił się czasownik, chętny albo iskra.
+priv fn mark(a: krypta.core.Action) -> str {
+    match a {
+        .Move { to, .. } | .March { to, .. } => "@${to.label()}"
+        .Cast { at, .. } | .Throw { at, .. } => "@${at.label()}"
+        .Use { thing, .. } => "=$thing"
+        .Choose { choice, .. } => "?$choice"
+        .Trick { target, at, .. } => if at is .Some(spot) { "@${spot.label()}" } else { "=$target" }
+        _ => "=${aimed_unit(a)}"
+    }
+}
+
+/// Czy karta albo spojrzenie pokazuje już to, na co wskazuje czynność.
+priv fn points_at(aim: Aim, a: krypta.core.Action) -> bool {
+    match aim {
+        .Pointed { trial, .. } => mark(trial.action()) == mark(a)
+        .Glance { action } => mark(action) == mark(a)
+        .Idle | .Resolved { .. } => false
+    }
+}
+
+/// Czy to drugie dotknięcie tego, co gracz widzi.
+priv fn confirms(aim: Aim, found: Pick) -> bool {
+    if aim is .Pointed { stale: true, .. } { return false }
+    match found {
+        .Card { trial } => points_at(aim, trial.action())
+        .Show { action } => points_at(aim, action)
+        .Nothing | .Lead { .. } | .Say { .. } => false
+    }
+}
+
+/// Klik, dotknięcie albo Enter na polu. Pierwsze pokazuje, drugie w to samo zatwierdza, obok anuluje.
+priv fn press(mut d: Desk, mut p: Play, s: Scene, at: Option<krypta.core.Pos>, pointer: Option<Pointer>, mut out: Vec<Order>) {
+    let .Some(v) = s.view else { return }
+    if !ours(v) || d.sheet.is_some() || p.panel.is_some() { return }
+    unplan(mut p)
+    if v.mode == .Talk {
+        if p.aim is .Pointed { .. } || p.aim is .Resolved { .. } { p.aim = .Idle }
+        return
+    }
+    p.cursor = at
+    let .Some(spot) = at else { return drop_one(mut p) }
+    let found = pick(v, s, p, spot)
+    if confirms(p.aim, found) { return confirm(mut d, mut p, s, mut out) }
+    match found {
+        .Card { trial } => {
+            p.aim = .Pointed { trial: trial.clone() }
+            // Na telefonie karta zasłania dół ekranu, więc cel musi być widoczny nad nią.
+            if pointer is .Some(.Touch) { out.push(.Reveal { at: spot }) }
+        }
+        .Show { action } => {
+            // Dotknięcie posadzki obok otwartej karty próby tylko ją zamyka: marsz robi hałas.
+            if pointer is .Some(.Touch) && p.aim is .Pointed { .. } && action is .Move { .. } | .March { .. } {
+                p.aim = .Idle
+            } else if v.mode != .Battle && action is .Move { .. } | .March { .. } {
+                // Poza walką ruch nic nie kosztuje, więc posadzka prowadzi od razu.
+                p.aim = .Idle
+                commit(mut d, mut p, s, action, mut out)
+            } else {
+                p.aim = .Glance { action: action.clone() }
+            }
+        }
+        .Lead { hero } => lead(mut d, mut p, v, hero, mut out)
+        .Say { text } => {
+            p.aim = .Idle
+            say(mut d, text)
+        }
+        .Nothing => drop_one(mut p)
+    }
+}
+
+/// Dotknięcie obok zamyka kartę, a gdy jej nie ma, odkłada narzędzie.
+priv fn drop_one(mut p: Play) {
+    if p.aim is .Idle { p.tool = .None } else { p.aim = .Idle }
+}
+
+/// Mysz nad polem pokazuje, co zrobi klik. Karty, na której gracz coś wybrał, i wyniku rzutu nie
+/// gasi przejazd po posadzce, więc da się do nich dojechać.
+priv fn hover(d: Desk, mut p: Play, s: Scene, at: Option<krypta.core.Pos>) {
+    let .Some(v) = s.view else { return }
+    if !ours(v) || v.mode == .Talk || d.sheet.is_some() || p.panel.is_some() { return }
+    p.cursor = at
+    if p.plan.is_some() || (d.sent.is_some() && p.aim is .Pointed { .. }) || p.aim is .Pointed { held: true, .. } { return }
+    let found = if at is .Some(spot) { pick(v, s, p, spot) } else { Pick.Nothing }
+    match found {
+        // Ten sam cel zostawia kartę, jaka jest: także nieświeżą po cudzym ruchu i z wynikiem rzutu.
+        .Card { trial } => {
+            let same = match p.aim {
+                .Pointed { trial: shown, .. } | .Resolved { trial: shown, .. } => mark(shown.action()) == mark(trial.action())
+                .Idle | .Glance { .. } => false
+            }
+            if !same { p.aim = .Pointed { trial: trial.clone() } }
+        }
+        .Show { action } => {
+            let carded = p.aim is .Pointed { .. } || p.aim is .Resolved { .. }
+            if !(carded && action is .Move { .. } | .March { .. } | .Cast { .. } | .Throw { .. }) { p.aim = .Glance { action: action.clone() } }
+        }
+        .Nothing | .Lead { .. } | .Say { .. } => if p.aim is .Glance { .. } { p.aim = .Idle }
+    }
+}
+
+priv fn confirm(mut d: Desk, mut p: Play, s: Scene, mut out: Vec<Order>) {
+    match p.aim.clone() {
+        .Pointed { trial, .. } => commit(mut d, mut p, s, trial.action(), mut out)
+        .Glance { action } => commit(mut d, mut p, s, action, mut out)
+        .Idle | .Resolved { .. } => {}
+    }
+}
+
+// --- Wysyłanie ------------------------------------------------------------------------
+
+priv struct Denied { why: str }
+
+priv const CANNOT: str = "Tak się teraz nie da."
+
+priv fn legal_of(s: Scene, unit: str) -> Option<krypta.core.Legal> {
+    for l in s.legal { if l.unit == unit { return .Some(l.clone()) } }
+    .None
+}
+
+/// Czy pasek ma dostępną czynność tego miejsca.
+priv fn open_slot(l: krypta.core.Legal, tool: Tool) -> bool { l.deeds.any { d => fits(tool, d.action) && d.reason.is_empty() } }
+
+/// Sprawdza czynność przeciw temu, co gracz ma na ekranie. Zwraca wpis z `Legal`, gdy czynność go ma.
+priv fn check(v: krypta.core.View, s: Scene, a: krypta.core.Action) -> Option<krypta.core.Deed> fails { Denied } {
+    if sparked(a) && v.sparks <= 0 { fail Denied { why: "Nie macie iskier." } }
+    match a {
+        .Move { unit, to } | .March { unit, to } => {
+            let .Some(l) = legal_of(s, unit) else { fail Denied { why: CANNOT.clone() } }
+            if !l.moves.any({ m => m.to == to }) { fail Denied { why: "Nie da się tam dojść." } }
+            if a is .March { .. } && !l.deeds.any({ d => d.action is .March { .. } && d.reason.is_empty() }) { fail Denied { why: CANNOT.clone() } }
+            .None
+        }
+        .Cast { unit, at } => {
+            let .Some(l) = legal_of(s, unit) else { fail Denied { why: CANNOT.clone() } }
+            if !l.aims.contains(at) || !open_slot(l, .Cast) { fail Denied { why: CANNOT.clone() } }
+            .None
+        }
+        .Throw { unit, at } => {
+            let .Some(l) = legal_of(s, unit) else { fail Denied { why: CANNOT.clone() } }
+            if !s.throws.contains(at) || !open_slot(l, .Throw) { fail Denied { why: CANNOT.clone() } }
+            .None
+        }
+        .Trick { unit, talent: .Tripwire, at, .. } => {
+            let .Some(l) = legal_of(s, unit) else { fail Denied { why: CANNOT.clone() } }
+            let free = if at is .Some(spot) { s.snares.contains(spot) } else { false }
+            if !free || !open_slot(l, .Trick { talent: .Tripwire }) { fail Denied { why: CANNOT.clone() } }
+            .None
+        }
+        .Choose { choice, hero, .. } => {
+            let .Some(talk) = v.talk else { fail Denied { why: CANNOT.clone() } }
+            for c in talk.choices {
+                if c.index != choice { continue }
+                if !c.locked.is_empty() { fail Denied { why: c.locked.clone() } }
+                let named = if c.previews.is_empty() { hero.is_empty() } else { c.previews.any({ x => x.who == hero }) }
+                if !named { fail Denied { why: CANNOT.clone() } }
+                return .None
+            }
+            fail Denied { why: CANNOT.clone() }
+        }
+        _ => {
+            let .Some(deed) = deed_of(s.legal, a) else { fail Denied { why: CANNOT.clone() } }
+            if !deed.reason.is_empty() { fail Denied { why: deed.reason.clone() } }
+            .Some(move deed)
+        }
+    }
+}
+
+priv fn commit(mut d: Desk, mut p: Play, s: Scene, a: krypta.core.Action, mut out: Vec<Order>) {
+    if d.sent.is_some() || d.link == .Lost { return }
+    let .Some(v) = s.view else { return }
+    let checked = try check(v, s, a)
+    match checked {
+        .Err(denied) => {
+            p.aim = .Idle
+            say(mut d, denied.why)
+        }
+        .Ok(deed) => {
+            if deed is .Some(found) && pos_of(v, actor(a)) is .Some(at) && at != found.from {
+                walk(mut d, mut p, v, s, found, a, mut out)
+            } else {
+                let opener = opener_of(p.aim)
+                send(mut d, mut p, v, a, opener, mut out)
+            }
+        }
+    }
+}
+
+priv fn chance_of(d: krypta.core.Deed, a: krypta.core.Action) -> i32 {
+    let .Some(p) = d.preview else { return 100 }
+    if sparked(a) { p.spark_chance } else { p.chance }
+}
+
+priv fn foes(v: krypta.core.View) -> Vec<str> { [u.id.clone() for u in v.units if u.side == .Foes] }
+
+/// „Podejdź i zrób”: najpierw ruch, a czynność poczeka, aż bohater stanie na polu, z którego ją widać w `Legal`.
+priv fn walk(mut d: Desk, mut p: Play, v: krypta.core.View, s: Scene, deed: krypta.core.Deed, a: krypta.core.Action, mut out: Vec<Order>) {
+    let .Some(l) = legal_of(s, actor(a)) else { return }
+    if !l.moves.any({ m => m.to == deed.from }) {
+        p.aim = .Idle
+        return say(mut d, "Nie da się tam dojść.")
+    }
+    let step = stride(v, l, p, deed.from)
+    p.plan = .Some(Plan { action: a.clone(), from: deed.from, chance: chance_of(deed, a), foes: foes(v), battle: v.mode == .Battle, opener: opener_of(p.aim) })
+    p.aim = .Glance { action: step.clone() }
+    send(mut d, mut p, v, step, "", mut out)
+}
+
+priv fn send(mut d: Desk, mut p: Play, v: krypta.core.View, a: krypta.core.Action, opener: str, mut out: Vec<Order>) {
+    let trial = Trial.from_action(a)
+    let subject = if trial is .Some(t) { t.subject(v) } else { "" }
+    // Karta zostaje z kością, a w drodze widać ścieżkę; inne spojrzenia gasną.
+    let shown = if p.aim is .Pointed { trial: card, .. } { card.action() == a } else { false }
+    if !shown && p.plan.is_none() { p.aim = .Idle }
+    learn_sent(mut d, v, a, mut out)
+    let command = krypta.core.Command.Act { action: a.clone() }
+    let id = number(mut d)
+    d.sent = .Some(Sent { request: .Command { id, command: command.clone(), trial: move trial, subject: move subject, opener: opener.clone() } })
+    out.push(.Send { id, ask: .Play { command: move command } })
+}
+
+// --- Narzędzia, karta i prowadzący -----------------------------------------------------
+
+/// Czy narzędzie ma teraz czym i w co trafić.
+priv fn works(v: krypta.core.View, s: Scene, p: Play, tool: Tool) -> bool {
+    let .Some(l) = mine(v, s, p) else { return false }
+    match tool {
+        .Cast => !l.aims.is_empty() && open_slot(l, tool)
+        .Throw => !s.throws.is_empty() && open_slot(l, tool)
+        .Trick { talent: .Tripwire } => !s.snares.is_empty() && open_slot(l, tool)
+        .Attack { .. } | .Shove | .Help | .Trick { .. } => open_slot(l, tool)
+    }
+}
+
+/// Wybiera narzędzie na pasku; drugie naciśnięcie je odkłada.
+priv fn arm(d: Desk, mut p: Play, s: Scene, tool: Tool) {
+    let .Some(v) = s.view else { return }
+    if !ours(v) || d.sheet.is_some() || v.mode == .Talk { return }
+    p.aim = .Idle
+    let again = if p.tool is .Some(old) { old == tool } else { false }
+    p.tool = if again || !works(v, s, p, tool) { .None } else { .Some(tool.clone()) }
+}
+
+/// Otwiera kartę przyciskiem: z listy celów, z odpowiedzi, z wyboru chętnego albo czasownika.
+priv fn point(mut d: Desk, mut p: Play, s: Scene, trial: Trial, id: str, mut out: Vec<Order>) {
+    let .Some(v) = s.view else { return }
+    if d.sent.is_some() || (v.mode != .Talk && !ours(v)) || d.sheet.is_some() || p.panel.is_some() { return }
+    let a = trial.action()
+    let checked = try check(v, s, a)
+    if checked is .Err(denied) { return say(mut d, denied.why) }
+    if p.aim is .Pointed { trial: before, .. } && actor(before.action()) != actor(a) && a is .Use { thing, .. } && thing == p.failed {
+        learn(mut d, .Retry, mut out)
+    }
+    // Chętny i czasownik to nadal ta sama karta, więc wraca się do tego, co ją otworzyło.
+    let card = id.starts_with("card-")
+    let opener = if card { opener_of(p.aim) } else { id.clone() }
+    p.aim = .Pointed { trial: trial.clone(), held: true, opener }
+    // Kursor spod starego celu nie może przejąć Entera.
+    p.cursor = .None
+    if card { return }
+    focus(mut out, "card-roll")
+    if target_pos(v, a) is .Some(at) { out.push(.Reveal { at }) }
+}
+
+priv fn target_pos(v: krypta.core.View, a: krypta.core.Action) -> Option<krypta.core.Pos> {
+    let id = if a is .Use { thing, .. } { thing.clone() } else { aimed_unit(a) }
+    if pos_of(v, id) is .Some(at) { return .Some(at) }
+    for t in v.things { if t.id == id { return .Some(t.at) } }
+    .None
+}
+
+/// Przełącza iskrę na karcie.
+priv fn spark(mut d: Desk, mut p: Play, s: Scene, mut out: Vec<Order>) {
+    let .Some(v) = s.view else { return }
+    if d.sent.is_some() { return }
+    let .Pointed { trial, opener, .. } = p.aim.clone() else { return }
+    let a = trial.action()
+    if !takes_spark(a) || !rolls(v, s.legal, a) { return }
+    let on = !sparked(a)
+    if on && v.sparks <= 0 { return }
+    let .Some(next) = Trial.from_action(with_spark(a, on)) else { return }
+    // Gracz coś na karcie wybrał, więc mysz już jej nie podmienia.
+    p.aim = .Pointed { trial: move next, held: true, opener: opener.clone() }
+    if on { learn(mut d, .Spark, mut out) }
+}
+
+/// Narzędzie i droga należały do poprzedniego prowadzącego; otwarta karta ma własnego bohatera.
+priv fn new_leader(mut p: Play, hero: str) {
+    p.leader = hero.clone()
+    p.cursor = .None
+    p.tool = .None
+    if p.aim is .Glance { .. } { p.aim = .Idle }
+}
+
+/// Wnęka albo figurka bohatera: poza walką prowadzi on, w walce kamera tylko na niego patrzy.
+priv fn lead(mut d: Desk, mut p: Play, v: krypta.core.View, hero: str, mut out: Vec<Order>) {
+    let .Some(at) = pos_of(v, hero) else { return }
+    out.push(.Camera { at })
+    if v.mode != .Explore || !can_lead(v, hero) || p.leader == hero { return }
+    new_leader(mut p, hero)
+    if !p.failed.is_empty() { learn(mut d, .Retry, mut out) }
+}
