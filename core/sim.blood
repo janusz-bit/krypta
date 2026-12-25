@@ -1,20 +1,380 @@
 /// Symulacja: boty rozgrywają cały scenariusz i mówią autorowi, co się w nim wydarza.
-///
-/// Gniazdo: sygnatury są ostateczne. Boty drużyny i treść raportu (P4) dojdą razem z kontrolą scenariuszy.
 namespace krypta.core
 
 /// Tyle gier rozstrzyga o scenariuszu.
 pub const GAMES: u32 = 200
+/// Po tylu komendach gra utknęła.
+const MAX_COMMANDS: u64 = 4000
+/// Po tylu komendach z rzędu, które nie dały niczego nowego, też.
+const MAX_STILL: u64 = 200
+
+/// Starcia w jednym miejscu.
+@derive(Eq, Show)
+pub struct Fights {
+    pub place: str
+    pub fought: i32 = 0
+    pub won: i32 = 0
+    /// Drużyna wyszła schodami albo zabrała ją scena.
+    pub fled: i32 = 0
+    pub lost: i32 = 0
+    /// Wrogowie zgubili trop.
+    pub evaded: i32 = 0
+    /// Suma rund wszystkich starć.
+    pub rounds: i32 = 0
+    /// Suma procentów PW, które zostały drużynie po wygranych.
+    pub health: i32 = 0
+}
+
+/// Fragment opowieści i to, ile razy ktoś go zobaczył.
+@derive(Eq, Show)
+pub struct Glimpse { pub name: str, pub seen: i32 = 0 }
+
+/// Próby poza walką.
+@derive(Copy, Eq, Show)
+pub struct Tries { pub won: i32 = 0, pub cost: i32 = 0, pub failed: i32 = 0 }
 
 /// Wyniki dotychczasowych gier. Dokłada się je po jednej, więc serwer liczy raport między żądaniami.
+@derive(Eq, Show)
 pub struct Report {
     pub games: u32 = 0
     /// Gry, które utknęły, do odtworzenia.
     pub stuck: Vec<Setup> = []
+    /// Gry, w których sceny zapętliły się i zamilkły.
+    pub looped: Vec<Setup> = []
+    /// Zakończenia według tytułów: najpierw te ze scenariusza, potem wbudowane, które się zdarzyły.
+    pub endings: Vec<Glimpse> = []
+    pub fights: Vec<Fights> = []
+    pub nights: i32 = 0
+    pub pauses: i32 = 0
+    pub tries: Tries = Tries {}
+    pub scenes: Vec<Glimpse> = []
+    pub nodes: Vec<Glimpse> = []
+    /// Odpowiedzi i to, ile razy dało się je wybrać.
+    pub choices: Vec<Glimpse> = []
+    /// Gry skończone klęską albo bez zakończenia ze scenariusza.
+    pub defeats: i32 = 0
+    pub commands: u64 = 0
+    /// Komendy bota, które gra odrzuciła.
+    pub refused: u64 = 0
+}
+
+/// Jedna gra bota w toku.
+priv struct Run {
+    play: Play
+    mind: Mind
+    /// Skróty stanów, które już były. Bez położenia istot i kości, bo samo chodzenie to nie postęp.
+    known: Set<u64>
+    still: u64 = 0
+    commands: u64 = 0
+    refused: u64 = 0
+    looped: bool = false
+}
+
+priv fn Run.new(w: World, setup: Setup) -> Run fails { Refusal } {
+    let play = begin(w, setup)?
+    Run { looped: play.looped || play.spent >= MAX_SPENT, play: move play, mind: Mind.new(w, setup.seed), known: Set.new() }
+}
+
+priv fn Run.over(r: Run) -> bool { !r.play.state.ending.is_empty() }
+
+priv fn Run.stuck(r: Run) -> bool { r.commands >= MAX_COMMANDS || r.still >= MAX_STILL }
+
+/// Jedna komenda drużyny i tury wrogów po niej. W `play.log` zostają tylko jej zdarzenia.
+priv fn Run.step(mut r: Run, w: World) -> Command {
+    let command = party_command(w, r.play.state, mut r.mind)
+    r.play.log.clear()
+    let done = try { perform(w, mut r.play, command)?; true } catch { Refusal { .. } => false }
+    if !done { r.refused += 1 }
+    r.commands += 1
+    r.looped = r.looped || r.play.looped || r.play.spent >= MAX_SPENT
+    r.still = if r.known.insert(digest(r.play.state)) { 0 } else { r.still + 1 }
+    command
+}
+
+/// Skrót tego, co w stanie jest postępem.
+priv fn digest(s: State) -> u64 {
+    let h = blend(blend(s.place, s.level.to_u64()), s.candles.to_u64() * 8 + s.sparks.to_u64())
+    // Licznik, który tylko rośnie, nie jest postępem bez końca.
+    for f in s.facts { h = blend(blend_text(h, f.id), std.num.clamp(f.value, -9, 9).to_u64()) }
+    for c in s.clocks { h = blend(h, c.to_u64()) }
+    for q in s.quests { h = blend_flag(h, q.done) }
+    for on in s.played { h = blend_flag(h, on) }
+    h = blend(h, s.memories.len())
+    for board in s.boards {
+        h = blend(h, board.explored.count { known => known })
+        for t in board.things { h = blend(h, (if t.open { 1u64 } else { 0 }) + (if t.lit { 2 } else { 0 }) + (if t.gone { 4 } else { 0 }) + (if t.lock > 0 { 8 } else { 0 }) + (if t.hidden > 0 { 16 } else { 0 })) }
+    }
+    for u in s.units {
+        h = blend(h, u.hp.to_u64() * 1024 + u.wounds.to_u64() * 64 + u.slots.to_u64())
+        h = blend_flag(blend_flag(h, u.present), u.stance == .Yielded)
+    }
+    if s.talk is .Some(t) { h = blend(h, t.scene * 1000 + t.node + 1) }
+    h
 }
 
 /// Rozgrywa jedną grę do końca i dopisuje jej wynik. To samo ziarno daje tę samą grę.
-pub fn Report.play(mut r: Report, _w: World, _setup: Setup) { r.games += 1 }
+pub fn Report.play(mut r: Report, w: World, setup: Setup) {
+    if r.games == 0 { r.list(w) }
+    r.games += 1
+    let run = try { Run.new(w, setup)? } catch { Refusal { .. } => { r.stuck.push(setup); return } }
+    let watch = Watch { place: run.play.state.place, up: [u.present for u in run.play.state.units] }
+    tally(mut r, w, mut watch, run.play)
+    while !run.over() && !run.stuck() {
+        let talk = run.play.state.talk.clone()
+        if talk is .Some(t) { r.hear(w, run.play.state, t) }
+        let command = run.step(w)
+        tally(mut r, w, mut watch, run.play)
+        if talk is .Some(t) && command is .Act(action) && action is .Choose { choice, .. } { r.answer(w, t, choice, run.play.log) }
+    }
+    for i in 0..r.scenes.len() { if run.play.state.played[i] { r.scenes[i].seen += 1 } }
+    r.commands += run.commands
+    r.refused += run.refused
+    if run.over() { r.finish(w, run.play.state.ending) } else { r.stuck.push(setup) }
+    if run.looped { r.looped.push(setup) }
+}
 
-/// Raport słowami dla autora scenariusza.
-pub fn Report.text(r: Report) -> str { "Rozegrane gry: ${r.games}, utknęło: ${r.stuck.len()}." }
+/// Przebieg jednej gry do przeczytania: komendy drużyny i dziennik mistrza gry, wiersz po wierszu.
+pub fn replay(w: World, setup: Setup) -> Vec<str> {
+    let run = try { Run.new(w, setup)? } catch { Refusal { why } => return [why.clone()] }
+    let out = summarize(run.play.log)
+    while !run.over() && !run.stuck() {
+        let refused = run.refused
+        let command = run.step(w)
+        if command is .Act(action) { out.push("> ${std.json.encode(action)}${if run.refused > refused { " (odmowa)" } else { "" }}") }
+        for line in summarize(run.play.log) { out.push("  $line") }
+    }
+    if !run.over() { out.push("Gra utknęła po ${run.commands} komendach.") }
+    out
+}
+
+/// Spis tego, co scenariusz ma do pokazania.
+priv fn Report.list(mut r: Report, w: World) {
+    for e in w.scenario.endings { r.endings.push(Glimpse { name: ending_title(w, e.id) }) }
+    for scene in w.scenario.scenes {
+        r.scenes.push(Glimpse { name: "`${scene.id}`" })
+        for node in scene.nodes {
+            r.nodes.push(Glimpse { name: "`${scene.id}`/`${node.id}`" })
+            for c in node.choices { r.choices.push(Glimpse { name: "`${scene.id}`/`${node.id}`: „${c.text}”" }) }
+        }
+    }
+}
+
+priv fn Report.finish(mut r: Report, w: World, ending: str) {
+    if ending == DEFEAT { r.defeats += 1 }
+    let title = ending_title(w, ending)
+    let known = w.scenario.endings.find_index { e => e.id == ending }
+    if known is .None { known = r.endings.find_index { e => e.name == title } }
+    match known {
+        .Some(i) => r.endings[i].seen += 1
+        .None => r.endings.push(Glimpse { name: move title, seen: 1 })
+    }
+}
+
+/// Numer węzła i jego pierwszej odpowiedzi w spisach raportu.
+priv fn entry_of(w: World, scene: u64, node: u64) -> (u64, u64) {
+    let n: u64 = 0
+    let c: u64 = 0
+    for i in 0..scene + 1 {
+        let nodes = w.scenario.scenes[i].nodes
+        for k in 0..(if i == scene { node } else { nodes.len() }) {
+            n += 1
+            c += nodes[k].choices.len()
+        }
+    }
+    (n, c)
+}
+
+/// Odpowiedzi, które drużyna mogła teraz wybrać.
+priv fn Report.hear(mut r: Report, w: World, s: State, talk: Talk) {
+    let at = entry_of(w, talk.scene, talk.node)
+    let asked = w.scenario.scenes[talk.scene].nodes[talk.node].choices.len()
+    for c in answers(w, s) { if c.index.to_u64() < asked && c.locked.is_empty() && c.text != "Dalej" { r.choices[at.1 + c.index.to_u64()].seen += 1 } }
+}
+
+/// Do którego węzła zaprowadziła odpowiedź. Pytanie o stan nie wystarczy: węzeł mógł skończyć opowieść.
+priv fn Report.answer(mut r: Report, w: World, talk: Talk, choice: i32, log: Vec<Record>) {
+    let node = w.scenario.scenes[talk.scene].nodes[talk.node]
+    let next = node.next.clone()
+    let grade: Option<Grade> = .None
+    for x in log { if x.event is .Checked { roll, .. } { grade = .Some(roll.grade); break } }
+    if choice.to_u64() < node.choices.len() {
+        let c = node.choices[choice.to_u64()]
+        if c.check is .None || grade is .Some(.Success) | .Some(.Triumph) { next = c.then.next.clone() }
+        if c.check is .Some(_) && grade is .Some(.Cost) { next = (c.cost.clone() ?? Outcome {}).next.clone() }
+        if c.check is .Some(_) && grade is .Some(.Failure) { next = (c.failed.clone() ?? Outcome {}).next.clone() }
+    }
+    if next.is_empty() { return }
+    if w.scenario.scenes[talk.scene].nodes.find_index({ n => n.id == next }) is .Some(k) { r.nodes[entry_of(w, talk.scene, k).0].seen += 1 }
+}
+
+/// Co widać z dziennika jednej gry: gdzie jest drużyna, kto stoi i czy trwa starcie.
+priv struct Watch {
+    place: u64
+    /// Bohaterowie, którzy stoją na mapie przytomni.
+    up: Vec<bool>
+    /// Leżący na mapie.
+    down: i32 = 0
+    /// Trwające starcie: miejsce na liście `Report.fights` i runda.
+    fight: Option<u64> = .None
+    round: i32 = 0
+}
+
+@derive(Copy, Eq)
+priv enum Result { Won, Fled, Lost, Evaded }
+
+priv fn Report.close(mut r: Report, mut watch: Watch, result: Result, health: i32) {
+    let .Some(i) = watch.fight else { return }
+    watch.fight = .None
+    r.fights[i].rounds += watch.round
+    match result {
+        .Won => { r.fights[i].won += 1; r.fights[i].health += health }
+        .Fled => r.fights[i].fled += 1
+        .Lost => r.fights[i].lost += 1
+        .Evaded => r.fights[i].evaded += 1
+    }
+}
+
+/// Czyta zdarzenia jednej komendy.
+priv fn tally(mut r: Report, w: World, mut watch: Watch, p: Play) {
+    let heroes = w.scenario.heroes
+    for x in p.log {
+        match x.event {
+            .BattleStarted => {
+                let name = w.scenario.places[watch.place].name
+                let i = r.fights.find_index({ f => f.place == name }) ?? r.fights.len()
+                if i == r.fights.len() { r.fights.push(Fights { place: name.clone() }) }
+                r.fights[i].fought += 1
+                watch.fight = .Some(i)
+                watch.round = 0
+            }
+            .RoundStarted(round) => watch.round = round
+            .BattleWon => r.close(mut watch, .Won, health(w, p.state))
+            .TrailLost => r.close(mut watch, .Evaded, 0)
+            .Downed(unit) => if heroes.find_index({ h => h.id == unit }) is .Some(i) { watch.up[i] = false; watch.down += 1 }
+            .Raised { unit, by } => {
+                // Bez pomocy w trakcie starcia wstaje tylko pokonana drużyna, która budzi się w kaplicy.
+                if by.is_empty() { r.close(mut watch, .Lost, 0) }
+                if heroes.find_index({ h => h.id == unit }) is .Some(i) { watch.up[i] = true; watch.down -= 1 }
+            }
+            .Vanished(unit) => if heroes.find_index({ h => h.id == unit }) is .Some(i) { if watch.up[i] { watch.up[i] = false } else { watch.down -= 1 } }
+            .Travelled(place) => {
+                watch.place = w.scenario.places.find_index({ there => there.id == place }) ?? watch.place
+                r.close(mut watch, if watch.down > 0 && !watch.up.contains(true) { .Lost } else { .Fled }, 0)
+                for i in 0..heroes.len() { watch.up[i] = p.state.units[i].along() }
+                watch.down = 0
+            }
+            // Cel spełniony ostatnim ciosem kończy opowieść, zanim padnie „Koniec walki”.
+            .Finished(ending) => {
+                let result: Result = if ending == DEFEAT || !watch.up.contains(true) { .Lost } else if p.state.units.any({ u => u.fighting() }) { .Fled } else { .Won }
+                r.close(mut watch, result, health(w, p.state))
+            }
+            .Joined(hero) => if heroes.find_index({ h => h.id == hero }) is .Some(i) { watch.up[i] = true }
+            .Left(hero) => if heroes.find_index({ h => h.id == hero }) is .Some(i) { watch.up[i] = false }
+            .Spotted { unit, .. } => if heroes.find_index({ h => h.id == unit }) is .Some(i) { watch.up[i] = true }
+            .Rested(long) => if long { r.nights += 1 } else { r.pauses += 1 }
+            .Checked { roll, .. } => match roll.grade {
+                .Success | .Triumph => r.tries.won += 1
+                .Cost => r.tries.cost += 1
+                .Failure => r.tries.failed += 1
+            }
+            .TalkStarted(scene) => if w.scenario.scenes.find_index({ s => s.id == scene }) is .Some(i) { r.nodes[entry_of(w, i, 0).0].seen += 1 }
+            _ => {}
+        }
+    }
+}
+
+/// Ile procent PW ma drużyna.
+priv fn health(w: World, s: State) -> i32 {
+    let left: i32 = 0
+    let full: i32 = 0
+    for i in 0..w.scenario.heroes.len() {
+        if !s.units[i].along() { continue }
+        left += s.units[i].hp
+        full += s.units[i].kind.stats().hp
+    }
+    if full == 0 { 0 } else { left * 100 / full }
+}
+
+// --- Raport ---------------------------------------------------------------------
+
+/// Tyle ziaren i tyle pominiętych fragmentów wymienia raport.
+const MAX_NAMED: u64 = 12
+/// Od tylu starć procent wygranych coś mówi.
+const ENOUGH: i32 = 10
+/// Bot ma wygrywać tyle procent starć (`docs/projekt.md`, „Cele kalibracji”).
+const FAIR_LOW: i32 = 55
+const FAIR_HIGH: i32 = 85
+
+/// Raport słowami dla autora scenariusza: najpierw wniosek, potem liczby.
+pub fn Report.text(r: Report) -> str {
+    if r.games == 0 { return "Nie rozegrano żadnej gry." }
+    let games = r.games.to_i32()
+    let out: Vec<str> = [verdict(r)]
+    if !r.stuck.is_empty() { out.push("Utknęły gry o ziarnach: ${seeds(r.stuck)}. W żadnej przez $MAX_STILL komend nie zdarzyło się nic nowego albo minęło ich $MAX_COMMANDS.") }
+    if !r.looped.is_empty() { out.push("Sceny uruchamiają się nawzajem bez końca w grach o ziarnach: ${seeds(r.looped)}. Gra je ucisza, więc część skutków przepada.") }
+    let ends = ["${e.name} ${share(e.seen, games)}" for e in r.endings if e.seen > 0]
+    if !ends.is_empty() { out.push("Zakończenia: ${std.text.join(ends, ", ")}.") }
+    if !r.fights.is_empty() { out.push("Starcia:") }
+    for f in r.fights { out.push(fight_row(f)) }
+    out.push("Na grę: noclegi ${tenths(r.nights, games)}, postoje ${tenths(r.pauses, games)}, komendy ${r.commands / r.games.to_u64()}.")
+    let all = r.tries.won + r.tries.cost + r.tries.failed
+    if all > 0 { out.push("Próby: $all, udane ${share(r.tries.won, all)}, z kosztem ${share(r.tries.cost, all)}, nieudane ${share(r.tries.failed, all)}.") }
+    unseen(mut out, "Zakończenia, których nikt nie zobaczył", r.endings)
+    unseen(mut out, "Sceny, których nikt nie zobaczył", r.scenes)
+    unseen(mut out, "Węzły, do których nikt nie doszedł", r.nodes)
+    unseen(mut out, "Odpowiedzi, których nikt nie mógł wybrać", r.choices)
+    std.text.join(out, "\n")
+}
+
+priv fn verdict(r: Report) -> str {
+    let games = r.games.to_i32()
+    if !r.stuck.is_empty() { return "Do poprawy: utknęło ${share(r.stuck.len().to_i32(), games)} gier (rozegrane: $games)." }
+    if !r.looped.is_empty() { return "Do poprawy: sceny zapętlają się w ${share(r.looped.len().to_i32(), games)} gier (rozegrane: $games)." }
+    if r.defeats == games { return "Do poprawy: każda gra skończyła się klęską (rozegrane: $games). Scenariusz jest za trudny albo celu nie da się osiągnąć." }
+    let missed = r.endings.any({ e => e.seen == 0 }) || r.scenes.any({ s => s.seen == 0 })
+    "Da się przejść: każda gra doszła do końca (rozegrane: $games)${if missed { ", ale nie wszystko ktoś zobaczył" } else { "" }}."
+}
+
+priv fn fight_row(f: Fights) -> str {
+    let row = "- ${f.place}: ${f.fought}, wygrane ${share(f.won, f.fought)}"
+    if f.fled > 0 { row.push(", odwroty ${share(f.fled, f.fought)}") }
+    if f.lost > 0 { row.push(", klęski ${share(f.lost, f.fought)}") }
+    if f.evaded > 0 { row.push(", zgubiony trop ${share(f.evaded, f.fought)}") }
+    row.push("; średnio rund ${tenths(f.rounds, f.fought)}")
+    if f.won > 0 { row.push(", po wygranej zostaje ${f.health / f.won}% PW") }
+    let rate = 100 * f.won / f.fought
+    if f.fought >= ENOUGH && rate < FAIR_LOW { row.push(". Trudne") } else if f.fought >= ENOUGH && rate > FAIR_HIGH { row.push(". Łatwe") }
+    if f.fought >= ENOUGH && (rate < FAIR_LOW || rate > FAIR_HIGH) { row.push(": cel to $FAIR_LOW-$FAIR_HIGH% wygranych") }
+    "$row."
+}
+
+/// Procent zaokrąglony tak, żeby coś, co się zdarzyło, nie wyglądało na zero, a wyjątek na regułę.
+priv fn share(n: i32, all: i32) -> str {
+    let rate = (200 * n + all) / (2 * all)
+    if n > 0 && rate == 0 { rate = 1 }
+    if n < all && rate == 100 { rate = 99 }
+    "$rate%"
+}
+
+/// Średnia z jedną cyfrą po przecinku.
+priv fn tenths(sum: i32, n: i32) -> str {
+    let x = (20 * sum.to_i64() + n.to_i64()) / (2 * n.to_i64())
+    "${x / 10},${x % 10}"
+}
+
+/// Ziarna do odtworzenia, z poziomem wyzwania, jeśli jest inny niż zwykły.
+priv fn seeds(all: Vec<Setup>) -> str {
+    let named: Vec<str> = []
+    for i in 0..std.num.min(all.len(), MAX_NAMED) {
+        named.push("${all[i].seed}${match all[i].challenge { .Story => " (story)", .Journey => "", .Trial => " (trial)" }}")
+    }
+    "${std.text.join(named, ", ")}${more(all.len())}"
+}
+
+priv fn more(n: u64) -> str { if n > MAX_NAMED { " i ${n - MAX_NAMED} dalszych" } else { "" } }
+
+priv fn unseen(mut out: Vec<str>, title: str, all: Vec<Glimpse>) {
+    let missed = [x.name.clone() for x in all if x.seen == 0]
+    if missed.is_empty() { return }
+    out.push("$title: ${std.text.join([missed[i].clone() for i in 0..std.num.min(missed.len(), MAX_NAMED)], ", ")}${more(missed.len())}.")
+}

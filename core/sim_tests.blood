@@ -1,0 +1,184 @@
+/// Symulacja: czy liczby raportu są prawdziwe, a zepsute scenariusze rozpoznane.
+namespace krypta.core
+
+priv fn trial_of(sc: Scenario, games: u32) -> Report {
+    let w = World.new(sc.clone())
+    let r = Report {}
+    for seed in 0..games { r.play(w, Setup { seed }) }
+    r
+}
+
+priv fn first_row(r: Report) -> str { r.text().lines()[0].clone() }
+
+priv fn told_tale() -> Scenario { told(0).world.scenario.clone() }
+
+test "to samo ziarno daje ten sam raport i ten sam przebieg, a inne inny" {
+    let w = World.new(told_tale())
+    let one = Report {}
+    let two = Report {}
+    let other = Report {}
+    for seed in 0..8u32 {
+        one.play(w, Setup { seed })
+        two.play(w, Setup { seed })
+        other.play(w, Setup { seed: seed + 100 })
+    }
+    assert one == two && one.text() == two.text() && one != other
+    assert replay(w, Setup { seed: 3 }) == replay(w, Setup { seed: 3 }) && replay(w, Setup { seed: 3 }) != replay(w, Setup { seed: 4 })
+}
+
+test "opowieść o bramie: każda gra się kończy, a liczby się zgadzają" {
+    let r = trial_of(told_tale(), 60)
+    assert r.games == 60 && r.stuck.is_empty() && r.looped.is_empty() && r.refused == 0
+    assert r.endings.len() == 2 && r.endings[0].seen + r.endings[1].seen == 60 && r.endings.all { e => e.seen > 0 }
+    for f in r.fights {
+        assert f.fought == f.won + f.fled + f.lost + f.evaded && f.rounds >= f.fought
+        assert f.won == 0 || (f.health / f.won > 0 && f.health / f.won <= 100)
+    }
+    // Każda scena się zdarza, a jedyna niedostępna odpowiedź pyta o kronikę, której w opowieści nie ma.
+    assert r.scenes.all({ s => s.seen > 0 }) && r.nodes.all { n => n.seen > 0 }
+    assert [c.name.clone() for c in r.choices if c.seen == 0] == ["`przysiega`/`pytanie`: „Pokażcie mu kronikę.”"]
+    assert r.nights > 0 && r.tries.won > 0 && r.tries.failed > 0
+    assert first_row(r) == "Da się przejść: każda gra doszła do końca (rozegrane: 60)."
+}
+
+test "przebieg jednej gry to komendy i dziennik aż do zakończenia" {
+    let rows = replay(World.new(told_tale()), Setup { seed: 1 })
+    assert rows[0] == "Ilsa: „Słyszysz pukanie?”" && rows.contains("> {\"type\":\"choose\",\"choice\":0,\"hero\":\"\",\"spark\":false}")
+    assert rows[rows.len() - 1].starts_with("  Koniec: ")
+}
+
+// --- Zepsute scenariusze ------------------------------------------------------------
+
+test "misja nie do wygrania kończy się samą klęską i raport to mówi" {
+    let sc = hall(OPEN, at(1, 1), [hero("ilsa", .Wizard)], [foe("a", .SkeletonCaptain, 9, 2, .Alert), foe("b", .SkeletonCaptain, 9, 4, .Alert), foe("c", .SkeletonCaptain, 9, 6, .Alert)])
+    sc.goals = [Goal { id: "cel", text: "Wygrajcie.", done: [.Down("a"), .Down("b"), .Down("c")] }]
+    assert review(sc) == []
+    let r = trial_of(sc, 20)
+    assert r.defeats == 20 && r.stuck.is_empty() && r.fights[0].lost == 20
+    assert first_row(r) == "Do poprawy: każda gra skończyła się klęską (rozegrane: 20). Scenariusz jest za trudny albo celu nie da się osiągnąć."
+}
+
+test "ślepy zaułek odrzuca już kontrola, a symulacja mówi, które gry utknęły" {
+    let sc = chapter()
+    sc.places[0].props[0].kind = .Lever
+    assert !playable(sc)
+    let r = trial_of(sc, 5)
+    assert [s.seed for s in r.stuck] == [0, 1, 2, 3, 4] && r.commands < 5 * 600
+    let rows = r.text().lines()
+    assert rows[0] == "Do poprawy: utknęło 100% gier (rozegrane: 5)."
+    assert rows[1] == "Utknęły gry o ziarnach: 0, 1, 2, 3, 4. W żadnej przez 200 komend nie zdarzyło się nic nowego albo minęło ich 4000."
+    assert replay(World.new(sc), Setup { seed: 2 }).any { row => row.starts_with("Gra utknęła po ") }
+}
+
+test "bot utyka tam, gdzie kontrola nie ma zastrzeżeń: strefa mniejsza niż drużyna" {
+    // Do celu trzeba stanąć w strefie razem, a ma ona jedno pole. To tylko uwaga, bo ktoś mógłby leżeć.
+    let sc = sound()
+    sc.heroes.push(hero("ilsa", .Wizard))
+    sc.places[0].zones = [Zone { id: "kat", at: at(10, 6), size: at(1, 1) }]
+    sc.goals[0].done = [.PartyIn("kat")]
+    assert playable(sc) && review(sc).len() == 1
+    assert trial_of(sc, 3).stuck.len() == 3
+}
+
+test "licznik, który tylko rośnie, nie udaje postępu" {
+    let sc = sound()
+    sc.goals[0].done = [.Fact { id: "nigdy" }]
+    sc.places[0].props = [PropSpec { id: "dzwignia", kind: .Lever, at: at(5, 3) }]
+    sc.places[0].zones = [Zone { id: "polowa", at: at(6, 1), size: at(5, 6) }]
+    sc.scenes = [Scene { id: "kroki", on: .Zone("polowa"), again: true, effects: [.Add { fact: "kroki" }] }]
+    let r = trial_of(sc, 2)
+    assert r.stuck.len() == 2 && r.commands < 2 * 1200
+}
+
+test "zapętlone sceny trafiają do raportu z ziarnem, także te, które ucisza limit kolejki" {
+    // Pierwsza para przenosi drużynę w kółko i wyczerpuje kolejkę, druga mnoży skutki.
+    let swing = chapter()
+    swing.scenes.append_move([Scene { id: "w-dol-2", on: .Enter("sala"), again: true, effects: [.Travel { place: "krypta" }] }, Scene { id: "w-gore-2", on: .Enter("krypta"), again: true, effects: [.Travel { place: "sala" }] }])
+    let burst = chapter()
+    burst.places[0].zones.push(Zone { id: "nigdzie", at: at(1, 1), size: at(1, 1) })
+    burst.scenes.append_move(cascade())
+    burst.scenes[1].effects.push(.Play("echo-1"))
+    for sc in [swing, burst] {
+        assert !playable(sc)
+        let r = trial_of(sc, 3)
+        assert [s.seed for s in r.looped] == [0, 1, 2]
+        assert r.text().contains("Sceny uruchamiają się nawzajem bez końca w grach o ziarnach: 0, 1, 2.")
+    }
+    assert trial_of(chapter(), 3).looped.is_empty()
+}
+
+// --- Zapis starć i rozmów -------------------------------------------------------------
+
+/// Raport z samych zdarzeń: Bran i Ilsa w sali.
+priv fn logged(events: Vec<Event>, hurt: bool) -> Report {
+    let w = World.new(chapter())
+    let p = begin(w, Setup { seed: 1 }) catch { Refusal { .. } => { assert false; Play { state: fresh(chapter(), Setup { seed: 1 }).0.state.clone() } } }
+    p.log.clear()
+    for e in events { p.emit(e.clone(), true, "") }
+    if hurt { p.state.units[0].hp = 4 }
+    let r = Report {}
+    let watch = Watch { place: 0, up: [true, true] }
+    tally(mut r, w, mut watch, p)
+    r
+}
+
+priv fn outcome_of(r: Report) -> str {
+    let f = r.fights[0]
+    "${f.place} ${f.fought}: ${f.won} ${f.fled} ${f.lost} ${f.evaded}, rundy ${f.rounds}, PW ${f.health}"
+}
+
+test "starcie liczy się jako wygrana, odwrót, klęska albo zgubiony trop" {
+    let open: Vec<Event> = [.BattleStarted, .RoundStarted(1), .RoundStarted(2)]
+    let ways: Vec<(Vec<Event>, str)> = [
+        ([.BattleWon], "sala 1: 1 0 0 0, rundy 2, PW 50")
+        ([.TrailLost], "sala 1: 0 0 0 1, rundy 2, PW 0")
+        ([.Vanished("bran"), .Vanished("ilsa"), .Travelled("krypta")], "sala 1: 0 1 0 0, rundy 2, PW 0")
+        ([.Downed("bran"), .Raised { unit: "bran", by: "ilsa" }, .Travelled("krypta")], "sala 1: 0 1 0 0, rundy 2, PW 0")
+        ([.Downed("bran"), .Downed("ilsa"), .Raised { unit: "bran", by: "" }, .Travelled("krypta")], "sala 1: 0 0 1 0, rundy 2, PW 0")
+        ([.Vanished("bran"), .Downed("ilsa"), .Travelled("krypta")], "sala 1: 0 0 1 0, rundy 2, PW 0")
+        ([.Downed("bran"), .Downed("ilsa"), .Finished(DEFEAT)], "sala 1: 0 0 1 0, rundy 2, PW 0")
+        ([.Finished("dobry")], "sala 1: 1 0 0 0, rundy 2, PW 50")
+    ]
+    for way in ways {
+        let events = open.clone()
+        for e in way.0 { events.push(e.clone()) }
+        assert outcome_of(logged(events, true)).replace("Sala", "sala") == way.1
+    }
+}
+
+test "węzeł, który kończy opowieść, liczy się jako odwiedzony" {
+    let sc = sound()
+    sc.goals = []
+    sc.endings = [Ending { id: "koniec", title: "Koniec", lines: [] }]
+    sc.scenes = [Scene { id: "s", on: .Start, nodes: [
+        Node { id: "a", say: [], choices: [Choice { text: "Dalej.", then: Outcome { next: "b" } }, Choice { text: "Zamknięta.", needs: [.Fact { id: "x" }], locked: "Nie.", then: Outcome {} }] }
+        Node { id: "b", say: [], effects: [.Finish("koniec")] }
+    ] }]
+    let r = trial_of(sc, 2)
+    assert [n.seen for n in r.nodes] == [2, 2] && [c.seen for c in r.choices] == [2, 0] && r.endings[0].seen == 2
+}
+
+test "raport zaczyna od wniosku, a potem podaje liczby" {
+    let r = Report {
+        games: 200, stuck: [Setup { seed: 7 }, Setup { seed: 9, challenge: .Trial }], nights: 130, pauses: 10, commands: 20_000
+        endings: [Glimpse { name: "Imiona", seen: 197 }, Glimpse { name: "Nowa warta" }, Glimpse { name: "Klęska", seen: 1 }], defeats: 1
+        fights: [
+            Fights { place: "Sala", fought: 100, won: 70, fled: 10, lost: 15, evaded: 5, rounds: 455, health: 3500 }
+            Fights { place: "Mur", fought: 40, won: 10, lost: 30, rounds: 120, health: 300 }
+        ]
+        tries: Tries { won: 5, cost: 3, failed: 2 }, scenes: [Glimpse { name: "`a`", seen: 3 }, Glimpse { name: "`b`" }]
+    }
+    assert r.text().lines() == [
+        "Do poprawy: utknęło 1% gier (rozegrane: 200)."
+        "Utknęły gry o ziarnach: 7, 9 (trial). W żadnej przez 200 komend nie zdarzyło się nic nowego albo minęło ich 4000."
+        "Zakończenia: Imiona 99%, Klęska 1%."
+        "Starcia:"
+        "- Sala: 100, wygrane 70%, odwroty 10%, klęski 15%, zgubiony trop 5%; średnio rund 4,6, po wygranej zostaje 50% PW."
+        "- Mur: 40, wygrane 25%, klęski 75%; średnio rund 3,0, po wygranej zostaje 30% PW. Trudne: cel to 55-85% wygranych."
+        "Na grę: noclegi 0,7, postoje 0,1, komendy 100."
+        "Próby: 10, udane 50%, z kosztem 30%, nieudane 20%."
+        "Zakończenia, których nikt nie zobaczył: Nowa warta."
+        "Sceny, których nikt nie zobaczył: `b`."
+    ]
+    assert Report {}.text() == "Nie rozegrano żadnej gry."
+}

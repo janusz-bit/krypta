@@ -19,6 +19,8 @@ pub struct Play {
     pub muted: bool = false
     /// Ile skutków scen wykonała już ta czynność.
     pub spent: u64 = 0
+    /// Sceny zamilkły w tej czynności choć raz, także po limicie kroków kolejki, po którym mówią znowu.
+    pub looped: bool = false
 }
 
 pub struct Game { pub world: World, pub state: State }
@@ -119,6 +121,7 @@ pub fn perform(w: World, mut p: Play, command: Command) fails { Refusal } {
     // Symulacja gra wiele komend na jednym `Play`, a każda ma własny limit skutków.
     p.spent = 0
     p.muted = false
+    p.looped = false
     match command {
         .Act(action) => act(w, mut p, action)?
         .Direct(effects) => {
@@ -502,6 +505,7 @@ priv fn settle(w: World, mut p: Play) {
     // Bez scen kolejka zawsze dochodzi do czyjejś czynności, więc walka nie zostanie między turami. Z czekających
     // momentów zostają te spoza miejsca, każdy raz: zapętlony nie może rosnąć z czynności na czynność.
     p.muted = true
+    p.looped = true
     let kept: Vec<Due> = []
     for d in p.state.due { if !d.moment.local() && !kept.any({ k => k.moment == d.moment }) { kept.push(d.clone()) } }
     p.state.due = move kept

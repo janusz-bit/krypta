@@ -65,7 +65,8 @@ priv fn ground(w: World, s: State, unit: u64, aware: Vec<bool>) -> Ground {
     let stop = Vec.filled(n, true)
     for i in 0..n {
         let tile = g.tile(g.pos(i))
-        jam[i] = tile == .Wall
+        // Rogu, którego bohater nie zna, też się nie ścina: inaczej lista pól zdradzałaby mur we mgle.
+        jam[i] = tile == .Wall || (me.side == .Party && !board.explored[i])
         // Bohater nie zaplanuje drogi przez pola, których nie zna, i nikt nie wejdzie w ogień z własnej woli.
         if tile != .Wall && board.fire[i] == 0 && (me.side != .Party || board.explored[i]) { toll[i] = tile.cost() }
     }

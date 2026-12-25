@@ -1,0 +1,211 @@
+/// Bot drużyny: co wie, jak walczy, zwiedza i odpoczywa.
+namespace krypta.core
+
+/// Gra bota krok po kroku: świat, stan i pamięć.
+priv struct Table { world: World, play: Play, mind: Mind }
+
+priv fn Table.of(sc: Scenario, seed: u32) -> Table {
+    let world = World.new(sc.clone())
+    let play = begin(world, Setup { seed }) catch { Refusal { why } => { assert why == ""; Play { state: fresh(sc, Setup { seed }).0.state.clone() } } }
+    Table { mind: Mind.new(world, seed), world: move world, play: move play }
+}
+
+priv fn Table.next(mut t: Table) -> Action {
+    let .Act(action) = party_command(t.world, t.play.state, mut t.mind) else { assert false; return .Rest(false) }
+    action
+}
+
+/// Wykonuje czynność i mówi, dlaczego gra ją odrzuciła.
+priv fn Table.make(mut t: Table, action: Action) -> str {
+    t.play.log.clear()
+    try { perform(t.world, mut t.play, .Act(action.clone()))?; "" } catch { Refusal { why } => why }
+}
+
+/// Zaczyna od podanego stanu gry, np. z `duel`, z czystą pamięcią.
+priv fn table_at(g: Game) -> Table {
+    let world = World.new(g.world.scenario.clone())
+    Table { mind: Mind.new(world, 1), world: move world, play: Play { state: g.state.clone() } }
+}
+
+/// Ten sam stan po zmianie wszystkiego, czego drużyna nie widziała.
+priv fn disguised(w: World, from: State) -> State {
+    let s = from.clone()
+    let g = w.grids[s.place]
+    for u in mut s.units {
+        if u.side == .Party || u.seen || !u.up() { continue }
+        u.hp = 1
+        u.at = Pos { x: g.w - 1 - u.at.x, y: u.at.y }
+    }
+    let explored = s.boards[s.place].explored.clone()
+    for t in mut s.boards[s.place].things {
+        if t.hidden == 0 && explored[g.index(t.at)] { continue }
+        t.lock = 7
+        t.lit = !t.lit
+        if t.hidden > 0 { t.hidden = 29 }
+    }
+    s
+}
+
+/// Ten sam świat z inną mapą tam, gdzie drużyna jeszcze nie była.
+priv fn rebuilt(w: World, s: State) -> World {
+    let sc = w.scenario.clone()
+    let g = w.grids[s.place]
+    for y in 0..g.h {
+        let row = ""
+        for x in 0..g.w {
+            let at = Pos { x, y }
+            let sign = if s.boards[s.place].explored[g.index(at)] { sc.places[s.place].map[y.to_u64()][x.to_u64()..x.to_u64() + 1].clone() } else if (x + y) % 3 == 0 { "#" } else { "." }
+            row.push(sign)
+        }
+        sc.places[s.place].map[y.to_u64()] = move row
+    }
+    World.new(move sc)
+}
+
+test "bot nie zmienia zdania, gdy zmienia się coś, czego drużyna nie widziała" {
+    let changed: i32 = 0
+    let unmapped: i32 = 0
+    for seed in 0..12u32 {
+        let t = Table.of(if seed % 2 == 0 { wild_tale(seed + 90) } else { crypt(Rng.new(seed), true) }, seed)
+        for _ in 0..40 {
+            if !t.play.state.ending.is_empty() { break }
+            let other = disguised(t.world, t.play.state)
+            if other != t.play.state { changed += 1 }
+            let world = rebuilt(t.world, t.play.state)
+            let mind = t.mind.clone()
+            let twin = t.mind.clone()
+            let action = t.next()
+            assert party_command(t.world, other, mut mind) == .Act(action.clone())
+            // Linia strzału przez mgłę jest prawdziwa, tak samo jak w podpowiedziach `Legal`, więc mapę sprawdza się bez wrogów.
+            if !t.play.state.units.any({ u => u.seen && u.side == .Foes }) {
+                assert party_command(world, t.play.state, mut twin) == .Act(action.clone())
+                unmapped += 1
+            }
+            let _ = t.make(action)
+        }
+    }
+    assert changed > 100 && unmapped > 50
+}
+
+test "gra odrzuca botowi najwyżej naukę talentu" {
+    for seed in 0..30u32 {
+        let t = Table.of(wild_tale(seed + 300), seed)
+        for _ in 0..60 {
+            if !t.play.state.ending.is_empty() { break }
+            let action = t.next()
+            let why = t.make(action)
+            // Dopóki nie ma talentów, `learn` zawsze odmawia.
+            assert why == "" || "$action $why" == "$action Nie da się jeszcze wybierać talentów."
+        }
+    }
+}
+
+test "czynności, która nic nie dała, bot nie powtarza" {
+    // Dźwignia niczego nie robi, a cel jest nie do spełnienia.
+    let sc = sound()
+    sc.goals = [Goal { id: "cel", text: "Czekajcie.", done: [.Fact { id: "nigdy" }] }]
+    sc.places[0].props = [PropSpec { id: "dzwignia", kind: .Lever, at: at(5, 3) }]
+    let t = Table.of(sc, 1)
+    let pulled: i32 = 0
+    for _ in 0..150 {
+        let action = t.next()
+        assert t.make(action) == ""
+        if action is .Use { .. } { pulled += 1 }
+    }
+    assert pulled == 1
+}
+
+// --- Walka ------------------------------------------------------------------------
+
+test "bot podnosi leżącego, zanim zaatakuje" {
+    let g = duel(hall(OPEN, at(4, 3), [hero("bran", .Fighter), hero("ilsa", .Wizard)], [foe("kosc", .Skeleton, 9, 3, .Alert)]), "bran")
+    g.state.units[1].hp = 0
+    let t = table_at(g)
+    assert t.next() == .Help { unit: "bran", target: "ilsa" }
+}
+
+test "bot bije rannego, a czar rzuca tam, gdzie nie ma swoich" {
+    let g = duel(hall(OPEN, at(5, 3), [hero("bran", .Fighter)], [foe("zdrowy", .Skeleton, 4, 2, .Alert), foe("ranny", .Skeleton, 6, 4, .Alert)]), "bran")
+    g.state.units[2].hp = 2
+    let t = table_at(g)
+    let .Attack { target, .. } = t.next() else { assert false; return }
+    assert target == "ranny"
+    let mage = duel(hall(OPEN, at(1, 1), [hero("ilsa", .Wizard), hero("bran", .Fighter)], [foe("a", .Skeleton, 8, 5, .Alert), foe("b", .Skeleton, 9, 5, .Alert)]), "ilsa")
+    let far = table_at(mage)
+    let .Cast { at: spot, .. } = far.next() else { assert false; return }
+    assert spot.dist(at(8, 5)) <= 2 && spot.dist(at(9, 5)) <= 2
+    // Gdy Bran stoi wśród wrogów, środek przesuwa się tak, żeby go ominąć.
+    mage.state.units[1].at = at(8, 4)
+    let crowd = table_at(mage)
+    let .Cast { at: careful, .. } = crowd.next() else { assert false; return }
+    assert mage.blast(spot).contains(at(8, 4)) && !mage.blast(careful).contains(at(8, 4)) && mage.blast(careful).contains(at(9, 5))
+}
+
+test "bot schodzi z zapowiedzianych pól i z ognia" {
+    let g = omen()
+    let t = table_at(g)
+    // Najpierw cios, a gdy nie ma już akcji, ucieczka z kręgu.
+    t.play.state.units[0].action = false
+    let .Move { to, .. } = t.next() else { assert false; return }
+    assert !omens(t.play.state).contains(to)
+    g.state.units[2].threat = .None
+    g.state.units[0].action = false
+    g.state.boards[0].fire[g.world.grids[0].index(at(4, 4))] = 2
+    let hot = table_at(g)
+    let .Move { to: away, .. } = hot.next() else { assert false; return }
+    assert away != at(4, 4)
+}
+
+test "przegrywająca drużyna wychodzi schodami, a wygrywająca zostaje" {
+    let sc = hall(OPEN, at(2, 3), [hero("bran", .Fighter)], [foe("wit", .SkeletonCaptain, 9, 3, .Alert)])
+    sc.places[0].props = [PropSpec { id: "schody", kind: .Stairs, at: at(1, 3), to: "obok" }]
+    sc.places.push(Place { id: "obok", name: "Obok", map: OPEN.lines(), entries: [Entry { id: "a", at: at(5, 5) }] })
+    let g = duel(sc, "bran")
+    let fresh_party = table_at(g)
+    assert !(fresh_party.next() is .Use { .. })
+    g.state.units[0].hp = 5
+    let beaten = table_at(g)
+    assert beaten.next() == .Use { unit: "bran", thing: "schody", verb: .Go }
+}
+
+// --- Zwiedzanie i odpoczynek ------------------------------------------------------
+
+test "ranna drużyna odpoczywa: w kaplicy nocuje, a gdzie indziej spala świecę" {
+    let sc = sound()
+    sc.goals = [Goal { id: "cel", text: "Czekajcie.", done: [.Fact { id: "nigdy" }] }]
+    for safe in [true, false] {
+        sc.places[0].safe = safe
+        let t = Table.of(sc, 2)
+        t.play.state.units[0].hp = 13
+        assert t.next() == .Rest(safe)
+        t.play.state.units[0].hp = 14
+        assert !(t.next() is .Rest(_))
+    }
+}
+
+test "w kaplicy każdy bohater wybiera talent wolnego progu" {
+    let sc = sound()
+    sc.places[0].safe = true
+    sc.goals = []
+    let t = Table.of(sc, 2)
+    t.play.state.level = 1
+    let .Learn { hero, talent } = t.next() else { assert false; return }
+    assert hero == "bran" && talent is .Guard | .Charge
+    t.play.state.units[0].talents = [talent]
+    assert !(t.next() is .Learn { .. })
+}
+
+test "bot w ciemności otwiera zamek, znajduje ukryte schody i rozmawia z każdym" {
+    let sc = chapter()
+    sc.places[0].dark = true
+    sc.places[0].map = SPLIT.lines()
+    sc.places[0].props[0].hidden = 12
+    sc.places[0].props.push(PropSpec { id: "krata", kind: .Door, at: at(6, 3), lock: 12 })
+    sc.places[0].units[0].at = at(9, 3)
+    assert review(sc) == []
+    let r = Report {}
+    let w = World.new(move sc)
+    for seed in 0..20u32 { r.play(w, Setup { seed }) }
+    assert r.stuck.is_empty() && r.refused == 0
+    assert r.scenes[0].seen == 20 && r.fights.any({ f => f.place == "Krypta" && f.won > 0 })
+}
