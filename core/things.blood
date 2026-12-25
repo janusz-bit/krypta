@@ -199,11 +199,14 @@ pub fn use_thing(w: World, mut p: Play, unit: u64, thing: u64, verb: Verb, spark
     if !why.is_empty() { fail Refusal { why } }
     // Ognia przy dalekich schodach podpowiedź mogła nie znać.
     if burning(w, p.state, t) && !quenches(me, verb) { fail Refusal { why: AFLAME } }
+    // Z daleka sięga tylko Zimny płomień i tylko on gasi to, co płonie.
+    let cold = me.at.dist(t.at) > 1 || burning(w, p.state, t)
     if p.state.battle is .Some(_) && costly(t, verb) {
         can_act(p.state, unit)?
         p.state.units[unit].action = false
     }
     if verb == .Go { return climb(w, mut p, unit, t) }
+    if cold { p.felt(.Snuffer) }
     // Scena `use` rusza po skutkach, a po nieudanej próbie wcale.
     if work(w, mut p, unit, thing, t, verb, spark) && !p.left(place) { trigger(w, mut p, .Use(t.id.clone())) }
 }

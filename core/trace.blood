@@ -1,0 +1,61 @@
+/// Zapis tego, co silnik naprawdę wykonał, i lista tego, czego żadna z nagranych gier nie dotknęła.
+///
+/// W zwykłej grze, w symulacji i w kliencie zapis jest wyłączony (`Play.traced`); włącza go wykonanie przejścia.
+/// Nic nie dopisuje do stanu, więc skrót gry jest z nim taki sam. Nazwa w zapisie to typ i wariant: `Effect.travel`,
+/// `Talent.guard`, `Event.step`.
+namespace krypta.core
+
+/// Nazwy wariantów tak, jak stoją w JSON-ie: tej wartości i wszystkie po kolei.
+@deriver(derive_tagged)
+pub trait Tagged {
+    fn tag(x: Self) -> str;
+    fn tags() -> Vec<str>;
+}
+
+@budget(max_steps: 4000000)
+pub fn derive_tagged(s: std.meta.Schema) -> std.meta.DerivePlan {
+    let std.meta.DefShape.Enum { variants, .. } = std.meta.def_info(s, s.target).shape else { return std.meta.DerivePlan.Refuse { field: "", reason: "Tagged działa na wyliczeniach" } }
+    let b = std.meta.builder(s)
+    let arms: Vec<std.meta.MatchArm> = []
+    let items: Vec<std.meta.ListItem> = []
+    for v in variants {
+        let name = tag_of(v.name)
+        let pattern = std.meta.variant_bind_pat(mut b, s.target, v.name, "", [])
+        let text = std.meta.str_lit(mut b, name)
+        arms.push(std.meta.arm(mut b, pattern, text))
+        items.push(std.meta.ListItem.Value { expr: std.meta.str_lit(mut b, name) })
+    }
+    let given = std.meta.param(mut b, 0)
+    let one = std.meta.match_expr(mut b, given, arms)
+    let all = std.meta.push_expr(mut b, std.meta.ExprNode.List { items, clause: .None })
+    std.meta.emit(b, [
+        std.meta.ImplFn { name: "tag", overflow: .Default, body: one }
+        std.meta.ImplFn { name: "tags", overflow: .Default, body: all }
+    ])
+}
+
+// --- Zapis w silniku ----------------------------------------------------------------
+
+/// Dopisuje nazwę, jeśli zapis jest włączony, a nazwy jeszcze nie ma.
+pub fn Play.mark(mut p: Play, kind: str, name: str) {
+    if !p.traced { return }
+    let full = "$kind.$name"
+    if !p.marks.contains(full) { p.marks.push(move full) }
+}
+
+/// Reguła talentu właśnie coś zmieniła. Samo sprawdzenie, czy zadziała, się nie liczy.
+pub fn Play.felt(mut p: Play, t: Talent) { if p.traced { p.mark("Talent", t.tag()) } }
+
+/// Komenda przeszła bez odmowy.
+pub fn Play.obeyed(mut p: Play, command: Command) {
+    p.mark("Command", command.tag())
+    let .Act(action) = command else { return }
+    p.mark("Action", action.tag())
+    if action is .Use { verb, .. } { p.mark("Verb", verb.tag()) }
+}
+
+/// Czy od wpisu `since` ktoś zrobił krok.
+pub fn Play.stepped_since(p: Play, since: u64) -> bool {
+    for i in since..p.log.len() { if p.log[i].event is .Step { .. } { return true } }
+    false
+}

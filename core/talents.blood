@@ -3,7 +3,7 @@
 namespace krypta.core
 
 /// Talent; co robi, mówi temat `catalog`.
-@derive(std.Json, Copy, Eq, Show, bind.Pack, Described)
+@derive(std.Json, Copy, Eq, Show, bind.Pack, Described, Tagged)
 @std.Json(rename_all: "snake_case")
 pub enum Talent {
     /// Zasłona.
@@ -165,6 +165,7 @@ priv fn order(w: World, mut p: Play, unit: u64, id: str, spark: bool) fails { Re
     let friend = p.state.units[hero]
     let event = Event.Commanded { unit: me.id.clone(), target: friend.id.clone() }
     let line = "${me.name} rozkazuje: ${friend.name}."
+    p.felt(.Command)
     p.state.units[unit].action = false
     p.state.units[hero].reaction = false
     p.emit(move event, true, move line)
@@ -220,6 +221,7 @@ priv fn read_bones(w: World, mut p: Play, unit: u64, id: str, spark: bool) fails
     let odds = reading_odds(w, p.state, unit, foe)
     p.state.units[unit].action = false
     if attempt(mut p, unit, "czyta kości", odds, spark) is .Failure { return }
+    p.felt(.BoneReader)
     p.state.units[foe].read = true
     let me = p.state.units[unit]
     let target = p.state.units[foe]
@@ -378,6 +380,7 @@ pub fn trip(mut p: Play, unit: u64) -> bool {
     if u.side != .Foes || !u.up() || !p.state.boards[here].wires.contains(at) { return false }
     let name = if u.seen { u.name.clone() } else { "Ktoś" }
     let event = Event.Tripped { unit: u.tag(), at }
+    p.felt(.Tripwire)
     p.state.boards[here].wires.retain { wire => wire != at }
     halt(mut p, unit)
     // Linkę rozciągnęła drużyna, więc słyszy, że ktoś w nią wpadł, choćby nie widziała kto.
@@ -406,6 +409,7 @@ pub fn pinned(u: Unit) -> str { if u.rooted { "${u.name} nie może się teraz ru
 
 /// Nie przejdą: wróg trafiony okazyjnym atakiem zostaje, gdzie stał.
 pub fn hold(mut p: Play, unit: u64) {
+    p.felt(.Hold)
     halt(mut p, unit)
     let u = p.state.units[unit]
     let event = Event.Held { unit: u.tag() }
@@ -421,6 +425,7 @@ pub fn slip(mut p: Play, unit: u64) {
     if !u.knows(.Vanish) || !u.up() || u.rooted || p.state.current() != .Some(unit) || !p.state.units.any({ v => v.fighting() }) { return }
     let event = Event.Slipped { unit: u.id.clone() }
     let line = "${u.name} znika: jeszcze $VANISH_STEPS pola ruchu."
+    p.felt(.Vanish)
     p.state.units[unit].movement += VANISH_STEPS
     p.emit(move event, true, move line)
 }
@@ -453,6 +458,7 @@ pub fn spares(s: State, caster: u64, other: u64) -> bool { s.units[caster].knows
 
 /// Echo: traci reakcję do początku swojej następnej tury i ma w niej ruch 0.
 pub fn echo(mut p: Play, unit: u64) {
+    p.felt(.Echo)
     p.state.units[unit].reaction = false
     p.state.units[unit].stalled = true
     let u = p.state.units[unit]

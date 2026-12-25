@@ -54,6 +54,15 @@ pub fn allows(w: World, s: State, needs: Vec<Cond>, unless: Vec<Cond>) -> bool {
 
 /// Wykonuje jeden skutek. Może zmienić wszystko, łącznie z miejscem i końcem opowieści.
 pub fn affect(w: World, mut p: Play, effect: Effect) {
+    if !p.traced { return enact(w, mut p, effect) }
+    // Skutek, który niczego nie zmienił, np. `light` na nieznanym zniczu, nie zaszedł.
+    let before = p.state.clone()
+    let since = p.log.len()
+    enact(w, mut p, effect)
+    if p.log.len() > since || p.state != before { p.mark("Effect", effect.tag()) }
+}
+
+priv fn enact(w: World, mut p: Play, effect: Effect) {
     let here = w.grids[p.state.place]
     match effect {
         .Say { who, text } => speak(mut p, who, text)
@@ -327,6 +336,7 @@ pub fn happen(w: World, mut p: Play, moment: Moment) {
     let place = p.state.place
     for i in 0..w.scenario.scenes.len() {
         if w.scenario.scenes[i].on != moment || !fits(w, p.state, i) { continue }
+        if p.traced { p.mark("Moment", moment.tag()) }
         play(w, mut p, i)
         if !p.state.ending.is_empty() || (p.state.place != place && moment.local()) || moment is .Talk(_) | .Use(_) { return }
         // Sceny zamilkły w połowie: reszta poczeka z tym momentem do następnej czynności.
