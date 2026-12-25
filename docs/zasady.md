@@ -38,7 +38,7 @@ Drużyna to tylko bohaterowie scenariusza. Istota z listy miejsca albo ze skutku
 
 ## 3. Hałas
 
-Hałas ma miejsce i siłę. Wróg słyszy go, gdy `odległość + 3 (jeśli dzieli ich ściana albo zamknięte drzwi) ≤ siła`.
+Hałas ma miejsce i siłę, a siła 0 to cisza. Wróg słyszy go, gdy `odległość + 3 (jeśli dzieli ich ściana albo zamknięte drzwi) ≤ siła`.
 
 | Źródło | Siła |
 |---|---|
@@ -98,7 +98,7 @@ Hałas rzeczy powstaje na jej polu, a skrzyń tam, dokąd wjechały. Samotny pro
 
 **Początek.** Gdy pierwszy wróg zacznie walczyć: k20 + czujność dla przytomnych bohaterów i walczących wrogów, od najwyższej; przy remisie pierwszeństwo ma istota dodana wcześniej (bohaterowie są na początku listy). Kto dołącza w trakcie, rzuca wtedy i wchodzi na swoje miejsce, ale nie odbiera trwającej tury. Początek walki to hałas 8 na polu pierwszego walczącego wroga. Kolejka otwiera się po scenach początku walki.
 
-**Tura.** Ruch równy szybkości, jedna akcja, reakcja odnawiana na początku tury. Gruz kosztuje 2, pole towarzysza też 2 i nie można na nim stanąć; tak samo pole leżącego, postronnego i poddanego. Kto pada albo musi się zatrzymać na cudzym polu, wraca na ostatnie wolne i odzyskuje ruch. Rogów nie ścina się przy ścianach, skrzyniach, beczkach ani zamkniętych drzwiach. Przez pole wroga się nie przechodzi.
+**Tura.** Ruch równy szybkości, jedna akcja, reakcja odnawiana na początku tury. Gruz kosztuje 2, pole towarzysza też 2 i nie można na nim stanąć; tak samo pole leżącego, postronnego i poddanego. Kto pada albo musi się zatrzymać na cudzym polu, wraca na ostatnie wolne i odzyskuje ruch razem z przebytymi polami, ale nie tymi, które odmierzyły już chwilę. Rogów nie ścina się przy ścianach, skrzyniach, beczkach ani zamkniętych drzwiach. Przez pole wroga się nie przechodzi.
 
 **Okoliczności ciosu**
 
@@ -148,7 +148,32 @@ Podpowiedź liczona z pola, na które bohater dopiero dojdzie, nie uwzględnia k
 
 ## 8. Rozwój
 
-Skutek `milestone` podnosi poziom drużyny (najwyżej 2). W bezpiecznym miejscu każdy bohater wybiera talent progu i może go tam zmienić za darmo. Treść reguł: `core/talents.blood`. Doświadczenie nie zależy od liczby zabitych.
+Skutek `milestone` podnosi poziom drużyny (najwyżej 2). W bezpiecznym miejscu, poza walką, każdy bohater wybiera po jednym talencie z każdego odblokowanego progu i może go tam podmienić za darmo na drugi z tej samej pary; wybrany już ma powód `Już wybrany.` Zdanie talentu w `core/talents.blood` jest obietnicą dla gracza. Doświadczenie nie zależy od liczby zabitych.
+
+**Kto i co może**
+
+| Talent | Doprecyzowanie |
+|---|---|
+| Zasłona | Działa sama. Gdy cios albo strzał pojedynczego wroga mierzy w towarzysza, obok którego stoi przytomny bohater (nie za rogiem, którego nie ściąłby krok: rozdz. 6) z Zasłoną i wolną reakcją, trafia w niego, a rachunek (KP, okoliczności) liczy się już dla zasłaniającego. Nie dotyczy czarów, kręgów, ognia ani okazyjnych ataków. Z dwóch zasłaniających pierwszy na liście. |
+| Szarża | Liczą się pola przebyte w tej turze przed ciosem. Odepchnięcie działa jak udane odpychanie: te same przeszkody, ogień, linki i strefy, a zablokowany cel zostaje i traci reakcję. Nie działa poza walką, w rozkazie ani w okazyjnym ataku. |
+| Nie przejdą | Trafiony zostaje na polu, z którego wychodził, i kończy ruch (niżej). |
+| Rozkaz | Akcja Brana i reakcja towarzysza, bez iskry. Towarzysz bije ze swojego pola wroga i bronią, które dają najwyższy wynik szansa × obrażenia (nie więcej niż PW celu), przy remisie pierwsze. `Legal` ma wpis `Rozkaz: Mira` na każdego przytomnego towarzysza na mapie, z rachunkiem i ostrzeżeniem `Cel: Szkielet.`; bez celu powód `Nikogo nie sięga.` |
+| Kształt czaru | Roztrzaskanie omija bohaterów, także rzucającą, ale nie postronnych ani rzeczy. `Game.blast` nie podaje ich pól. |
+| Zimny płomień | `Zapal`, `Podpal` i `Zgaś` z odległości do 12 pól w linii wzroku; w walce kosztuje akcję. `Zgaś` działa też na każdą rzecz, na której polu widać ogień: gasi pole, a rzecz zostaje. |
+| Echo | Kto walczy, nie obronił się przed Roztrzaskaniem i przeżył, traci reakcję do początku swojej następnej tury i ma w niej ruch 0, a sprint go nie przywraca. Atakować może. Z zasadzki trwa do pierwszej tury. Postronnego, który nie ma tur, nie dotyczy. |
+| Czytanie kości | Akcja i próba: wiedza ≥ 10 + czujność wroga, do 12 pól w linii wzroku, z pomocą i iskrą; porażka zabiera akcję. Sukces rozpoznaje do końca walki. |
+| Z cienia | „Nie widzi cię”: cel się nie spodziewa albo jego strona nie zna teraz pola, z którego pada cios. Każde trafienie jest wtedy krytyczne. |
+| Lekkie stopy | Własne kroki mają siłę 0, także po gruzie, i nie prowokują. W marszu hałasuje reszta drużyny. `Game.step_noise` i `MoveOption.provokes` mówią to samo. |
+| Znikam | Po ataku w swojej turze +3 pola ruchu, także po pudle, o ile został jeszcze walczący wróg. |
+| Linka | Akcja (można też poza walką): na wolnym sąsiednim polu bez ognia; pola podaje `Game.snares`. Drużyna ma w miejscu najwyżej jedną, nowa zdejmuje starą. Wróg jej nie widzi. Pierwszy, który na nią wejdzie, także odepchnięty i nasłuchujący, kończy ruch, a linka znika. Ogień ją przepala. |
+
+**Koniec ruchu** (Nie przejdą, Linka): ruch spada do 0 i w tej turze nie wraca nawet po sprincie; resztę tury można zagrać.
+
+**Odepchnięty na linkę** (Odepchnij i Szarża) nie idzie we własnej turze, więc linka zabiera mu ruch z następnej: ma w niej 0, a sprint go nie przywraca. Reakcję zachowuje.
+
+**Zamiar** rozpoznanego wroga to jego następna tura rozegrana przez bota na kopii stanu, aż do pierwszego ciosu, zapowiedzi albo końca: `uderzy: Mira`, `strzeli: Mira`, `zapowie: Zimny krąg`, `podejdzie: Bran` (zrobi krok i nie uderzy), `szuka was` (zrobi krok, nie znając drużyny; nasłuchujący także wtedy, gdy tylko otworzy drzwi i zacznie walczyć) albo `czeka` (nie zrobi kroku i nie uderzy). Żaden rzut nie wpływa na tekst: na kopii nie pada cios ani krąg, okazyjne ataki tylko zużywają reakcje, a linek nie ma, bo wróg o nich nie wie. Nasłuchującemu kopia rozgrywa marsz z początku rundy. Zamiar liczy się z wiedzą wroga, więc istota, której drużyna nie widzi, a która stoi mu na drodze, może go zmienić (`uderzy` na `podejdzie`), choć jej imię nigdy nie pada: zamiar mówi, co wróg naprawdę zrobi. Jest pusty u śpiących, czuwających i poddanych i wtedy, gdy wrogami nie gra bot.
+
+**Krytyk w podpowiedzi.** Rachunek ciosu podaje szansę na trafienie krytyczne (`crit`, z iskrą `spark_crit`): 5% i 9%, a z cienia tyle, ile na trafienie.
 
 ## 9. Opowieść
 
@@ -174,7 +199,7 @@ Schemat danych: `core/content.blood`.
   5. cele;
   6. początek albo koniec walki, dołączający, następna tura.
 - **Odłożony moment pamięta miejsce,** w którym nadszedł. `enter`, `zone`, `talk`, `use`, `battle_started`, `battle_won` i `round` przepadają, gdy drużyna jest już gdzie indziej. `start`, `down`, `rested`, `goal_done`, `clock` i `party_down` odgrywają się zawsze. Tak samo jest, gdy drużynę przeniesie jedna ze scen tego samego momentu: momenty miejsca nie szukają już następnych scen, a pozostałe szukają dalej.
-- **Rzeczy i podróż w skutkach.** `light`, `open` i `reveal` dotyczą bieżącego miejsca. `open` zdejmuje zamek na dobre, a drzwi, w których ktoś stoi, nie zamknie. `travel` kończy walkę bez zwycięstwa: leżący wstają z raną, wrogowie z opuszczonego miejsca wracają na posterunki, a poza tym zostaje ono takie, jakie było.
+- **Rzeczy i podróż w skutkach.** `light`, `open` i `reveal` dotyczą bieżącego miejsca. `open` zdejmuje zamek na dobre, a drzwi, w których ktoś stoi, nie zamknie. `travel`, także na inne wejście tego samego miejsca, przerywa resztę tego, co je wywołało: ciosu, czaru, odepchnięcia, okazyjnych ataków, kroku w strefy i skutku, który rani po kolei. Kończy też walkę bez zwycięstwa: leżący wstają z raną, wrogowie z opuszczonego miejsca wracają na posterunki, a poza tym zostaje ono takie, jakie było.
 - **Pozostałe skutki.**
   - `tick` zatrzymuje zegar na `size` i na zerze; moment `clock` pada raz, w chwili zapełnienia.
   - `spawn` nie doda do miejsca trzydziestej trzeciej żywej istoty spoza drużyny.

@@ -240,10 +240,11 @@ priv fn leave(w: World, mut p: Play, id: str) {
 /// Rani albo leczy istotę; pusty `id` to cała przytomna drużyna. Leczenie nie stawia leżących na nogi.
 priv fn hurt_or_heal(w: World, mut p: Play, id: str, amount: i32) {
     let place = p.state.place
+    let since = p.log.len()
     let targets = [i for i in 0..p.state.units.len() if if id.is_empty() { p.state.units[i].side == .Party } else { p.state.units[i].id == id }]
     for i in targets {
-        // Upadek pierwszego mógł uruchomić scenę, która zabrała resztę gdzie indziej.
-        if p.left(place) { return }
+        // Upadek pierwszego mógł uruchomić scenę, która zabrała resztę gdzie indziej, choćby na inne wejście.
+        if p.left(place) || p.travelled(since) { return }
         if !p.state.units[i].up() { continue }
         if amount <= 0 { mend(mut p, i, if amount < -MAX_HEAL { MAX_HEAL } else { -amount }); continue }
         let u = p.state.units[i]

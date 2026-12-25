@@ -30,6 +30,9 @@ pub struct Preview {
     /// Najmniejszy wystarczający wynik na k20.
     pub need: i32
     pub modifiers: Vec<Modifier>
+    /// Szansa na trafienie krytyczne w procentach, bez iskry i z iskrą; 0, gdy to nie atak.
+    pub crit: i32 = 0
+    pub spark_crit: i32 = 0
     /// Średnie obrażenia ataku; 0, gdy to nie atak.
     pub damage: i32 = 0
     /// Skutki uboczne znane przed rzutem, np. „Usłyszy: Strażnik.”
@@ -73,6 +76,9 @@ pub struct UnitView {
     pub about: str = ""
     pub memories: Vec<Memory> = []
     pub talents: Vec<TalentChoice> = []
+    /// Co rozpoznany wróg zrobiłby, gdyby teraz była jego tura, np. „uderzy: Mira”. Puste bez rozpoznania
+    /// i wtedy, gdy wrogami nie gra bot.
+    pub intent: str = ""
 }
 
 @derive(Eq, Show)
@@ -143,6 +149,8 @@ pub struct View {
     pub things: Vec<ThingView>
     /// Płonące pola, także puste: beczka zapala gołą posadzkę.
     pub fires: Vec<Pos> = []
+    /// Linki, które drużyna rozciągnęła w tym miejscu.
+    pub wires: Vec<Pos> = []
     /// Mapa zejścia, od góry.
     pub stops: Vec<StopView> = []
     /// Bohaterowie, którzy wyszli z trwającej walki schodami i czekają za progiem. Nie ma ich w `units`.

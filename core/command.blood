@@ -62,7 +62,7 @@ pub enum Action {
     /// Zapala albo gasi własną pochodnię.
     Torch { unit: str, lit: bool }
     /// Czynność z talentu, która wymaga celu: `command`, `bone_reader` albo `tripwire`.
-    Trick { unit: str, talent: Talent, target: str = "", at: Option<Pos> = .None }
+    Trick { unit: str, talent: Talent, target: str = "", at: Option<Pos> = .None, spark: bool = false }
     /// Zaczyna rozmowę z istotą obok albo, w bezpiecznym miejscu, z towarzyszem.
     Talk { unit: str, to: str }
     /// Odpowiedź w trwającej rozmowie: numer od 0 na liście i bohater, który ją daje.
@@ -112,6 +112,24 @@ pub enum Event {
     Threatened { unit: str, name: str, tiles: Vec<Pos> }
     Shoved { unit: str, target: str, roll: Roll, to: Pos }
     Helped { unit: str, target: str }
+    /// Zasłona: cios wymierzony w `target` przyjmuje `unit`.
+    Guarded { unit: str, target: str }
+    /// Rozkaz: `target` bije poza swoją turą.
+    Commanded { unit: str, target: str }
+    /// Szarża: cel trafia na pole `to`; to samo pole oznacza, że nie miał dokąd.
+    Charged { unit: str, target: str, to: Pos }
+    /// Nie przejdą: okazyjny atak zatrzymał istotę.
+    Held { unit: str }
+    /// Czytanie kości: `target` jest rozpoznany.
+    Read { unit: str, target: str }
+    /// Echo: istota nie ruszy się w następnej turze.
+    Echoed { unit: str }
+    /// Znikam: dodatkowy ruch po ataku.
+    Slipped { unit: str }
+    /// Linka: rozciągnięta, ktoś na nią wpadł (pusty `unit`, gdy drużyna go nie widzi) albo się przepaliła.
+    Rigged { unit: str, at: Pos }
+    Tripped { unit: str, at: Pos }
+    Snapped { at: Pos }
     Checked { unit: str, what: str, roll: Roll }
     Burned { unit: str, damage: i32, hp: i32 }
     Healed { unit: str, hp: i32 }
