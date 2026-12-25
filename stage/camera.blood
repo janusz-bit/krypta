@@ -1,0 +1,148 @@
+/// Kamera krążąca wokół punktu na planszy.
+namespace krypta.stage
+
+const NEAR: f32 = 1.0
+const FAR: f32 = 220.0
+/// Połowa pionowego kąta widzenia to 22,5°; tu jej tangens.
+const SLOPE: f32 = 0.41421357
+
+pub struct Camera {
+    pub yaw: f32 = 0.42
+    pub pitch: f32 = 0.88
+    /// Odległość wybrana przez gracza, bez odjazdu na wąskim ekranie.
+    pub radius: f32 = 26.0
+    pub target: krypta.models.Vec3
+    /// Dokąd kamera sama płynie. Przesunięcie przez gracza to przerywa.
+    pub goal: Option<krypta.models.Vec3> = .None
+    /// `Mniej ruchu`: przeskok zamiast lotu.
+    pub calm: bool = false
+    priv near_radius: f32 = 26.0
+    priv limit: krypta.models.Vec3
+    priv width: f32 = 1.0
+    priv height: f32 = 1.0
+    /// Ile ekranu z prawej i od dołu zasłania interfejs, w pikselach CSS: cel i stan bieżący.
+    priv covered: Spot = Spot { x: 0.0, y: 0.0 }
+    priv cover: Spot = Spot { x: 0.0, y: 0.0 }
+    // Wyliczane w `update`.
+    pub eye: krypta.models.Vec3
+    priv right: krypta.models.Vec3
+    priv up: krypta.models.Vec3
+    priv back: krypta.models.Vec3
+}
+
+pub fn Camera.new() -> Camera {
+    let origin = krypta.models.Vec3.zero()
+    let c = Camera { target: origin, limit: origin, eye: origin, right: origin, up: origin, back: origin }
+    c.update(0.0)
+    c
+}
+
+/// Granice mapy `w` × `h` pól; punkt, na który patrzy kamera, ich nie opuści.
+pub fn Camera.set_bounds(mut c: Camera, w: i32, h: i32) {
+    c.limit = vec3((w - 1).to_f32() * TILE, 0.0, (h - 1).to_f32() * TILE)
+}
+
+pub fn Camera.set_screen(mut c: Camera, width: f32, height: f32) {
+    c.width = std.f32.max(width, 1.0)
+    c.height = std.f32.max(height, 1.0)
+}
+
+/// Odsuwa środek obrazu od kolumny z prawej i arkusza na dole, w pikselach CSS.
+pub fn Camera.set_cover(mut c: Camera, right: f32, bottom: f32) { c.covered = Spot { x: right, y: bottom } }
+
+pub fn Camera.jump(mut c: Camera, x: f32, y: f32) {
+    c.target = ground(x, y)
+    c.goal = .None
+}
+
+pub fn Camera.glide(mut c: Camera, x: f32, y: f32) {
+    if c.calm { c.jump(x, y) } else { c.goal = .Some(ground(x, y)) }
+}
+
+/// Obrót przeciągnięciem o tyle pikseli.
+pub fn Camera.orbit(mut c: Camera, dx: f32, dy: f32) {
+    c.yaw -= dx * 0.006
+    c.pitch = std.f32.clamp(c.pitch + dy * 0.005, 0.4, 1.35)
+}
+
+pub fn Camera.zoom(mut c: Camera, factor: f32) { c.radius = std.f32.clamp(c.radius * factor, 11.0, 48.0) }
+
+/// Przesunięcie w jednostkach sceny względem ekranu, a nie osi mapy.
+pub fn Camera.pan(mut c: Camera, right: f32, down: f32) {
+    c.goal = .None
+    let s = std.f32.sin(c.yaw)
+    let k = std.f32.cos(c.yaw)
+    c.target.x += right * k + down * s
+    c.target.z += down * k - right * s
+}
+
+/// Przesunięcie przeciągnięciem o tyle pikseli: plansza trzyma się palca.
+pub fn Camera.drag(mut c: Camera, dx: f32, dy: f32) {
+    let scale = c.radius * 0.0012
+    c.pan(-dx * scale, -dy * scale)
+}
+
+pub fn Camera.update(mut c: Camera, dt: f32) {
+    let part: f32 = if c.calm { 1.0 } else { ease(4.5, dt) }
+    if c.goal is .Some(goal) {
+        c.target = c.target.lerp(goal, part)
+        let left = goal.sub(c.target)
+        if left.dot(left) < 0.01 { c.goal = .None }
+    }
+    c.target.x = std.f32.clamp(c.target.x, 0.0, c.limit.x)
+    c.target.z = std.f32.clamp(c.target.z, 0.0, c.limit.z)
+    let quick: f32 = if c.calm { 1.0 } else { ease(14.0, dt) }
+    c.near_radius = toward(c.near_radius, c.radius, quick)
+    c.cover = Spot { x: toward(c.cover.x, c.covered.x, part), y: toward(c.cover.y, c.covered.y, part) }
+
+    let sy = std.f32.sin(c.yaw)
+    let cy = std.f32.cos(c.yaw)
+    let sp = std.f32.sin(c.pitch)
+    let cp = std.f32.cos(c.pitch)
+    c.back = vec3(sy * cp, sp, cy * cp)
+    c.right = vec3(cy, 0.0, -sy)
+    c.up = vec3(-sy * sp, cp, -cy * sp)
+    // Wąski ekran widzi mniej planszy, więc kamera się cofa.
+    let retreat = std.f32.clamp(1.0 / std.f32.max(c.aspect(), 0.45), 1.0, 1.45)
+    c.eye = c.target.add(c.back.scale(c.near_radius * retreat))
+}
+
+fn Camera.aspect(c: Camera) -> f32 { c.width / c.height }
+
+/// Środek wolnej części ekranu we współrzędnych od -1 do 1.
+priv fn Camera.shift(c: Camera) -> Spot { Spot { x: -c.cover.x / c.width, y: c.cover.y / c.height } }
+
+/// Macierz kamery; `shake` przesuwa oko przy wstrząsie.
+fn Camera.matrix(c: Camera, shake: krypta.models.Vec3) -> krypta.models.Mat4 {
+    let view = view_from(c.eye.add(shake), c.right, c.up, c.back)
+    perspective(SLOPE, c.aspect(), NEAR, FAR, c.shift()).mul(view)
+}
+
+/// Gdzie na ekranie jest punkt sceny. `None`, gdy leży za kamerą albo nie da się go policzyć i nie ma czego tam rysować.
+pub fn Camera.project(c: Camera, p: krypta.models.Vec3) -> Option<Spot> {
+    let from = p.sub(c.eye)
+    let depth = -from.dot(c.back)
+    if depth <= NEAR { return .None }
+    let shift = c.shift()
+    let x = from.dot(c.right) / (depth * SLOPE * c.aspect()) + shift.x
+    let y = from.dot(c.up) / (depth * SLOPE) + shift.y
+    let spot = Spot { x: (x + 1.0) * 0.5 * c.width, y: (1.0 - y) * 0.5 * c.height }
+    if std.f32.is_finite(spot.x) && std.f32.is_finite(spot.y) { .Some(spot) } else { .None }
+}
+
+/// Kierunek, w którym patrzy piksel ekranu.
+fn Camera.ray(c: Camera, x: f32, y: f32) -> krypta.models.Vec3 {
+    let shift = c.shift()
+    let nx = 2.0 * x / c.width - 1.0 - shift.x
+    let ny = 1.0 - 2.0 * y / c.height - shift.y
+    c.right.scale(nx * SLOPE * c.aspect()).add(c.up.scale(ny * SLOPE)).sub(c.back).normalize()
+}
+
+/// Pole posadzki pod pikselem ekranu, także poza mapą. `None`, gdy promień nie trafia w posadzkę.
+fn Camera.floor_at(c: Camera, x: f32, y: f32) -> Option<Cell> {
+    let ray = c.ray(x, y)
+    if ray.y > -1.0e-4 { return .None }
+    let reach = (0.05 - c.eye.y) / ray.y
+    let hit = c.eye.add(ray.scale(reach))
+    .Some(Cell { x: std.f32.round(hit.x / TILE).to_i32(), y: std.f32.round(hit.z / TILE).to_i32() })
+}

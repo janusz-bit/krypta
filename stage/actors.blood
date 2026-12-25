@@ -1,0 +1,205 @@
+/// Figurki: kto gdzie stoi, dokąd się obraca i którą animację odgrywa.
+namespace krypta.stage
+
+/// Wygląd figurki, czyli plik modelu.
+@derive(Copy, Eq, Show)
+pub enum Cast { Fighter, Wizard, Rogue, Villager, Skeleton, SkeletonArcher, SkeletonMage, SkeletonCaptain }
+
+const CASTS: u64 = 8
+
+fn Cast.index(c: Cast) -> u64 {
+    match c {
+        .Fighter => 0, .Wizard => 1, .Rogue => 2, .Villager => 3
+        .Skeleton => 4, .SkeletonArcher => 5, .SkeletonMage => 6, .SkeletonCaptain => 7
+    }
+}
+
+/// Nazwa pliku modelu bez rozszerzenia.
+pub fn Cast.file(c: Cast) -> str {
+    match c {
+        .Fighter => "fighter", .Wizard => "wizard", .Rogue => "rogue", .Villager => "villager"
+        .Skeleton => "skeleton", .SkeletonArcher => "skeleton_archer"
+        .SkeletonMage => "skeleton_mage", .SkeletonCaptain => "skeleton_captain"
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Motion { Idle, Run, Melee, Shoot, Cast, Hit, Death, Spawn }
+
+const MOTIONS: u64 = 8
+
+fn Motion.index(m: Motion) -> u64 {
+    match m { .Idle => 0, .Run => 1, .Melee => 2, .Shoot => 3, .Cast => 4, .Hit => 5, .Death => 6, .Spawn => 7 }
+}
+
+const MOTION_NAMES: [str; 8] = ["idle", "run", "melee", "shoot", "cast", "hit", "death", "spawn"]
+
+fn Motion.loops(m: Motion) -> bool { m is .Idle | .Run }
+
+/// Podstawka. Strona ma barwę i kształt: drużyna okrągłą, wrogowie wyszczerbioną, reszta kwadratową.
+@derive(Copy, Eq, Show)
+pub enum Base { Party, Foes, Others }
+
+/// Model razem z tym, co z niego wynika.
+struct Rig {
+    model: krypta.models.Model
+    /// Numer klipu dla każdego ruchu, -1 gdy model go nie ma.
+    clips: Vec<i32>
+}
+
+fn Rig.new(move model: krypta.models.Model) -> Rig {
+    let clips: Vec<i32> = []
+    for i in 0u64..MOTIONS {
+        clips.push(if model.find_clip(MOTION_NAMES[i]) is .Some(c) { c.to_i32() } else { -1 })
+    }
+    Rig { model: move model, clips: move clips }
+}
+
+const BLEND_SECONDS: f32 = 0.12
+const FLASH_SECONDS: f32 = 0.22
+/// Dłużej niż każdy klip.
+const LONG_AGO: f32 = 1000.0
+
+struct Actor {
+    id: str
+    cast: u64
+    at: krypta.models.Vec3
+    scale: f32
+    turn: f32
+    turn_goal: f32
+    base: Base
+    motion: Motion
+    speed: f32
+    clock: f32
+    /// Ile przejścia z poprzedniej pozy już minęło, od 0 do 1.
+    blend: f32
+    /// Ile zostało błysku trafienia, od 1 do 0.
+    flash: f32
+    pose: Vec<krypta.models.Pose>
+    /// Poza, od której zaczęło się przejście. Dzięki niej zmiana w trakcie przejścia też nie szarpie.
+    from: Vec<krypta.models.Pose>
+    world: Vec<krypta.models.Mat4>
+    palette: Vec<f32>
+    /// Czy `pose` ma już treść.
+    posed: bool
+    /// 1 stoi, 0 leży; po upadku i wstaniu przechodzi płynnie. Od tego zależy wysokość etykiety i pochodni.
+    stands: f32
+    torch: bool
+    /// Numer światła tej figurki, stały przez cały jej pobyt na planszy.
+    key: i32
+}
+
+fn Actor.new(id: str, cast: Cast, at: krypta.models.Vec3, turn: f32, base: Base, motion: Motion) -> Actor {
+    Actor {
+        id: id.clone(), cast: cast.index(), at, scale: 1.0, turn, turn_goal: turn, base, motion, speed: 1.0
+        // Kto wchodzi leżąc, już leży: klip upadku jest na końcu.
+        clock: if motion == .Death { LONG_AGO } else { 0.0 }, stands: if motion == .Death { 0.0 } else { 1.0 }, torch: false, key: KEY_ACTORS
+        blend: 1.0, flash: 0.0, pose: [], from: [], world: [], palette: [], posed: false
+    }
+}
+
+/// Zaczyna animację. Trwający bezczynny ruch albo bieg nie zaczyna się od nowa.
+fn Actor.play(mut a: Actor, motion: Motion, speed: f32) {
+    a.speed = speed
+    if a.motion == motion && motion.loops() { return }
+    a.motion = motion
+    a.clock = 0.0
+    if a.posed {
+        for i in 0u64..a.pose.len() { a.from[i] = a.pose[i] }
+        a.blend = 0.0
+    }
+}
+
+priv fn Actor.prepare(mut a: Actor, bones: u64) {
+    if a.pose.len() == bones { return }
+    a.pose = Vec.filled(bones, krypta.models.Pose.identity())
+    a.from = Vec.filled(bones, krypta.models.Pose.identity())
+    a.world = Vec.filled(bones, krypta.models.Mat4.identity())
+    a.palette = Vec.filled(bones * 16, 0.0)
+    a.posed = false
+}
+
+/// Obrót, błysk i upadek: to, co nie wymaga wczytanego modelu.
+fn Actor.drift(mut a: Actor, dt: f32) {
+    a.turn += turn_between(a.turn, a.turn_goal) * ease(16.0, dt)
+    a.flash = std.f32.max(a.flash - dt / FLASH_SECONDS, 0.0)
+    let goal: f32 = if a.motion == .Death { 0.0 } else { 1.0 }
+    a.stands = if std.f32.abs(goal - a.stands) < 0.005 { goal } else { toward(a.stands, goal, ease(5.0, dt)) }
+}
+
+/// Światło pochodni tej figurki: nad stojącą wysoko, przy leżącej tuż nad posadzką.
+/// `share` osłabia je, gdy obok świecą inne, żeby drużyna w kupie nie wypalała obrazu.
+fn Actor.torchlight(a: Actor, share: f32) -> Source {
+    let power = share * toward(0.45, 1.0, a.stands)
+    Source { key: a.key, at: a.at.add(vec3(0.0, toward(1.3, 3.2, a.stands), 0.0)), color: linear(0xffb468).scale(11.5 * power), range: 14.0, pull: TORCH_PULL }
+}
+
+/// Gdzie jest punkt podany względem figurki, w jej obrocie i wielkości.
+fn Actor.beside(a: Actor, p: krypta.models.Vec3) -> krypta.models.Vec3 {
+    let c = std.f32.cos(a.turn)
+    let s = std.f32.sin(a.turn)
+    a.at.add(vec3(p.x * c + p.z * s, p.y, p.z * c - p.x * s).scale(a.scale))
+}
+
+/// Płomień pochodni i jej drążek: przy boku stojącej figurki albo na posadzce obok leżącej.
+fn Actor.torch_tip(a: Actor) -> (krypta.models.Vec3, krypta.models.Vec3) {
+    if a.motion == .Death { (a.beside(vec3(0.95, 0.16, 0.12)), a.beside(vec3(0.95, 0.0, 0.0))) }
+    else { (a.beside(vec3(0.66, 1.46, -0.28)), a.beside(vec3(0.66, 0.62, -0.28))) }
+}
+
+/// Posuwa animację o `dt` i liczy macierze kości.
+fn Actor.update(mut a: Actor, rig: Rig, dt: f32) {
+    a.prepare(rig.model.bones.len())
+    a.clock += dt * a.speed
+    if !a.motion.loops() && a.motion != .Death && a.clock >= rig.length(a.motion) { a.play(.Idle, 1.0) }
+    // Brakujący klip zastępuje bezczynność.
+    let clip: i32 = rig.clips[a.motion.index()]
+    if clip < 0 { clip = rig.clips[0] }
+    if clip < 0 { return }
+    let mode: krypta.models.PlayMode = if a.motion.loops() { .Loop } else { .Once }
+    krypta.models.sample_pose(rig.model, krypta.models.Sample { clip: clip.to_u64(), time: a.clock, mode }, mut a.pose.view_of_mut())
+    if a.blend < 1.0 {
+        a.blend = std.f32.min(a.blend + dt / BLEND_SECONDS, 1.0)
+        for i in 0u64..a.pose.len() {
+            let p = a.from[i]
+            let q = a.pose[i]
+            a.pose[i] = krypta.models.Pose {
+                translation: p.translation.lerp(q.translation, a.blend)
+                rotation: krypta.models.Quat.slerp(p.rotation, q.rotation, a.blend)
+                scale: p.scale.lerp(q.scale, a.blend)
+            }
+        }
+    }
+    a.posed = true
+    krypta.models.compute_palette(rig.model.bones, a.pose, mut a.world.view_of_mut(), mut a.palette.view_of_mut())
+}
+
+/// Długość ruchu w sekundach przy prędkości 1.
+fn Rig.length(r: Rig, m: Motion) -> f32 {
+    let clip = r.clips[m.index()]
+    if clip < 0 { 0.5 } else { r.model.clips[clip.to_u64()].duration }
+}
+
+/// Liczby jednej figurki w buforze karty: 32 kości po trzy wiersze, położenie i barwy.
+const ACTOR_FLOATS: u64 = 448
+
+/// Zapisuje figurkę pod numerem `n`. Macierz kości idzie wierszami, bo ostatni wiersz jest stały.
+fn Actor.write(a: Actor, mut out: Vec<f32>, n: u64) {
+    let base = n * ACTOR_FLOATS
+    for b in 0u64..a.palette.len() / 16 {
+        for row in 0u64..3 {
+            for column in 0u64..4 {
+                out[base + b * 12 + row * 4 + column] = a.palette[b * 16 + column * 4 + row]
+            }
+        }
+    }
+    let rest = base + krypta.models.MAX_BONES * 12
+    out[rest] = a.at.x
+    out[rest + 1] = a.at.y
+    out[rest + 2] = a.at.z
+    out[rest + 3] = a.scale
+    out[rest + 4] = std.f32.cos(a.turn)
+    out[rest + 5] = std.f32.sin(a.turn)
+    out[rest + 6] = a.flash
+    out[rest + 7] = 0.0
+}
