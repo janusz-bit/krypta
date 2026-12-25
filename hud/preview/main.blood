@@ -45,8 +45,7 @@ priv fn missions_of(move f: krypta.hud.Frame) -> krypta.hud.Frame {
     f
 }
 
-priv fn lost_battle() -> krypta.hud.Frame {
-    let f = krypta.hud.sample.battle()
+priv fn lost(move f: krypta.hud.Frame) -> krypta.hud.Frame {
     f.desk.link = .Lost
     f
 }
@@ -75,8 +74,6 @@ priv fn shots() -> Vec<Shot> {
     let held = krypta.hud.sample.explore()
     held.said = .Some(krypta.core.Spoken { who: "bran", name: "Bran", text: "Wieko jest odsunięte. Od środka." })
     held.desk.settings = krypta.desk.Settings { hold: true }
-    let lost = krypta.hud.sample.battle()
-    lost.desk.link = .Lost
     let missions = krypta.hud.sample.start(true)
     missions.desk.screen = .Missions
     let contrast = krypta.hud.sample.strike()
@@ -103,16 +100,18 @@ priv fn shots() -> Vec<Shot> {
         shot("agent", "Czekanie na agenta", krypta.hud.sample.waiting("ilsa", false)),
         shot("agent-przejmij", "Czekanie na agenta po 8 s", krypta.hud.sample.waiting("ilsa", true)),
         shot("wrogowie", "Wrogowie wybierają", krypta.hud.sample.waiting("straznik-1", false)),
-        shot("polaczenie", "Utrata połączenia", move lost),
+        shot("polaczenie", "Utrata połączenia", lost(krypta.hud.sample.battle())),
         shot("rozmowa", "Rozmowa", krypta.hud.sample.talk()),
         shot("rozmowa-proba", "Rozmowa: odpowiedź z próbą", move answer),
         shot("rozmowa-dluga", "Rozmowa: kwestie po 400 znaków", krypta.hud.sample.long_talk()),
         shot("rozmowa-dluga-proba", "Długa rozmowa z próbą", move long_answer),
         shot("rozmowa-towarzysz", "Rozmowa z towarzyszem", krypta.hud.sample.companion()),
+        shot("rozmowa-bez-polaczenia", "Rozmowa bez połączenia", lost(krypta.hud.sample.talk())),
+        shot("rozmowa-dluga-bez-polaczenia", "Długa rozmowa bez połączenia", lost(krypta.hud.sample.long_talk())),
         shot("poczatek-odmowa", "Początek z odmową i bez połączenia", krypta.hud.sample.refused_cover(krypta.hud.sample.start(true))),
         shot("misje-odmowa", "Misje z odmową i bez połączenia", krypta.hud.sample.refused_cover(missions_of(krypta.hud.sample.start(true)))),
         shot("koniec-odmowa", "Koniec z odmową i bez połączenia", krypta.hud.sample.refused_cover(krypta.hud.sample.ending())),
-        shot("arkusz-bez-polaczenia", "Ustawienia bez połączenia", sheet(lost_battle(), .Settings)),
+        shot("arkusz-bez-polaczenia", "Ustawienia bez połączenia", sheet(lost(krypta.hud.sample.battle()), .Settings)),
         shot("kaplica", "Kaplica", krypta.hud.sample.chapel()),
         shot("kaplica-karta", "Kaplica: karta ołtarza", krypta.hud.sample.altar()),
         shot("talent", "Talenty", krypta.hud.sample.with_panel(krypta.hud.sample.chapel(), .Talent { hero: "bran" })),

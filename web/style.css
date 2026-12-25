@@ -195,8 +195,6 @@ body[data-ready] #loading { opacity: 0; visibility: hidden; pointer-events: none
 #hud > :empty, #foot > :empty { display: none; }
 #hud > #labels, #hud > #foot { pointer-events: none; }
 #alert, #place, #tools, #order, #camp, #foot { position: relative; z-index: 1; }
-/* Narzędzia zostają nad kolumną rozmowy, ale pod okładką i arkuszem. */
-#hud > #tools { z-index: 3; }
 /* Pilny komunikat stoi ponad wszystkim, a okładka i arkusz zaczynają się pod nim, więc niczego im nie zasłania. */
 #hud > #alert { z-index: 7; }
 #cover, #sheet { grid-area: 2 / 1 / -1 / -1; }
@@ -389,7 +387,9 @@ html[data-card][data-mode='talk'] #talk { display: none; }
 
 /* ---------- rozmowa ---------- */
 
-#talk { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; display: flex; flex-direction: column; gap: 0.75rem; min-height: 60%; max-height: calc(100% - 4.5rem - var(--top));
+/* Rozmowa stoi w wierszach pod komunikatem, nazwą miejsca i narzędziami, więc niczego z nich nie zakrywa,
+   choćby urosły od dużego tekstu. */
+#talk { grid-area: 3 / 1 / -1 / -1; position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; display: flex; flex-direction: column; gap: 0.75rem; min-height: 60%; max-height: calc(100% - 0.5rem);
   overflow-y: auto; padding: 1rem var(--right) var(--bottom) var(--left); background: var(--stone); border-top: var(--line) solid var(--seam); border-radius: var(--r) var(--r) 0 0; }
 .talk-head { display: flex; align-items: flex-end; gap: 0.875rem; }
 .talk-head .niche { --w: 4.5rem; }
@@ -446,7 +446,10 @@ html[data-screen='start'] #cover, html[data-screen='missions'] #cover { backgrou
   padding: max(clamp(1.25rem, 5.5vw, 5rem), var(--top)) var(--right) max(clamp(1.25rem, 5.5vw, 5rem), var(--bottom)) max(clamp(1.25rem, 5.5vw, 5rem), var(--left)); }
 .start-menu { display: grid; gap: 0.5rem; width: min(17rem, 100%); margin-top: 1.5rem; }
 .start-menu .btn { justify-content: flex-start; background: var(--panel); }
-.start-menu .btn.main { background: var(--candle); font-size: 1.25rem; }
+.start-menu .btn.main { font-size: 1.25rem; }
+.start-menu .btn.main:not(.off) { background: var(--candle); }
+/* Niedostępny stoi nad sceną, więc trzyma tło panelu, żeby napis dało się przeczytać. */
+.start-menu .btn.main.off { background: var(--panel); }
 .mission-list { display: grid; gap: 0.5rem; margin: 1.5rem 0 1rem; }
 .mission-list .btn { width: 100%; background: var(--panel); }
 .ending { margin: auto; width: 100%; max-width: 40rem; padding: calc(var(--top) + 1rem) var(--right) calc(var(--bottom) + 1rem) var(--left); }
@@ -556,9 +559,9 @@ html[data-sheet='talent'] :is(#place, #tools, #order, #labels, #camp, #foot), ht
   .act .icon { width: 1.75rem; height: 1.75rem; }
   .wait { flex: 1 1 18rem; padding-top: 1.125rem; }
 
-  /* Kolumna rozmowy zaczyna się pod narzędziami. Treść trzyma się dołu, ale gdy jest dłuższa niż ekran,
-     margines sam znika i początek da się przewinąć. */
-  #talk { left: auto; top: calc(var(--top) + 3.75rem); width: 30rem; min-height: 0; max-height: none; padding: 1.25rem 1.25rem var(--bottom) 1.25rem;
+  /* Kolumna rozmowy z prawej. Treść trzyma się dołu, ale gdy jest dłuższa niż ekran, margines sam znika
+     i początek da się przewinąć. */
+  #talk { left: auto; top: 0.75rem; width: 30rem; min-height: 0; max-height: none; padding: 1.25rem 1.25rem var(--bottom) 1.25rem;
     border-left: var(--line) solid var(--seam); border-radius: var(--r) 0 0 0; }
   #talk > :first-child { margin-top: auto; }
   html[data-mode='talk'] #place { max-width: calc(100cqw - 32rem - var(--left)); }
