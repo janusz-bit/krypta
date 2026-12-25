@@ -118,3 +118,11 @@ test "sceny, które na zmianę zaczynają i kończą walkę, oddają w końcu ko
         }
     }
 }
+
+test "scena podpala rzecz i budzi hałasem śpiącego" {
+    let sc = stage([cue("proba", [.Ignite(at(6, 6)), .Noise { at: at(8, 6), loud: 2 }, .Ignite(at(99, 99)), .Noise { at: at(-1, 0), loud: 9 }])])
+    sc.places[0].props = [PropSpec { id: "oliwa", kind: .Oil, at: at(6, 6) }]
+    let (g, _) = fresh(sc, Setup { seed: 3 })
+    let log = step_in(mut g)
+    assert g.view(.Party).fires.contains(at(6, 6)) && log.any({ r => if r.event is .Sensed { unit, stance } { unit == "kosc" && stance == .Wary } else { false } })
+}
