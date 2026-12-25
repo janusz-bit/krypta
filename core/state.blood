@@ -1,7 +1,9 @@
 /// Stan gry. Zmieniają go tylko komendy, więc klient i serwer liczą to samo.
 namespace krypta.core
 
-/// Zapowiedziany cios: spadnie na te pola na początku następnej tury istoty.
+/// Zapowiedziany cios: spadnie na te pola na początku następnej tury istoty. Środek jest pierwszy.
+/// Pusta lista to cios, który już spadł albo został przerwany; znika na końcu tury i do tego czasu
+/// nie pozwala zapowiedzieć następnego.
 @derive(Eq, Show, bind.Pack)
 pub struct Threat { pub name: str, pub tiles: Vec<Pos>, pub dice: Dice }
 
@@ -30,7 +32,7 @@ pub struct Unit {
     pub helped: bool = false
     /// Drużyna rozpoznała słabości: +2 do ataków na tę istotę.
     pub read: bool = false
-    /// Pola przebyte w tej turze.
+    /// Pola przebyte w tej turze, a poza walką od jej końca: co szóste to jedna chwila.
     pub walked: i32 = 0
     pub talents: Vec<Talent> = []
     /// Posterunek, na który wraca po sprawdzeniu hałasu.
@@ -51,6 +53,9 @@ pub fn Unit.fallen(u: Unit) -> bool { u.present && u.hp <= 0 && u.side == .Party
 /// Wróg, który walczy z drużyną.
 pub fn Unit.fighting(u: Unit) -> bool { u.up() && u.side == .Foes && u.stance == .Alert }
 
+/// Identyfikator do zdarzenia, które drużyna widzi: pusty, gdy nie widzi samego sprawcy.
+pub fn Unit.tag(u: Unit) -> str { if u.seen { u.id.clone() } else { "" } }
+
 pub fn Unit.knows(u: Unit, t: Talent) -> bool { u.talents.contains(t) }
 
 /// Rzecz na mapie. Skrzynie, oliwa, drzwi i znicze ze znaków mapy też są rzeczami, np. `drzwi-3-4`.
@@ -68,6 +73,17 @@ pub struct Thing {
     pub gone: bool = false
     pub to: str = ""
     pub entry: str = ""
+}
+
+/// Zamknięte drzwi: nie przepuszczają ani wzroku, ani nikogo.
+pub fn Thing.shut(t: Thing) -> bool { !t.gone && t.kind == .Door && !t.open }
+
+/// Daje osłonę przed strzałem.
+pub fn Thing.covers(t: Thing) -> bool { !t.gone && t.kind is .Crates | .Barrel }
+
+/// Zajmuje całe pole, więc nikt na nim nie stanie.
+pub fn Thing.solid(t: Thing) -> bool {
+    t.covers() || t.shut() || (!t.gone && t.kind is .Chest | .Tomb | .Altar | .Brazier)
 }
 
 /// Zapamiętany stan jednego miejsca.
@@ -112,6 +128,10 @@ pub struct Memory { pub hero: str, pub honoured: bool, pub text: str }
 @derive(Eq, Show, bind.Pack)
 pub struct Quest { pub goal: Goal, pub done: bool = false }
 
+/// Moment odłożony na później i numer miejsca, w którym nadszedł.
+@derive(Eq, Show, bind.Pack)
+pub struct Due { pub moment: Moment, pub place: u64 }
+
 @derive(Eq, Show, bind.Pack)
 pub struct State {
     pub rng: Rng
@@ -135,6 +155,8 @@ pub struct State {
     pub played: Vec<bool> = []
     /// Rozmowy czekające, aż skończy się bieżąca.
     pub waiting: Vec<u64> = []
+    /// Momenty czekające na swoją kolej, od najstarszego. Odkłada je `trigger`, a odgrywa silnik po jednym.
+    pub due: Vec<Due> = []
     pub candles: i32 = 0
     pub sparks: i32 = 0
     pub level: i32 = 0
@@ -143,6 +165,19 @@ pub struct State {
 }
 
 pub fn State.find(s: State, id: str) -> Option<u64> { s.units.find_index { u => u.id == id } }
+
+/// Zamknięte drzwi bieżącego miejsca. Lista powstaje raz na pytanie o wiele pól naraz.
+pub fn State.shut_doors(s: State) -> Vec<Pos> {
+    [t.at for t in s.boards[s.place].things if t.shut()]
+}
+
+/// Istota, której trwa tura.
+pub fn State.current(s: State) -> Option<u64> {
+    match s.battle {
+        .Some(b) if b.acting => .Some(b.order[b.turn])
+        _ => .None
+    }
+}
 
 pub fn State.fact(s: State, id: str) -> i32 {
     for f in s.facts { if f.id == id { return f.value } }

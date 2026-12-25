@@ -121,6 +121,8 @@ pub struct View {
     pub order: Vec<str>
     pub units: Vec<UnitView>
     pub things: Vec<ThingView>
+    /// Zapowiedzi istot, których drużyna nie widzi. Pola pokazuje się od razu, sprawcy nie.
+    pub threats: Vec<Threat> = []
     pub goals: Vec<GoalView>
     pub clocks: Vec<ClockView>
     pub candles: i32

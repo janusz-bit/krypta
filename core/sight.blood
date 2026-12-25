@@ -1,0 +1,209 @@
+/// Wzrok, światło, mgła, zauważanie i alarm.
+namespace krypta.core
+
+const TORCH_LIGHT: i32 = 5
+const BRAZIER_LIGHT: i32 = 5
+const FIRE_LIGHT: i32 = 4
+/// Z tylu pól widać i bez światła.
+const NEAR: i32 = 2
+/// Z tylu pól czuwający zauważa bohatera stojącego w świetle.
+const NOTICE: i32 = 12
+/// Z tylu pól alarm podrywa następnych.
+const ALARM: i32 = 5
+
+pub fn sees(w: World, s: State, a: Pos, b: Pos) -> bool { w.grids[s.place].sees_past(s.shut_doors(), a, b) }
+
+@derive(Copy)
+priv struct Lamp { at: Pos, reach: i32 }
+
+/// Źródła światła bieżącego miejsca. `moved` przestawia jedną istotę w myślach: próba z innego pola
+/// ma pokazać światło, które będzie tam po dojściu.
+priv fn lamps(w: World, s: State, moved: Option<(u64, Pos)>) -> Vec<Lamp> {
+    let g = w.grids[s.place]
+    let board = s.boards[s.place]
+    let out: Vec<Lamp> = []
+    for i in 0..s.units.len() {
+        if !s.units[i].present || !s.units[i].torch { continue }
+        let at = s.units[i].at
+        if moved is .Some(step) && step.0 == i { at = step.1 }
+        out.push(Lamp { at, reach: TORCH_LIGHT })
+    }
+    for t in board.things {
+        if t.kind == .Brazier && t.lit && !t.gone { out.push(Lamp { at: t.at, reach: BRAZIER_LIGHT }) }
+    }
+    for i in 0..board.fire.len() {
+        if board.fire[i] > 0 { out.push(Lamp { at: g.pos(i), reach: FIRE_LIGHT }) }
+    }
+    out
+}
+
+/// Liczy oświetlone pola. Miejsce, które nie jest ciemne, zostaje jasne od `World.board`.
+pub fn relight(w: World, mut p: Play) {
+    let here = p.state.place
+    if !w.scenario.places[here].dark { return }
+    let g = w.grids[here]
+    let shut = p.state.shut_doors()
+    let lit = Vec.filled(g.len(), false)
+    for lamp in lamps(w, p.state, .None) {
+        for y in (lamp.at.y - lamp.reach)..(lamp.at.y + lamp.reach + 1) {
+            for x in (lamp.at.x - lamp.reach)..(lamp.at.x + lamp.reach + 1) {
+                let at = Pos { x, y }
+                if g.contains(at) && !lit[g.index(at)] && g.sees_past(shut, lamp.at, at) { lit[g.index(at)] = true }
+            }
+        }
+    }
+    p.state.boards[here].lit = move lit
+}
+
+/// Czy pole będzie jasne, gdy istota `unit` stanie na `from`.
+pub fn lit_after(w: World, s: State, shut: Vec<Pos>, unit: u64, from: Pos, at: Pos) -> bool {
+    let g = w.grids[s.place]
+    if !s.units[unit].torch || s.units[unit].at == from || !w.scenario.places[s.place].dark {
+        return s.boards[s.place].lit[g.index(at)]
+    }
+    for lamp in lamps(w, s, .Some((unit, from))) {
+        if lamp.at.dist(at) <= lamp.reach && g.sees_past(shut, lamp.at, at) { return true }
+    }
+    false
+}
+
+/// Czy któreś z oczu widzi pole: w linii wzroku, w świetle albo z bliska.
+priv fn eyes_see(g: Grid, shut: Vec<Pos>, lit: Vec<bool>, eyes: Vec<Pos>, at: Pos) -> bool {
+    let bright = lit[g.index(at)]
+    for eye in eyes {
+        if (bright || eye.dist(at) <= NEAR) && g.sees_past(shut, eye, at) { return true }
+    }
+    false
+}
+
+/// Oczy strony: przytomni bohaterowie albo walczący wrogowie.
+priv fn eyes(s: State, side: Side) -> Vec<Pos> {
+    [u.at for u in s.units if u.side == side && (u.fighting() || (side == .Party && u.up()))]
+}
+
+pub fn party_sees(w: World, s: State, at: Pos) -> bool {
+    eyes_see(w.grids[s.place], s.shut_doors(), s.boards[s.place].lit, eyes(s, .Party), at)
+}
+
+/// Które istoty strona zna teraz: swoje i te, które widzi. Boty, drogi i rachunki nie wiedzą nic więcej.
+pub fn known(w: World, s: State, side: Side) -> Vec<bool> {
+    if side == .Party { return [u.side == .Party || u.seen for u in s.units] }
+    let shut = s.shut_doors()
+    let watch = eyes(s, side)
+    [u.side != .Party || (u.present && eyes_see(w.grids[s.place], shut, s.boards[s.place].lit, watch, u.at)) for u in s.units]
+}
+
+/// Co drużyna wie o każdym polu bieżącego miejsca, wierszami od góry.
+pub fn Game.fog(g: Game) -> Vec<Shade> {
+    let s = g.state
+    let grid = g.world.grids[s.place]
+    let board = s.boards[s.place]
+    let shut = s.shut_doors()
+    let watch = eyes(s, .Party)
+    let out: Vec<Shade> = []
+    for i in 0..grid.len() {
+        out.push(if !board.explored[i] { .Unknown } else if eyes_see(grid, shut, board.lit, watch, grid.pos(i)) { .Visible } else { .Remembered })
+    }
+    out
+}
+
+/// Podrywa wroga do walki. Kto ją zaczyna, podnosi alarm, a ten idzie dalej łańcuchem.
+pub fn rouse(w: World, mut p: Play, foe: u64) {
+    if !p.state.units[foe].up() || p.state.units[foe].side != .Foes || p.state.units[foe].stance == .Alert { return }
+    let g = w.grids[p.state.place]
+    let shut = p.state.shut_doors()
+    alert(mut p, foe)
+    let queue: Vec<u64> = [foe]
+    let next: u64 = 0
+    while next < queue.len() {
+        let from = p.state.units[queue[next]].at
+        next += 1
+        for i in 0..p.state.units.len() {
+            let u = p.state.units[i]
+            let idle = u.up() && u.side == .Foes && u.stance is .Asleep | .Watching | .Wary
+            if idle && u.at.dist(from) <= ALARM && g.sees_past(shut, from, u.at) {
+                alert(mut p, i)
+                queue.push(i)
+            }
+        }
+    }
+}
+
+priv fn alert(mut p: Play, foe: u64) {
+    p.state.units[foe].stance = .Alert
+    p.state.units[foe].lure = .None
+    let u = p.state.units[foe]
+    let event = Event.Sensed { unit: u.id.clone(), stance: .Alert }
+    let line = "${u.name} rusza do walki."
+    let seen = u.seen
+    p.emit(move event, seen, move line)
+}
+
+/// Rozgląda się po każdej zmianie położenia, światła albo drzwi: światło, mgła, ukryte rzeczy,
+/// to, kogo widzi drużyna, a na końcu zauważanie i alarm. Zwraca `true`, gdy drużyna zobaczyła nowego wroga.
+pub fn look(w: World, mut p: Play) -> bool {
+    relight(w, mut p)
+    let here = p.state.place
+    let g = w.grids[here]
+    let shut = p.state.shut_doors()
+    let party = eyes(p.state, .Party)
+    for i in 0..g.len() {
+        if !p.state.boards[here].explored[i] && eyes_see(g, shut, p.state.boards[here].lit, party, g.pos(i)) {
+            p.state.boards[here].explored[i] = true
+        }
+    }
+    spot(w, mut p)
+    let revealed = false
+    for i in 0..p.state.units.len() {
+        let u = p.state.units[i]
+        // Pokonany znika z planszy razem z `Downed`, a nie dlatego, że drużyna straciła go z oczu.
+        if u.side == .Party || (u.present && u.hp <= 0) { continue }
+        let visible = u.present && eyes_see(g, shut, p.state.boards[here].lit, party, u.at)
+        if visible == u.seen { continue }
+        if visible {
+            revealed = revealed || (u.side == .Foes && u.stance != .Yielded)
+            let event = Event.Spotted { unit: u.id.clone(), kind: u.kind, side: u.side, name: u.name.clone(), at: u.at, hp: u.hp }
+            let line = "Widać: ${u.name}."
+            p.emit(move event, true, move line)
+        } else {
+            let event = Event.Vanished { unit: u.id.clone() }
+            p.emit(move event, true, "")
+        }
+        p.state.units[i].seen = visible
+    }
+    // Dopiero teraz, bo strażnik na widoku rusza do walki na oczach drużyny.
+    for i in 0..p.state.units.len() {
+        if notices(g, shut, p.state, party, i) { rouse(w, mut p, i) }
+    }
+    track(w, mut p)
+    revealed
+}
+
+priv fn notices(g: Grid, shut: Vec<Pos>, s: State, party: Vec<Pos>, foe: u64) -> bool {
+    let u = s.units[foe]
+    if !u.up() || u.side != .Foes || !(u.stance is .Watching | .Wary) { return false }
+    for eye in party {
+        let reach = if s.boards[s.place].lit[g.index(eye)] { NOTICE } else { NEAR }
+        if u.at.dist(eye) <= reach && g.sees_past(shut, u.at, eye) { return true }
+    }
+    false
+}
+
+/// Walczący pamięta, gdzie ostatnio widział drużynę, i tam jej szuka. Gdy nikogo tam nie zastanie, zapomina.
+priv fn track(w: World, mut p: Play) {
+    let sure = known(w, p.state, .Foes)
+    let found: Vec<Pos> = []
+    for i in 0..p.state.units.len() {
+        if sure[i] && p.state.units[i].side == .Party && p.state.units[i].up() { found.push(p.state.units[i].at) }
+    }
+    for u in mut p.state.units {
+        if !u.fighting() { continue }
+        if found.is_empty() {
+            if u.lure is .Some(at) && u.at.dist(at) <= 1 { u.lure = .None }
+            continue
+        }
+        let best = found[0]
+        for at in found { if u.at.dist(at) < u.at.dist(best) { best = at } }
+        u.lure = .Some(best)
+    }
+}

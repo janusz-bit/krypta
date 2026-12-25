@@ -179,3 +179,17 @@ pub fn Kind.name(k: Kind) -> str {
         .SkeletonArcher => "Szkielet łucznik", .SkeletonMage => "Szkielet mag", .SkeletonCaptain => "Kapitan szkieletów"
     }
 }
+
+/// Nazwa domyślna rzeczy.
+pub fn PropKind.name(k: PropKind) -> str {
+    match k {
+        .Crates => "Skrzynie", .Barrel => "Beczka", .Oil => "Oliwa", .Web => "Pajęczyna", .Door => "Drzwi", .Brazier => "Znicz"
+        .Chest => "Skrzynia", .Tomb => "Grobowiec", .Lever => "Dźwignia", .Altar => "Ołtarz", .Inscription => "Inskrypcja", .Stairs => "Schody"
+    }
+}
+
+/// Zimny krąg szkieleta maga: zapowiedziany na kwadrat 3×3, spada na początku następnej tury maga.
+pub const COLD_NAME: str = "Zimny krąg"
+pub const COLD_RANGE: i32 = 12
+pub const COLD_DC: i32 = 12
+pub const COLD_DICE: Dice = Dice { count: 3, sides: 6 }

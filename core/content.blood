@@ -88,7 +88,8 @@ pub struct Spawn {
     @std.Json(omit_empty) pub name: str = ""
     pub at: Pos
     pub stance: Stance = .Watching
-    /// Pusta strona oznacza domyślną dla rodzaju, np. szkielet to wróg.
+    /// Pusta strona oznacza domyślną dla rodzaju, np. szkielet to wróg. `party` jest zakazane, także
+    /// jako domyślna: drużyna to tylko `Scenario.heroes`. Kto stoi obok drużyny, gra po stronie `others`.
     @std.Json(omit_empty) pub side: Option<Side> = .None
 }
 
@@ -210,7 +211,7 @@ pub enum Effect {
 }
 
 /// Chwila, w której gra szuka pasującej sceny.
-@derive(std.Json, Eq, Show)
+@derive(std.Json, Eq, Show, bind.Pack)
 @std.Json(tag: "type", rename_all: "snake_case", deny_unknown_fields)
 pub enum Moment {
     Start
@@ -232,6 +233,14 @@ pub enum Moment {
     Clock { clock: str }
     /// Wszyscy bohaterowie leżą. Bez pasującej sceny drużyna budzi się w ostatnim bezpiecznym miejscu.
     PartyDown
+}
+
+/// Czy moment dotyczy miejsca, w którym nadszedł. Taki przepada, gdy drużyna zdąży stamtąd odejść.
+pub fn Moment.local(m: Moment) -> bool {
+    match m {
+        .Enter(_) | .Zone(_) | .Talk(_) | .Use(_) | .BattleStarted(_) | .BattleWon(_) | .Round(_) => true
+        .Start | .Down(_) | .Rested | .GoalDone(_) | .Clock(_) | .PartyDown => false
+    }
 }
 
 @derive(std.Json, Eq, Show)

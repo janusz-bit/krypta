@@ -104,7 +104,7 @@ pub enum Event {
     Risen { unit: str }
     Attacked { unit: str, target: str, attack: AttackId, reaction: bool, roll: Roll, crit: bool, damage: i32, hp: i32 }
     Cast { unit: str, at: Pos, hits: Vec<Hit> }
-    /// Zapowiedź: na te pola spadnie cios w następnej turze istoty.
+    /// Zapowiedź: na te pola spadnie cios w następnej turze istoty. Pusta lista oznacza przerwaną.
     Threatened { unit: str, name: str, tiles: Vec<Pos> }
     Shoved { unit: str, target: str, roll: Roll, to: Pos }
     Helped { unit: str, target: str }
@@ -117,6 +117,8 @@ pub enum Event {
     Sensed { unit: str, stance: Stance }
     Noise { at: Pos, loud: i32 }
     ThingChanged { thing: str }
+    /// Bohater zapalił albo zgasił swoją pochodnię.
+    TorchChanged { unit: str, lit: bool }
     FireSpread { at: Pos }
     FireDied { at: Pos }
     Said { who: str, name: str, text: str }
@@ -140,6 +142,7 @@ pub enum Event {
 
 /// Zdarzenie z opisem dla dziennika. `seen` mówi, czy drużyna je widziała: klient i gracz
 /// dostają tylko takie, a mistrz gry wszystkie. Pusty `line` nie trafia do dziennika.
+/// Pusty `unit` w widzianym ciosie, czarze i zapowiedzi to ktoś, kogo drużyna nie widzi.
 @derive(Eq, Show)
 pub struct Record { pub event: Event, pub seen: bool, pub line: str = "" }
 
