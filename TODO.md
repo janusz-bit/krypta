@@ -15,30 +15,6 @@ Dokumenty z `docs/` są specyfikacją: pozycja mówi, co i w jakim zakresie, a s
 
 ## Backlog
 
-- **Rdzeń: marsz, hałas, ogień i rzeczy** *(orkiestrator, 2026-12-25)*
-  - **Scope:** `core/{field,things}.blood`, testy obok; w `core/battle.blood` tylko odwrót i rezygnacja z pościgu; w `core/{path,bot}.blood` tylko drzwi otwierane przez wrogów; w `core/{view,sheet}.blood` tylko mapa zejścia i wrogowie w zasięgu kroku.
-  - **Requires:** –
-  - **Problem:** świat nie reaguje: brak marszu drużyny, nasłuchujących, ognia, zamków, zniczy i schodów.
-  - **Done when:** działa `docs/zasady.md` 2 (rzeczy ukryte), 3, 4, 5, a z 6 odwrót i wróg, który po dwóch rundach bez widoku drużyny przestaje walczyć. Każda próba poza walką idzie przez gotowy `core/attempt.blood` (rachunek, pomoc towarzysza, iskra za porażkę). Schody i odwrót używają gotowego `travel`, które pamięta stan miejsca i przywraca go po powrocie. Interfejs dostaje z rdzenia to, czego dziś nie ma skąd wziąć: marsz, kamyk i rzeczy w `Legal` z rachunkiem, cechą i ostrzeżeniem o hałasie i ogniu, listę widzianych wrogów, którzy usłyszą krok, palność rzeczy na mapie oraz mapę zejścia z `docs/interfejs.md` 3, bez zdradzania nieznanego.
-  - **Tests:** sala prób z wrogiem, drzwiami, oliwą, skrzyniami i zniczem ma co najmniej trzy różne wyjścia, każde zagrane komendami; ogień rozchodzi się tak samo przy każdym uruchomieniu; siły hałasu z tabeli; próba zamka z sukcesem, kosztem i porażką, z pomocą i bez; odwrót z leżącym towarzyszem i odmowa ostatniemu przytomnemu; ucieczka w ciemność kończy walkę; powrót do miejsca zastaje je bez zmian.
-  - **Model:** `claudeAgent/claude-opus-5-6` (high); recenzja `antigravity/gemini-4-neon` (high).
-
-- **Rdzeń: opowieść, rozmowy, cele i klęska** *(orkiestrator, 2026-12-25)*
-  - **Scope:** `core/story.blood`, `core/camp.blood`, `core/director.blood`, testy obok; w `core/sheet.blood` tylko `TalkView`, cele, zegary i zakończenie, a w `core/view.blood` tylko `Deed.price`.
-  - **Requires:** –
-  - **Problem:** schemat scen, warunków i skutków jest gotowy, ale nic go nie wykonuje.
-  - **Done when:** działa `docs/zasady.md` 7, 9, 10 i klęska z 6, a próby w rozmowie idą przez gotowy `core/attempt.blood`. Rozmowa trzyma stan w `Talk`, więc odświeżona karta pokazuje to samo. Skutki na rzeczach i podróż już działają; klęska budzi drużynę przez `travel`. Postój i nocleg mają w `Legal` cenę słowami, z zegarem, który przesuną sceny `rested`; na poziomie „Próba” cena mówi o jednej ranie.
-  - **Tests:** każdy warunek i każdy skutek przez małe scenariusze; sukces, koszt i porażka tej samej odpowiedzi; wspomnienia zapisane mimo porażki; scena jednorazowa nie wraca nawet przy zagnieżdżeniu; cel dodający następny cel; granice mistrza gry z cofnięciem całej komendy; klęska z bezpiecznym miejscem i bez niego.
-  - **Model:** `claudeAgent/claude-opus-5-6` (high); recenzja `antigravity/gemini-4-neon` (high).
-
-- **Serwer: strona, wypychanie zmian i MCP przy jednym stole** *(orkiestrator, 2026-12-25)*
-  - **Scope:** `server/`, wpis w `workspace.blood`, `package.lock`.
-  - **Requires:** –
-  - **Problem:** wspólny stół i narzędzia agenta istnieją tylko w `crates/server`.
-  - **Done when:** `krypta.server` spełnia P9-P14 i protokół z `docs/architektura.md`, używa stosu z rozdz. „Serwer i agent” (wzorce w `~/.cache/krypta-blood-wzorce/`), ma narzędzia z P13 z opisami i schematami wejścia po polsku, zapisuje rozgrywkę na dysk i wraca do niej po restarcie, trzyma limity z błędu 11 i sprawdza cały `Origin` i `Host`. `wait_for_change` nie blokuje innych żądań, a odpowiedź dla agenta opisuje dokładnie jego komendę. Błędy 10-14 z `docs/parytet.md` mają testy.
-  - **Tests:** warstwy w pamięci: dołączenie w trakcie gry, wolny klient, dwa żądania naraz, zły `Origin`, za duża wiadomość, restart; skrypt klienta MCP przechodzi pełną turę na prawdziwym gnieździe.
-  - **Model:** `claudeAgent/claude-sonnet-5-6` (high); recenzja bezpieczeństwa `antigravity/gemini-4-neon` (high).
-
 - **Dźwięk: efekty i tło z syntezy** *(orkiestrator, 2026-12-25)*
   - **Scope:** `sound/`, wpis w `workspace.blood`.
   - **Requires:** –
@@ -49,7 +25,7 @@ Dokumenty z `docs/` są specyfikacją: pozycja mówi, co i w jakim zakresie, a s
 
 - **Rdzeń: talenty** *(orkiestrator, 2026-12-25)*
   - **Scope:** `core/talents.blood`, punkty zaczepienia w `core/{battle,field,things,camp,legal}.blood`, testy obok.
-  - **Requires:** Rdzeń: marsz, hałas, ogień i rzeczy; Rdzeń: opowieść, rozmowy, cele i klęska
+  - **Requires:** –
   - **Problem:** 12 talentów ma opis (`core/talents.blood`), ale żaden nie działa.
   - **Done when:** każdy talent robi dokładnie to, co mówi jego jedno zdanie; `learn` działa tylko w bezpiecznym miejscu i od progu; `Legal` pokazuje czynności z talentów z rachunkiem, a rachunek ciosu podaje szansę na trafienie krytyczne (Z cienia zmienia ją w pewność).
   - **Tests:** dla każdego talentu ta sama sytuacja z nim i bez niego, z różnym wynikiem; Zasłona, Szarża i Linka współdziałają z ogniem i okazyjnym atakiem.
@@ -57,7 +33,7 @@ Dokumenty z `docs/` są specyfikacją: pozycja mówi, co i w jakim zakresie, a s
 
 - **Rdzeń: opis dla agentów, kontrola i symulacja scenariuszy** *(orkiestrator, 2026-12-25)*
   - **Scope:** `core/{text,review,sim}.blood`, drużyna w `core/bot.blood`, `tools/scenario.blood`, testy obok.
-  - **Requires:** Rdzeń: marsz, hałas, ogień i rzeczy; Rdzeń: opowieść, rozmowy, cele i klęska
+  - **Requires:** –
   - **Problem:** autor scenariusza, człowiek albo agent, nie wie, czy jego opowieść da się przejść.
   - **Done when:** `Game.describe` i `summarize` spełniają P5-P7; `review` spełnia P3 i sprawdza też sceny, węzły bez wyjścia, próby bez `fail`, nieznane identyfikatory i nieosiągalne pola; bot drużyny gra według `docs/zasady.md` 11, bez wiedzy spoza widoku; `Report` zbiera zakończenia, wynik każdego starcia, noclegi, sceny i odpowiedzi, których nikt nie zobaczył, oraz zapętlenia z ziarnem do odtworzenia. `krypta.tools.scenario PLIK` drukuje raport.
   - **Tests:** scenariusze z jednym celowym błędem każdy; misja nie do wygrania i misja ze ślepym zaułkiem są odrzucone; ten sam raport z tego samego ziarna; 200 gier małej misji poniżej 5 s z `--release`.
@@ -65,7 +41,7 @@ Dokumenty z `docs/` są specyfikacją: pozycja mówi, co i w jakim zakresie, a s
 
 - **Stół gracza: wejście, karta próby i wskazówki** *(orkiestrator, 2026-12-25)*
   - **Scope:** `desk/`, testy obok; w `hud/` tylko przejście `Frame` na pola, które doszły w rdzeniu.
-  - **Requires:** Rdzeń: marsz, hałas, ogień i rzeczy; Rdzeń: opowieść, rozmowy, cele i klęska
+  - **Requires:** –
   - **Problem:** nie ma logiki między kliknięciem a komendą. Typy stanu (`desk/state.blood`) i HTML są gotowe.
   - **Done when:** maszyna stanów z `docs/interfejs.md` 3, 4, 7 i 8: mysz, dotyk na dwa dotknięcia, klawiatura z kursorem pola, prowadzący, razem i osobno, podejdź i zrób (P8), iskra, powody, wskazówki pierwszych dziesięciu minut, ustawienia, czekanie na agenta. Błędy 15, 17, 18, 22 i 23 z `docs/parytet.md` są niemożliwe. `hud.Frame` bierze z rdzenia mapę zejścia, palność rzeczy, kto usłyszy krok i cenę czynności, a jego własne pola na to znikają.
   - **Tests:** ciągi wejścia → komenda i stan karty dla każdego trybu; ruch agenta w trakcie celowania; zerwane połączenie z komendą w drodze; cała walka klawiaturą.
@@ -73,7 +49,7 @@ Dokumenty z `docs/` są specyfikacją: pozycja mówi, co i w jakim zakresie, a s
 
 - **Klient WASM: odtwarzanie zdarzeń, połączenie i gra lokalna** *(orkiestrator, 2026-12-25)*
   - **Scope:** `client/`, `web/host.js`, `web/index.html`, `build-gry.sh`, `testy/`, wpis w `workspace.blood`.
-  - **Requires:** Serwer: strona, wypychanie zmian i MCP przy jednym stole; Stół gracza: wejście, karta próby i wskazówki; Dźwięk: efekty i tło z syntezy
+  - **Requires:** Stół gracza: wejście, karta próby i wskazówki; Dźwięk: efekty i tło z syntezy
   - **Problem:** części nie tworzą jeszcze gry.
   - **Done when:** `./build-gry.sh` składa `dist/`, które działa z serwerem i bez niego, w podkatalogu i po odświeżeniu (zapis lokalny). Eksporty `app_*` są takie jak w `stage/preview/app.blood`. Napisy nad figurkami idą za sceną i nie nachodzą na siebie, na pasek ani na wskazówkę. P15, P16, P20 i P22 spełnione, budżety z `docs/architektura.md` dotrzymane.
   - **Tests:** zgodność skrótu natywnie i w WASM na 50 nagranych rozgrywkach; Chromium bez okna wczytuje grę, wygrywa krótką misję, przeżywa zerwanie połączenia i restart serwera, nie ma błędów w konsoli; zrzuty przy czterech szerokościach. Testy działają w CI.
